@@ -21,11 +21,12 @@
 use crate::termination::fuel::fueled_type;
 use crate::termination::measure::{Recursion, binder_entered};
 use crate::termination::order::decide;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::termination::Source;
 use luminus_checker_tokens::fuel::{Callee, Fuel, Measured, measure_of};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_rules::HoldsCounting;
@@ -55,7 +56,7 @@ pub(crate) fn again_owed<'s>(
     check: &mut Walking<'s>,
     statements: &[luminus_reduced::Statement<'s>],
 ) {
-    while let Some(part) = check.cycles.take_again() {
+    while let Some(part) = check.checker.cycles.take_again() {
         again_part(check, statements, &part);
     }
 }
@@ -64,7 +65,7 @@ pub(crate) fn again_owed<'s>(
 /// stands, the first walk said the rest of what the source says, and an
 /// error the first walk did not give is a fault of the compiler.
 fn verdicts_only(check: &mut Walking<'_>, diagnostics: usize) {
-    let run = &mut check.below;
+    let run = &mut check.checker;
     let said = run.said.take_said_since(diagnostics);
     for diagnostic in said {
         let measure = matches!(
@@ -124,16 +125,16 @@ fn again_part<'s>(
 ) {
     let mut sources = Vec::with_capacity(members.len());
     for member in members {
-        let Some(source) = check.cycles.walk_source_again(*member) else {
+        let Some(source) = check.checker.cycles.walk_source_again(*member) else {
             return;
         };
         sources.push(source);
     }
     let first = sources[0].statement;
     check.start_statement(statements[first as usize], first);
-    let limits = check.members.admissions().limits();
-    check.rules.within(limits);
-    let run = &mut check.below;
+    let limits = check.checker.members.admissions().limits();
+    check.checker.rules.within(limits);
+    let run = &mut check.checker;
     let diagnostics = run.said.said().len();
     let declared = run.members.places().len();
     // The reasons of the first walk stand for the first bodies alone.
@@ -143,12 +144,12 @@ fn again_part<'s>(
         Ok((part, maker)) => (Ok(()), Some((part, maker))),
         Err(stop) => (Err(stop), None),
     };
-    check.cycles.clear_renamed();
+    check.checker.cycles.clear_renamed();
     crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     let Some((part, maker)) = part else {
         for &member in members {
-            match check.rules.failed(member) {
+            match check.checker.rules.failed(member) {
                 // A definition walked again keeps the type its name was
                 // bound to when its statement first ended.
                 luminus_rules::FailedMember::KeepsItsType
@@ -172,7 +173,7 @@ fn walk_part<'s>(
     members: &[Member],
     sources: &[Source],
 ) -> Stopping<(Vec<Again<'s>>, Value)> {
-    let first_unknown = luminus_checker_state::checker::unknowns(check).made();
+    let first_unknown = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let mut part = Vec::with_capacity(members.len());
     let mut measured = Vec::with_capacity(members.len());
     for (&member, &source) in members.iter().zip(sources) {
@@ -183,10 +184,10 @@ fn walk_part<'s>(
         let type_ = declared_type(check, member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
         let fueled = crate::definitions::statement::reserve(check, At::Node(function));
-        check.rules.declare(fueled, &typed)?;
+        check.checker.rules.declare(fueled, &typed)?;
         let value = check.typing().value(&typed)?;
         crate::definitions::statement::decide_by_type(check, fueled, value);
-        check.cycles.renamed(member, fueled);
+        check.checker.cycles.renamed(member, fueled);
         measured.push(Measured::of(Callee::Member(fueled), position, made));
         part.push(Again {
             member,
@@ -202,9 +203,10 @@ fn walk_part<'s>(
         members: measured,
         current: 0,
     };
-    let (fuel, walked) = luminus_checker_tokens::layer::framed(check, fuel, |check| {
+    let (fuel, walked) = luminus_checker_tokens::view::framed(check, fuel, |check| {
         for (at, again) in part.iter().enumerate() {
             check
+                .tokens
                 .change_last_frame::<Fuel, ()>(|fuel| {
                     let before = std::mem::replace(&mut fuel.current, at);
                     ((), Box::new(move |fuel| fuel.current = before))
@@ -212,6 +214,7 @@ fn walk_part<'s>(
                 .ok_or(luminus_rules::Wrong::malformed())?;
             let function = walk_fueled(check, statements, again)?;
             let defined = check
+                .checker
                 .rules
                 .typing()
                 .body_at_declared(again.fueled, function)?;
@@ -247,7 +250,7 @@ fn in_statement<'s>(
     index: u32,
 ) -> luminus_reduced::Statement<'s> {
     let statement = statements[index as usize];
-    let run = &mut check.below;
+    let run = &mut check.checker;
     if run.here.statement_index() != index {
         check.statement_walk.uses = None;
         check.statement_walk.name_places = None;
@@ -260,7 +263,7 @@ fn in_statement<'s>(
 /// The declared type of a definition, as a value.
 fn declared_type(check: &mut Walking<'_>, member: Member) -> Stopping<Value> {
     use luminus_rules::terms::Read;
-    let type_ = match check.rules.writer().declaration(member) {
+    let type_ = match check.checker.rules.writer().declaration(member) {
         Some(
             luminus_rules::terms::Declaration::Definition { type_, .. }
             | luminus_rules::terms::Declaration::Declared { type_ },
@@ -268,6 +271,7 @@ fn declared_type(check: &mut Walking<'_>, member: Member) -> Stopping<Value> {
         _ => return Err(luminus_rules::Wrong::malformed().into()),
     };
     Ok(check
+        .checker
         .rules
         .evaluate(type_, luminus_rules::Environment::EMPTY)?)
 }
@@ -285,7 +289,7 @@ fn binder_names<'s>(
     match statement.expression(function).function() {
         Some(luminus_reduced::FunctionWritten::Function { binders, .. }) => {
             let binders: Vec<luminus_reduced::Node> = binders.collect();
-            luminus_checker_asking::function_drivers::of_signature(check, &binders)
+            luminus_checker_asking::function_drivers::of_signature(&check.checker, &binders)
                 .into_iter()
                 .map(|item| match item {
                     luminus_checker_asking::function_drivers::Item::Binder(binder) => statement
@@ -344,13 +348,13 @@ fn walk_fueled<'s>(
                             .get(position)
                             .copied()
                             .flatten()
-                            .map(|name| check.rules.name(name))
+                            .map(|name| check.checker.rules.name(name))
                     },
                     |check, position, local, mark| match names.get(position) {
-                        Some(name) => check.scope.enter(*name, local),
+                        Some(name) => check.checker.scope.enter(*name, local),
                         None => {
                             binder_entered(check, local);
-                            check.scope.enter_own(local, mark);
+                            check.checker.scope.enter_own(local, mark);
                         }
                     },
                     |check, _, asked| {
@@ -366,7 +370,7 @@ fn walk_fueled<'s>(
     };
     let names = (
         luminus_checker_state::checker::SelfValue(Some(again.member)),
-        crate::walk::layer::SelfLabel(label),
+        crate::walk::root::SelfLabel(label),
     );
     luminus_structures::setting::with(check, names, walk)
 }
@@ -382,20 +386,20 @@ fn rewritten<'s>(
 ) {
     let index = again.source.statement;
     check.start_statement(statements[index as usize], index);
-    let limits = check.members.admissions().limits();
-    check.rules.within(limits);
-    let run = &mut check.below;
+    let limits = check.checker.members.admissions().limits();
+    check.checker.rules.within(limits);
+    let run = &mut check.checker;
     let diagnostics = run.said.said().len();
     let declared = run.members.places().len();
     check.statement_walk.defining = Some(again.member);
-    let first_unknown = luminus_checker_state::checker::unknowns(check).made();
+    let first_unknown = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let names = &again.names;
     let count = again.position;
     let node = again.function;
     let fueled = again.fueled;
     let body = luminus_rules::Typing::definition_body(check, again.member, |check, awaited, _| {
         crate::definitions::definition::body_driven(check, again.member, |check, expected| {
-            let depth = check.scope.entries().len();
+            let depth = check.checker.scope.entries().len();
             luminus_checker_asking::function_drivers::function_driven(
                 check,
                 (expected, Some(awaited)),
@@ -406,16 +410,17 @@ fn rewritten<'s>(
                         .get(position)
                         .copied()
                         .flatten()
-                        .map(|name| check.rules.name(name))
+                        .map(|name| check.checker.rules.name(name))
                 },
                 |check, position, local, mark| {
                     let name = names.get(position).copied().flatten();
-                    check.scope.enter_marked(name, local, mark);
+                    check.checker.scope.enter_marked(name, local, mark);
                 },
                 |check, _, asked| {
                     crate::loops::local_recursion::function_body(check, |check| {
                         luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
-                            let locals: Vec<luminus_rules::Local> = check.scope.entries()[depth..]
+                            let locals: Vec<luminus_rules::Local> = check.checker.scope.entries()
+                                [depth..]
                                 .iter()
                                 .map(|entry| entry.local)
                                 .collect();
@@ -423,7 +428,7 @@ fn rewritten<'s>(
                                 luminus_rules::Fresh::NEW,
                                 luminus_rules::terms::Target::Own(fueled),
                             )?;
-                            let subject = check.rules.counting().subject();
+                            let subject = check.checker.rules.counting().subject();
                             let called = luminus_checker_tokens::checked::called(
                                 check,
                                 callee,
@@ -436,29 +441,38 @@ fn rewritten<'s>(
                                             .typing()
                                             .variable(luminus_rules::Fresh::NEW, local)?;
                                         return luminus_checker_tokens::checked::checked(
-                                            check,
+                                            &mut check.tokens(),
                                             node,
                                             typed,
                                             parameter.expected,
                                         );
                                     }
-                                    let measure = measure_of(check, parameter.expected.type_())?;
+                                    let measure = measure_of(
+                                        &mut check.tokens(),
+                                        parameter.expected.type_(),
+                                    )?;
                                     let value = luminus_checker_asking::unify::applied(
-                                        check,
+                                        &mut check.asking(),
                                         luminus_rules::Callee::Value(maker),
                                         &[measure],
                                     )?
                                     .0;
-                                    let typed = check.rules.writing().written_typed(value)?;
+                                    let typed =
+                                        check.checker.rules.writing().written_typed(value)?;
                                     luminus_checker_tokens::checked::checked(
-                                        check,
+                                        &mut check.tokens(),
                                         node,
                                         typed,
                                         parameter.expected,
                                     )
                                 },
                             )?;
-                            luminus_checker_tokens::checked::checked(check, node, called, asked)
+                            luminus_checker_tokens::checked::checked(
+                                &mut check.tokens(),
+                                node,
+                                called,
+                                asked,
+                            )
                         })
                     })
                 },
@@ -472,7 +486,7 @@ fn rewritten<'s>(
         crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     if !walked {
-        match check.rules.failed(again.member) {
+        match check.checker.rules.failed(again.member) {
             // A definition walked again keeps the type its name was bound
             // to when its statement first ended.
             luminus_rules::FailedMember::KeepsItsType | luminus_rules::FailedMember::HasNoType => {}

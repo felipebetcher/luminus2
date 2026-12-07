@@ -15,8 +15,9 @@
 
 use crate::calls::entries::{Callee, Entries, One, read_entries};
 use crate::walk::entries::{check_against, infer};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::unify::unknown_at;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
@@ -24,6 +25,7 @@ use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::through;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::fields;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -63,7 +65,7 @@ pub(crate) fn formed<'s>(
     check: &mut Walking<'s>,
     node: Node,
 ) -> Stopping<Option<luminus_rules::Typed>> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let (primary, entries): (Node, Option<Children<'s>>) = match statement.called_once(node) {
         Some((primary, entries)) if statement.expression(primary).name().is_some() => {
             (primary, Some(entries))
@@ -76,7 +78,7 @@ pub(crate) fn formed<'s>(
     // said by the walk that reads the expression as written.
     if let Some(name) = statement.expression(primary).name() {
         let written = statement.text(name);
-        let run = &check.below;
+        let run = &check.checker;
         let now = run.here.statement_index();
         let of_file = run
             .members
@@ -88,14 +90,14 @@ pub(crate) fn formed<'s>(
             return Ok(None);
         }
     }
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     let head = infer(check, primary)?;
     let head_type = head.type_();
     let value = check.typing().value(&head)?;
-    let weak = check.rules.converting().weak_head(value)?;
+    let weak = check.checker.rules.converting().weak_head(value)?;
     if !matches!(
         luminus_checker_asking::shapes::called(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::AsItStands,
             weak
         )?,
@@ -105,15 +107,15 @@ pub(crate) fn formed<'s>(
         return Ok(given_up(check, head));
     }
     if luminus_checker_asking::shapes::kind(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         head_type,
     )? != luminus_checker_asking::shapes::Kind::FunctionType
     {
         return Ok(given_up(check, head));
     }
-    let telescope = check.rules.converting().telescope(head_type)?;
-    let signs = check.rules.converting().signature(&telescope)?;
+    let telescope = check.checker.rules.converting().telescope(head_type)?;
+    let signs = check.checker.rules.converting().signature(&telescope)?;
     let filled = match entries {
         Some(entries) => read_entries(
             check,
@@ -131,9 +133,9 @@ pub(crate) fn formed<'s>(
     let mut probe = check.typing().telescope_anew(&telescope)?;
     let mut left = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
-        let binder = check.rules.converting().parameter(&probe)?;
+        let binder = check.checker.rules.converting().parameter(&probe)?;
         let of_a_sort = luminus_checker_asking::shapes::kind(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::AsItStands,
             binder,
         )? == luminus_checker_asking::shapes::Kind::Sort;
@@ -147,7 +149,7 @@ pub(crate) fn formed<'s>(
             // call finds it.
             None => return Ok(given_up(check, head)),
         }
-        check.rules.converting().bind(&mut probe)?;
+        check.checker.rules.converting().bind(&mut probe)?;
     }
     if left.is_empty() {
         // A bare former whose parameters each have a default is the type
@@ -159,7 +161,7 @@ pub(crate) fn formed<'s>(
         return Ok(given_up(check, head));
     }
 
-    let depth = check.scope.entries().len();
+    let depth = check.checker.scope.entries().len();
     let mut forming = Forming {
         head: Some((
             head.standing_anywhere()
@@ -180,10 +182,10 @@ pub(crate) fn formed<'s>(
             // Each field bound since stands for the parameter it was
             // made for: its binder is the entry of the scope it made.
             while forming.fields < position.min(left.len()) {
-                let local = check.scope.entries()[depth + forming.fields].local;
+                let local = check.checker.scope.entries()[depth + forming.fields].local;
                 forming.fields += 1;
                 if luminus_checker_asking::unify::give_fitted(
-                    check,
+                    &mut check.asking(),
                     &mut forming.telescope,
                     local.into(),
                 )
@@ -206,16 +208,25 @@ pub(crate) fn formed<'s>(
                     // `= _` is found as a binder left out is.
                     None => match check.typing().binder_shape(&forming.telescope)?.default {
                         luminus_rules::DefaultShape::Given(default) => {
-                            luminus_checker_asking::unify::written_back(check, default, expected)?
+                            luminus_checker_asking::unify::written_back(
+                                &mut check.asking(),
+                                default,
+                                expected,
+                            )?
                         }
                         luminus_rules::DefaultShape::Written
                         | luminus_rules::DefaultShape::Found => {
-                            unknown_at(check, expected, at_node(node), Purpose::Made)?.1
+                            unknown_at(&mut check.asking(), expected, at_node(node), Purpose::Made)?
+                                .1
                         }
                     },
                 };
                 let value = check.typing().value(&typed)?;
-                luminus_checker_asking::unify::give_fitted(check, &mut forming.telescope, value)?;
+                luminus_checker_asking::unify::give_fitted(
+                    &mut check.asking(),
+                    &mut forming.telescope,
+                    value,
+                )?;
                 let walked = typed
                     .standing_anywhere()
                     .answer()
@@ -224,14 +235,18 @@ pub(crate) fn formed<'s>(
                 forming.next += 1;
             }
             if position < left.len() {
-                let type_ = check.rules.converting().parameter(&forming.telescope)?;
+                let type_ = check
+                    .checker
+                    .rules
+                    .converting()
+                    .parameter(&forming.telescope)?;
                 let name = signs[upto].name.clone();
-                let name = name.map(|name| check.rules.name(&name));
+                let name = name.map(|name| check.checker.rules.name(&name));
                 return Ok::<_, Stop>(BinderPart {
                     name,
                     mark: Some(Class::Ghost),
                     constant: false,
-                    type_: check.rules.writing().written_typed(type_)?,
+                    type_: check.checker.rules.writing().written_typed(type_)?,
                 });
             }
             // The value: the former at what was written and at the
@@ -256,10 +271,10 @@ pub(crate) fn formed<'s>(
                         }
                         None => return Err(luminus_rules::Wrong::ArgumentCount.into()),
                     };
-                    checked(check, node, typed, parameter.expected)
+                    checked(&mut check.tokens(), node, typed, parameter.expected)
                 },
             )?;
-            let name = Some(check.rules.name("self"));
+            let name = Some(check.checker.rules.name("self"));
             Ok(BinderPart {
                 name,
                 mark: None,
@@ -270,7 +285,7 @@ pub(crate) fn formed<'s>(
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| {
             let mark = (position < left.len()).then_some(Class::Ghost);
-            check.scope.enter_marked(None, local, mark);
+            check.checker.scope.enter_marked(None, local, mark);
         },
     );
     let type_ = type_?;
@@ -288,11 +303,11 @@ fn given_up(check: &mut Walking<'_>, head: Typed) -> Option<Typed> {
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
 pub(crate) fn packs(check: &mut Walking<'_>, found: Value, expected: Value) -> Stopping<bool> {
-    if fields(check, expected)?.is_none() {
+    if fields(&mut check.tokens(), expected)?.is_none() {
         return Ok(false);
     }
     Ok(luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         found,
     )?
@@ -308,9 +323,10 @@ pub(crate) fn packed(
     walked: Typed,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let count = fields(check, expected.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
+    let count =
+        fields(&mut check.tokens(), expected.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
     through(check, node, expected, count, |check, asked| {
-        checked(check, node, walked, asked)
+        checked(&mut check.tokens(), node, walked, asked)
     })
 }
 
@@ -324,10 +340,10 @@ pub(crate) fn of_cell(
     check: &mut Walking<'_>,
     held: Value,
 ) -> Stopping<Option<(Value, Vec<Value>)>> {
-    let weak = check.rules.converting().weak_head(held)?;
+    let weak = check.checker.rules.converting().weak_head(held)?;
     if !matches!(
         luminus_checker_asking::shapes::called(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             weak
         )?,
@@ -342,37 +358,41 @@ pub(crate) fn of_cell(
     let Some(former_type) = check.typing().type_of_value(former)? else {
         return Ok(None);
     };
-    let telescope = check.rules.converting().telescope(former_type)?;
-    let signs = check.rules.converting().signature(&telescope)?;
+    let telescope = check.checker.rules.converting().telescope(former_type)?;
+    let signs = check.checker.rules.converting().signature(&telescope)?;
     if signs.len() != arguments.len() {
         return Ok(None);
     }
     let mut probe = check.typing().telescope_anew(&telescope)?;
     let mut candidates = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
-        let binder = check.rules.converting().parameter(&probe)?;
+        let binder = check.checker.rules.converting().parameter(&probe)?;
         let of_a_sort = luminus_checker_asking::shapes::kind(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             binder,
         )? == luminus_checker_asking::shapes::Kind::Sort;
         if sign.asked == Asked::Written && !of_a_sort {
             candidates.push(position);
         }
-        luminus_checker_asking::unify::give_fitted(check, &mut probe, arguments[position])?;
+        luminus_checker_asking::unify::give_fitted(
+            &mut check.asking(),
+            &mut probe,
+            arguments[position],
+        )?;
     }
     let mut left = Vec::new();
     for position in candidates {
         let alone = left_out(check, former, &telescope, &arguments, &[position])?;
         let Some(call) = luminus_checker_asking::library::offered_applied(
-            check,
+            &mut check.asking(),
             luminus_names::role_table::Role::LayoutOf,
             &[alone],
         )?
         else {
             return Ok(None);
         };
-        if check.rules.converting().lays_out(call)? == Some(true) {
+        if check.checker.rules.converting().lays_out(call)? == Some(true) {
             left.push(position);
         }
     }
@@ -411,7 +431,11 @@ fn left_out(
         let mut walk = walk.borrow_mut();
         while walk.values.len() < upto {
             let value = arguments[walk.values.len()];
-            luminus_checker_asking::unify::give_fitted(check, &mut walk.telescope, value)?;
+            luminus_checker_asking::unify::give_fitted(
+                &mut check.asking(),
+                &mut walk.telescope,
+                value,
+            )?;
             walk.values.push(value);
         }
         Ok(())
@@ -424,6 +448,7 @@ fn left_out(
             if position < left.len() {
                 given_upto(check, left[position])?;
                 let type_ = check
+                    .checker
                     .rules
                     .converting()
                     .parameter(&walk.borrow().telescope)?;
@@ -431,22 +456,22 @@ fn left_out(
                     name: None,
                     mark: Some(Class::Ghost),
                     constant: false,
-                    type_: check.rules.writing().written_typed(type_)?,
+                    type_: check.checker.rules.writing().written_typed(type_)?,
                 });
             }
             given_upto(check, arguments.len())?;
             let values = walk.borrow().values.clone();
             let (value, _) = luminus_checker_asking::unify::applied(
-                check,
+                &mut check.asking(),
                 luminus_rules::Callee::Value(former),
                 &values,
             )?;
-            let name = Some(check.rules.name("self"));
+            let name = Some(check.checker.rules.name("self"));
             Ok(BinderPart {
                 name,
                 mark: None,
                 constant: false,
-                type_: check.rules.writing().written_typed(value)?,
+                type_: check.checker.rules.writing().written_typed(value)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -457,12 +482,15 @@ fn left_out(
                 // does not fit.
                 #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
                 let _ = luminus_checker_asking::unify::give_fitted(
-                    check,
+                    &mut check.asking(),
                     &mut walk.telescope,
                     variable.into(),
                 );
                 walk.values.push(variable.into());
-                check.scope.enter_marked(None, variable, Some(Class::Ghost));
+                check
+                    .checker
+                    .scope
+                    .enter_marked(None, variable, Some(Class::Ghost));
             }
         },
     );

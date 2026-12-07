@@ -30,11 +30,11 @@ its count. The tidy reads this table against the manifests.
 | `luminus_reduced` | source | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |
 | `luminus_decide` | solvers | the search that decides a hole | terms, rules, structures |
 | `luminus_names` | checker | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | reduced, rules, diagnostics, structures |
-| `luminus_checker_state` | checker | the bottom layer of the checker: the rules' check and the checker's state over a block, the unknowns, the logs, the parts in work, the lookups | names, reduced, rules, diagnostics, structures |
+| `luminus_checker_state` | checker | the checker over a block, below its other crates: the rules' check and the state's parts side by side, the unknowns, the logs, the parts in work, the lookups, the holder that code of a crate above runs over | names, reduced, rules, diagnostics, structures |
 | `luminus_checker_report` | checker | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker_asking` | checker | the layer of the readers and askers of the rules | checker_report, checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker_search` | checker | the layer of the search for proofs | checker_asking, checker_report, checker_state, names, reduced, rules, decide, diagnostics, structures |
-| `luminus_checker_tokens` | checker | the layer of the search for tokens and of the stages | checker_search, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker_asking` | checker | the readers and askers of the rules, what they keep and their view | checker_report, checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker_search` | checker | the search for proofs, what it keeps and its view | checker_asking, checker_report, checker_state, names, reduced, rules, decide, diagnostics, structures |
+| `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
 | `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, diagnostics, structures |
 | `luminus_cache` | base | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | base | erasure and code | nothing |
@@ -266,8 +266,8 @@ The checker holds the check and its own state side by side
 `check_block` makes, walks the block with, and takes apart once the walk
 is done to freeze the check. A function of the checker is given both; a function
 of the rules is given the check alone, and reaches nothing of the
-checker by its type. Each layer of the checker drives the rules
-(`Driver`), so a bracket of the rules hands its code the layer that
+checker by its type. Each holder of the checker drives the rules
+(`Driver`), so a bracket of the rules hands its code the holder that
 opened it; a level of the checker's walk that nests runs on the stack
 the check grows (`Nesting::nested`, `Layer::walk_stack`), so one bound holds
 over the walks of the rules and the checker's.
@@ -418,25 +418,28 @@ rules), `luminus_checker_search` (the search for proofs),
 `luminus_checker_tokens` (the search for tokens and the stages that
 fill what a statement left open) and `luminus_checker` (the walk over
 the source, the top). What it says is a crate of its own though it
-holds no state: it reads the bottom alone, and every layer above says
+holds no state: it reads the checker alone, and every crate above says
 its errors through it, and quotes the source through it, since where a
 part was written, its origin, is read by what reports
-(`luminus_checker_report`, `written.rs`). Each other crate is a layer, a struct that holds
-the layer below and reaches it by dereference, down to the rules'
-check (`luminus_checker_state`, `layer.rs`): the `Checker` at the bottom,
-`Asking` of the askers, `Searching` of the search for proofs, `Tokens`
-of the search for tokens, and the walk's `Walking` at the top. The
-fields of each are private to its crate: the layers above read and
-change them by its methods. A function is given its own layer and calls
-those below through the dereference; one below that runs code of a
-layer above, an attempt or a level that nests, is generic over the
-layer given (`CheckerLayer`) and hands the code that layer back. Each layer
-marks its own fields (`OwnFields`), and an attempt marks the layer it
-is given, as the rules' bracket marks a driver (`Driver`). The checker's layers and the rules' check are one chain of
-dereference, on which a call takes the first method of its name it can
-see: so a name is one method along it, or one trait's on several
-layers, and the tidy refuses another (`luminus_tidy`, `layers.rs`). A
-step woken is taken up by the layer it is a step of, which drains its
+(`luminus_checker_report`, `written.rs`). The checker's state is parts
+side by side, none reached through another: the `Checker`
+(`luminus_checker_state`, `checker.rs`), which holds the rules' check
+(`rules`) and the state's own parts (the statement in work, the scope,
+what was said, the members, the cycles, the unknowns); and one part for
+each crate above that keeps something over the block (`AskingKept`,
+`SearchKept`, `TokensKept`). The walk's root holds them all with its
+own (`luminus_checker`, `walk/root.rs`, `Walking`). Each part's fields
+are private to its crate, which changes them by its methods. A function
+is given the part it reads, or the view of its crate, a struct of
+`&mut` to the parts its crate reads (`Asking`, `Searching`, `Tokens`),
+which whoever holds them lends (`HoldsAsking`, `HoldsSearching`,
+`HoldsTokens`); a call to a crate below names what it lends. One below
+that runs code of a crate above, an attempt or a level that nests, is
+generic over the holder given (`luminus_checker_state`, `holder.rs`,
+`HoldsChecker`) and hands the code that holder back. Each part marks
+its own fields, and the holder an attempt is given marks each part it
+holds (`Driver`): the root's mark names every part. A
+step woken is taken up by the crate it is a step of, which drains its
 own and those below and never one above (`luminus_checker_state`,
 `unknowns.rs`, `TakenUpBy`): a comparison or a kind by the askers
 (`luminus_checker_asking`, `woken.rs`), the stages by their driver
@@ -460,15 +463,15 @@ it makes the checker (`Members::decided`). How two addresses stand
 to each other is the search for tokens' (`luminus_checker_tokens`,
 `relation.rs`).
 
-A step that waits on an unknown names what its layer keeps by an index
+A step that waits on an unknown names what its crate keeps by an index
 (`luminus_checker_state`, `unknowns.rs`, `Waits::Walk`,
 `Waits::Tokens`): the walk keeps its walks, and the search for tokens
 its steps and the tokens its requests claimed, each marked and taken
-back with its layer. The parts in work around the walk are a stack of
-frames for each layer that keeps them (`luminus_checker_state`,
-`context.rs`): a part kept by several layers pushes a frame on each, and
-a walk that goes elsewhere sets aside what each layer does not stand in
-there (`CheckerLayer::set_aside`). What the walk stands under in its statement,
+back with its part. The parts in work around the walk are a stack of
+frames for each crate that keeps them (`luminus_checker_state`,
+`context.rs`): a part kept by several crates pushes a frame on each, and
+a walk that goes elsewhere sets aside what each part does not stand in
+there (`HoldsChecker::set_aside`). What the walk stands under in its statement,
 the names bound to modules and what `self` and `Self` name, is a
 version of its own for each change, and an unknown holds where it was
 made by that version (`luminus_checker_state`, `checker.rs`,

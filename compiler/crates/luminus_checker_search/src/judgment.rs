@@ -27,7 +27,8 @@
 //! judgment's head in scope, and a search for each premise owed. Space:
 //! the instances used.
 
-use crate::layer::Searching;
+use crate::view::Searching;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
@@ -57,9 +58,9 @@ type Held = (Value, Value);
 /// certificate.
 // tidy(decides fact_read_owed): a premise the walk owes, searched as a part of the goal
 // (`Goal::named_part`)
-pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
-    let Some((judgment, part)) = check.rules.converting().judgment_goal(type_)? else {
+    let Some((judgment, part)) = check.checker.rules.converting().judgment_goal(type_)? else {
         return Ok(Answer::NotMine);
     };
     // The facts of every judgment the walk may ask, its own and that of
@@ -73,7 +74,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
     }
     let given: Vec<Value> = facts.iter().map(|&(_, type_)| type_).collect();
     let mut read = Vec::new();
-    let walked = check.rules.converting().judge_type(
+    let walked = check.checker.rules.converting().judge_type(
         judgment,
         part,
         &mut JudgedFacts::Given(&given),
@@ -93,7 +94,10 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
                 type_,
             } => {
                 let (value, _) = facts[place];
-                used.push((check.rules.converting().instance(value, &binders)?, type_));
+                used.push((
+                    check.checker.rules.converting().instance(value, &binders)?,
+                    type_,
+                ));
             }
             FactRead::Owed { premise, failing } => {
                 match goal.named_part(check, premise, &[], &mut steps) {
@@ -136,18 +140,18 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
 )]
 // tidy(waits stop_waits): the walk of a judgment that waits answers the driver of deciders, which
 // weighs it among the deciders (`deciders.rs`, `Answer`)
-fn refused(check: &mut Searching<'_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
+fn refused(check: &mut Searching<'_, '_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
     match stop {
         Stop::Waits(on) if on != goal.hole() => Ok(Answer::Waits(on)),
         Stop::Waits(_) => Ok(Answer::NotMine),
-        stop => Err(blame(check, stop, goal.at())),
+        stop => Err(blame(check.checker, stop, goal.at())),
     }
 }
 
 /// The head a fact of a judgment is kept under: its former, read at
 /// `part`, where the file reaches it.
 fn judgment_head(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     judgment: Judgment,
     part: Value,
 ) -> Stopping<Option<(usize, u32)>> {
@@ -155,17 +159,17 @@ fn judgment_head(
     let Some(name) = luminus_names::role_table::Role::of_judgment(judgment) else {
         return Ok(None);
     };
-    let Some(former) = check.members.offered(name) else {
+    let Some(former) = check.checker.members.offered(name) else {
         return Ok(None);
     };
-    let target = former.target(check);
+    let target = former.target(check.checker);
     let asked = luminus_checker_asking::unify::applied(
-        check,
+        &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &[part],
     )?
     .0;
-    luminus_checker_asking::unify::head_of(check, asked)
+    luminus_checker_asking::unify::head_of(&mut check.asking(), asked)
 }
 
 /// The error of a judgment that does not hold, naming the type judged
@@ -197,9 +201,9 @@ pub(crate) struct Judged {
 
 impl Judged {
     /// The message, the type and the part printed where the walk stands.
-    pub(crate) fn message(&self, check: &mut Searching<'_>) -> Message {
-        let type_ = luminus_checker_report::printer::printed(check, self.judged);
-        let part = luminus_checker_report::printer::printed(check, self.failing);
+    pub(crate) fn message(&self, check: &mut Searching<'_, '_>) -> Message {
+        let type_ = luminus_checker_report::printer::printed(check.checker, self.judged);
+        let part = luminus_checker_report::printer::printed(check.checker, self.failing);
         Message::new(self.template)
             .with("type", luminus_diagnostics::Value::Text(type_))
             .with("part", luminus_diagnostics::Value::Text(part))

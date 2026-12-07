@@ -2,7 +2,7 @@
 //! writes it, the classes and the count of uses, and what stops a
 //! copy.
 //!
-//! tidy(costless): the modules of a layer of the checker
+//! tidy(costless): the modules of a crate of the checker
 //!
 //! tidy(scope ends): the checker, whose every walk ends
 

@@ -1,13 +1,16 @@
-//! The layer of the search for tokens and of the stages that fill what a
-//! statement left open: the layer below it (`luminus_checker_state`, `layer.rs`) and what
-//! only this layer and the walk above read: the statements reserved in
-//! front and the sequences that ended, the accesses thawed, the fuels of
-//! the join points, what a statement reserved in front gave, the uses of
-//! a lambda's environment, and the steps of this layer that wait.
+//! What the search for tokens and the stages keep over the block
+//! (`TokensKept`): the statements reserved in front and the sequences that
+//! ended, the accesses thawed, the fuels of the join points, what a
+//! statement reserved in front gave, the uses of a lambda's environment,
+//! and the steps of this crate that wait. And the view a function of this
+//! crate is given (`Tokens`): the checker, what the askers and the search
+//! keep, and this part, one `&mut` each, which whoever holds them lends
+//! (`HoldsTokens`).
 //!
-//! **An attempt.** `mark_own` names each field and how it comes back: a
-//! table changed in place by its trail, a log by its length.
-//! O(the fields) to mark and O(what changed) to take back.
+//! **An attempt.** `TokensKept::mark` names each field and how it comes
+//! back: a table changed in place by its trail, a log by its length.
+//! O(the fields) to mark and O(what changed) to take back. The view marks
+//! this part with those below (`Driver`).
 
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Local, Value};
@@ -15,19 +18,15 @@ use luminus_structures::Part;
 use luminus_structures::{TrailMark, TrailedMap};
 
 use crate::waiting::{Claim, Postponed, TokensStep};
-use luminus_checker_asking::layer::Asking;
-use luminus_checker_search::layer::Searching;
+use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
+use luminus_checker_search::view::{HoldsSearching, SearchKept, Searching};
 use luminus_checker_state::checker::{Checker, Parts};
 use luminus_checker_state::context::{Context, Framed, PushedFrame};
-use luminus_checker_state::layer::Reaches;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::logs::Appended;
 
-/// The search for tokens and the stages at work over one block.
-// tidy(layer): the layer of the search for tokens and of the stages, which reaches `Searching`
-pub struct Tokens<'s> {
-    /// The layer below, which this layer reaches by dereference, and by
-    /// this field where a borrow of it stands beside one of its own.
-    below: Searching<'s>,
+/// What the search for tokens and the stages keep over one block.
+pub struct TokensKept<'s> {
     /// Which sequences written so far have ended, by their serial
     /// (`Writing::serial`): a statement reserved in front of a statement
     /// of one that ended is settled with it (`luminus_checker`, `bound_in_front.rs`, `settle`).
@@ -43,9 +42,9 @@ pub struct Tokens<'s> {
     /// a value built there is the refutation of its branch
     /// (`called.rs`, `built`).
     pub(crate) unreached: u32,
-    /// What this layer appends over the block.
+    /// What this part appends over the block.
     pub(crate) logs: Logs,
-    /// The steps of this layer that wait, each at the index its step in
+    /// The steps of this crate that wait, each at the index its step in
     /// the unknowns names (`Waits::Tokens`), none once taken up.
     kept: Vec<Option<Postponed<TokensStep>>>,
     /// The tokens requests that wait will take, in the order claimed
@@ -56,7 +55,14 @@ pub struct Tokens<'s> {
     pub(crate) frames: Context<'s, TokenFrame<'s>>,
 }
 
-luminus_checker_state::layer!(Tokens, below: Searching, [Asking, Checker]);
+/// What a function of the search for tokens is given: the checker, what
+/// the askers and the search keep, and what this crate keeps.
+pub struct Tokens<'c, 's> {
+    pub checker: &'c mut Checker<'s>,
+    pub asking: &'c mut AskingKept<'s>,
+    pub searching: &'c mut SearchKept,
+    pub tokens: &'c mut TokensKept<'s>,
+}
 
 luminus_checker_state::frames! { pub TokenFrame<'s>;
     0 Front(crate::in_front::Front<'s>),
@@ -66,34 +72,24 @@ luminus_checker_state::frames! { pub TokenFrame<'s>;
     4 Environment(crate::in_front::EnvironmentInWork),
 }
 
-/// A layer at or above the search for tokens, which code of this layer
-/// is handed where it runs code of a layer above.
-/// Runs `walk` with `frame` a part in work of this layer, popped once
+/// Runs `walk` with `frame` a part in work of this crate, popped once
 /// `walk` answers, on every path (`luminus_checker_state`, `context.rs`,
 /// `framed`): the frame as `walk` left it, and the answer.
-pub fn framed<'s, L: ReachesTokens<'s>, K: Framed<'s, TokenFrame<'s>>, R>(
+pub fn framed<'s, L: HoldsTokens<'s>, K: Framed<'s, TokenFrame<'s>>, R>(
     check: &mut L,
     frame: K,
     walk: impl FnOnce(&mut L) -> R,
 ) -> Result<(K, R), luminus_rules::Wrong> {
-    fn frames<'a, 's, L: ReachesTokens<'s>>(
-        check: &'a mut L,
-    ) -> &'a mut Context<'s, TokenFrame<'s>> {
-        &mut check.tokens().frames
+    fn frames<'a, 's, L: HoldsTokens<'s>>(check: &'a mut L) -> &'a mut Context<'s, TokenFrame<'s>> {
+        &mut check.tokens().tokens.frames
     }
     luminus_checker_state::context::framed(check, frames::<L>, frame, |check, _| walk(check))
 }
 
-pub trait ReachesTokens<'s>: luminus_checker_search::layer::ReachesSearching<'s> {
-    fn tokens(&mut self) -> &mut Tokens<'s>;
-}
-
-impl<'s, L: luminus_checker_search::layer::ReachesSearching<'s> + Reaches<Tokens<'s>>>
-    ReachesTokens<'s> for L
-{
-    fn tokens(&mut self) -> &mut Tokens<'s> {
-        self.reach()
-    }
+/// Whoever holds what the search for tokens reads, which code of this
+/// crate is handed where it runs code of a crate above: it lends the view.
+pub trait HoldsTokens<'s>: HoldsSearching<'s> {
+    fn tokens(&mut self) -> Tokens<'_, 's>;
 }
 
 luminus_checker_state::logs! {
@@ -123,8 +119,8 @@ luminus_checker_state::logs! {
     rests: Appended<Local>,
 }
 
-/// Where this layer stood as an attempt began, field by field
-/// (`Tokens::mark_own`).
+/// Where this part stood as an attempt began, field by field
+/// (`TokensKept::mark`).
 pub struct Mark {
     frames: luminus_checker_state::context::Mark,
     kept: usize,
@@ -134,10 +130,9 @@ pub struct Mark {
     logs: LogsMark,
 }
 
-impl<'s> Tokens<'s> {
-    pub fn new(below: Searching<'s>) -> Self {
+impl<'s> TokensKept<'s> {
+    pub fn new() -> Self {
         Self {
-            below,
             sequences_ended: Vec::new(),
             reservations_open: TrailedMap::default(),
             unreached: 0,
@@ -207,12 +202,12 @@ impl<'s> Tokens<'s> {
         self.unreached -= dead;
     }
 
-    /// The parts in work of this layer, read.
+    /// The parts in work of this crate, read.
     pub fn token_frames(&self) -> &Context<'s, TokenFrame<'s>> {
         &self.frames
     }
 
-    /// Pushes a part in work of this layer that outlives the function
+    /// Pushes a part in work of this crate that outlives the function
     /// that pushes it (`Context::push_kept`): the fuel of a measure, which
     /// its end reads after the body (`luminus_checker`, `measure.rs`).
     pub fn push_fuel(&mut self, fuel: crate::fuel::Fuel) -> PushedFrame<crate::fuel::Fuel> {
@@ -264,9 +259,9 @@ impl<'s> Tokens<'s> {
 
     /// What a step kept still waits on, once what it was kept on is
     /// solved (`TokensStep::waits_still`): none where it is taken up now.
-    pub fn waits_still(&self, index: u32) -> Option<Unknown> {
+    pub fn waits_still(&self, index: u32, rules: &luminus_rules::Check<'_>) -> Option<Unknown> {
         let postponed = self.kept.get(index as usize)?.as_ref()?;
-        postponed.step.waits_still(self)
+        postponed.step.waits_still(rules)
     }
 
     /// Takes a step kept, to take it up: a step is taken up once, and an
@@ -274,17 +269,46 @@ impl<'s> Tokens<'s> {
     pub fn take_step(&mut self, index: u32) -> Option<Postponed<TokensStep>> {
         self.kept.get_mut(index as usize).and_then(Option::take)
     }
+
+    /// Sets aside the parts in work where the walk goes elsewhere with
+    /// its parts `Apart`.
+    pub fn set_aside(&mut self, parts: Parts) -> Aside<'s> {
+        matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames))
+    }
+
+    /// Brings back what `set_aside` set aside.
+    pub fn bring_back(&mut self, frames: Aside<'s>) {
+        if let Some(frames) = frames {
+            self.frames = frames;
+        }
+    }
+
+    /// Starts a statement: no join point of the one before has a fuel.
+    pub fn statement_starts(&mut self) {
+        self.logs.fueled.clear();
+        self.logs.fuel_makers.clear();
+        self.kept.clear();
+        self.claims.clear();
+        self.frames = Context::default();
+    }
 }
 
-impl<'s> luminus_checker_state::layer::OwnFields<'s> for Tokens<'s> {
-    type OwnMark = Mark;
-    type OwnAside = Option<Context<'s, TokenFrame<'s>>>;
+impl Default for TokensKept<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
-    /// Marks every field of this layer as an attempt begins, each named
-    /// with how it comes back. O(the fields).
-    fn mark_own(&mut self) -> Self::OwnMark {
+/// The parts in work, set aside where the walk goes elsewhere with its
+/// parts `Apart` (`TokensKept::set_aside`).
+pub type Aside<'s> = Option<Context<'s, TokenFrame<'s>>>;
+
+/// Every field is named in `mark`, with how it comes back.
+impl<'s> Part for TokensKept<'s> {
+    type Mark = Mark;
+
+    fn mark(&mut self) -> Mark {
         let Self {
-            below: _,
             // A numbering of the sequences, which no answer reads as made
             // by the attempt.
             sequences_ended: _,
@@ -305,13 +329,13 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Tokens<'s> {
         }
     }
 
-    fn keep_own(&mut self, mark: Self::OwnMark) {
+    fn keep(&mut self, mark: Mark) {
         self.frames.keep(mark.frames);
         self.reservations_open.keep(mark.reservations_open);
         self.logs.keep(mark.logs);
     }
 
-    fn back_own(&mut self, mark: Self::OwnMark) {
+    fn back(&mut self, mark: Mark) {
         self.frames.back(mark.frames);
         self.reservations_open.back(mark.reservations_open);
         self.unreached = mark.unreached;
@@ -319,25 +343,120 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Tokens<'s> {
         self.kept.truncate(mark.kept);
         self.claims.truncate(mark.claims);
     }
+}
 
-    fn set_aside_own(&mut self, parts: Parts) -> Option<Context<'s, TokenFrame<'s>>> {
-        matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames))
-    }
-
-    fn bring_back_own(&mut self, frames: Option<Context<'s, TokenFrame<'s>>>) {
-        if let Some(frames) = frames {
-            self.frames = frames;
+/// The view lends itself again, for as long as it is borrowed.
+impl<'s> HoldsTokens<'s> for Tokens<'_, 's> {
+    fn tokens(&mut self) -> Tokens<'_, 's> {
+        Tokens {
+            checker: self.checker,
+            asking: self.asking,
+            searching: self.searching,
+            tokens: self.tokens,
         }
     }
+}
 
-    /// Starts a statement with nothing in scope and nothing waiting
-    /// (`CheckerLayer::start_statement`): no join point of the one before
-    /// has a fuel.
-    fn statement_starts_own(&mut self) {
-        self.logs.fueled.clear();
-        self.logs.fuel_makers.clear();
-        self.kept.clear();
-        self.claims.clear();
-        self.frames = Context::default();
+/// The view lends the search's view.
+impl<'s> HoldsSearching<'s> for Tokens<'_, 's> {
+    fn searching(&mut self) -> Searching<'_, 's> {
+        Searching {
+            checker: self.checker,
+            asking: self.asking,
+            searching: self.searching,
+        }
+    }
+}
+
+/// The view lends the askers' view.
+impl<'s> HoldsAsking<'s> for Tokens<'_, 's> {
+    fn asking(&mut self) -> Asking<'_, 's> {
+        Asking {
+            checker: self.checker,
+            asking: self.asking,
+        }
+    }
+}
+
+/// An attempt over the view marks each part it holds, and ends them in
+/// the same order.
+impl<'s> luminus_rules::Driver<'s> for Tokens<'_, 's> {
+    type Mark = (
+        Mark,
+        luminus_checker_search::view::Mark,
+        luminus_checker_asking::view::Mark,
+        <Checker<'s> as luminus_rules::Driver<'s>>::Mark,
+    );
+
+    fn before_attempt(&mut self) {
+        self.checker.before_attempt();
+    }
+
+    fn attempt_marks(&mut self) -> Self::Mark {
+        (
+            self.tokens.mark(),
+            self.searching.mark(),
+            self.asking.mark(),
+            self.checker.attempt_marks(),
+        )
+    }
+
+    fn attempt_ends(&mut self) {
+        self.checker.attempt_ends();
+    }
+
+    fn attempt_kept(&mut self, (tokens, searching, asking, checker): Self::Mark) {
+        self.tokens.keep(tokens);
+        self.searching.keep(searching);
+        self.asking.keep(asking);
+        self.checker.attempt_kept(checker);
+    }
+
+    fn attempt_given_up(&mut self, (tokens, searching, asking, checker): Self::Mark) {
+        self.tokens.back(tokens);
+        self.searching.back(searching);
+        self.asking.back(asking);
+        self.checker.attempt_given_up(checker);
+    }
+
+    fn after_given_up(&mut self) {
+        self.checker.after_given_up();
+    }
+}
+
+/// The view lends the rules' stack of the check.
+impl<'s> luminus_rules::Layer<'s> for Tokens<'_, 's> {
+    fn steps(&mut self) -> luminus_rules::Steps<'_, 's> {
+        luminus_rules::Layer::steps(&mut self.checker.rules)
+    }
+
+    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        luminus_rules::Layer::walk_stack(&mut self.checker.rules)
+    }
+}
+
+/// The view lends the view of typing of the check.
+impl<'s> luminus_rules::HoldsTyping<'s> for Tokens<'_, 's> {
+    #[inline]
+    fn typing(&mut self) -> luminus_rules::Typing<'_, 's> {
+        self.checker.rules.typing()
+    }
+}
+
+/// The parts in work of this crate and the askers' are set aside.
+impl<'s> HoldsChecker<'s> for Tokens<'_, 's> {
+    fn checker(&mut self) -> &mut Checker<'s> {
+        self.checker
+    }
+
+    type Aside = (Aside<'s>, luminus_checker_asking::view::Aside<'s>);
+
+    fn set_aside(&mut self, parts: Parts) -> Self::Aside {
+        (self.tokens.set_aside(parts), self.asking.set_aside(parts))
+    }
+
+    fn bring_back(&mut self, (tokens, asking): Self::Aside) {
+        self.tokens.bring_back(tokens);
+        self.asking.bring_back(asking);
     }
 }

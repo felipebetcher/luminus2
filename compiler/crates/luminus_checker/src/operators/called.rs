@@ -17,7 +17,7 @@
 use crate::calls::written::call_written;
 use crate::operators::comparisons::comparison;
 use crate::operators::operation::{Read, arithmetic};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::operations::{Domain, Spelling};
@@ -37,7 +37,7 @@ pub(super) fn function_called<'s>(
     left: Operand,
     right: Operand,
 ) -> Stopping<Typed> {
-    let function = luminus_checker_state::resolve::member(check, block, member)?;
+    let function = luminus_checker_state::resolve::member(&mut check.checker, block, member)?;
     call_written(
         check,
         node,
@@ -61,7 +61,7 @@ pub(crate) fn operation_called<'s>(
     entries: luminus_reduced::Children<'s>,
     read: Read,
 ) -> Stopping<Option<Typed>> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let entries: Vec<Node> = entries.collect();
     let [first, second] = entries[..] else {
         return Ok(None);
@@ -82,9 +82,11 @@ pub(crate) fn operation_called<'s>(
     let [Some(left), Some(right)] = operands else {
         return Ok(None);
     };
-    let Some(operation) =
-        luminus_checker_state::operations::operation_of_member(&mut check.members, block, member)
-    else {
+    let Some(operation) = luminus_checker_state::operations::operation_of_member(
+        &mut check.checker.members,
+        block,
+        member,
+    ) else {
         return Ok(None);
     };
     let spelling = Spelling::Function(block, member);
@@ -117,7 +119,7 @@ pub(crate) fn operation_called<'s>(
 /// run has not read.
 // tidy(drops_error): an operation of a number not read yet is read again by the next block, which
 // may stand on the instance
-pub(crate) fn read_number_operations(check: &mut luminus_checker_search::layer::Searching<'_>) {
+pub(crate) fn read_number_operations(check: &mut luminus_checker_search::view::Searching<'_, '_>) {
     const DOMAINS: [Domain; 6] = [
         Domain::Natural,
         Domain::Integer,
@@ -132,7 +134,7 @@ pub(crate) fn read_number_operations(check: &mut luminus_checker_search::layer::
                 continue;
             };
             let role = domain.former();
-            if check.members.number_known(role, operation) {
+            if check.checker.members.number_known(role, operation) {
                 continue;
             }
             // None held yet is read again by the next block, which may
@@ -146,7 +148,7 @@ pub(crate) fn read_number_operations(check: &mut luminus_checker_search::layer::
                 Ok(false) => Some((std::sync::Arc::clone(block), member)),
                 _ => None,
             };
-            check.members.number_read((role, operation, held));
+            check.checker.members.number_read((role, operation, held));
         }
     }
 }

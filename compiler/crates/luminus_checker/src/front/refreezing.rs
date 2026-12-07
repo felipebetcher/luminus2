@@ -8,10 +8,12 @@
 //! Time: one call written for each fact thawed; O(the binders since the
 //! depth asked) to find them.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::token_requests::{Asked, Head, Roles};
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::moves::{Applied, instance_mentioned, instance_of, value_operand};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsCounting;
@@ -32,17 +34,27 @@ pub(crate) fn frozen_again(
         roles: Roles::default(),
         types: Vec::new(),
     };
-    let Some(instance) = instance_of(check, Role::Freezable, &asked, Applied::Nothing)? else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let freezes = instance_mentioned(check, &instance)?;
-    let Some(index) =
-        luminus_checker_search::decisions::field_index(check, freezes.type_(), "freeze")?
+    let Some(instance) = instance_of(
+        &mut check.tokens(),
+        Role::Freezable,
+        &asked,
+        Applied::Nothing,
+    )?
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let freeze = luminus_checker_tokens::checked::field_written(check, freezes, index as u32)?;
-    let at = value_operand(check, node, address)?;
+    let freezes = instance_mentioned(&mut check.tokens(), &instance)?;
+    let Some(index) = luminus_checker_search::decisions::field_index(
+        &mut check.searching(),
+        freezes.type_(),
+        "freeze",
+    )?
+    else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let freeze =
+        luminus_checker_tokens::checked::field_written(&mut check.tokens(), freezes, index as u32)?;
+    let at = value_operand(&mut check.tokens(), node, address)?;
     crate::calls::written::call_written(check, node, freeze, vec![(Some("at"), at)])
 }
 
@@ -52,24 +64,27 @@ pub(crate) fn frozen_again(
 /// a statement of its own, so a call through a fact is whole wherever it
 /// stands. Each is no more after. O(the binders since `depth`).
 pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize) -> Stopping<()> {
-    let thawed: Vec<(Local, luminus_checker_tokens::Thawed)> = check.scope.entries()
-        [depth.min(check.scope.entries().len())..]
+    let thawed: Vec<(Local, luminus_checker_tokens::Thawed)> = check.checker.scope.entries()
+        [depth.min(check.checker.scope.entries().len())..]
         .iter()
         .rev()
         .filter_map(|entry| {
             check
+                .tokens
                 .thawed(entry.local)
                 .map(|thawed| (entry.local, thawed))
         })
         .collect();
     for (local, thawed) in thawed {
-        let began = check.rules.counting().began();
+        let began = check.checker.rules.counting().began();
         let call =
             crate::front::refreezing::frozen_again(check, node, thawed.address, thawed.former)?;
-        if luminus_checker_tokens::in_front::bound_local(check, node, began, call)?.is_none() {
+        if luminus_checker_tokens::in_front::bound_local(&mut check.tokens(), node, began, call)?
+            .is_none()
+        {
             return Err(luminus_rules::Wrong::malformed().into());
         }
-        check.frozen_again(local);
+        check.tokens.frozen_again(local);
     }
     Ok(())
 }

@@ -20,8 +20,10 @@
 //! an address, only the candidates the address chose compare the rest.
 
 use super::*;
-use crate::layer::Tokens;
+use crate::view::Tokens;
 use luminus_checker_asking::token_requests::{computed, headed, is_open, matching};
+use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_rules::HoldsConverting;
 use luminus_rules::ReadsCountKept;
 
@@ -29,10 +31,10 @@ use luminus_rules::ReadsCountKept;
 /// path to here spent, and those spent with where. `function`, the value
 /// of a head that is no former, is what each candidate's converts with.
 pub(crate) fn candidates(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     (head, function): (&Head, Option<Value>),
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
-    let tokens = luminus_checker_asking::unify::tokens_here(check, head)?;
+    let tokens = luminus_checker_asking::unify::tokens_here(&mut check.asking(), head)?;
     let tokens = same_head(check, function, tokens)?;
     sorted(check, tokens)
 }
@@ -41,11 +43,11 @@ pub(crate) fn candidates(
 /// address (`luminus_checker_asking`, `addresses.rs`), innermost first by root: those no use on the
 /// path to here spent, and those spent with where.
 pub(crate) fn at_class(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     (head, function): (&Head, Option<Value>),
     address: Value,
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
-    let key = luminus_checker_asking::addresses::key(check, head, Some(address))?;
+    let key = luminus_checker_asking::addresses::key(&mut check.asking(), head, Some(address))?;
     let tokens = of_class(check, key)?
         .into_iter()
         .filter(|token| &token.head == head)
@@ -63,12 +65,12 @@ pub(crate) fn at_class(
 // tidy(decides unify_tokens_at): the one reader of the tokens kept by root: those of every root of
 // the class
 pub(crate) fn of_class(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     key: luminus_checker_asking::addresses::Root,
 ) -> Stopping<Vec<luminus_checker_asking::unify::Token>> {
     let roots: Vec<luminus_checker_asking::addresses::Root> = match key {
         luminus_checker_asking::addresses::Root::Local(root) => {
-            luminus_checker_asking::addresses::class(check, root)?
+            luminus_checker_asking::addresses::class(&mut check.asking(), root)?
                 .into_iter()
                 .map(luminus_checker_asking::addresses::Root::Local)
                 .collect()
@@ -78,14 +80,14 @@ pub(crate) fn of_class(
     };
     // A token whose address starts from a part of a loop's head may be at
     // any address: `tokens_at` reads it too, and the search compares it.
-    luminus_checker_asking::unify::tokens_at(check, &roots)
+    luminus_checker_asking::unify::tokens_at(&mut check.asking(), &roots)
 }
 
 /// The tokens of one key whose head is the one asked: for a head that is
 /// no former, those whose value converts with `function` (`Head`). One
 /// conversion of two spines for each.
 fn same_head(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     function: Option<Value>,
     tokens: Vec<luminus_checker_asking::unify::Token>,
 ) -> Stopping<Vec<luminus_checker_asking::unify::Token>> {
@@ -94,10 +96,12 @@ fn same_head(
     };
     let mut kept = Vec::with_capacity(tokens.len());
     for token in tokens {
-        let Some(theirs) = headed(check, token.type_)?.and_then(|headed| headed.function) else {
+        let Some(theirs) =
+            headed(&mut check.asking(), token.type_)?.and_then(|headed| headed.function)
+        else {
             continue;
         };
-        if check.converts_where_it_stands(theirs, function)? {
+        if check.asking().converts_where_it_stands(theirs, function)? {
             kept.push(token);
         }
     }
@@ -107,7 +111,7 @@ fn same_head(
 /// Tokens of the scope sorted into those no use on the path to here
 /// spent, and those spent with where.
 pub(crate) fn sorted(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     tokens: Vec<luminus_checker_asking::unify::Token>,
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
@@ -121,15 +125,20 @@ pub(crate) fn sorted(
         // A lambda uses no token of the scope around it: it would capture
         // it (`language/syntax.md`, Lambdas). Its environment reads one
         // (`luminus_checker`, `environment.rs`).
-        if check.rules.count_kept().made_outside_lambda(token.local)
+        if check
+            .checker
+            .rules
+            .count_kept()
+            .made_outside_lambda(token.local)
             && !crate::in_front::offers(check, token.local, &token.path)
         {
             continue;
         }
         // A local a join point, a label or a loop is handed stands for the
         // one outside, which its body reads no more.
-        let origin = check.scope.origin_of(token.local);
+        let origin = check.checker.scope.origin_of(token.local);
         let innermost = check
+            .checker
             .scope
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
@@ -138,11 +147,13 @@ pub(crate) fn sorted(
         }
         // A field of a record a statement opened is the name the
         // statement gave it, used by that name or by the path.
-        if let Some(field) =
-            luminus_checker_asking::unify::named_field(check, token.local, &token.path)?
-        {
+        if let Some(field) = luminus_checker_asking::unify::named_field(
+            &mut check.asking(),
+            token.local,
+            &token.path,
+        )? {
             if let Some(place) = luminus_checker_state::path_index::spent_through_field(
-                check,
+                check.checker,
                 token.local,
                 &token.path,
             )? {
@@ -152,7 +163,11 @@ pub(crate) fn sorted(
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if luminus_checker_asking::unify::read_through_names(check, token.local, &token.path) {
+        if luminus_checker_asking::unify::read_through_names(
+            &mut check.asking(),
+            token.local,
+            &token.path,
+        ) {
             continue;
         }
         let held = Held {
@@ -160,7 +175,11 @@ pub(crate) fn sorted(
             path: token.path,
             type_: token.type_,
         };
-        match luminus_checker_asking::unify::spent_whole(check, held.local, &held.path)? {
+        match luminus_checker_asking::unify::spent_whole(
+            &mut check.asking(),
+            held.local,
+            &held.path,
+        )? {
             Some(place) => spent.push((held, place)),
             None => live.push(held),
         }
@@ -186,7 +205,7 @@ pub(crate) fn sorted(
 /// comparisons, each a decided goal only where conversion does not
 /// answer.
 pub(crate) fn by_arguments(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
@@ -200,7 +219,7 @@ pub(crate) fn by_arguments(
         && let Some(not_held) = not_held
     {
         return Err(luminus_checker_asking::log_entries::not_held(
-            check,
+            &mut check.asking(),
             at_node(node),
             not_held,
         ));
@@ -214,7 +233,7 @@ pub(crate) fn by_arguments(
         let address = argument_of(check, first.held.type_, at)?;
         for fit in rest {
             let theirs = argument_of(check, fit.held.type_, at)?;
-            if !check.converts_where_it_stands(theirs, address)? {
+            if !check.asking().converts_where_it_stands(theirs, address)? {
                 return Err(several(
                     check,
                     node,
@@ -297,14 +316,14 @@ type NotHeld = (Value, Value);
 /// keep the parts of a loop's head it read (`heads::where_it_stands`),
 /// for a candidate that answers nothing.
 pub(crate) fn answering(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
 ) -> Stopping<(Vec<Fit>, Option<NotHeld>)> {
     let mut fixed = Vec::with_capacity(asked.arguments.len());
     for &argument in &asked.arguments {
-        fixed.push(!is_open(check, argument)?);
+        fixed.push(!is_open(&mut check.asking(), argument)?);
     }
     let mut read = Vec::new();
     'candidates: for held in live {
@@ -316,7 +335,7 @@ pub(crate) fn answering(
         // argument open, which a log may answer.
         let logs = match fixed.iter().all(|fixed| *fixed) {
             true => Vec::new(),
-            false => luminus_checker_asking::log_entries::logs_of(check, held.type_)?,
+            false => luminus_checker_asking::log_entries::logs_of(&mut check.asking(), held.type_)?,
         };
         for (position, &argument) in asked.arguments.iter().enumerate() {
             // The part chooses no candidate: a token is taken by part.
@@ -328,7 +347,7 @@ pub(crate) fn answering(
                 if let Some(log) = logs.iter().find(|log| log.position == position) {
                     use luminus_checker_asking::log_entries::Answers;
                     match luminus_checker_asking::log_entries::answers(
-                        check,
+                        &mut check.asking(),
                         log,
                         (argument, theirs),
                         &mut bound,
@@ -345,7 +364,7 @@ pub(crate) fn answering(
                         Answers::NoJoin => {}
                     }
                 }
-                if matching(check, argument, theirs, &mut bound)? == Matched::No {
+                if matching(&mut check.asking(), argument, theirs, &mut bound)? == Matched::No {
                     continue 'candidates;
                 }
                 continue;
@@ -396,18 +415,19 @@ pub(crate) fn answering(
 
 /// An argument of a token type, by its position.
 pub(crate) fn argument_of(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     type_: Value,
     position: usize,
 ) -> Stopping<Value> {
     let Some(Headed {
         arguments: Some(arguments),
         ..
-    }) = headed(check, type_)?
+    }) = headed(&mut check.asking(), type_)?
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(check
+        .checker
         .rules
         .converting()
         .argument_at(arguments, position as u32)?)
@@ -436,7 +456,7 @@ pub(crate) enum Same {
 /// nowhere: only its answer is read. The search chooses where it stands,
 /// so the two are read there (`heads::where_it_stands`).
 pub(crate) fn same_argument(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     of: Value,
     theirs: Value,
@@ -453,9 +473,9 @@ pub(crate) fn same_argument(
 /// stands.
 // tidy(decides converts_with_parts_open): the search asks it inside the door of every candidate
 // first, and decides an argument only where none converts (`answering`)
-fn converts_argument(check: &mut Tokens<'_>, theirs: Value, asked: Value) -> Stopping<bool> {
+fn converts_argument(check: &mut Tokens<'_, '_>, theirs: Value, asked: Value) -> Stopping<bool> {
     luminus_checker_asking::heads::where_it_stands(check, |check| {
-        check.converts_with_parts_open(theirs, asked)
+        check.asking().converts_with_parts_open(theirs, asked)
     })
 }
 
@@ -465,14 +485,14 @@ fn converts_argument(check: &mut Tokens<'_>, theirs: Value, asked: Value) -> Sto
 // tidy(decides converts_with_parts_open): a head's decision (`same_part`); the search asks it
 // inside the door (`same_argument`)
 fn compared_same(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     of: Value,
     theirs: Value,
     asked: Value,
     (apart, in_front): (bool, bool),
 ) -> Stopping<Same> {
-    if check.converts_with_parts_open(theirs, asked)? {
+    if check.asking().converts_with_parts_open(theirs, asked)? {
         return Ok(Same::Converts);
     }
     // The search's proof that the two are the same, and the move that
@@ -487,7 +507,7 @@ fn compared_same(
     // values: conversion has told them apart, and no hypothesis, nor a
     // contradiction of the scope, makes them one. A stuck call may be
     // equal to another by a hypothesis, and is decided.
-    if computed(check, theirs)? && computed(check, asked)? {
+    if computed(&mut check.asking(), theirs)? && computed(&mut check.asking(), asked)? {
         return Ok(Same::Apart);
     }
     luminus_rules::Typing::aside(check, |check| {
@@ -503,7 +523,7 @@ fn compared_same(
 // tidy(waits stop_waits): where paths meet a part is kept only where it is proved the same on every
 // path, and opens otherwise (`language/syntax.md`, Where paths meet, Parts that differ)
 pub fn same_part(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     of: Value,
     one: Value,
@@ -524,7 +544,7 @@ pub fn same_part(
 // tidy(waits stop_waits): asked whether two are apart, one not proved the same is asked that next:
 // proved apart, the wait does not matter
 fn decided(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     of: Value,
     theirs: Value,
@@ -532,7 +552,7 @@ fn decided(
     apart: bool,
 ) -> Stopping<Same> {
     let Some(goal) = luminus_checker_asking::library::equation_goal(
-        check,
+        &mut check.asking(),
         luminus_checker_state::checker::node(node),
         [of, theirs, asked],
     )?
@@ -553,7 +573,8 @@ fn decided(
     if !apart {
         return Ok(Same::Doubt(why));
     }
-    let Some(not) = luminus_checker_asking::library::offered_applied(check, Role::Not, &[goal])?
+    let Some(not) =
+        luminus_checker_asking::library::offered_applied(&mut check.asking(), Role::Not, &[goal])?
     else {
         return Ok(Same::Doubt(why));
     };
@@ -576,15 +597,15 @@ pub(crate) enum Proved {
 /// its proof, or what was found against it. Where what it read waits on
 /// an unknown not solved yet, it waits on it (`Stop::Waits`).
 // tidy(decides quietly): what the search for tokens asks where it stands
-pub(crate) fn prove(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Proved> {
+pub(crate) fn prove(check: &mut Tokens<'_, '_>, node: Node, goal: Value) -> Stopping<Proved> {
     use luminus_checker_search::deciders::Quietly;
-    let values = |check: &mut luminus_checker_search::layer::Searching<'_>,
+    let values = |check: &mut luminus_checker_search::view::Searching<'_, '_>,
                   refutation: luminus_checker_search::deciders::Refutation| {
         refutation.values(check)
     };
     Ok(
         match luminus_checker_search::deciders::quietly(
-            check,
+            &mut check.searching(),
             goal,
             Some(at_node(node)),
             None,

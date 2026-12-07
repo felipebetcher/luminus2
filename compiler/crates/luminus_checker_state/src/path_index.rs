@@ -172,6 +172,6 @@ luminus_structures::field_setting!(
     /// fills (`Later::stands_at`), or, with none, where the walk stands,
     /// for the extent of a walk (`luminus_structures`, `setting.rs`); where it stood is put back
     /// after.
-    pub StandingAt(Option<u32>) for ['s, L: crate::layer::CheckerLayer<'s>] L,
+    pub StandingAt(Option<u32>) for ['s, L: crate::holder::HoldsChecker<'s>] L,
     |check| &mut check.checker().standing_at
 );

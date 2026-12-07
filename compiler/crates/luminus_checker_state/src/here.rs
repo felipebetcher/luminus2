@@ -17,7 +17,7 @@ use luminus_names::names::{At, Failure, Place, WrittenAt};
 use luminus_reduced::{Node, Statement};
 use luminus_structures::Part;
 
-use crate::layer::CheckerLayer;
+use crate::holder::HoldsChecker;
 
 /// Which statement the walk stands in, and what the state read of it.
 pub struct StatementInWork<'s> {
@@ -37,7 +37,7 @@ pub struct StatementInWork<'s> {
 }
 
 /// What the state reads of the statement in work, beside what the walk
-/// holds of it (`luminus_checker`, `layer.rs`, `StatementWalk`): the
+/// holds of it (`luminus_checker`, `walk/root.rs`, `StatementWalk`): the
 /// attributes it is written with and the name with no type it mentions.
 /// A statement that starts makes it anew, so nothing of it outlives its
 /// statement.
@@ -54,7 +54,7 @@ pub struct StatementFacts<'s> {
     mentions_untyped: Option<(&'s str, Option<Failure>)>,
 }
 
-/// What the layers above read of what the state read of the statement
+/// What the crates above read of what the state read of the statement
 /// in work.
 impl<'s> StatementFacts<'s> {
     pub fn budget(&self) -> Option<std::num::NonZeroU64> {
@@ -236,7 +236,7 @@ luminus_structures::field_setting!(
     /// open there is open for good, so a rule that refuses for an unknown
     /// says it cannot be inferred (`luminus_checker_report`, `blame.rs`),
     /// and not past it.
-    pub Finishing(bool) for ['s, L: CheckerLayer<'s>] L,
+    pub Finishing(bool) for ['s, L: HoldsChecker<'s>] L,
     |check| &mut check.checker().here.finishing
 );
 
@@ -251,6 +251,6 @@ luminus_structures::field_setting!(
     /// `blame.rs`). A comparison owed keeps it, and is asked again under
     /// it (`unknowns.rs`, `Waits::Owed`), and so does the proof of a cast
     /// it wrote (`luminus_checker_search`, `deciders.rs`, `Failing`).
-    pub CheckAsked(Option<(Place, &'static str)>) for ['s, L: CheckerLayer<'s>] L,
+    pub CheckAsked(Option<(Place, &'static str)>) for ['s, L: HoldsChecker<'s>] L,
     |check| &mut check.checker().here.check_asked
 );

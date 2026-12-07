@@ -15,9 +15,9 @@
 //! tidy(mentions_role): `value` gives it up once its value is read (`computed_value`);
 //! `library` and `mentioned`, a part its callers give a rule: a callee, a type
 
-use crate::layer::Asking;
+use crate::view::Asking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::layer::CheckerLayer;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::{Played, played_call, role_mention};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
@@ -30,11 +30,11 @@ use luminus_rules::{Expected, Fresh, Refusal, Typed, Value, Wrong};
 /// The member that plays a role applied to values, as a value, with its
 /// type.
 pub fn applied_typed<'s>(
-    check: &mut Asking<'s>,
+    check: &mut Asking<'_, 's>,
     played: Played<'s>,
     arguments: &[Value],
 ) -> Stopping<(Value, Value)> {
-    let target = played.target(check);
+    let target = played.target(check.checker);
     Ok(crate::unify::applied(
         check,
         luminus_rules::Callee::Member(target),
@@ -44,7 +44,7 @@ pub fn applied_typed<'s>(
 
 /// The member that plays a role applied to values, as a value.
 pub fn applied<'s>(
-    check: &mut Asking<'s>,
+    check: &mut Asking<'_, 's>,
     played: Played<'s>,
     arguments: &[Value],
 ) -> Stopping<Value> {
@@ -54,11 +54,11 @@ pub fn applied<'s>(
 /// A role offered, applied to values: none where the run plays none,
 /// which the caller reads as its own answer.
 pub fn offered_applied(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     role: Role,
     arguments: &[Value],
 ) -> Stopping<Option<Value>> {
-    match check.members.offered(role) {
+    match check.checker.members.offered(role) {
         Some(played) => Ok(Some(applied(check, played, arguments)?)),
         None => Ok(None),
     }
@@ -66,8 +66,8 @@ pub fn offered_applied(
 
 /// A role offered, as a value (`value`): none where the run plays none,
 /// which the caller reads as its own answer.
-pub fn offered_value(check: &mut Asking<'_>, role: Role) -> Stopping<Option<Value>> {
-    match check.members.offered(role) {
+pub fn offered_value(check: &mut Asking<'_, '_>, role: Role) -> Stopping<Option<Value>> {
+    match check.checker.members.offered(role) {
         Some(played) => Ok(Some(value(check, played)?)),
         None => Ok(None),
     }
@@ -76,37 +76,39 @@ pub fn offered_value(check: &mut Asking<'_>, role: Role) -> Stopping<Option<Valu
 /// A name of the library that a form of the language stands for, with
 /// its type: LUS1004, naming the form, where the run has none.
 pub fn library(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     node: Node,
     role: Role,
     form: &'static str,
 ) -> Stopping<Typed> {
-    let played = check.needed(role, at_node(node), form)?;
+    let played = check.checker.needed(role, at_node(node), form)?;
     mentioned(check, played)
 }
 
 /// The member that plays a role mentioned for a form that names it, a
 /// part its caller gives a rule: a callee, a type.
-pub fn mentioned<'s>(check: &mut Asking<'s>, played: Played<'s>) -> Stopping<Typed> {
-    role_mention(check, played)
+pub fn mentioned<'s>(check: &mut Asking<'_, 's>, played: Played<'s>) -> Stopping<Typed> {
+    role_mention(check.checker, played)
 }
 
 /// The member that plays a role, as a value: its mention a part walked
 /// for its value alone and given up (`Checker::computed_value`). A
 /// mention left to no rule is read where the walk stood, and a member
 /// that is erased, as `Equal`, would be one used where code runs.
-pub fn value<'s>(check: &mut Asking<'s>, played: Played<'s>) -> Stopping<Value> {
-    check.computed_value(|check| role_mention(check, played))
+pub fn value<'s>(check: &mut Asking<'_, 's>, played: Played<'s>) -> Stopping<Value> {
+    check.computed_value(|check| role_mention(check.checker, played))
 }
 
 /// The role `Equal` at a type and two sides; LUS1004 where the run does
 /// not play it.
 pub fn equal_of_role(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     at: impl luminus_checker_state::checker::Where,
     sides: [Value; 3],
 ) -> Stopping<Value> {
-    let equal = check.needed(Role::Equal, at, "an equation the checker states")?;
+    let equal = check
+        .checker
+        .needed(Role::Equal, at, "an equation the checker states")?;
     let former = value(check, equal)?;
     Ok(crate::unify::applied(check, luminus_rules::Callee::Value(former), &sides)?.0)
 }
@@ -121,14 +123,14 @@ pub struct ArrayType {
 }
 
 /// The array a type is, or none.
-pub fn array_type(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ArrayType>> {
+pub fn array_type(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<ArrayType>> {
     let Some((
         Known::Former {
             table: Some(Table::Array),
             ..
         },
         arguments,
-    )) = check.rules.converting().known_applied(type_)?
+    )) = check.checker.rules.converting().known_applied(type_)?
     else {
         return Ok(None);
     };
@@ -136,7 +138,7 @@ pub fn array_type(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Array
         return Ok(None);
     };
     Ok(Some(ArrayType {
-        type_: check.rules.converting().weak_head(type_)?,
+        type_: check.checker.rules.converting().weak_head(type_)?,
         held,
         length,
     }))
@@ -145,30 +147,32 @@ pub fn array_type(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Array
 /// The count of an `Array(Byte, n)`, raw memory (`language/memory.md`,
 /// Bytes); none for any other type. `Array` and `Byte` are read by the
 /// former each is to the backend's table, which their roles state.
-pub fn bytes_count(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Value>> {
+pub fn bytes_count(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Value>> {
     let Some(array) = array_type(check, type_)? else {
         return Ok(None);
     };
-    Ok(match check.rules.converting().known_applied(array.held)? {
-        Some((
-            Known::Former {
-                table: Some(Table::Byte),
-                ..
-            },
-            _,
-        )) => Some(array.length),
-        _ => None,
-    })
+    Ok(
+        match check.checker.rules.converting().known_applied(array.held)? {
+            Some((
+                Known::Former {
+                    table: Some(Table::Byte),
+                    ..
+                },
+                _,
+            )) => Some(array.length),
+            _ => None,
+        },
+    )
 }
 
 /// The `Natural` asked of a length.
-pub fn natural_expected(check: &mut Asking<'_>, node: Node) -> Stopping<Expected> {
+pub fn natural_expected(check: &mut Asking<'_, '_>, node: Node) -> Stopping<Expected> {
     let natural = crate::library::library(check, node, Role::Natural, "an array")?;
     Ok(check.typing().as_expected(&natural)?)
 }
 
 /// A closed `Natural` as a value.
-pub fn natural_value(check: &mut Asking<'_>, node: Node, words: &[u32]) -> Stopping<Value> {
+pub fn natural_value(check: &mut Asking<'_, '_>, node: Node, words: &[u32]) -> Stopping<Value> {
     let expected = natural_expected(check, node)?;
     let words = words.to_vec();
     let number = luminus_rules::Typing::part_apart(check, move |check| {
@@ -184,7 +188,7 @@ pub fn natural_value(check: &mut Asking<'_>, node: Node, words: &[u32]) -> Stopp
 /// sides have; the rules type a proof of one at its goal, so a side of
 /// another type makes a proof it refuses. O(two comparisons).
 pub fn equation_goal(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     at: impl luminus_checker_state::checker::Where,
     [of, one, other]: [Value; 3],
 ) -> Stopping<Option<Value>> {
@@ -220,14 +224,14 @@ pub fn equation_goal(
 /// of a role's member.
 /// O(the bindings on the way and the roles).
 pub fn library_call(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     stands: crate::shapes::Stands,
     value: Value,
     roles: &[Role],
 ) -> Stopping<Option<Vec<Value>>> {
-    let read = |check: &mut Asking<'_>| {
-        let through = check.rules.converting().read_through(value)?;
-        played_call(check, through, roles)
+    let read = |check: &mut Asking<'_, '_>| {
+        let through = check.checker.rules.converting().read_through(value)?;
+        played_call(check.checker, through, roles)
     };
     match stands {
         crate::shapes::Stands::AsItStands => read(check),
@@ -237,9 +241,9 @@ pub fn library_call(
 
 /// `Array(Byte, count)`, written where the caller holds a member of the
 /// role `by`, whose row names `Array` and `Byte` (`Members::proved`).
-pub fn bytes_type(check: &mut Asking<'_>, count: Value, by: Role) -> Stopping<Value> {
-    let byte = check.members.proved(Role::Byte, by)?;
-    let array = check.members.proved(Role::Array, by)?;
+pub fn bytes_type(check: &mut Asking<'_, '_>, count: Value, by: Role) -> Stopping<Value> {
+    let byte = check.checker.members.proved(Role::Byte, by)?;
+    let array = check.checker.members.proved(Role::Array, by)?;
     let byte = applied(check, byte, &[])?;
     applied(check, array, &[byte, count])
 }
@@ -248,12 +252,12 @@ pub fn bytes_type(check: &mut Asking<'_>, count: Value, by: Role) -> Stopping<Va
 /// with the member that plays `replicate`. `Content` is proved by the
 /// array the caller holds, whose row names it.
 pub fn empty_cells<'s>(
-    check: &mut Asking<'s>,
+    check: &mut Asking<'_, 's>,
     element: Value,
     count: Value,
     replicate: Played<'s>,
 ) -> Stopping<Value> {
-    let content = check.members.proved(Role::Content, Role::Array)?;
+    let content = check.checker.members.proved(Role::Content, Role::Array)?;
     let content = applied(check, content, &[element])?;
     let Some(empty) =
         crate::unify::constructor_fields(check, content, ContentForm::Uninitialized.number(), &[])?

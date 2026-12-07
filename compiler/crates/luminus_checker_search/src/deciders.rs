@@ -79,6 +79,7 @@
 //! and cases only where the goal is not proved. Space: the hypotheses and
 //! the proof.
 
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -93,14 +94,14 @@ use luminus_rules::{
     Budget, DecidedPart, Escape, Expected, GoalHead, Local, Numeric, ProofPart, ProofStep, Value,
 };
 
-use crate::layer::Searching;
+use crate::view::Searching;
 use luminus_checker_asking::unify::{Fact, Own, in_own_scope};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Where;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
-use luminus_checker_state::layer::CheckerLayer;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Literal, Node};
@@ -295,7 +296,7 @@ pub(crate) enum Said {
 
 impl Said {
     /// The message, and the values it fails under as a clause.
-    fn made(self, check: &mut Searching<'_>) -> (Message, String) {
+    fn made(self, check: &mut Searching<'_, '_>) -> (Message, String) {
         match self {
             Said::Made(message, values) => (message, values),
             Said::Counterexample(counterexample) => counterexample.made(check),
@@ -333,7 +334,7 @@ impl Refutation {
 
     /// The values under which it fails, as a clause of a message, and
     /// nothing of the rest of its message.
-    pub fn values(&self, check: &mut Searching<'_>) -> String {
+    pub fn values(&self, check: &mut Searching<'_, '_>) -> String {
         match &self.said {
             Said::Made(_, values) => values.clone(),
             Said::Counterexample(counterexample) => counterexample.values(check),
@@ -342,7 +343,7 @@ impl Refutation {
     }
 
     /// Its message made where the walk stands (`Said`).
-    fn made(self, check: &mut Searching<'_>) -> Self {
+    fn made(self, check: &mut Searching<'_, '_>) -> Self {
         let (message, values) = self.said.made(check);
         Self {
             said: Said::Made(message, values),
@@ -355,7 +356,7 @@ impl Refutation {
     /// what it read and the splits it named stay.
     pub(crate) fn said(
         self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         said: impl FnOnce(Message, String) -> (Message, String),
     ) -> Self {
         let (message, values) = self.said.made(check);
@@ -435,7 +436,7 @@ impl luminus_checker_state::checker::Leaves for Unproved {}
 
 impl Answer {
     /// What of the answer leaves an attempt given up (`Unproved`).
-    pub(crate) fn unproved(self, check: &mut Searching<'_>) -> Unproved {
+    pub(crate) fn unproved(self, check: &mut Searching<'_, '_>) -> Unproved {
         match self {
             Answer::Proved(_) | Answer::NotMine => Unproved::NotMine,
             Answer::Waits(on) => Unproved::Waits(on),
@@ -446,7 +447,7 @@ impl Answer {
     /// The answer with the message of a refutation made where the walk
     /// stands: before a probe it was found under is taken back, where
     /// the values it names print otherwise (`Said`).
-    pub(crate) fn said_here(self, check: &mut Searching<'_>) -> Self {
+    pub(crate) fn said_here(self, check: &mut Searching<'_, '_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -466,7 +467,7 @@ impl Answer {
     /// again, which how a term unfolds may change: the driver says the
     /// head's failure, and the split answers nothing of its own, so
     /// nothing of what the branch says is made.
-    pub(crate) fn of_branch(self, check: &mut Searching<'_>) -> Self {
+    pub(crate) fn of_branch(self, check: &mut Searching<'_, '_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) if refutation.read.is_empty() => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -492,7 +493,7 @@ impl From<Unproved> for Answer {
 impl Failure {
     /// What the failure says, out of an attempt given up (`GivenUp`),
     /// its message made before the attempt is.
-    fn given_up(self, check: &mut Searching<'_>) -> GivenUp {
+    fn given_up(self, check: &mut Searching<'_, '_>) -> GivenUp {
         match self {
             Self::Refuted(Refutation {
                 code,
@@ -589,7 +590,7 @@ pub(crate) enum Split {
 type Given = Rc<[(Value, Value)]>;
 
 /// A decider: a goal to its answer.
-type Decider = fn(&mut Searching<'_>, &Goal<'_>) -> Stopping<Answer>;
+type Decider = fn(&mut Searching<'_, '_>, &Goal<'_>) -> Stopping<Answer>;
 
 /// The deciders by the role of the head of their goal.
 const TABLE: &[(Role, Decider)] = &[
@@ -648,7 +649,7 @@ enum Whole {
 /// The answer of a part, its proof a step of `steps` that names it: the
 /// local that names it, or what was answered where it is not proved.
 fn named(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     type_: Value,
     answer: Answer,
     steps: &mut Vec<ProofStep>,
@@ -656,7 +657,7 @@ fn named(
     match answer {
         Answer::Proved(proof) => {
             let value = proof.placed(steps);
-            let named = check.rules.writing().proof_binder(type_);
+            let named = check.checker.rules.writing().proof_binder(type_);
             steps.push(ProofStep {
                 type_: ProofPart::Value(type_),
                 value,
@@ -697,7 +698,7 @@ impl Goal<'_> {
     /// no hole of its own.
     pub(crate) fn part(
         &self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         type_: Value,
         more: &[(Value, Value)],
     ) -> Stopping<Answer> {
@@ -710,7 +711,7 @@ impl Goal<'_> {
     /// builds may hold, or what was answered where it is not proved.
     pub(crate) fn named_part(
         &self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         type_: Value,
         more: &[(Value, Value)],
         steps: &mut Vec<ProofStep>,
@@ -727,7 +728,7 @@ impl Goal<'_> {
     /// decision, which every case the part would split on lies under.
     pub(crate) fn part_of_procedures(
         &self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         type_: Value,
     ) -> Stopping<Answer> {
         let bounded = self.within().is_some_and(|within| within.bounded);
@@ -738,7 +739,7 @@ impl Goal<'_> {
     /// as `named_part`.
     pub(crate) fn named_part_of_procedures(
         &self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         type_: Value,
         steps: &mut Vec<ProofStep>,
     ) -> Stopping<Result<Value, Answer>> {
@@ -750,7 +751,7 @@ impl Goal<'_> {
     /// its atoms are found by cases already.
     pub(crate) fn part_bounded(
         &self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         type_: Value,
         more: &[(Value, Value)],
         bounded: bool,
@@ -761,7 +762,7 @@ impl Goal<'_> {
     /// A part of the goal, asked of what `whole` says.
     fn part_asked(
         &self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         type_: Value,
         more: &[(Value, Value)],
         bounded: bool,
@@ -788,12 +789,12 @@ impl Goal<'_> {
             // A part of function type is decided under its binders, each
             // a hypothesis there (`language/proofs.md`, Under parameters).
             if luminus_checker_asking::shapes::kind(
-                check,
+                &mut check.asking(),
                 luminus_checker_asking::shapes::Stands::AsItStands,
                 type_,
             )? == luminus_checker_asking::shapes::Kind::FunctionType
             {
-                let weak = check.rules.converting().weak_head(type_)?;
+                let weak = check.checker.rules.converting().weak_head(type_)?;
                 return self.under_binders(check, weak, within, whole);
             }
             // A goal in work further out, in this scope, is that
@@ -815,24 +816,32 @@ impl Goal<'_> {
     /// of the binders whose body is the result's proof.
     fn under_binders(
         &self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         type_: Value,
         mut within: Within,
         whole: Whole,
     ) -> Stopping<Answer> {
-        let mut telescope = check.rules.converting().telescope(type_)?;
-        let kind = check.rules.converting().telescope_kind(&telescope)?;
-        let signs = check.rules.converting().signature(&telescope)?;
+        let mut telescope = check.checker.rules.converting().telescope(type_)?;
+        let kind = check
+            .checker
+            .rules
+            .converting()
+            .telescope_kind(&telescope)?;
+        let signs = check.checker.rules.converting().signature(&telescope)?;
         let mut binders = Vec::with_capacity(telescope.count() as usize);
         for position in 0..telescope.count() as usize {
-            let binder = check.rules.converting().parameter(&telescope)?;
-            let local = check.rules.writing().proof_binder(binder);
-            luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
+            let binder = check.checker.rules.converting().parameter(&telescope)?;
+            let local = check.checker.rules.writing().proof_binder(binder);
+            luminus_checker_asking::unify::give_fitted(
+                &mut check.asking(),
+                &mut telescope,
+                Value::Local(local),
+            )?;
             within.hypotheses.push((Value::Local(local), binder));
             let mark = signs.get(position).and_then(|sign| sign.mark);
             binders.push((local, ProofPart::Value(binder), mark));
         }
-        let result = check.rules.converting().result(&telescope)?;
+        let result = check.checker.rules.converting().result(&telescope)?;
         let as_type = check.typing().as_type(type_)?;
         let part = self.branch(as_type, within);
         let bounded = part.within().is_some_and(|within| within.bounded);
@@ -924,13 +933,15 @@ impl Goal<'_> {
     /// with none set aside: what a hole that waits keeps.
     // tidy(decides hypotheses_in_scope): the one answer: the hypotheses of a goal asked where its
     // hole stands
-    fn scope(&self, check: &mut Searching<'_>) -> Stopping<Vec<(Value, Value)>> {
+    fn scope(&self, check: &mut Searching<'_, '_>) -> Stopping<Vec<(Value, Value)>> {
         if let Some(within) = &self.within {
             return Ok(within.hypotheses.clone());
         }
         let mut found = match &self.given {
             Some(given) => given.to_vec(),
-            None => luminus_checker_asking::unify::hypotheses_in_scope(check, self.own)?,
+            None => {
+                luminus_checker_asking::unify::hypotheses_in_scope(&mut check.asking(), self.own)?
+            }
         };
         if self.aside != Aside::None {
             let hole = self.hole();
@@ -952,7 +963,10 @@ impl Goal<'_> {
 
     /// Every hypothesis of the goal, each its proof and its type: those
     /// of the scope, outermost first, then the binders opened.
-    pub(crate) fn hypotheses(&self, check: &mut Searching<'_>) -> Stopping<Vec<(Value, Value)>> {
+    pub(crate) fn hypotheses(
+        &self,
+        check: &mut Searching<'_, '_>,
+    ) -> Stopping<Vec<(Value, Value)>> {
         let mut found = self.scope(check)?;
         found.extend(
             self.parameters()
@@ -968,11 +982,11 @@ impl Goal<'_> {
     /// goal), each one comparison as it stands.
     pub(crate) fn hypothesis_of(
         &self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         asked: Value,
     ) -> Stopping<Option<Value>> {
         for (proof, type_) in self.hypotheses(check)?.into_iter().rev() {
-            if check.converts_where_it_stands(type_, asked)? {
+            if check.asking().converts_where_it_stands(type_, asked)? {
                 return Ok(Some(proof));
             }
         }
@@ -984,24 +998,27 @@ impl Goal<'_> {
     /// the binders opened, then those of the scope.
     pub(crate) fn facts_of_head(
         &self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         head: (usize, u32),
     ) -> Stopping<Vec<Fact>> {
         let mut found = Vec::new();
         if let Some(within) = &self.within {
             for &(proof, type_) in within.hypotheses.iter().rev() {
-                if luminus_checker_asking::unify::head_of(check, type_)? == Some(head) {
+                if luminus_checker_asking::unify::head_of(&mut check.asking(), type_)? == Some(head)
+                {
                     found.push((proof, type_));
                 }
             }
             return Ok(found);
         }
         for &(local, type_, _) in self.parameters().rev() {
-            if luminus_checker_asking::unify::head_of(check, type_)? == Some(head) {
+            if luminus_checker_asking::unify::head_of(&mut check.asking(), type_)? == Some(head) {
                 found.push((Value::Local(local), type_));
             }
         }
-        for fact in luminus_checker_asking::unify::facts_of_head(check, self.own, head)? {
+        for fact in
+            luminus_checker_asking::unify::facts_of_head(&mut check.asking(), self.own, head)?
+        {
             if self.aside != Aside::None
                 && !matches!(danger(check, fact.0, self.hole())?, Danger::None)
             {
@@ -1018,10 +1035,11 @@ impl Goal<'_> {
 /// asked inside it, so whoever holds a goal spends them.
 // tidy(decides question_budget): the budget, through the goal asked
 pub(crate) fn budget<'c>(
-    check: &'c mut Searching<'_>,
+    check: &'c mut Searching<'_, '_>,
     _: &Goal<'_>,
-) -> Stopping<&'c mut crate::layer::QuestionBudget> {
+) -> Stopping<&'c mut crate::view::QuestionBudget> {
     check
+        .searching
         .question_budget
         .as_mut()
         .ok_or_else(|| luminus_rules::Wrong::malformed().into())
@@ -1073,22 +1091,23 @@ pub enum Decision {
 /// type `goal`. A failure is reported where `when` says so. Asked by the
 /// driver of stages alone (`ByStages`).
 pub fn decide(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     _: &luminus_checker_asking::instances::ByStages,
     own: &Own,
     goal: Value,
     at: impl Where,
     when: When,
 ) -> Stopping<Decision> {
-    let at = at.place(&check.here);
+    let at = at.place(&check.checker.here);
     let given = check
+        .searching
         .logs
         .kept_decisions
         .get(&own.unknown())
         .map(|kept| kept.hypotheses.clone());
     let outcome = run(check, own, goal, at, when, given);
     // What the rules refused on the way is said where the hole stands.
-    let outcome = outcome.map_err(|stop| blame(check, stop, at))?;
+    let outcome = outcome.map_err(|stop| blame(check.checker, stop, at))?;
     match outcome {
         Outcome::Solved => Ok(Decision::Solved),
         Outcome::Waits(on) if when == When::Statement => {
@@ -1149,18 +1168,18 @@ impl<R: luminus_checker_state::checker::Leaves> luminus_checker_state::checker::
 // tidy(decides question_budget): refuses where a question is in work
 // tidy(decides in_own_scope): a goal asked quietly, outside every decider (it refuses inside one)
 pub fn hole_quietly(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: Value,
     at: impl Where,
     left: Option<Failing>,
 ) -> Stopping<(Quietly<(), Refutation>, Unknown, luminus_rules::Typed)> {
-    if check.question_budget.is_some() {
+    if check.searching.question_budget.is_some() {
         return Err(luminus_rules::Wrong::malformed().into());
     }
-    let at = at.place(&check.here);
+    let at = at.place(&check.checker.here);
     let expected = check.typing().as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
-        check,
+        &mut check.asking(),
         expected,
         at,
         luminus_checker_state::unknowns::Purpose::Hole,
@@ -1174,7 +1193,7 @@ pub fn hole_quietly(
         Outcome::Failed(Failure::Stopped(budget)) => Quietly::Stopped(budget),
         Outcome::Waits(on) => match left {
             Some(failing) => {
-                check.fails_saying(hole, failing);
+                check.searching.fails_saying(hole, failing);
                 Quietly::Proved(())
             }
             None => {
@@ -1203,29 +1222,29 @@ pub fn hole_quietly(
 // tidy(decides stop_refusal): a goal asked quietly: the bound is handed on first, and any other
 // refusal is no answer
 pub fn quietly<R: luminus_checker_state::checker::Leaves>(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: Value,
     at: Option<At>,
     given: Option<&[(Value, Value)]>,
-    kept: fn(&mut Searching<'_>, Refutation) -> R,
+    kept: fn(&mut Searching<'_, '_>, Refutation) -> R,
 ) -> Stopping<Quietly<Value, R>> {
-    let at = at.map(|at| check.here.place(at));
+    let at = at.map(|at| check.checker.here.place(at));
     // A goal with no hypotheses given reads those where the walk stands,
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
-    if given.is_none() && check.question_budget.is_some() {
+    if given.is_none() && check.searching.question_budget.is_some() {
         return Err(luminus_rules::Wrong::malformed().into());
     }
     // An unknown the attempt makes is gone once it is given up: what
     // waits on one waits on nothing that outlives the attempt.
-    let older = luminus_checker_state::checker::unknowns(check).made();
+    let older = luminus_checker_state::checker::unknowns(check.checker).made();
     let given: Option<Given> = given.map(Into::into);
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let made = (|| {
-            let (hole, typed) = check.rules.writing().hole_of(goal)?;
+            let (hole, typed) = check.checker.rules.writing().hole_of(goal)?;
             let at = at.unwrap_or_else(|| {
-                luminus_checker_state::checker::unknowns(check)
+                luminus_checker_state::checker::unknowns(check.checker)
                     .entry(hole)
                     .place
             });
@@ -1279,12 +1298,12 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
 /// (`language/syntax.md`, A branch that contradicts). Whether it is.
 // tidy(decides in_own_scope): a hole only a contradiction decides, asked where it was made
 pub fn contradicted(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     hole: Unknown,
     goal: Value,
     at: impl Where,
 ) -> Stopping<bool> {
-    let at = at.place(&check.here);
+    let at = at.place(&check.checker.here);
     in_own_scope(check, hole, |check, own| {
         let goal = Goal {
             own,
@@ -1309,7 +1328,7 @@ pub fn contradicted(
 /// Asks the goal, writes its proof, and keeps a wait or reports a failure
 /// as `when` says.
 fn run(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     own: &Own,
     whole: Value,
     at: Place,
@@ -1326,14 +1345,14 @@ fn run(
 /// outermost goal and every goal asked while it is. The one maker of
 /// the budget (`budget`).
 // tidy(decides question_budget): the one maker of the budget of the question in work
-fn searching<'s, L: crate::layer::ReachesSearching<'s>, T>(
+fn searching<'s, L: crate::view::HoldsSearching<'s>, T>(
     check: &mut L,
     ask: impl FnOnce(&mut L) -> T,
 ) -> T {
     let searching = check.searching();
-    let budget = searching.question_budget.is_none().then(|| {
-        let limits = searching.rules.limits();
-        crate::layer::BudgetOfTheQuestion(Some(crate::layer::QuestionBudget {
+    let budget = searching.searching.question_budget.is_none().then(|| {
+        let limits = searching.checker.rules.limits();
+        crate::view::BudgetOfTheQuestion(Some(crate::view::QuestionBudget {
             splits: limits.splits,
             operations: limits.operations,
         }))
@@ -1343,7 +1362,7 @@ fn searching<'s, L: crate::layer::ReachesSearching<'s>, T>(
 
 /// `run`, within the budget of cases it set.
 fn asked_and_written(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     own: &Own,
     whole: Value,
     at: Place,
@@ -1422,16 +1441,17 @@ pub(crate) struct Asked {
 /// (`language/proofs.md`, Contradiction); and then cases (`cases.rs`).
 /// A branch of a proof by cases asks its goal here again.
 pub(crate) fn proved(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     decider: Option<(Role, Decider)>,
     when: When,
 ) -> Stopping<Asked> {
-    let start = check.rules.converting().reading_starts();
+    let start = check.checker.rules.converting().reading_starts();
     let asked = proved_from(check, goal, decider, when, start)?;
     Ok(match asked.answer {
         Answer::Fails(Failure::Refuted(_)) if when != When::Last => {
             match check
+                .checker
                 .rules
                 .converting()
                 .met_unsolved(start, Some(goal.hole()))
@@ -1451,7 +1471,7 @@ pub(crate) fn proved(
 /// was read since waits on an unknown not solved yet is no answer yet, so
 /// it is not split by cases, and `proved` makes it the wait.
 fn proved_from(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     decider: Option<(Role, Decider)>,
     when: When,
@@ -1459,7 +1479,7 @@ fn proved_from(
 ) -> Stopping<Asked> {
     let answer = asked(check, goal, decider)?;
     // The closure in work asks the arithmetic alone.
-    let further = !check.is_closing()
+    let further = !check.searching.is_closing()
         && match answer {
             Answer::Fails(_) => true,
             Answer::NotMine | Answer::Waits(_) => when == When::Last,
@@ -1483,6 +1503,7 @@ fn proved_from(
     // solved. Cases are asked of an answer.
     if when != When::Last
         && check
+            .checker
             .rules
             .converting()
             .met_unsolved(start, Some(goal.hole()))
@@ -1546,14 +1567,14 @@ fn proved_from(
 /// computes further under what the branch learned. A function type is
 /// no goal there. The goal is asked to be a type (`Check::as_type`).
 pub(crate) fn at_head(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     type_: Value,
 ) -> Stopping<(Expected, Option<Played>)> {
     let (goal, decider) = head_of_goal(check, type_)?;
     Ok((check.typing().as_type(goal)?, decider))
 }
 
-fn head_of_goal(check: &mut Searching<'_>, type_: Value) -> Stopping<(Value, Option<Played>)> {
+fn head_of_goal(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<(Value, Option<Played>)> {
     let read = check.read_goal_head(type_, &mut |_, _| Ok::<_, Stop>(None), &mut played_at)?;
     Ok(match read {
         GoalHead::Stopped(decider, forced) => (forced, Some(decider)),
@@ -1563,7 +1584,7 @@ fn head_of_goal(check: &mut Searching<'_>, type_: Value) -> Stopping<(Value, Opt
 
 /// The contradiction asked of a goal: where the hypotheses prove `Empty`,
 /// the `match` with no branch on that proof, at the goal.
-fn by_contradiction(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Option<Proof>> {
+fn by_contradiction(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Option<Proof>> {
     // Asked of a goal of another form, a refutation splits no case: a
     // proof by cases is the driver's, once (`cases.rs`).
     let Answer::Proved(proof) = refuted(check, goal)? else {
@@ -1595,7 +1616,7 @@ enum Opened<'g> {
 /// role with a decider is met. Where none is, the goal is the result of
 /// the last function type opened, and no decider is named.
 fn opened<'g>(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     own: &'g Own,
     whole: Value,
     at: Place,
@@ -1607,14 +1628,14 @@ fn opened<'g>(
     let read = check.read_goal_head(
         whole,
         &mut |check, function| {
-            let mut telescope = check.rules.converting().telescope(function)?;
-            let signs = check.rules.converting().signature(&telescope)?;
+            let mut telescope = check.checker.rules.converting().telescope(function)?;
+            let signs = check.checker.rules.converting().signature(&telescope)?;
             let mut binders = Vec::with_capacity(telescope.count() as usize);
             for position in 0..telescope.count() as usize {
-                let type_ = check.rules.converting().parameter(&telescope)?;
-                let local = check.rules.writing().proof_binder(type_);
+                let type_ = check.checker.rules.converting().parameter(&telescope)?;
+                let local = check.checker.rules.writing().proof_binder(type_);
                 luminus_checker_asking::unify::give_fitted(
-                    check,
+                    &mut check.asking(),
                     &mut telescope,
                     Value::Local(local),
                 )?;
@@ -1624,7 +1645,7 @@ fn opened<'g>(
             // A function type to a function type is a function to a
             // function: each its own run of binders.
             parameters.push(binders);
-            result = check.rules.converting().result(&telescope)?;
+            result = check.checker.rules.converting().result(&telescope)?;
             Ok::<_, Stop>(Some(result))
         },
         &mut played_at,
@@ -1668,9 +1689,9 @@ pub const DECIDED: [Role; TABLE.len()] = {
 
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
-fn played_at(check: &mut Searching<'_>, head: Value) -> Stopping<Option<(Role, Decider)>> {
+fn played_at(check: &mut Searching<'_, '_>, head: Value) -> Stopping<Option<(Role, Decider)>> {
     Ok(
-        luminus_checker_asking::unify::role_at(check, head, &DECIDED)?
+        luminus_checker_asking::unify::role_at(&mut check.asking(), head, &DECIDED)?
             .and_then(|role| TABLE.iter().find(|(of, _)| *of == role).copied()),
     )
 }
@@ -1680,7 +1701,7 @@ fn played_at(check: &mut Searching<'_>, head: Value) -> Stopping<Option<(Role, D
 /// takes the goal, of a hypothesis of its type; and where none proves
 /// it, of the rules of the head.
 fn asked(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     decider: Option<(Role, Decider)>,
 ) -> Stopping<Answer> {
@@ -1706,6 +1727,7 @@ fn asked(
     // of its goal first (`Goal::hypothesis_of`).
     if matches!(answer, Answer::NotMine)
         && check
+            .checker
             .rules
             .converting()
             .found_in_scope(goal.type_())
@@ -1751,15 +1773,15 @@ fn asked(
 /// `asked_further_out`): a `type` met again inside its own fields is
 /// built no deeper. O(the hypotheses) to state the scope, beside the
 /// fields.
-fn one_constructor(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+fn one_constructor(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let former = match luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )? {
         None if luminus_checker_asking::shapes::kind(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::AsItStands,
             type_,
         )? == luminus_checker_asking::shapes::Kind::TupleType =>
@@ -1770,7 +1792,11 @@ fn one_constructor(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
             let Some(block) = mentioned.block else {
                 return Ok(Answer::NotMine);
             };
-            match check.members.constructors(Some(block), mentioned.member) {
+            match check
+                .checker
+                .members
+                .constructors(Some(block), mentioned.member)
+            {
                 Some([constructor]) => {
                     Some((block, mentioned.member, constructor.member, arguments))
                 }
@@ -1786,6 +1812,7 @@ fn one_constructor(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
     // is not built again.
     let scope = crate::conditional::Scope::of(check, goal)?;
     check
+        .searching
         .in_work
         .push((type_, crate::conditional::InWork::Fields(scope)));
     let built = luminus_checker_state::checker::attempt(check, |check| {
@@ -1794,7 +1821,7 @@ fn one_constructor(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
             Err(answer) => Tried::GivenUp(answer.unproved(check)),
         })
     });
-    check.in_work.pop();
+    check.searching.in_work.pop();
     Ok(match built? {
         Tried::Kept(proof) => Answer::Proved(proof),
         Tried::GivenUp(unproved) => unproved.into(),
@@ -1806,7 +1833,7 @@ fn one_constructor(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
 /// proof, or what a part answered.
 #[allow(clippy::type_complexity)]
 fn one_constructor_built<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     goal: &Goal<'_>,
     type_: Value,
     former: Option<(
@@ -1825,22 +1852,26 @@ fn one_constructor_built<'s>(
     let mut steps = Vec::new();
     let Some((block, former, constructor, arguments)) = former else {
         // A tuple type: its fields in order.
-        let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, type_)? else {
+        let Some((fields, _)) = luminus_checker_report::printer::field_signs(check.checker, type_)?
+        else {
             return Ok(Err(Answer::NotMine));
         };
         if fields.telescope.is_none() {
             return Ok(Err(Answer::NotMine));
         }
-        let mut record = check.rules.writing().tuple_fields(type_)?;
-        while let Some(field) = check.rules.writing().next_record_field(&record)? {
+        let mut record = check.checker.rules.writing().tuple_fields(type_)?;
+        while let Some(field) = check.checker.rules.writing().next_record_field(&record)? {
             match goal.named_part(check, field, &[], &mut steps)? {
-                Ok(value) => {
-                    luminus_checker_asking::unify::give_record_field(check, &mut record, value)?
-                }
+                Ok(value) => luminus_checker_asking::unify::give_record_field(
+                    &mut check.asking(),
+                    &mut record,
+                    value,
+                )?,
                 Err(answer) => return Ok(Err(not_proved(answer))),
             }
         }
         let tuple = check
+            .checker
             .rules
             .writing()
             .record_value(&record)?
@@ -1852,33 +1883,45 @@ fn one_constructor_built<'s>(
     };
     // The fields, each at the fields before it.
     let Some(mut record) = check
+        .checker
         .rules
         .writing()
         .constructor_fields_of(type_, ConstructorNumber::ONLY)?
     else {
         return Ok(Err(Answer::NotMine));
     };
-    while let Some(field) = check.rules.writing().next_record_field(&record)? {
+    while let Some(field) = check.checker.rules.writing().next_record_field(&record)? {
         match goal.named_part(check, field, &[], &mut steps)? {
-            Ok(value) => {
-                luminus_checker_asking::unify::give_record_field(check, &mut record, value)?
-            }
+            Ok(value) => luminus_checker_asking::unify::give_record_field(
+                &mut check.asking(),
+                &mut record,
+                value,
+            )?,
             Err(answer) => return Ok(Err(not_proved(answer))),
         }
     }
     let fields = record.fields();
     // The constructor at the parameters of the goal's former and the
     // fields: its type is the former at the indices it fixes.
-    let target = check.rules.import(block, constructor);
-    let (_, declared) =
-        luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
+    let target = check.checker.rules.import(block, constructor);
+    let (_, declared) = luminus_checker_asking::unify::applied(
+        &mut check.asking(),
+        luminus_rules::Callee::Member(target),
+        &[],
+    )?;
     let binders = match check
+        .checker
         .rules
         .converting()
         .settled_head(declared)?
         .function_type()
     {
-        Some(_) => check.rules.converting().telescope(declared)?.count() as usize,
+        Some(_) => check
+            .checker
+            .rules
+            .converting()
+            .telescope(declared)?
+            .count() as usize,
         None => 0,
     };
     let Some(parameters) = binders.checked_sub(fields.len()) else {
@@ -1891,6 +1934,7 @@ fn one_constructor_built<'s>(
         };
         given.push(
             check
+                .checker
                 .rules
                 .converting()
                 .argument_at(arguments, position as u32)?,
@@ -1898,31 +1942,37 @@ fn one_constructor_built<'s>(
     }
     given.extend_from_slice(fields);
     let (value, built) = luminus_checker_asking::unify::applied(
-        check,
+        &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &given,
     )?;
-    if check.converts_where_it_stands(built, type_)? {
+    if check.asking().converts_where_it_stands(built, type_)? {
         return Ok(Ok(Proof {
             steps,
             result: ProofPart::Value(value),
         }));
     }
     // The equation of the type it builds with the goal, at their sort.
-    let former_target = check.rules.import(block, former);
+    let former_target = check.checker.rules.import(block, former);
     let mut at_goal = Vec::new();
     if let Some(arguments) = arguments {
         for position in 0..arguments.count() {
-            at_goal.push(check.rules.converting().argument_at(arguments, position)?);
+            at_goal.push(
+                check
+                    .checker
+                    .rules
+                    .converting()
+                    .argument_at(arguments, position)?,
+            );
         }
     }
     let (_, sort) = luminus_checker_asking::unify::applied(
-        check,
+        &mut check.asking(),
         luminus_rules::Callee::Member(former_target),
         &at_goal,
     )?;
     let Some(equation) = luminus_checker_asking::library::offered_applied(
-        check,
+        &mut check.asking(),
         Role::Equal,
         &[sort, built, type_],
     )?
@@ -1949,13 +1999,13 @@ fn one_constructor_built<'s>(
 /// constructor of which can be built, refuted by the `match` on it; then
 /// the arithmetic, and the closure of the equations and differences in
 /// scope.
-fn contradiction(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+fn contradiction(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     refuted(check, goal)
 }
 
 /// A proof of `Empty` from the hypotheses of a goal, as `contradiction`
 /// says.
-fn refuted(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+fn refuted(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(empty) = crate::equality::empty_type(check)? else {
         return Ok(Answer::NotMine);
     };
@@ -1975,7 +2025,7 @@ fn refuted(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
         within: goal.within.clone(),
     };
     let arithmetic = crate::decided::arithmetic(check, &at_empty)?;
-    if matches!(arithmetic, Answer::Proved(_)) || check.is_closing() {
+    if matches!(arithmetic, Answer::Proved(_)) || check.searching.is_closing() {
         return Ok(arithmetic);
     }
     Ok(first_failure(
@@ -2029,7 +2079,7 @@ enum Written {
 // tidy(waits stop_waits): a proof the rules refuse for what it waits on is not written where the
 // hole stands: the driver asks the decider of the head
 fn written(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     proof: &Proof,
     when: When,
@@ -2049,11 +2099,12 @@ fn written(
             Danger::None => {}
         }
     }
-    match check
-        .rules
-        .writing()
-        .solve_proof(hole, &goal.parameters, &proof.steps, &proof.result)
-    {
+    match check.checker.rules.writing().solve_proof(
+        hole,
+        &goal.parameters,
+        &proof.steps,
+        &proof.result,
+    ) {
         Ok(Ok(())) => Ok(Written::Done),
         Ok(Err(Escape::Occurs)) => Ok(Written::Occurs),
         Ok(Err(Escape::Waits(on))) if on != hole => Ok(Written::Waits(on)),
@@ -2066,7 +2117,7 @@ fn written(
         )]
         Err(refusal) => match Stop::from(refusal) {
             Stop::Waits(_) => Ok(Written::Refused),
-            stop => Err(blame(check, stop, goal.at)),
+            stop => Err(blame(check.checker, stop, goal.at)),
         },
     }
 }
@@ -2154,7 +2205,7 @@ pub(crate) struct Kept {
 /// hypotheses of its scope where it waited first; the driver of stages
 /// keeps the wait (`luminus_checker_tokens`, `stages.rs`, `stages`).
 fn waits(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     own: &Own,
     when: When,
     scope: Option<&[(Value, Value)]>,
@@ -2165,6 +2216,7 @@ fn waits(
         && let Some(scope) = scope
     {
         check
+            .searching
             .logs
             .kept_decisions
             .insert_absent(own.unknown(), || Kept {
@@ -2180,7 +2232,7 @@ fn waits(
 /// (`language/values.md`, Computing): LUS2029 and not the code of the
 /// hole.
 fn reported(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     hole: Unknown,
     at: Place,
     failure: Failure,
@@ -2198,7 +2250,7 @@ fn reported(
             luminus_checker_state::checker::passed("the search for this goal", budget),
         ),
     };
-    let entry = luminus_checker_state::checker::unknowns(check).get(hole);
+    let entry = luminus_checker_state::checker::unknowns(check.checker).get(hole);
     let computed = entry.is_some_and(|entry| entry.computed);
     // A binder a call leaves out stands where the call is written.
     let of_call = entry.is_some_and(|entry| {
@@ -2216,35 +2268,41 @@ fn reported(
             | Code::EqualityHoleFails
     );
     // A hole a part left to the stages says the part's error.
-    match check.logs.hole_fails.get(&hole).cloned() {
+    match check.searching.logs.hole_fails.get(&hole).cloned() {
         Some(Failing::Cast(found, expected, section)) => {
-            return luminus_checker_report::printer::mismatch(check, found, expected, section, at);
+            return luminus_checker_report::printer::mismatch(
+                check.checker,
+                found,
+                expected,
+                section,
+                at,
+            );
         }
         Some(Failing::Literal(type_)) => {
             // The literal is said where the walk stands in its statement.
-            if let Some(node) = check.here.node_in_work(at)
-                && let Some(token) =
-                    check
-                        .here
-                        .statement()
-                        .expression(node)
-                        .literal()
-                        .and_then(|(kind, token)| match kind {
-                            luminus_reduced::LiteralKind::Number => Some(token),
-                            luminus_reduced::LiteralKind::Float
-                            | luminus_reduced::LiteralKind::String => None,
-                        })
+            if let Some(node) = check.checker.here.node_in_work(at)
+                && let Some(token) = check
+                    .checker
+                    .here
+                    .statement()
+                    .expression(node)
+                    .literal()
+                    .and_then(|(kind, token)| match kind {
+                        luminus_reduced::LiteralKind::Number => Some(token),
+                        luminus_reduced::LiteralKind::Float
+                        | luminus_reduced::LiteralKind::String => None,
+                    })
             {
                 return crate::deciders::does_not_fit(check, node, token, type_, message);
             }
         }
         Some(Failing::Said(code, section, said)) => {
-            return check.error_found_by(code, section, at, said);
+            return check.checker.error_found_by(code, section, at, said);
         }
         None => {}
     }
     if computed && owed {
-        let written = check.here.written(at);
+        let written = check.checker.here.written(at);
         let call = match written.at {
             At::Node(node) if of_call => Some(luminus_checker_report::written::text(
                 written.statement,
@@ -2253,15 +2311,15 @@ fn reported(
             At::Text(_) | At::Node(_) | At::First(_) | At::Before(_) => None,
         };
         let diagnostic = luminus_checker_report::usage::stuck(
-            check,
+            check.checker,
             at,
             "the checker computes this, and it is stuck at {name}: what the operation owes does not hold",
             luminus_checker_report::usage::Stopped::Operation(call),
         );
-        check.said.say(diagnostic);
+        check.checker.said.say(diagnostic);
         return luminus_checker_state::checker::Stop::Reported;
     }
-    check.error_found_by(code, section, at, message)
+    check.checker.error_found_by(code, section, at, message)
 }
 
 /// What a hole that a part left to the stages says where its decider
@@ -2296,15 +2354,15 @@ enum Danger {
 }
 
 /// What a proof is to a hole. O(the proof).
-fn danger(check: &mut Searching<'_>, proof: Value, hole: Unknown) -> Stopping<Danger> {
-    let held = check.rules.converting().unknowns_left(proof)?;
+fn danger(check: &mut Searching<'_, '_>, proof: Value, hole: Unknown) -> Stopping<Danger> {
+    let held = check.checker.rules.converting().unknowns_left(proof)?;
     if held.contains(&hole) {
         return Ok(Danger::Holds);
     }
     Ok(
         match held
             .iter()
-            .find(|&&met| check.rules.scope_within(hole, met))
+            .find(|&&met| check.checker.rules.scope_within(hole, met))
         {
             Some(&on) => Danger::May(on),
             None => Danger::None,
@@ -2313,7 +2371,10 @@ fn danger(check: &mut Searching<'_>, proof: Value, hole: Unknown) -> Stopping<Da
 }
 
 /// The sign and the words of a number as written.
-pub fn read(check: &Searching<'_>, literal: Literal) -> (bool, Vec<u32>) {
+pub fn read(
+    check: &luminus_checker_state::checker::Checker<'_>,
+    literal: Literal,
+) -> (bool, Vec<u32>) {
     check.here.statement().number(literal)
 }
 
@@ -2322,14 +2383,14 @@ pub fn read(check: &Searching<'_>, literal: Literal) -> (bool, Vec<u32>) {
 /// its range; at another it is what the hole read, `failed`.
 // tidy(drops_error): the words of LUS2015: a type whose numbers wait is not named with its range
 fn does_not_fit(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     node: Node,
     written: Literal,
     type_: Value,
     failed: Message,
 ) -> Stop {
-    let literal = check.here.statement().digits(written).to_owned();
-    let closed = match check.rules.converting().numeric(type_) {
+    let literal = check.checker.here.statement().digits(written).to_owned();
+    let closed = match check.checker.rules.converting().numeric(type_) {
         Ok(Numeric::Fixed {
             signed: Some(signed),
             bits: Some(bits),
@@ -2337,10 +2398,10 @@ fn does_not_fit(
         _ => None,
     };
     let Some((signed, bits)) = closed else {
-        let type_ = luminus_checker_report::printer::printed(check, type_);
-        let (negative, words) = read(check, written);
+        let type_ = luminus_checker_report::printer::printed(check.checker, type_);
+        let (negative, words) = read(check.checker, written);
         if !fits_a_word(negative, &words) {
-            return check.error(
+            return check.checker.error(
                 Code::IntegerLiteralDoesNotFit,
                 at_node(node),
                 Message::new(
@@ -2356,7 +2417,9 @@ fn does_not_fit(
             .reworded(
                 "`{literal}` is no value of `{type}`: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
             );
-        return check.error(Code::IntegerLiteralDoesNotFit, at_node(node), message);
+        return check
+            .checker
+            .error(Code::IntegerLiteralDoesNotFit, at_node(node), message);
     };
     let power = |bits: u32| natural::shifted_left(&[1], u64::from(bits));
     let below = |number: Vec<u32>| natural::difference(&number, &[1]).unwrap_or_default();
@@ -2369,8 +2432,8 @@ fn does_not_fit(
     } else {
         ("0".to_owned(), natural::to_decimal(&below(power(bits))))
     };
-    let type_ = luminus_checker_report::printer::printed(check, type_);
-    check.error(
+    let type_ = luminus_checker_report::printer::printed(check.checker, type_);
+    check.checker.error(
         Code::IntegerLiteralDoesNotFit,
         at_node(node),
         Message::new("`{literal}` is no value of `{type}`, whose values are {lowest} to {highest}")

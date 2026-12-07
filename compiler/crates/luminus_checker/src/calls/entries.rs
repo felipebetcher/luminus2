@@ -44,13 +44,15 @@
 //! binder.
 
 use crate::walk::entries::check_against;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::{left_out, one_token};
 use luminus_checker_tokens::checked::Answer;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::HoldsCounting;
@@ -126,7 +128,7 @@ pub(crate) fn read_entries(
     kind: Entries,
     one: One,
 ) -> Stopping<Vec<Option<Node>>> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let entries: Vec<Node> = entries.collect();
     let by_name: Option<Map<&str, usize>> = (signs.len() > SCANNED).then(|| {
         let mut map = Map::with_capacity(signs.len());
@@ -158,7 +160,7 @@ pub(crate) fn read_entries(
                 }
                 // A field with no name is taken by its place.
                 None if one == One::FieldOnly && signs.iter().any(|sign| sign.name.is_some()) => {
-                    return Err(check.error_found_by(
+                    return Err(check.checker.error_found_by(
                         Code::NoSuchField,
                         "syntax.md#tuple-types",
                         at_name(name),
@@ -179,7 +181,7 @@ pub(crate) fn read_entries(
             let written = statement.text(name);
             match find(written) {
                 None => {
-                    return Err(check.error_found_by(
+                    return Err(check.checker.error_found_by(
                         Code::NoBinderOfThatName,
                         kind.section(),
                         at_name(name),
@@ -188,7 +190,7 @@ pub(crate) fn read_entries(
                     ));
                 }
                 Some(position) if filled[position].is_some() => {
-                    return Err(check.error(
+                    return Err(check.checker.error(
                         Code::EntryMissingOrGivenTwice,
                         at_name(name),
                         Message::new("`{name}` is given twice")
@@ -217,7 +219,7 @@ pub(crate) fn read_entries(
                         .iter()
                         .filter(|sign| sign.asked == Asked::Written)
                         .count();
-                    return Err(check.error(
+                    return Err(check.checker.error(
                         Code::WrongNumberOfArguments,
                         at_node(node),
                         Message::new(
@@ -247,7 +249,7 @@ fn unnamed(
     by_place: &[(Node, usize)],
     find: impl Fn(&str) -> Option<usize>,
 ) -> Stopping<()> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let mut reported = false;
     for &(entry, position) in by_place {
         // A binder with no name is given by its place alone.
@@ -260,7 +262,7 @@ fn unnamed(
             Some(written) => find(statement.text(written)).is_some(),
             None => false,
         };
-        let run = &mut check.below;
+        let run = &mut check.checker;
         let place = run.here.place(at_node(value));
         let mut diagnostic = Diagnostic::new(
             Code::EntryWithoutName,
@@ -297,7 +299,7 @@ fn out_of_order(
     at: Node,
     find: impl Fn(&str) -> Option<usize>,
 ) -> luminus_checker_state::checker::Stop {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let named: Vec<Option<usize>> = entries
         .iter()
         .map(|&entry| {
@@ -317,7 +319,7 @@ fn out_of_order(
         .enumerate()
         .map(|(index, named)| named.or_else(|| open.next()).map(|binder| (binder, index)))
         .collect();
-    let run = &mut check.below;
+    let run = &mut check.checker;
     let mut diagnostic = Diagnostic::new(
         Code::EntryOutOfOrder,
         run.here.place(at_node(at)),
@@ -355,21 +357,22 @@ pub(crate) fn argument(
     match entry {
         // A `_` given to a token, or to a binder given last, is left out.
         Some(entry)
-            if luminus_checker_tokens::called::entry_left_out(check, Some(entry))
-                && (luminus_checker_tokens::goes_last(check, parameter.position)
-                    || one_token(check, &parameter)?) =>
+            if luminus_checker_tokens::called::entry_left_out(&check.checker, Some(entry))
+                && (luminus_checker_tokens::goes_last(&check.tokens(), parameter.position)
+                    || one_token(&mut check.tokens(), &parameter)?) =>
         {
-            left_out(check, entry, parameter, sign)
+            left_out(&mut check.tokens(), entry, parameter, sign)
         }
         // An entry given last is walked where the rule asks it again, at
         // its type under what the entries after it gave.
         Some(entry)
-            if luminus_checker_tokens::goes_last(check, parameter.position) && !parameter.last =>
+            if luminus_checker_tokens::goes_last(&check.tokens(), parameter.position)
+                && !parameter.last =>
         {
             Ok(Answer::Last(entry))
         }
         Some(entry) => {
-            let began = check.rules.counting().began();
+            let began = check.checker.rules.counting().began();
             let typed = check_against(check, entry, parameter.expected)?;
             // An argument that gives a new value is bound in front of the
             // statement, and its name is given.
@@ -377,7 +380,7 @@ pub(crate) fn argument(
                 check, entry, began, typed,
             )?))
         }
-        None => left_out(check, call, parameter, sign),
+        None => left_out(&mut check.tokens(), call, parameter, sign),
     }
 }
 
@@ -405,7 +408,7 @@ pub(crate) fn hole(
         let typed = check.typing().variable(luminus_rules::Fresh::NEW, local)?;
         return match expected {
             Some(expected) => {
-                luminus_checker_tokens::checked::checked(check, node, typed, expected)
+                luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
             }
             None => Ok(typed),
         };
@@ -413,7 +416,8 @@ pub(crate) fn hole(
     let expected = match expected {
         Some(expected) => expected,
         None => {
-            let type_ = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
+            let type_ =
+                luminus_checker_tokens::checked::unknown_type(&mut check.tokens(), at_node(node))?;
             check.typing().as_expected(&type_)?
         }
     };
@@ -422,19 +426,21 @@ pub(crate) fn hole(
     // value (`language/syntax.md`, Application, `_` at a call, Holes).
     // Where the type is found from the value, nothing but a written value
     // fixes it, and what the checker computes is closed: no request.
-    let standing = check.rules.count_kept().position_here().standing();
+    let standing = check.checker.rules.count_kept().position_here().standing();
     let held = match standing {
         None | Some(Standing::Untyped | Standing::Constant { .. }) => Ok(Held::Ghost),
-        Some(Standing::Held { .. } | Standing::Result { .. }) => {
-            check.rules.counting().value_held_here(expected.type_())
-        }
+        Some(Standing::Held { .. } | Standing::Result { .. }) => check
+            .checker
+            .rules
+            .counting()
+            .value_held_here(expected.type_()),
     };
     // A class that waits on an unknown asks a value: a hole, which waits
     // as any other where its statement ends.
     let role = match held.decided() {
         Ok(Ok(Held::Tracked)) => Purpose::Token {
             name: None,
-            later: luminus_checker_state::path_index::later(check),
+            later: luminus_checker_state::path_index::later(&mut check.checker),
             default: None,
             mark: match standing {
                 Some(Standing::Held {
@@ -451,5 +457,11 @@ pub(crate) fn hole(
         Err(stop) => return Err(stop),
     };
     let found = (role, luminus_rules::FoundFor::Hole);
-    Ok(luminus_checker_asking::unify::found_at(check, expected, at_node(node), found)?.1)
+    Ok(luminus_checker_asking::unify::found_at(
+        &mut check.asking(),
+        expected,
+        at_node(node),
+        found,
+    )?
+    .1)
 }

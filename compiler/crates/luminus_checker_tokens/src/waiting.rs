@@ -38,7 +38,7 @@
 //! statement that came after it, whenever they were written.
 //!
 //! **What a later request sees.** The deferred request claims its token
-//! (`Claim`, which this layer keeps, in the order claimed, and an attempt
+//! (`Claim`, which this crate keeps, in the order claimed, and an attempt
 //! given up drops): no candidate list holds a claimed token
 //! (`request.rs`, `sorted`). A request left to the end of its statement
 //! whose type is not known yet, as `state: A.State(instance)` before the
@@ -141,7 +141,8 @@
 
 use super::*;
 use crate::in_front::Reservation;
-use crate::layer::Tokens;
+use crate::view::Tokens;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{PlaceOfMoves, Waiting, Waits};
 use luminus_names::names::At;
@@ -176,7 +177,7 @@ pub struct Moves {
 /// asked again (`deferred_here`), and one a claim keeps waiting waits for
 /// the end of its statement (`Answer::AtItsStatementEnd`).
 pub(crate) fn deferred(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     type_: Value,
     from: Option<Held>,
@@ -189,7 +190,7 @@ pub(crate) fn deferred(
 /// of the type `first` where it is given: the request as asked, where no
 /// binder of a call is asked again to give its type.
 pub(crate) fn deferred_typed(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     (type_, first): (Value, Option<Value>),
     from: Option<Held>,
@@ -214,7 +215,7 @@ pub(crate) fn deferred_typed(
 /// it, what its own type may come to. None where no statement stands to
 /// reserve moves in, as where nothing runs.
 fn kept_and_claimed(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     (type_, first): (Value, Option<Value>),
     from: Option<Held>,
@@ -227,13 +228,13 @@ fn kept_and_claimed(
     };
     let token = match &from {
         Some(held) => Some(held.clone()),
-        None => match read(check, type_)? {
+        None => match read(&mut check.asking(), type_)? {
             Some(asked) => blocking(check, node, &asked)?.and_then(|(_, held)| held),
             None => return Err(luminus_rules::Wrong::malformed().into()),
         },
     };
     let claimed_type = token.as_ref().map_or(type_, |held| held.type_);
-    let made = luminus_checker_state::checker::unknowns(check).made();
+    let made = luminus_checker_state::checker::unknowns(check.checker).made();
     let moves = Moves {
         node,
         type_,
@@ -242,7 +243,7 @@ fn kept_and_claimed(
         then: then.clone(),
     };
     let kept = keep_moves(check, (statement, first), moves, on, at)?;
-    check.claim(Claim {
+    check.tokens.claim(Claim {
         token,
         type_: claimed_type,
         at: kept.mark,
@@ -272,7 +273,7 @@ fn kept_and_claimed(
 /// is left as any other, answered as it stands. O(1) beside the types
 /// written.
 pub(crate) fn left_to_a_default(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     type_: Value,
     binders: Vec<Unknown>,
@@ -304,7 +305,7 @@ pub(crate) fn left_to_a_default(
 /// request that waits): its moves are then values where it stands, which
 /// a look does not take (LUS4021). O(1) beside the types written.
 pub(crate) fn deferred_here(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     expected: Expected,
     held: Held,
@@ -326,7 +327,7 @@ pub(crate) fn deferred_here(
     )?;
     let (until, mark) = (postponed.placeholder, postponed.later.stands_at());
     keep(check, postponed, on, at);
-    check.claim(Claim {
+    check.tokens.claim(Claim {
         token: Some(held.clone()),
         type_: held.type_,
         at: mark,
@@ -343,7 +344,7 @@ pub(crate) fn deferred_here(
 /// the first field of the statement reserved for them, at the type of
 /// the binder.
 pub(crate) fn moved_token(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     token: Local,
     expected: Expected,
@@ -358,7 +359,7 @@ pub(crate) fn moved_token(
 /// place, where it stands. Answered as where it stands, it may be
 /// answered as there by a fact or by the contradiction in scope, which
 /// take no token (`called.rs`, `answered_last`).
-fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
+fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
     let Moves {
         node,
         type_,
@@ -392,7 +393,7 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
         // A fact is copied: the value found, and no use is counted.
         Answer::Fact(value) => {
             return luminus_rules::Typing::part_apart(check, |check| {
-                Ok(check.rules.writing().written_typed(value)?)
+                Ok(check.checker.rules.writing().written_typed(value)?)
             });
         }
         // The contradiction answers, as where the call stood.
@@ -419,21 +420,21 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
 /// tokens left, O(the scope the block binds).
 // tidy(as_it_stands): whether the term a step gave is a name already, as written: any other term,
 // an unknown among them, is bound by a name
-pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
+pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
     check: &mut L,
     (expected, node, text, apart): (Expected, Option<Node>, &str, bool),
     walk: impl FnOnce(&mut L) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     crate::in_front::body(check, (expected, None), |check| {
-        let depth = check.tokens().scope.entries().len();
+        let depth = check.checker().scope.entries().len();
         // The step is walked where it stood, and bound in the block, as
         // a part bound in front of its statement: its name is the first
         // field, and the rest is what the block leaves beside it. A term
         // that is a name already, as a token its moves gave, is that
         // field as it is, apart where the tuple takes it.
-        let began = check.tokens().rules.counting().began();
+        let began = check.checker().rules.counting().began();
         let term = walk(check)?;
-        let check = check.tokens();
+        let check = &mut check.tokens();
         let a_name = check
             .typing()
             .value(&term)?
@@ -441,7 +442,7 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
             .local()
             .is_some();
         let named = if a_name || apart {
-            check.rules.counting().began_unused(began)?;
+            check.checker.rules.counting().began_unused(began)?;
             First::Named(term)
         } else {
             let stands = node.map(at_node);
@@ -489,7 +490,7 @@ enum First {
 /// step has a node, where it meets its type there (`checked::checked`),
 /// which takes up what the meeting woke; otherwise by the rule alone.
 fn fitted(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Option<Node>,
     part: Typed,
     expected: Expected,
@@ -506,7 +507,7 @@ fn fitted(
 /// `depth`: the tokens no use spent, and the second name of each place
 /// kept inside it whose type is not known yet, which holds the tokens its
 /// own block will leave.
-fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
+fn left_in_place(check: &mut Tokens<'_, '_>, depth: usize) -> Stopping<Vec<Held>> {
     // A token the block binds is used only inside it, and every use there
     // is on the path to its end: the search reads it so, and not where
     // the step stood, where the path ends before the block's own uses.
@@ -516,13 +517,16 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
     // statement (`language/tokens.md`, A request that waits).
     let standing = luminus_checker_state::path_index::StandingAt(None);
     let live = luminus_structures::setting::with(check, standing, |check| {
-        luminus_checker_asking::unify::live_held_of(check, |_, position, _| Ok(position >= depth))
+        luminus_checker_asking::unify::live_held_of(&mut check.asking(), |_, position, _| {
+            Ok(position >= depth)
+        })
     });
     let mut left: Vec<Held> = live?.into_iter().map(|(_, held)| held).collect();
-    for position in depth..check.scope.entries().len() {
-        let local = check.scope.entries()[position].local;
-        let type_ = check.rules.local_type(local);
-        if check.logs.rests.contains(&local) && check.rules.converting().waits_on(type_)?.is_some()
+    for position in depth..check.checker.scope.entries().len() {
+        let local = check.checker.scope.entries()[position].local;
+        let type_ = check.checker.rules.local_type(local);
+        if check.tokens.logs.rests.contains(&local)
+            && check.checker.rules.converting().waits_on(type_)?.is_some()
         {
             left.push(held_local(check, local)?);
         }
@@ -532,11 +536,16 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
 
 /// The first field of the tuple type of the statement reserved for
 /// moves, where it is known: the type of the binder of the request.
-fn asked_at_binder(check: &mut Tokens<'_>, expected: Expected) -> Stopping<Option<Value>> {
-    let weak = check.rules.converting().weak_head(expected.type_())?;
+fn asked_at_binder(check: &mut Tokens<'_, '_>, expected: Expected) -> Stopping<Option<Value>> {
+    let weak = check
+        .checker
+        .rules
+        .converting()
+        .weak_head(expected.type_())?;
     let telescope = check.typing().open(weak)?;
-    let first = check.rules.converting().parameter(&telescope)?;
+    let first = check.checker.rules.converting().parameter(&telescope)?;
     Ok(check
+        .checker
         .rules
         .converting()
         .waits_on(first)?
@@ -547,7 +556,12 @@ fn asked_at_binder(check: &mut Tokens<'_>, expected: Expected) -> Stopping<Optio
 /// What a deferred request takes of its token once its part compares:
 /// the moves `part_taken` writes, then what it takes of the content; or,
 /// where the comparison waits again, its moves reserved again here.
-fn from_token(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> Stopping<Answer> {
+fn from_token(
+    check: &mut Tokens<'_, '_>,
+    node: Node,
+    type_: Value,
+    held: Held,
+) -> Stopping<Answer> {
     match taken_from(check, node, type_, held)? {
         Taken::Held(held) => Ok(Answer::Held(held)),
         Taken::Waits { held, on } => deferred(check, node, type_, Some(held), on),
@@ -556,8 +570,8 @@ fn from_token(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> S
 
 /// What a request takes of the token it chose: its part, then, at an
 /// address, its content; or the token and what a comparison waits on.
-fn taken_from(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> Stopping<Taken> {
-    let asked = read(check, type_)?.ok_or(luminus_rules::Wrong::malformed())?;
+fn taken_from(check: &mut Tokens<'_, '_>, node: Node, type_: Value, held: Held) -> Stopping<Taken> {
+    let asked = read(&mut check.asking(), type_)?.ok_or(luminus_rules::Wrong::malformed())?;
     let position = asked.roles.part.ok_or(luminus_rules::Wrong::malformed())?;
     let address = asked.roles.address.map(|at| asked.arguments[at]);
     let held = match part_taken(check, node, &asked, address, held, position, true)? {
@@ -573,8 +587,8 @@ fn taken_from(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> S
 }
 
 /// The tuple type of these types, its binders unnamed.
-fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> {
-    let depth = check.scope.entries().len();
+fn tuple_type_of(check: &mut Tokens<'_, '_>, types: &[Value]) -> Stopping<Expected> {
+    let depth = check.checker.scope.entries().len();
     let tuple = luminus_checker_asking::function_drivers::tuple_type_driven(
         check,
         types.len(),
@@ -583,28 +597,32 @@ fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> 
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.rules.writing().written_typed(types[position])?,
+                type_: check
+                    .checker
+                    .rules
+                    .writing()
+                    .written_typed(types[position])?,
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
-        |check, _, local| check.scope.enter(None, local),
+        |check, _, local| check.checker.scope.enter(None, local),
     );
-    check.scope.leave(depth);
+    check.checker.scope.leave(depth);
     Ok(check.typing().as_expected(&tuple?)?)
 }
 
 /// The claims that hold where the search stands: open, their mark on the
 /// path.
-fn holding(check: &mut Tokens<'_>) -> Vec<Claim> {
-    let claims = check.claims().to_vec();
+fn holding(check: &mut Tokens<'_, '_>) -> Vec<Claim> {
+    let claims = check.tokens.claims().to_vec();
     claims
         .into_iter()
         .filter(|claim| {
-            !check.rules.entry_given_up(claim.until)
-                && check.rules.writer().solution(claim.until).is_none()
-                && claim
-                    .at
-                    .is_none_or(|at| luminus_checker_state::path_index::on_the_path(check, at))
+            !check.checker.rules.entry_given_up(claim.until)
+                && check.checker.rules.writer().solution(claim.until).is_none()
+                && claim.at.is_none_or(|at| {
+                    luminus_checker_state::path_index::on_the_path(check.checker, at)
+                })
         })
         .collect()
 }
@@ -615,12 +633,13 @@ fn holding(check: &mut Tokens<'_>) -> Vec<Claim> {
 /// token as it stands, which fixes the binder (`stages.rs`, `press`).
 /// O(the claims, and for each such the unknowns made after it up to its
 /// request).
-pub(crate) fn requests_left_to(check: &mut Tokens<'_>, binders: &[Unknown]) -> Vec<Unknown> {
+pub(crate) fn requests_left_to(check: &mut Tokens<'_, '_>, binders: &[Unknown]) -> Vec<Unknown> {
     let claims: Vec<(usize, Option<u32>)> = check
+        .tokens
         .claims()
         .iter()
         .filter(|claim| {
-            open(check, claim.until)
+            open(&check.checker.rules, claim.until)
                 && std::iter::once(&claim.on)
                     .chain(&claim.then)
                     .any(|on| binders.contains(on))
@@ -630,7 +649,7 @@ pub(crate) fn requests_left_to(check: &mut Tokens<'_>, binders: &[Unknown]) -> V
     let mut requests = Vec::new();
     for (from, at) in claims {
         if let Some(request) = request_left_to_defaults(check, from, at)
-            && open(check, request)
+            && open(&check.checker.rules, request)
         {
             requests.push(request);
         }
@@ -641,11 +660,11 @@ pub(crate) fn requests_left_to(check: &mut Tokens<'_>, binders: &[Unknown]) -> V
 /// The request of a claim left to the defaults of its statement: the
 /// first unknown made from `from` whose moves stand at `at`.
 fn request_left_to_defaults(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     from: usize,
     at: Option<u32>,
 ) -> Option<Unknown> {
-    let unknowns = luminus_checker_state::checker::unknowns(check);
+    let unknowns = luminus_checker_state::checker::unknowns(check.checker);
     (from..unknowns.made()).find_map(|index| {
         let entry = unknowns.at(index);
         let luminus_checker_state::unknowns::Purpose::Token {
@@ -662,8 +681,9 @@ fn request_left_to_defaults(
 /// first of the unknowns it waits on not solved yet, which pressing it
 /// can fix; none where each is, and its moves wait for the walk to take
 /// them up.
-pub(crate) fn claim_waits_on(check: &Tokens<'_>, until: Unknown) -> Option<Unknown> {
+pub(crate) fn claim_waits_on(check: &Tokens<'_, '_>, until: Unknown) -> Option<Unknown> {
     check
+        .tokens
         .claims()
         .iter()
         .rev()
@@ -673,7 +693,7 @@ pub(crate) fn claim_waits_on(check: &Tokens<'_>, until: Unknown) -> Option<Unkno
 
 /// The unknown whose solution ends the claim on a token in hand, where a
 /// claim holds it here.
-pub(crate) fn claimed(check: &mut Tokens<'_>, local: Local, path: &[u32]) -> Option<Unknown> {
+pub(crate) fn claimed(check: &mut Tokens<'_, '_>, local: Local, path: &[u32]) -> Option<Unknown> {
     holding(check)
         .into_iter()
         .rev()
@@ -693,13 +713,19 @@ pub(crate) fn claimed(check: &mut Tokens<'_>, local: Local, path: &[u32]) -> Opt
 // tidy(waits stop_waits): a claim blocks at an address not proved apart (`language/tokens.md`, A
 // request that waits): one whose decision waits is not
 pub(crate) fn blocking(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,
 ) -> Stopping<Option<(Unknown, Option<Held>)>> {
     for claim in holding(check).into_iter().rev() {
-        let Some(theirs) = read(check, claim.type_)? else {
-            if check.rules.converting().waits_on(claim.type_)?.is_some() {
+        let Some(theirs) = read(&mut check.asking(), claim.type_)? else {
+            if check
+                .checker
+                .rules
+                .converting()
+                .waits_on(claim.type_)?
+                .is_some()
+            {
                 return Ok(Some((claim.until, claim.token)));
             }
             continue;
@@ -709,7 +735,7 @@ pub(crate) fn blocking(
         }
         if let Some(function) = asked.function {
             let same = match theirs.function {
-                Some(other) => check.converts_where_it_stands(other, function)?,
+                Some(other) => check.asking().converts_where_it_stands(other, function)?,
                 None => false,
             };
             if !same {
@@ -718,9 +744,11 @@ pub(crate) fn blocking(
         }
         if let (Some(at), Some(their_at)) = (asked.roles.address, theirs.roles.address) {
             let (address, their_address) = (asked.arguments[at], theirs.arguments[their_at]);
-            if !is_open(check, address)? {
-                let asked_address = luminus_checker_asking::addresses::read(check, address)?;
-                let held_address = luminus_checker_asking::addresses::read(check, their_address)?;
+            if !is_open(&mut check.asking(), address)? {
+                let asked_address =
+                    luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
+                let held_address =
+                    luminus_checker_asking::addresses::read(&mut check.asking(), their_address)?;
                 // A claim blocks at an address not proved apart
                 // (`language/tokens.md`, A request that waits): one whose
                 // decision waits is not, and blocks.
@@ -761,7 +789,7 @@ pub(crate) fn blocking(
 /// ends first. It stands where the request stood, and ends when the
 /// request is answered.
 pub(crate) fn claimed_by_type(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     type_: Value,
     request: Unknown,
     later: &luminus_rules::Later,
@@ -769,10 +797,10 @@ pub(crate) fn claimed_by_type(
     // Only a type that waits on a default: one a part fixes, as the
     // environment of a lambda (`luminus_checker`, `environment.rs`), is fixed by that part,
     // which the requests inside it are walked in.
-    let Some(on) = check.rules.converting().waits_on(type_)? else {
+    let Some(on) = check.checker.rules.converting().waits_on(type_)? else {
         return Ok(());
     };
-    let defaulted = luminus_checker_state::checker::unknowns(check)
+    let defaulted = luminus_checker_state::checker::unknowns(check.checker)
         .get(on)
         .is_some_and(|entry| {
             matches!(
@@ -789,7 +817,7 @@ pub(crate) fn claimed_by_type(
     if !defaulted {
         return Ok(());
     }
-    check.claim(Claim {
+    check.tokens.claim(Claim {
         token: None,
         type_,
         at: later.stands_at(),
@@ -812,7 +840,7 @@ pub(crate) fn claimed_by_type(
 /// later request reads a claim, that request waits on it (`find_among`).
 /// A claim whose request is woken and not taken up yet waits on nothing:
 /// its moves are a walk, which the walk takes up.
-pub fn claims_wait(check: &mut Tokens<'_>, reserved: bool) -> Stopping<()> {
+pub fn claims_wait(check: &mut Tokens<'_, '_>, reserved: bool) -> Stopping<()> {
     for claim in holding(check) {
         if (claim.reserved || !reserved)
             && let Some(on) = claim.waits_on(check)
@@ -824,7 +852,7 @@ pub fn claims_wait(check: &mut Tokens<'_>, reserved: bool) -> Stopping<()> {
 }
 
 /// A step of the search for tokens that waits on an unknown, kept by
-/// this layer (`Tokens::keep_step`) and taken up by the walk in turn with the
+/// this crate (`Tokens::keep_step`) and taken up by the walk in turn with the
 /// walks that wait (`luminus_checker`, `steps.rs`, `take_up_alone`).
 pub enum TokensStep {
     /// A token of the scope around a lambda, read through its
@@ -853,12 +881,12 @@ pub enum TokensStep {
 
 impl TokensStep {
     /// Goes on with the step, where it stood.
-    pub fn go_on(self, check: &mut Tokens<'_>) -> Stopping<Typed> {
+    pub fn go_on(self, check: &mut Tokens<'_, '_>) -> Stopping<Typed> {
         match self {
             // The subject of the field is told before the binder is
             // walked, so the use is of that field alone.
             Self::Kept { binder, field, .. } => {
-                let subject = check.rules.counting().subject();
+                let subject = check.checker.rules.counting().subject();
                 let whole = check.typing().variable(luminus_rules::Fresh::NEW, binder)?;
                 let whole = crate::checked::inferred_here(check, whole)?;
                 Ok(check
@@ -881,17 +909,17 @@ impl TokensStep {
     /// before, its answer would read that binder open and wait again
     /// inside its place; so it is kept on it instead (`luminus_checker`,
     /// `steps.rs`, `drain_since`). O(those binders).
-    pub(crate) fn waits_still(&self, check: &Tokens<'_>) -> Option<Unknown> {
+    pub(crate) fn waits_still(&self, rules: &luminus_rules::Check<'_>) -> Option<Unknown> {
         match self {
-            Self::Moves(moves) => moves.then.iter().copied().find(|&on| open(check, on)),
+            Self::Moves(moves) => moves.then.iter().copied().find(|&on| open(rules, on)),
             Self::Kept { .. } | Self::View { .. } => None,
         }
     }
 }
 
 /// Whether an unknown is still open: not solved and not given up.
-fn open(check: &Tokens<'_>, unknown: Unknown) -> bool {
-    check.rules.writer().solution(unknown).is_none() && !check.rules.entry_given_up(unknown)
+fn open(rules: &luminus_rules::Check<'_>, unknown: Unknown) -> bool {
+    rules.writer().solution(unknown).is_none() && !rules.entry_given_up(unknown)
 }
 
 /// A step that waits, with what taking it up reads: the unknown that
@@ -949,13 +977,13 @@ impl Place {
 /// branch, has nothing after it, and writes in front of itself where it
 /// is taken up (`luminus_checker`, `taken_up.rs`, `in_its_place`). O(1).
 pub fn postponed<S>(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     (step, in_front): (S, Option<(String, Option<Node>)>),
     type_: Option<Expected>,
     at: At,
 ) -> Stopping<(Typed, Postponed<S>)> {
-    let began = check.rules.counting().began();
-    let later = luminus_checker_state::path_index::later(check);
+    let began = check.checker.rules.counting().began();
+    let later = luminus_checker_state::path_index::later(check.checker);
     let asked = match type_ {
         Some(type_) => type_,
         None => {
@@ -977,12 +1005,13 @@ pub fn postponed<S>(
             (name, placeholder, Some(place))
         }
         None => {
-            check.rules.counting().began_unused(began)?;
+            check.checker.rules.counting().began_unused(began)?;
             let (placeholder, typed) = crate::checked::placeholder_at(check, asked, at)?;
             (typed, placeholder, None)
         }
     };
     let statement = check
+        .tokens
         .frames
         .last::<crate::in_front::OpenStatement>()
         .map(|open| open.0);
@@ -1001,12 +1030,12 @@ pub fn postponed<S>(
 /// The tuple type of a place for a step of the type `first`: `first`,
 /// and an unknown type, what the block of the place leaves, of the scope
 /// outside the tuple type. O(1) beside the types written.
-fn place_type(check: &mut Tokens<'_>, first: Value, at: At) -> Stopping<Expected> {
+fn place_type(check: &mut Tokens<'_, '_>, first: Value, at: At) -> Stopping<Expected> {
     let left = crate::checked::unknown_type(check, at)?;
     let left_type = check.typing().value(&left)?;
     check.typing().given_up(left);
-    if let Some(left) = check.rules.converting().waits_on(left_type)? {
-        luminus_checker_state::checker::unknowns(check)
+    if let Some(left) = check.checker.rules.converting().waits_on(left_type)? {
+        luminus_checker_state::checker::unknowns(check.checker)
             .entry_mut(left)
             .role = luminus_checker_state::unknowns::Purpose::Left;
     }
@@ -1023,14 +1052,14 @@ fn place_type(check: &mut Tokens<'_>, first: Value, at: At) -> Stopping<Expected
 /// search finds. The answer: the two names, the unknown that stands for
 /// the statement's value, and the place. O(1) beside the types written.
 fn reserve_place(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     (text, node): (String, Option<Node>),
     began: luminus_rules::Began,
     (first, expected): (Value, Expected),
     (at, stands): (At, Option<At>),
 ) -> Stopping<([Local; 2], Unknown, Place)> {
     let (placeholder, typed) = crate::checked::placeholder_at(check, expected, at)?;
-    luminus_checker_state::checker::unknowns(check)
+    luminus_checker_state::checker::unknowns(check.checker)
         .entry_mut(placeholder)
         .role = luminus_checker_state::unknowns::Purpose::Place { of: first };
     let Some((local, reservation)) =
@@ -1042,7 +1071,7 @@ fn reserve_place(
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    check.logs.rests.push(rest);
+    check.tokens.logs.rests.push(rest);
     Ok((
         [value, rest],
         placeholder,
@@ -1055,9 +1084,9 @@ fn reserve_place(
     ))
 }
 
-/// Keeps a step of this layer until `on` is solved (`postponed`).
+/// Keeps a step of this crate until `on` is solved (`postponed`).
 pub(crate) fn postpone(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     step: TokensStep,
     type_: Option<Expected>,
     on: Unknown,
@@ -1072,11 +1101,11 @@ pub(crate) fn postpone(
     Ok(typed)
 }
 
-/// Keeps a step of this layer on `on`. O(1).
-fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, at: At) {
-    let place = check.here.place(at);
-    let index = check.keep_step(postponed);
-    luminus_checker_state::checker::unknowns(check)
+/// Keeps a step of this crate on `on`. O(1).
+fn keep(check: &mut Tokens<'_, '_>, postponed: Postponed<TokensStep>, on: Unknown, at: At) {
+    let place = check.checker.here.place(at);
+    let index = check.tokens.keep_step(postponed);
+    luminus_checker_state::checker::unknowns(check.checker)
         .wait_walk(on, Waiting::new(Waits::Tokens(index), place));
 }
 
@@ -1084,24 +1113,24 @@ fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, a
 /// for a step of the walk (`in_front::reserved_local`): code runs there,
 /// since a part where nothing runs binds nothing in front (`luminus_checker`,
 /// `bound_in_front.rs`, `named`), and a sequence stands to take it.
-fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
-    if check.rules.count_kept().position_here().erased() {
+fn reservable(check: &Tokens<'_, '_>) -> Option<luminus_rules::StatementDepth> {
+    if check.checker.rules.count_kept().position_here().erased() {
         return None;
     }
-    crate::in_front::statement_began(check)
+    crate::in_front::statement_began(check.tokens)
 }
 
 /// The statement in work, where a place may be reserved in front of it
 /// for the moves of a request: wherever a move would be bound in front of
 /// it as it stands (`address.rs`, `cast_in_front`), a sequence standing to
 /// take it and no type around, whose binders stand nowhere in front.
-fn reservable_for_moves(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
-    if check.rules.count_kept().position_here().in_type()
+fn reservable_for_moves(check: &Tokens<'_, '_>) -> Option<luminus_rules::StatementDepth> {
+    if check.checker.rules.count_kept().position_here().in_type()
         && !crate::in_front::erased_statement_here(check)
     {
         return None;
     }
-    crate::in_front::statement_began(check)
+    crate::in_front::statement_began(check.tokens)
 }
 
 /// Keeps the moves of a request until `on` is solved, in the place kept
@@ -1112,7 +1141,7 @@ fn reservable_for_moves(check: &Tokens<'_>) -> Option<luminus_rules::StatementDe
 // tidy(decides write_in_front): the mark of the moves of a request that waits, taken in front of
 // its statement, where they are written once it is answered
 fn keep_moves(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     (statement, first): (luminus_rules::StatementDepth, Option<Value>),
     mut moves: Moves,
     on: Unknown,
@@ -1131,13 +1160,16 @@ fn keep_moves(
     // The moves stand in front of the statement, as the moves the search
     // writes at once do: their part is marked there.
     let (began, later) = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.rules.counting().began();
-        (began, luminus_checker_state::path_index::later(check))
+        let began = check.checker.rules.counting().began();
+        (
+            began,
+            luminus_checker_state::path_index::later(check.checker),
+        )
     });
     let mark = later.stands_at();
     let text = format!(
         "the moves of {}",
-        luminus_checker_report::written::as_written(check.here.statement(), moves.node)
+        luminus_checker_report::written::as_written(check.checker.here.statement(), moves.node)
     );
     let (names, placeholder, place) = reserve_place(
         check,
@@ -1149,6 +1181,7 @@ fn keep_moves(
     moves.expected = Some(place.expected);
     let node = moves.node;
     let statement = check
+        .tokens
         .frames
         .last::<crate::in_front::OpenStatement>()
         .map(|open| open.0);
@@ -1210,9 +1243,9 @@ pub(crate) struct Claim {
 impl Claim {
     /// The first of the unknowns the request waits on not solved yet,
     /// `on` then the defaults after it. O(those unknowns).
-    fn waits_on(&self, check: &Tokens<'_>) -> Option<Unknown> {
+    fn waits_on(&self, check: &Tokens<'_, '_>) -> Option<Unknown> {
         std::iter::once(self.on)
             .chain(self.then.iter().copied())
-            .find(|&on| open(check, on))
+            .find(|&on| open(&check.checker.rules, on))
     }
 }

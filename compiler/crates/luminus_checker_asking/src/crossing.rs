@@ -13,7 +13,7 @@ use luminus_diagnostics::Message;
 use luminus_reduced::{FunctionWritten, Literal, Name, Node};
 use luminus_rules::{CrossingRefused, Place as CrossingPlace, Value};
 
-use crate::layer::Asking;
+use crate::view::Asking;
 use luminus_checker_report::copies::refused_code;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_names::names::{At, ExternalSymbol};
@@ -23,7 +23,7 @@ use luminus_names::role_table::Role;
 /// crosses to C, says what does not cross, and keeps its symbol: the
 /// string after `=` where one is written, else the name.
 pub fn declared(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     (member, name, symbol): (luminus_rules::terms::Member, Name, Option<Literal>),
     node: Node,
     type_: Value,
@@ -33,10 +33,13 @@ pub fn declared(
     // library the prelude reaches, whose `external`s are no C symbols
     // (library.md): there the symbol has no prototype.
     let crossing = match crate::library::offered_applied(check, Role::LayoutOf, &[])? {
-        Some(layout) => check.rules.crossing(layout, type_, variadic, None)?,
+        Some(layout) => check
+            .checker
+            .rules
+            .crossing(layout, type_, variadic, None)?,
         None => None,
     };
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let refusals = crossing
         .as_ref()
         .map(|crossing| crossing.prototype.refusals())
@@ -65,8 +68,8 @@ pub fn declared(
                 "pass a `Pointer` to it, or vectors of 8 or 16 bytes, which every target passes in its vector registers"
             }
         };
-        let place = check.here.place(at);
-        check.said.say(luminus_diagnostics::Diagnostic::new(
+        let place = check.checker.here.place(at);
+        check.checker.said.say(luminus_diagnostics::Diagnostic::new(
             refused_code(refused),
             place,
             Message::new(message),
@@ -78,9 +81,10 @@ pub fn declared(
     };
     let run = &mut *check;
     let place = run
+        .checker
         .here
         .place(At::Text(symbol.map_or(name.text(), Literal::text)));
-    run.members.keep_symbol(ExternalSymbol {
+    run.checker.members.keep_symbol(ExternalSymbol {
         symbol: written,
         prototype: crossing.map(|crossing| crossing.prototype),
         member: Some(member),

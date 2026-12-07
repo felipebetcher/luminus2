@@ -12,12 +12,14 @@
 use crate::functions::signatures::SourceBinders;
 use crate::loops::entry::{Entry, invariant_type};
 use crate::loops::handed::handed_type;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::writes::{mark_of, type_of};
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::unknown_type;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::Node;
 use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
@@ -112,7 +114,7 @@ impl Parted<'_> {
     ) -> Stopping<Value> {
         match self.logs[position] {
             Some(log) => luminus_checker_asking::log_entries::joined(
-                check,
+                &mut check.asking(),
                 &log,
                 self.arguments[position],
                 part,
@@ -151,13 +153,15 @@ fn parted<'s>(
         if !handed.token {
             continue;
         }
-        let local = standing(check, handed)?;
-        let type_ = check.rules.local_type(local);
-        let Some(arguments) = luminus_checker_asking::heads::arguments(check, type_)? else {
+        let local = standing(&check.checker, handed)?;
+        let type_ = check.checker.rules.local_type(local);
+        let Some(arguments) = luminus_checker_asking::heads::arguments(&mut check.asking(), type_)?
+        else {
             continue;
         };
-        let types = luminus_checker_asking::heads::argument_types(check, type_, &arguments)?;
-        let declared = luminus_checker_asking::log_entries::logs_of(check, type_)?;
+        let types =
+            luminus_checker_asking::heads::argument_types(&mut check.asking(), type_, &arguments)?;
+        let declared = luminus_checker_asking::log_entries::logs_of(&mut check.asking(), type_)?;
         let mut follows = Vec::with_capacity(arguments.len());
         let mut parts = Vec::with_capacity(arguments.len());
         let mut logs = Vec::with_capacity(arguments.len());
@@ -171,6 +175,7 @@ fn parted<'s>(
             follows.push(followed(check, written, start, of)?);
             parts.push(
                 check
+                    .checker
                     .rules
                     .converting()
                     .settled_head(of)?
@@ -206,25 +211,29 @@ fn followed<'s>(
 ) -> Stopping<luminus_checker_asking::heads::Follows<'s>> {
     let mut follows = Vec::new();
     for &name in written {
-        let Some((local, _)) = local_of(check, name) else {
+        let Some((local, _)) = local_of(&check.checker.scope, name) else {
             continue;
         };
         let type_ = type_of(check, name)?;
-        if check.converts_with_parts_open(type_, of)? {
-            if check.converts_with_parts_open(local.into(), value)? {
+        if check.asking().converts_with_parts_open(type_, of)? {
+            if check
+                .asking()
+                .converts_with_parts_open(local.into(), value)?
+            {
                 follows.push((name, local.into(), None));
             }
             continue;
         }
-        let Some(view) = luminus_checker_asking::views::view_of(check, type_)? else {
+        let Some(view) = luminus_checker_asking::views::view_of(&mut check.asking(), type_)? else {
             continue;
         };
-        if !check.converts_with_parts_open(view.system, of)? {
+        if !check.asking().converts_with_parts_open(view.system, of)? {
             continue;
         }
         let callee = luminus_rules::Callee::Field(view.view, 0);
-        let number = luminus_checker_asking::unify::applied(check, callee, &[local.into()])?.0;
-        if check.converts_with_parts_open(number, value)? {
+        let number =
+            luminus_checker_asking::unify::applied(&mut check.asking(), callee, &[local.into()])?.0;
+        if check.asking().converts_with_parts_open(number, value)? {
             follows.push((name, local.into(), Some(view)));
         }
     }
@@ -242,11 +251,15 @@ fn opened_tuple(check: &mut Walking<'_>, types: &[Value]) -> Stopping<Value> {
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                type_: check.rules.writing().written_typed(types[position])?,
+                type_: check
+                    .checker
+                    .rules
+                    .writing()
+                    .written_typed(types[position])?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.scope.enter(None, local),
+        |check, _, local| check.checker.scope.enter(None, local),
     );
     Ok(check.typing().value(&typed?)?)
 }
@@ -267,11 +280,11 @@ fn part_unknowns(
     (type_, opened): (Value, Value),
     parted: &Parted<'_>,
 ) -> Stopping<Vec<Option<(luminus_rules::terms::Unknown, Value)>>> {
-    let forced = check.rules.converting().force(type_)?;
-    let Some(declared) = check.rules.writing().head_type(forced)? else {
+    let forced = check.checker.rules.converting().force(type_)?;
+    let Some(declared) = check.checker.rules.writing().head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let rebinding = Rebinding::of(check, written, false, &[])?;
+    let rebinding = Rebinding::of(check.asking().checker, written, false, &[])?;
     let mut made: Vec<Option<(luminus_rules::terms::Unknown, Value)>> =
         Vec::with_capacity(parted.parts.len());
     for &part in &parted.parts {
@@ -279,8 +292,8 @@ fn part_unknowns(
             made.push(None);
             continue;
         }
-        let depth = check.scope.entries().len();
-        let level = WriterLevel::now(check);
+        let depth = check.checker.scope.entries().len();
+        let level = WriterLevel::now(&check.asking());
         let typed = luminus_checker_asking::function_drivers::function_type_driven(
             check,
             written.len() + 1,
@@ -290,9 +303,9 @@ fn part_unknowns(
                 let type_ = match written.get(position) {
                     Some(name) => {
                         let type_ = type_of(check, name)?;
-                        rebinding.written(check, type_, level, position)?
+                        rebinding.written(&mut check.checker, type_, level, position)?
                     }
-                    None => check.rules.writing().written_typed(opened)?,
+                    None => check.checker.rules.writing().written_typed(opened)?,
                 };
                 Ok::<_, Stop>(BinderPart {
                     name: None,
@@ -302,39 +315,52 @@ fn part_unknowns(
                 })
             },
             |_, _, _, _| Ok(DefaultPart::Written),
-            |check, _, local| check.scope.enter(None, local),
+            |check, _, local| check.checker.scope.enter(None, local),
             // The type of its place, given the arguments before it as they
             // read over these binders: a part applied to them, any other
             // as the entry wrote it.
             |check, _| {
-                let binders: Vec<Value> = check.scope.entries()[depth..]
+                let binders: Vec<Value> = check.checker.scope.entries()[depth..]
                     .iter()
                     .map(|entry| Value::from(entry.local))
                     .collect();
-                let mut telescope = check.rules.converting().telescope(declared)?;
+                let mut telescope = check.checker.rules.converting().telescope(declared)?;
                 for (at, before) in made.iter().enumerate() {
                     let argument = match before {
                         Some((_, part)) => {
                             let callee = luminus_rules::Callee::Value(*part);
-                            let applied =
-                                luminus_checker_asking::unify::applied(check, callee, &binders)?.0;
+                            let applied = luminus_checker_asking::unify::applied(
+                                &mut check.asking(),
+                                callee,
+                                &binders,
+                            )?
+                            .0;
                             parted.argument_of(check, at, applied)?
                         }
                         None => {
                             let entry = parted.arguments[at];
-                            let typed = rebinding.written(check, entry, level, written.len())?;
+                            let typed = rebinding.written(
+                                &mut check.checker,
+                                entry,
+                                level,
+                                written.len(),
+                            )?;
                             check.typing().value(&typed)?
                         }
                     };
-                    luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument)?;
+                    luminus_checker_asking::unify::give_fitted(
+                        &mut check.asking(),
+                        &mut telescope,
+                        argument,
+                    )?;
                 }
-                let type_ = check.rules.converting().parameter(&telescope)?;
-                Ok(check.rules.writing().written_typed(type_)?)
+                let type_ = check.checker.rules.converting().parameter(&telescope)?;
+                Ok(check.checker.rules.writing().written_typed(type_)?)
             },
         );
         let expected = check.typing().as_expected(&typed?.0)?;
         let (unknown, hole) = luminus_checker_asking::unify::unknown_at(
-            check,
+            &mut check.asking(),
             expected,
             at_node(node),
             luminus_checker_state::unknowns::Purpose::Made,
@@ -377,9 +403,9 @@ pub(super) fn signature<'s>(
     for name in written {
         types.push((type_of(check, name)?, mark_of(check, name)));
     }
-    let rebinding = Rebinding::of(check, written, layout.opened, carried)?;
-    let depth = check.scope.entries().len();
-    let level = WriterLevel::now(check);
+    let rebinding = Rebinding::of(check.asking().checker, written, layout.opened, carried)?;
+    let depth = check.checker.scope.entries().len();
+    let level = WriterLevel::now(&check.asking());
     let mut marks = Vec::with_capacity(carried.len());
     for index in 0..carried.len() {
         marks.push(handed_type(check, carried, index, (depth, layout.given()))?.1);
@@ -407,9 +433,9 @@ pub(super) fn signature<'s>(
     };
     let gate = match layout.opened {
         true => {
-            let typed = unknown_type(check, at_node(node))?;
+            let typed = unknown_type(&mut check.tokens(), at_node(node))?;
             let value = check.typing().value(&typed)?;
-            check.rules.converting().waits_on(value)?
+            check.checker.rules.converting().waits_on(value)?
         }
         false => None,
     };
@@ -419,8 +445,8 @@ pub(super) fn signature<'s>(
         let Some(opened_type) = opened_type else {
             break;
         };
-        let local = standing(check, carried[one.index])?;
-        let type_ = check.rules.local_type(local);
+        let local = standing(&check.checker, carried[one.index])?;
+        let type_ = check.checker.rules.local_type(local);
         let unknowns = part_unknowns(check, node, written, (type_, opened_type), one)?;
         let mut values = Vec::with_capacity(unknowns.len());
         for (argument, made) in unknowns.into_iter().enumerate() {
@@ -450,14 +476,14 @@ pub(super) fn signature<'s>(
         |check, position, _| match layout.place(position) {
             Place::Written(at) => {
                 let (type_, mark) = types[at];
-                let type_ = rebinding.written(check, type_, level, position)?;
+                let type_ = rebinding.written(&mut check.checker, type_, level, position)?;
                 // A constant the loop writes is a binder of its join
                 // point, which the rules refuse as written on a path it
                 // does not decide (LUS2034).
                 let name = written[at];
-                let constant = matches!(local_of(check, name), Some((local, _)) if check.rules.is_constant(local));
+                let constant = matches!(local_of(&check.checker.scope, name), Some((local, _)) if check.checker.rules.is_constant(local));
                 Ok::<_, Stop>(BinderPart {
-                    name: Some(check.rules.name(name)),
+                    name: Some(check.checker.rules.name(name)),
                     mark,
                     constant,
                     type_,
@@ -469,6 +495,7 @@ pub(super) fn signature<'s>(
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
                 type_: check
+                    .checker
                     .rules
                     .writing()
                     .written_typed(opened_type.ok_or(luminus_rules::Wrong::malformed())?)?,
@@ -476,24 +503,30 @@ pub(super) fn signature<'s>(
             // What is carried is typed over the binders before it.
             Place::Carried(index) => {
                 let (type_, mark) = handed_type(check, carried, index, (depth, position))?;
-                let mut type_ = rebinding.written(check, type_, level, position)?;
+                let mut type_ = rebinding.written(&mut check.checker, type_, level, position)?;
                 // A value with parts is its former on each part applied to
                 // the written variables and the opened binder.
                 if let Some(at) = parted.iter().position(|one| one.index == index) {
-                    let binders: Vec<Value> = check.scope.entries()[depth..=depth + written.len()]
+                    let binders: Vec<Value> = check.checker.scope.entries()
+                        [depth..=depth + written.len()]
                         .iter()
                         .map(|entry| Value::from(entry.local))
                         .collect();
                     let value = check.typing().value(&type_)?;
-                    let mut arguments = luminus_checker_asking::heads::arguments(check, value)?
-                        .ok_or(luminus_rules::Wrong::malformed())?;
+                    let mut arguments =
+                        luminus_checker_asking::heads::arguments(&mut check.asking(), value)?
+                            .ok_or(luminus_rules::Wrong::malformed())?;
                     for (position, (argument, part)) in
                         arguments.iter_mut().zip(&made[at]).enumerate()
                     {
                         if let Some(part) = part {
                             let callee = luminus_rules::Callee::Value(*part);
-                            let applied =
-                                luminus_checker_asking::unify::applied(check, callee, &binders)?.0;
+                            let applied = luminus_checker_asking::unify::applied(
+                                &mut check.asking(),
+                                callee,
+                                &binders,
+                            )?
+                            .0;
                             *argument = parted[at].argument_of(check, position, applied)?;
                         }
                     }
@@ -501,9 +534,11 @@ pub(super) fn signature<'s>(
                         .typing()
                         .with_arguments(value, &arguments)?
                         .ok_or(luminus_rules::Wrong::malformed())?;
-                    type_ = check.rules.writing().written_typed(with)?;
+                    type_ = check.checker.rules.writing().written_typed(with)?;
                 }
-                let name = carried[index].name.map(|name| check.rules.name(name));
+                let name = carried[index]
+                    .name
+                    .map(|name| check.checker.rules.name(name));
                 Ok(BinderPart {
                     name,
                     mark,
@@ -523,15 +558,15 @@ pub(super) fn signature<'s>(
                     name: source.name(check, at),
                     mark: source.mark(check, at),
                     constant: false,
-                    type_: rebinding.written(check, type_, level, position)?,
+                    type_: rebinding.written(&mut check.checker, type_, level, position)?,
                 })
             }
             Place::Fuel => {
-                let binders: Vec<(Option<&str>, luminus_rules::Local)> = check.scope.entries()
-                    [depth..]
-                    .iter()
-                    .map(|entry| (entry.name, entry.local))
-                    .collect();
+                let binders: Vec<(Option<&str>, luminus_rules::Local)> =
+                    check.checker.scope.entries()[depth..]
+                        .iter()
+                        .map(|entry| (entry.name, entry.local))
+                        .collect();
                 let (type_, made) =
                     crate::termination::fuel::binder(check, node, &binders, written.len())?;
                 if let Some(slot) = fuel.as_deref_mut() {
@@ -561,29 +596,38 @@ pub(super) fn signature<'s>(
         |check, position, local| match layout.place(position) {
             Place::Written(at) => {
                 let mark = types[at].1;
-                check.scope.enter_marked(Some(written[at]), local, mark);
+                check
+                    .checker
+                    .scope
+                    .enter_marked(Some(written[at]), local, mark);
             }
             Place::Opened => {
                 opened.set(Some(local));
                 check
+                    .checker
                     .scope
                     .enter_own(local, Some(luminus_rules::terms::Class::Ghost));
             }
             Place::Carried(index) => {
                 check
+                    .checker
                     .scope
                     .enter_marked(carried[index].name, local, marks[index]);
             }
-            Place::Fuel => check.scope.enter_own(local, None),
+            Place::Fuel => check.checker.scope.enter_own(local, None),
             Place::Invariant(at) => source.bound(check, at, local),
         },
         |check, _| match meeting {
             // The result is an unknown under the binders, which the
             // meeting solves to what it decides, read over them.
             Some(meeting) => {
-                let typed = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
+                let typed = luminus_checker_tokens::checked::unknown_type(
+                    &mut check.tokens(),
+                    at_node(node),
+                )?;
                 let value = check.typing().value(&typed)?;
                 let inner = check
+                    .checker
                     .rules
                     .converting()
                     .waits_on(value)?
@@ -596,7 +640,7 @@ pub(super) fn signature<'s>(
                 );
                 Ok(typed)
             }
-            None => rebinding.written(check, result, level, layout.given()),
+            None => rebinding.written(&mut check.checker, result, level, layout.given()),
         },
     );
     let typed = typed?.0;

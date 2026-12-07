@@ -7,10 +7,12 @@
 //!
 //! Time: O(the locals handed and their dependents).
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::writes::places_of;
 use luminus_checker_asking::heads::{Handed, local_of, standing, standing_for};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Node, NodeKind};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -23,12 +25,19 @@ use luminus_rules::{Fresh, Held, Typed, Value};
 /// head of a loop around that it rests on is kept
 /// (`language/values.md`, The carried type).
 pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
-    let type_ = check.rules.local_type(local);
-    let Some(address) = luminus_checker_tokens::address::access_address(check, type_)? else {
+    let type_ = check.checker.rules.local_type(local);
+    let Some(address) =
+        luminus_checker_tokens::address::access_address(&mut check.tokens(), type_)?
+    else {
         return Ok(false);
     };
     let at = luminus_checker_asking::heads::where_it_stands(check, |check| {
-        Ok(check.rules.converting().settled_forced(address)?.local())
+        Ok(check
+            .checker
+            .rules
+            .converting()
+            .settled_forced(address)?
+            .local())
     })?;
     Ok(at.is_some_and(|at| crate::places::cells::cell_of(check, at).is_some()))
 }
@@ -39,11 +48,12 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
 // tidy(forces_wait decided_for_the_block): what a loop carries of the locals around it, read where
 // the loop begins (`language/syntax.md`, Unification; `values.md`, `loop`, Tokens)
 pub(crate) fn used_once(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
-    let mark = check.scope.mark_of_local(local);
-    let type_ = check.rules.local_type(local);
+    let mark = check.checker.scope.mark_of_local(local);
+    let type_ = check.checker.rules.local_type(local);
     luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
         Ok(matches!(
             check
+                .checker
                 .rules
                 .converting()
                 .held(mark, type_, Held::Linear)
@@ -59,7 +69,7 @@ pub(crate) fn current_standing<'s>(
     check: &mut Walking<'s>,
     origin: luminus_rules::Local,
 ) -> Stopping<Typed> {
-    let local = standing_for(check, origin)?;
+    let local = standing_for(&check.checker, origin)?;
     Ok(luminus_rules::Typing::part_apart(check, |check| {
         check.typing().variable(Fresh::NEW, local)
     })?)
@@ -82,18 +92,22 @@ pub(crate) fn handed_type<'s>(
             .held;
         return Ok((held, Some(luminus_rules::terms::Class::Ghost)));
     }
-    let local = standing(check, handed)?;
-    let mark = check.scope.mark_of_local(local);
-    let type_ = check.rules.local_type(local);
+    let local = standing(&check.checker, handed)?;
+    let mark = check.checker.scope.mark_of_local(local);
+    let type_ = check.checker.rules.local_type(local);
     let before = index.checked_sub(1).map(|before| carried[before]);
     if let Some(cell) = before.filter(|before| before.cell)
         && let Some(cell_of) = crate::places::cells::cell_of(check, cell.origin)
         && let Some(entry) = position
             .checked_sub(1)
-            .and_then(|at| check.scope.entries().get(depth + at))
+            .and_then(|at| check.checker.scope.entries().get(depth + at))
             .map(|entry| Value::from(entry.local))
-        && let Some(holding) =
-            luminus_checker_tokens::address::access_holding(check, type_, cell_of.held, entry)?
+        && let Some(holding) = luminus_checker_tokens::address::access_holding(
+            &mut check.tokens(),
+            type_,
+            cell_of.held,
+            entry,
+        )?
     {
         return Ok((holding, mark));
     }
@@ -116,12 +130,12 @@ pub(crate) fn carried<'s>(
 /// not write, each once, in the order they are read. O(the names of the
 /// body).
 pub(super) fn named_in<'s>(check: &Walking<'s>, body: Node, written: &[&'s str]) -> Vec<&'s str> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let mut named = Vec::new();
     luminus_names::blocks::walk_from(
         statement,
         body,
-        &|name| local_of(check, name).is_some() && !written.contains(&name),
+        &|name| local_of(&check.checker.scope, name).is_some() && !written.contains(&name),
         &mut |text, _, _| {
             if !named.contains(&text) {
                 named.push(text);
@@ -158,7 +172,7 @@ pub(crate) fn handed_locals<'s>(
     let mut read_locals = Vec::new();
     let mut handed: Vec<(usize, Handed<'s>, luminus_rules::Local)> = Vec::new();
     for &also in also {
-        if let Some((position, local)) = check.scope.standing_for(also.origin) {
+        if let Some((position, local)) = check.checker.scope.standing_for(also.origin) {
             read_locals.push(local);
             handed.push((position, also, local));
         }
@@ -166,7 +180,7 @@ pub(crate) fn handed_locals<'s>(
     // Each token of the scope, where asked: the search may take it
     // inside, where no name reads it.
     let live = match tokens {
-        Some(_) => luminus_checker_asking::unify::live_tokens(check)?,
+        Some(_) => luminus_checker_asking::unify::live_tokens(&mut check.asking())?,
         None => Vec::new(),
     };
     let written = tokens.unwrap_or_default();
@@ -174,7 +188,7 @@ pub(crate) fn handed_locals<'s>(
         if handed.iter().any(|&(_, _, at)| at == local) || written.contains(&local) {
             continue;
         }
-        let run = &check.below;
+        let run = &check.checker;
         let name = run.scope.entries()[position]
             .name
             .filter(|name| run.scope.find_depth(name) == Some(position) && !bound.contains(name));
@@ -196,12 +210,12 @@ pub(crate) fn handed_locals<'s>(
         if bound.contains(&name) {
             continue;
         }
-        let Some((local, position)) = local_of(check, name) else {
+        let Some((local, position)) = local_of(&check.checker.scope, name) else {
             continue;
         };
         read_locals.push(local);
         if used_once(check, local)? && !handed.iter().any(|&(_, _, at)| at == local) {
-            let origin = check.scope.origin_of(local);
+            let origin = check.checker.scope.origin_of(local);
             let (name, token, cell) = (Some(name), false, false);
             handed.push((
                 position,
@@ -220,7 +234,7 @@ pub(crate) fn handed_locals<'s>(
     while let Some(&(_, _, of)) = handed.get(next) {
         next += 1;
         for (position, dependent) in luminus_checker_state::dependents::dependents_of(
-            check,
+            &mut check.checker,
             of,
             (
                 luminus_checker_state::dependents::Through::Type,
@@ -232,7 +246,7 @@ pub(crate) fn handed_locals<'s>(
             {
                 continue;
             }
-            let run = &check.below;
+            let run = &check.checker;
             let name = run.scope.entries()[position]
                 .name
                 .filter(|name| run.scope.find_depth(name) == Some(position));
@@ -265,7 +279,7 @@ pub(crate) fn used_once_in_rest<'s>(
     node: Node,
     bound: &[&'s str],
 ) -> Stopping<Vec<Handed<'s>>> {
-    let run = &mut check.below;
+    let run = &mut check.checker;
     let statement = run.here.statement();
     let (places, parents) = check
         .statement_walk

@@ -27,8 +27,10 @@ use crate::blocks::statement::statement;
 use crate::paths::path_end::{Closing, Leaves, leave};
 use crate::statement_end::ends::ended;
 use crate::walk::entries::{check_against, infer};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::unify::unknown_at;
+use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Refused, Stop, Stopping, node as at_node,
 };
@@ -38,6 +40,7 @@ use luminus_checker_tokens::called::{no_value, refuted_body};
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::in_front::{Front, Writing};
 use luminus_checker_tokens::stages::settled_in_scope;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Name, Node, TypeSource};
@@ -63,7 +66,7 @@ pub(crate) fn block<'s>(
     // value would (`language/values.md`, `loop`).
     if value.is_none()
         && let Some(&last) = items.last()
-        && let Some(jump) = check.here.statement().statement(last).expression()
+        && let Some(jump) = check.checker.here.statement().statement(last).expression()
         && crate::loops::jumps::is_jump(check, jump)
     {
         items.pop();
@@ -81,10 +84,11 @@ pub(crate) fn block<'s>(
 /// statement, or where the definition is whole. O(the sequences open),
 /// beside the replay.
 fn count_finished(check: &mut Walking<'_>) {
-    if check.rules.limits().tuning.replayed != luminus_rules::Replayed::AtEachStatement {
+    if check.checker.rules.limits().tuning.replayed != luminus_rules::Replayed::AtEachStatement {
         return;
     }
     let sequences = check
+        .tokens
         .token_frames()
         .iter::<Front>()
         .filter(|(_, front)| matches!(front, Front::Writing(_) | Front::Closed))
@@ -92,7 +96,7 @@ fn count_finished(check: &mut Walking<'_>) {
     if sequences != 1 {
         return;
     }
-    check.rules.counting().count_finished();
+    check.checker.rules.counting().count_finished();
 }
 
 /// A block's statements, then its value: where it is an end of a part in
@@ -114,17 +118,17 @@ fn block_in<'s>(
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement
         // around the block.
-        let depth = check.scope.entries().len();
+        let depth = check.checker.scope.entries().len();
         return settled_in_scope(check, |check| {
             luminus_structures::setting::with(check, Lent(true), |check| {
                 leave(check, node, value, Leaves::Block(depth), expected)
             })
         });
     }
-    let depth = check.scope.entries().len();
+    let depth = check.checker.scope.entries().len();
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
-    let mut writing = Writing::new(check, items.len(), expected);
+    let mut writing = Writing::new(&mut check.tokens(), items.len(), expected);
     writing.ends = crate::writes::ends_at(check, node);
     // A name the block binds to a module is bound to the end of the
     // block. A path that leaves the body of `main` leaves what `main` may
@@ -133,13 +137,13 @@ fn block_in<'s>(
         luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
             let names = (
                 luminus_checker_state::checker::NamesOfBlock,
-                starts.then_some(crate::walk::layer::MainBody(Some(depth))),
+                starts.then_some(crate::walk::root::MainBody(Some(depth))),
             );
             luminus_structures::setting::with(check, names, |check| {
                 statements_and_value(check, (node, depth), (items, owed), value)
             })
         })?;
-    writing.finish(check, depth, walked?)
+    writing.finish(&mut check.tokens(), depth, walked?)
 }
 
 /// The statements of a block in its front, then its value, which leaves
@@ -152,19 +156,21 @@ fn statements_and_value<'s>(
 ) -> Stopping<Typed> {
     let mut walked = Ok(());
     if !owed.is_empty() {
-        let begun = check.rules.counting().statement_depth();
+        let begun = check.checker.rules.counting().statement_depth();
         statement_begins(check, begun, false);
         walked = ended(check, |check| {
             crate::places::place::binder_cells(check, node, &owed)
         })
-        .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(node)));
+        .map_err(|stop| {
+            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(node))
+        });
     }
     for item in items {
         if walked.answer().is_none() {
             break;
         }
-        let first = check.scope.entries().len();
-        let begun = check.rules.counting().statement_depth();
+        let first = check.checker.scope.entries().len();
+        let begun = check.checker.rules.counting().statement_depth();
         statement_begins(check, begun, false);
         walked = ended(check, |check| statement(check, item))
             // What lives for the statement, an access a fact thawed and
@@ -172,7 +178,9 @@ fn statements_and_value<'s>(
             // that leaves it before (`path_end.rs`).
             .and_then(|()| crate::paths::path_end::close(check, item, first, Closing::Statement))
             .and_then(|()| crate::statement_end::members_owed::members_end(check))
-            .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(item)));
+            .map_err(|stop| {
+                luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(item))
+            });
         if walked.answer().is_none() {
             break;
         }
@@ -181,6 +189,7 @@ fn statements_and_value<'s>(
     // A statement that takes a value apart with other branches gave the
     // block the type those branches have.
     let expected = match check
+        .tokens
         .token_frames()
         .last::<luminus_checker_tokens::in_front::Front>()
     {
@@ -204,7 +213,7 @@ fn statements_and_value<'s>(
 // block is checked against the type expected, which solves it or refuses (`language/syntax.md`,
 // Blocks)
 pub(crate) fn unit_where_known(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<bool>> {
-    match check.rules.is_the_unit(type_).decided() {
+    match check.checker.rules.is_the_unit(type_).decided() {
         Ok(Ok(unit)) => Ok(Some(unit)),
         Ok(Err(Refused { .. })) | Err(Stop::Waits(_)) => Ok(None),
         Err(stop) => Err(stop),
@@ -219,7 +228,7 @@ pub(super) fn statement_begins(
     begun: luminus_rules::StatementDepth,
     unless_lent: bool,
 ) {
-    check.change_last_frame::<Front, ()>(|front| {
+    check.tokens.change_last_frame::<Front, ()>(|front| {
         let Front::Writing(writing) = front else {
             return ((), Box::new(|_| {}));
         };
@@ -259,6 +268,7 @@ impl<'s> luminus_structures::setting::Setting<Walking<'s>> for Lent {
 /// it said before.
 fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
     check
+        .tokens
         .change_last_frame::<Front, bool>(|front| {
             let before = match front {
                 Front::Writing(writing) => std::mem::replace(&mut writing.lent, lent),
@@ -283,7 +293,7 @@ fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
 /// which is asked there. Any other is walked first and LUS2027 where it
 /// is no `Unit`.
 pub(crate) fn takes_its_type(check: &Walking<'_>, value: Node) -> bool {
-    match check.here.statement().type_source(value) {
+    match check.checker.here.statement().type_source(value) {
         // A constructor takes its type from where it stands, with its
         // entries or not (`language/syntax.md`, Application, Constructors).
         TypeSource::Constructor { .. } | TypeSource::Hole | TypeSource::EndsIn => true,
@@ -318,15 +328,22 @@ pub(crate) fn block_value(
 ) -> Stopping<Typed> {
     match (value, expected) {
         (Some(value), Some(expected))
-            if check.here.statement().expression(value).tuple().is_some()
+            if check
+                .checker
+                .here
+                .statement()
+                .expression(value)
+                .tuple()
+                .is_some()
                 && check
+                    .checker
                     .rules
                     .converting()
                     .waits_on(expected.type_())?
                     .is_some() =>
         {
             let typed = infer(check, value)?;
-            checked(check, value, typed, expected)
+            checked(&mut check.tokens(), value, typed, expected)
         }
         (Some(value), Some(expected)) => {
             if !takes_its_type(check, value)
@@ -334,14 +351,14 @@ pub(crate) fn block_value(
             {
                 let typed = infer(check, value)?;
                 if unit_where_known(check, typed.type_())? == Some(false) {
-                    return Err(check.error_found_by(
+                    return Err(check.checker.error_found_by(
                         Code::BlockHasValue,
                         "syntax.md#blocks",
                         at_node(value),
                         Message::new("no value is expected here: end the statement with `;`"),
                     ));
                 }
-                return checked(check, value, typed, expected);
+                return checked(&mut check.tokens(), value, typed, expected);
             }
             check_against(check, value, expected)
         }
@@ -361,28 +378,35 @@ pub(crate) fn block_value(
                     at_node(node),
                 );
             }
-            let weak = check.rules.converting().weak_head(expected.type_())?;
+            let weak = check
+                .checker
+                .rules
+                .converting()
+                .weak_head(expected.type_())?;
             match check.typing().shape(weak)? {
                 // A body that ends with no value leaves every field of a
                 // result tuple out; in a branch no value reaches, it is
                 // the refutation of the branch.
                 (Shape::TupleType, _) | (Shape::Rigid(..), _)
-                    if let Some(built) =
-                        luminus_checker_tokens::called::built(check, node, expected)? =>
+                    if let Some(built) = luminus_checker_tokens::called::built(
+                        &mut check.tokens(),
+                        node,
+                        expected,
+                    )? =>
                 {
                     Ok(built)
                 }
                 (Shape::Unknown { .. }, _) => {
                     let typed = unit(check, node)?;
-                    checked(check, node, typed, expected)
+                    checked(&mut check.tokens(), node, typed, expected)
                 }
                 // Where the hypotheses in scope contradict, the body is
                 // the refutation.
                 _ => {
-                    let unreached = check.is_unreached();
-                    match refuted_body(check, node, expected, unreached)? {
+                    let unreached = check.tokens.is_unreached();
+                    match refuted_body(&mut check.tokens(), node, expected, unreached)? {
                         Some(typed) => Ok(typed),
-                        None => Err(no_value(check, node)),
+                        None => Err(no_value(&mut check.tokens(), node)),
                     }
                 }
             }
@@ -398,17 +422,18 @@ pub(crate) fn block_value(
 /// scope do not contradict. O(one decided goal).
 pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stopping<bool> {
     use luminus_checker_state::checker::Tried;
-    let Some(empty) = check.members.offered(Role::Empty) else {
+    let Some(empty) = check.checker.members.offered(Role::Empty) else {
         return Ok(false);
     };
-    let empty = role_mention(check, empty)?;
+    let empty = role_mention(&mut check.checker, empty)?;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let mut decided = false;
         let mut walk = |check: &mut Walking<'_>| {
             let asked = check.typing().as_expected(&empty)?;
-            let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole)?;
+            let (hole, proof) =
+                unknown_at(&mut check.asking(), asked, at_node(node), Purpose::Hole)?;
             decided = luminus_checker_search::deciders::contradicted(
-                check,
+                &mut check.searching(),
                 hole,
                 asked.type_(),
                 at_node(node),
@@ -426,12 +451,12 @@ pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stoppi
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
 pub(crate) fn unit_typed(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    let unit = check.needed(
+    let unit = check.checker.needed(
         Role::Unit,
         at_node(node),
         "a function with no `->` and a block with no value",
     )?;
-    role_mention(check, unit)
+    role_mention(&mut check.checker, unit)
 }
 
 /// The value of `Unit` and its type: what a block with no value is where
@@ -439,5 +464,5 @@ pub(crate) fn unit_typed(check: &mut Walking<'_>, node: Node) -> Stopping<Typed>
 fn unit(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
     let type_ = unit_typed(check, node)?;
     let expected = check.typing().as_expected(&type_)?;
-    luminus_checker_tokens::called::constructed(check, node, expected)
+    luminus_checker_tokens::called::constructed(&mut check.tokens(), node, expected)
 }

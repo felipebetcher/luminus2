@@ -72,7 +72,7 @@ use luminus_rules::{Budget, HeldGoal, HeldReading, Local, ProofStep, Reading, St
 use luminus_structures::{Integer, Map, Rational, Set};
 
 use crate::deciders::Goal;
-use crate::layer::Searching;
+use crate::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Stopping};
 
 /// The problem one question holds.
@@ -175,7 +175,7 @@ impl Held {
     /// closure that tells the problem what they prove.
     pub(crate) fn extend(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
         hypotheses: impl IntoIterator<Item = (Value, Value)>,
         rules: Option<&mut crate::conditional::Stepping>,
@@ -186,7 +186,7 @@ impl Held {
 
     fn read_each(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         hypotheses: impl IntoIterator<Item = (Value, Value)>,
     ) -> Stopping<()> {
         for hypothesis in hypotheses {
@@ -195,6 +195,7 @@ impl Held {
             }
             self.hypotheses.push(hypothesis);
             check
+                .checker
                 .rules
                 .converting()
                 .read_held_hypothesis(&mut self.reading, hypothesis.1)?;
@@ -209,7 +210,7 @@ impl Held {
     /// it, so the steps end.
     fn state(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
         mut rules: Option<&mut crate::conditional::Stepping>,
     ) -> Stopping<()> {
@@ -254,13 +255,14 @@ impl Held {
     /// meets an unknown.
     pub(crate) fn terms(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
         type_: Value,
         rules: Option<&mut crate::conditional::Stepping>,
     ) -> Stopping<Option<HeldGoal>> {
-        let opened = check.rules.converting().held_goal(type_)?;
+        let opened = check.checker.rules.converting().held_goal(type_)?;
         if !check
+            .checker
             .rules
             .converting()
             .read_held_terms(&mut self.reading, &opened)?
@@ -275,12 +277,17 @@ impl Held {
     /// question has left, and taken back. None where it is no goal form.
     pub(crate) fn ask(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
         opened: &HeldGoal,
     ) -> Stopping<Option<Asked>> {
         self.reading.aside(|held| {
-            if !check.rules.converting().read_held_goal(held, opened)? {
+            if !check
+                .checker
+                .rules
+                .converting()
+                .read_held_goal(held, opened)?
+            {
                 return Ok(None);
             }
             let reading = held.reading();
@@ -318,7 +325,7 @@ impl Held {
     /// comes through the equations shared, so none is matched here.
     pub(crate) fn given(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
         hypotheses: &[(Value, Value)],
         shared: &[(Value, Value)],
@@ -339,7 +346,7 @@ impl Held {
     /// no number type the reading reads, or meets an unknown.
     fn number(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
         of: Value,
         value: Value,
@@ -347,10 +354,12 @@ impl Held {
         if let Some(form) = self.numbers.get(&(of, value)) {
             return Ok(form.clone());
         }
-        let form = check
-            .rules
-            .converting()
-            .read_held_number(&mut self.reading, of, value)?;
+        let form =
+            check
+                .checker
+                .rules
+                .converting()
+                .read_held_number(&mut self.reading, of, value)?;
         self.numbers.insert((of, value), form.clone());
         self.state(check, goal, None)?;
         Ok(form)
@@ -362,7 +371,7 @@ impl Held {
     /// read.
     pub(crate) fn pair(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
         of: Value,
         (left, right): (Value, Value),
@@ -392,7 +401,7 @@ impl Held {
     /// (`language/errors.md`, Limits).
     pub(crate) fn refutes(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
         type_: Value,
     ) -> Stopping<bool> {
@@ -416,7 +425,7 @@ impl Held {
     /// is no solution of what the problem stands for.
     fn solution(
         &mut self,
-        check: &mut Searching<'_>,
+        check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
     ) -> Stopping<Option<&[Rational]>> {
         let problem = &self.reading.reading().problem;

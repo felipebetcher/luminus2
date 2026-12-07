@@ -17,10 +17,11 @@
 
 use crate::operators::comparisons::compared;
 use crate::operators::operation::arithmetic;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_state::operations::Spelling;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::operations::{Operation, Relation};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -61,7 +62,7 @@ pub(super) fn an_operand_waits(
     for operand in operands {
         match operand {
             Operand::Walked { part, .. } => {
-                match check.rules.converting().waits_on(part.type_())? {
+                match check.checker.rules.converting().waits_on(part.type_())? {
                     Some(on) => waits = Some(on),
                     None => return Ok(None),
                 }
@@ -80,8 +81,8 @@ pub(super) fn an_operand_waits(
 /// written in, where it is not known yet (`Check::code_runs_here`).
 /// O(1).
 pub(super) fn code_waits(check: &mut Walking<'_>) -> Stopping<Option<Unknown>> {
-    match check.rules.count_kept().position_here().beside() {
-        Some(type_) => Ok(check.rules.converting().waits_on(type_)?),
+    match check.checker.rules.count_kept().position_here().beside() {
+        Some(type_) => Ok(check.checker.rules.converting().waits_on(type_)?),
         None => Ok(None),
     }
 }
@@ -98,7 +99,7 @@ pub(super) fn waits<'s>(
     operands: [Operand; 2],
     on: Unknown,
 ) -> Stopping<Typed> {
-    let type_ = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
+    let type_ = luminus_checker_tokens::checked::unknown_type(&mut check.tokens(), at_node(node))?;
     let expected = check.typing().as_expected(&type_)?;
     let step = crate::walk::steps::Step::Operate {
         node,

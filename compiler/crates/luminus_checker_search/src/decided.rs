@@ -79,6 +79,7 @@
 
 use crate::deciders::{Answer, Failure, Goal, Proof, Said};
 use crate::held::{Asked, Held, Solved};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::HoldsConverting;
@@ -90,7 +91,7 @@ use luminus_rules::terms::Unknown;
 use luminus_rules::{StandsFor, Value};
 use luminus_structures::{Integer, Rational};
 
-use crate::layer::Searching;
+use crate::view::Searching;
 use luminus_checker_asking::views::view_of;
 use luminus_checker_state::checker::{Answered as _, Reading as _, Stop, Stopping, Where};
 use luminus_names::names::At;
@@ -100,7 +101,7 @@ use luminus_names::role_table::Role;
 /// it (`deciders.rs`): the goal and its hypotheses read, the problem
 /// searched, and the `decided` term of the hypotheses its certificate
 /// names.
-pub(crate) fn arithmetic(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn arithmetic(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let hypotheses = goal.hypotheses(check)?;
     let answer = from_hypotheses(check, goal, hypotheses)?;
     // An equation of a type with a view the reading does not read is
@@ -118,7 +119,7 @@ pub(crate) fn arithmetic(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping
 /// and of the closure what it proves of the atoms where that does not
 /// refute it.
 fn from_hypotheses(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     hypotheses: Vec<(Value, Value)>,
 ) -> Stopping<Answer> {
@@ -135,19 +136,23 @@ fn from_hypotheses(
     let Some(opened) = held.terms(check, goal, type_, Some(&mut stepping))? else {
         // A goal read nothing of where it meets an unknown: it is read
         // once the unknown is solved.
-        return Ok(match check.rules.converting().unknown_read(type_, &[])? {
-            Some(on) if on != hole => Answer::Waits(on),
-            _ => Answer::NotMine,
-        });
+        return Ok(
+            match check.checker.rules.converting().unknown_read(type_, &[])? {
+                Some(on) if on != hole => Answer::Waits(on),
+                _ => Answer::NotMine,
+            },
+        );
     };
     if let Some(budget) = held.stopped {
         return Ok(Answer::Fails(Failure::Stopped(budget)));
     }
     let Some(mut answer) = held.ask(check, goal, &opened)? else {
-        return Ok(match check.rules.converting().unknown_read(type_, &[])? {
-            Some(on) if on != hole => Answer::Waits(on),
-            _ => Answer::NotMine,
-        });
+        return Ok(
+            match check.checker.rules.converting().unknown_read(type_, &[])? {
+                Some(on) if on != hole => Answer::Waits(on),
+                _ => Answer::NotMine,
+            },
+        );
     };
     let mut splits = Vec::new();
     // What the closure of the equations proves of the atoms read, where
@@ -321,7 +326,7 @@ fn atoms_of(unknowns: &[StandsFor]) -> Vec<Value> {
 /// else the `Natural` or the `Integer` it stands for.
 // tidy(decides type_of_waiting): the type an atom of the arithmetic is interned at
 pub(crate) fn typed_atoms(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     unknowns: &[StandsFor],
 ) -> Stopping<Vec<(Value, Value)>> {
     let mut typed = Vec::new();
@@ -334,10 +339,13 @@ pub(crate) fn typed_atoms(
             StandsFor::Fraction(atom) => (*atom, None),
             StandsFor::Made | StandsFor::Product(_) => continue,
         };
-        let type_ = match (check.rules.converting().type_of_waiting(atom)?, role) {
+        let type_ = match (
+            check.checker.rules.converting().type_of_waiting(atom)?,
+            role,
+        ) {
             (Some(type_), _) => Some(type_),
             (None, Some(role)) => {
-                luminus_checker_asking::library::offered_applied(check, role, &[])?
+                luminus_checker_asking::library::offered_applied(&mut check.asking(), role, &[])?
             }
             (None, None) => None,
         };
@@ -351,7 +359,7 @@ pub(crate) fn typed_atoms(
 /// A problem searched within the operations the question in work has left,
 /// which it spends (`deciders::budget`).
 fn searched(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     problem: &luminus_rules::terms::arithmetic::Problem,
 ) -> Stopping<Searched> {
@@ -366,7 +374,7 @@ fn searched(
 // tidy(decides quietly): the closure of decided equality asks the arithmetic with its hypotheses
 // given, and reads no scope
 pub(crate) fn from_given(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: Value,
     hypotheses: &[(Value, Value)],
 ) -> Stopping<crate::deciders::Quietly> {
@@ -379,7 +387,7 @@ pub(crate) fn from_given(
 /// `range_of`): `in_range` of the view at the value the atom is called on,
 /// a hypothesis whose proof is that call. O(the atoms).
 pub(crate) fn ranges(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     unknowns: &[StandsFor],
 ) -> Stopping<Vec<(Value, Value)>> {
     let mut made = Vec::new();
@@ -387,7 +395,7 @@ pub(crate) fn ranges(
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
             continue;
         };
-        if let Some(range) = luminus_checker_asking::views::range_of(check, *atom)? {
+        if let Some(range) = luminus_checker_asking::views::range_of(&mut check.asking(), *atom)? {
             made.push(range);
         }
     }
@@ -399,7 +407,7 @@ pub(crate) fn ranges(
 /// hypothesis whose type, `Bounded(at)`, the reading reads as numbers.
 /// The rules check that the value is in hand. O(the atoms).
 pub(crate) fn in_hand_bounds(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     unknowns: &[StandsFor],
     bounded: &mut Vec<luminus_rules::Local>,
 ) -> Stopping<Vec<(Value, Value)>> {
@@ -410,7 +418,7 @@ pub(crate) fn in_hand_bounds(
             continue;
         };
         // The atom is the number of the address through its view.
-        let weak = check.rules.converting().weak_head(*atom)?;
+        let weak = check.checker.rules.converting().weak_head(*atom)?;
         let Some((_, arguments)) = check.typing().application(weak)? else {
             continue;
         };
@@ -418,7 +426,7 @@ pub(crate) fn in_hand_bounds(
             continue;
         };
         let Some(call) = luminus_checker_asking::library::library_call(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::AsItStands,
             number_of,
             &[Role::AddressOf],
@@ -429,16 +437,22 @@ pub(crate) fn in_hand_bounds(
         let [_, at] = call[..] else {
             continue;
         };
-        let Some(local) = check.rules.converting().settled_forced(at)?.local() else {
+        let Some(local) = check.checker.rules.converting().settled_forced(at)?.local() else {
             continue;
         };
         if bounded.contains(&local)
-            || check.rules.counting().in_hand(local).refused_as_none()? != Some(true)
+            || check
+                .checker
+                .rules
+                .counting()
+                .in_hand(local)
+                .refused_as_none()?
+                != Some(true)
         {
             continue;
         }
         bounded.push(local);
-        let type_ = check.rules.local_type(local);
+        let type_ = check.checker.rules.local_type(local);
         if let Some(fact) = crate::contents::lemma(check, Role::HeldBounded, &[type_, at])? {
             made.push(fact);
         }
@@ -453,17 +467,18 @@ pub(crate) fn in_hand_bounds(
 /// not differ, which the reading takes as the equation. Each is a call of
 /// a lemma of the prelude over the view (`luminus_checker_asking`, `views.rs`). O(the hypotheses).
 pub(crate) fn through_views(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     hypotheses: &[(Value, Value)],
 ) -> Stopping<Vec<(Value, Value)>> {
     use luminus_names::role_table::Role;
     use luminus_rules::Relation;
     let mut made = Vec::new();
     for (value, type_) in hypotheses {
-        let Some(found) = check.rules.converting().relation(*type_)? else {
+        let Some(found) = check.checker.rules.converting().relation(*type_)? else {
             continue;
         };
-        let Some(view) = luminus_checker_asking::views::view_of(check, found.of)? else {
+        let Some(view) = luminus_checker_asking::views::view_of(&mut check.asking(), found.of)?
+        else {
             continue;
         };
         let role = match found.relation {
@@ -472,7 +487,7 @@ pub(crate) fn through_views(
             Relation::NotDiffer => Role::ViewNotDiffer,
         };
         if let Some(lemma) = luminus_checker_asking::views::lemma(
-            check,
+            &mut check.asking(),
             role,
             view,
             &[found.left, found.right, *value],
@@ -501,7 +516,7 @@ pub(crate) fn through_views(
 /// times what their types read through values).
 // tidy(ends): each local of the scope once, by `taken` and `seen`
 fn read_locals(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     of: &Goal<'_>,
     types: &[Value],
     before: &[luminus_rules::Local],
@@ -510,6 +525,7 @@ fn read_locals(
     // The locals of the scope, then the binders the goal opened, then
     // those of the branches of a proof by cases it stands in.
     let mut scope: Vec<luminus_rules::Local> = check
+        .checker
         .scope
         .entries()
         .iter()
@@ -530,9 +546,15 @@ fn read_locals(
     // value, and what its value names is not read.
     let mut proofs = Vec::new();
     for &local in &scope {
-        let type_ = check.rules.local_type(local);
-        if check.rules.converting().local_value(local).is_some()
+        let type_ = check.checker.rules.local_type(local);
+        if check
+            .checker
+            .rules
+            .converting()
+            .local_value(local)
+            .is_some()
             && check
+                .checker
                 .rules
                 .converting()
                 .is_proposition(type_)
@@ -550,7 +572,7 @@ fn read_locals(
     while let Some(value) = work.pop() {
         for position in 0..scope.len() {
             if taken[position]
-                || !check.rules.converting().names_any_through(
+                || !check.checker.rules.converting().names_any_through(
                     value,
                     &[scope[position]],
                     &proofs,
@@ -560,14 +582,15 @@ fn read_locals(
             }
             taken[position] = true;
             let local = scope[position];
-            work.push(check.rules.local_type(local));
+            work.push(check.checker.rules.local_type(local));
             // A value that holds an unknown not solved yet that a reading
             // reads (`Check::unknown_read`), as the name of a statement
             // reserved in front, is no value yet: the local stands for
             // itself, a binder, as one with no value does.
-            if let Some(defined) = check.rules.converting().local_value(local)
+            if let Some(defined) = check.checker.rules.converting().local_value(local)
                 && !proofs.contains(&local)
                 && check
+                    .checker
                     .rules
                     .converting()
                     .unknown_read(defined, &[])?
@@ -586,13 +609,13 @@ fn read_locals(
     for &binder in &binders {
         let mut reads = Vec::new();
         let mut seen = vec![false; scope.len()];
-        let mut work = vec![check.rules.local_type(scope[binder])];
+        let mut work = vec![check.checker.rules.local_type(scope[binder])];
         while let Some(value) = work.pop() {
             for position in 0..scope.len() {
                 if seen[position] || !taken[position] || position == binder {
                     continue;
                 }
-                if !check.rules.converting().names_any_through(
+                if !check.checker.rules.converting().names_any_through(
                     value,
                     &[scope[position]],
                     &proofs,
@@ -634,7 +657,7 @@ fn read_locals(
 // writing it waits on another unknown, the hole waits on it, as a proof that waits does in
 // `written`
 pub(crate) fn closed_goal(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     types: &[Value],
     before: &[luminus_rules::Local],
@@ -642,6 +665,7 @@ pub(crate) fn closed_goal(
     let locals = read_locals(check, goal, types, before)?;
     Ok(
         match check
+            .checker
             .rules
             .writing()
             .closed_goal(goal.type_(), types, &locals)?
@@ -720,8 +744,8 @@ impl Counterexample {
     /// first product the values break, in its template; and the values
     /// as a clause shows them (`values`). O(the atoms and the hypotheses
     /// read, each as a term).
-    pub(crate) fn made(&self, check: &mut Searching<'_>) -> (Message, String) {
-        let goal = luminus_checker_report::printer::printed(check, self.goal);
+    pub(crate) fn made(&self, check: &mut Searching<'_, '_>) -> (Message, String) {
+        let goal = luminus_checker_report::printer::printed(check.checker, self.goal);
         let asked = asked_by(check, self.hole);
         let atoms = self.atoms(check);
         let shown = shown(&atoms);
@@ -740,7 +764,7 @@ impl Counterexample {
             .map(|&type_| {
                 Named::Text(format!(
                     "`{}`",
-                    luminus_checker_report::printer::printed(check, type_)
+                    luminus_checker_report::printer::printed(check.checker, type_)
                 ))
             })
             .collect();
@@ -760,7 +784,7 @@ impl Counterexample {
     /// The values of the atoms, as a message that says it in a clause
     /// shows them: `, where a = 3 and b = 0`, or nothing. O(the atoms,
     /// each as a term).
-    pub(crate) fn values(&self, check: &mut Searching<'_>) -> String {
+    pub(crate) fn values(&self, check: &mut Searching<'_, '_>) -> String {
         let atoms = self.atoms(check);
         shown(&atoms)
     }
@@ -769,7 +793,7 @@ impl Counterexample {
     /// stands, with its value in the solution: a number, `m/n` at the
     /// rational sort. A product is not an atom. O(the atoms, and each as
     /// a term).
-    fn atoms(&self, check: &mut Searching<'_>) -> Vec<(String, String)> {
+    fn atoms(&self, check: &mut Searching<'_, '_>) -> Vec<(String, String)> {
         let values = &self.values;
         let mut atoms = Vec::new();
         for (unknown, stands) in self.unknowns.iter().enumerate() {
@@ -781,7 +805,7 @@ impl Counterexample {
                 StandsFor::Below(_) | StandsFor::Made | StandsFor::Product(_) => continue,
             };
             atoms.push((
-                luminus_checker_report::printer::printed(check, atom),
+                luminus_checker_report::printer::printed(check.checker, atom),
                 value.to_string(),
             ));
         }
@@ -831,15 +855,15 @@ fn shown(atoms: &[(String, String)]) -> String {
 
 /// What asked for a hole, in words (`language/errors.md`): the `_` the
 /// program wrote, a binder a call leaves out, or what an operator owes.
-fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
-    let Some(entry) = luminus_checker_state::checker::unknowns(check)
+fn asked_by(check: &mut Searching<'_, '_>, unknown: Unknown) -> String {
+    let Some(entry) = luminus_checker_state::checker::unknowns(check.checker)
         .get(unknown)
         .cloned()
     else {
         return "the checker".to_owned();
     };
     // The place of a hole is read in its own statement.
-    let written = check.here.written(entry.place);
+    let written = check.checker.here.written(entry.place);
     let operator = match written.at {
         At::Node(node) => written.statement.expression(node).operation().is_some(),
         At::Text(_) | At::First(_) | At::Before(_) => false,
@@ -871,8 +895,8 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
 
 /// The search refuted the problem of every hypothesis but not that of
 /// those its certificate named: a fault of the compiler.
-pub(crate) fn fault(check: &mut Searching<'_>, at: impl Where) -> Stop {
-    check.error(
+pub(crate) fn fault(check: &mut Searching<'_, '_>, at: impl Where) -> Stop {
+    check.checker.error(
         Code::CompilerFault,
         at,
         Message::new("the hypotheses a decided goal used do not decide it alone"),
@@ -884,27 +908,27 @@ pub(crate) fn fault(check: &mut Searching<'_>, at: impl Where) -> Stop {
 /// hypotheses, and its proof given to `injective` (`Role::ViewInjective`).
 /// None where the goal is no such `Equal`, or the part is not proved.
 fn through_goal(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &crate::deciders::Goal<'_>,
 ) -> Stopping<Option<crate::deciders::Answer>> {
-    let Some(found) = check.rules.converting().relation(goal.type_())? else {
+    let Some(found) = check.checker.rules.converting().relation(goal.type_())? else {
         return Ok(None);
     };
     if found.relation != luminus_rules::Relation::Equal {
         return Ok(None);
     }
-    let Some(view) = view_of(check, found.of)? else {
+    let Some(view) = view_of(&mut check.asking(), found.of)? else {
         return Ok(None);
     };
     // `number(a) == number(b)`, at the number system.
-    let left = luminus_checker_asking::views::number(check, view, found.left)?;
-    let right = luminus_checker_asking::views::number(check, view, found.right)?;
-    let Some(equal) = check.members.offered(Role::Equal) else {
+    let left = luminus_checker_asking::views::number(&mut check.asking(), view, found.left)?;
+    let right = luminus_checker_asking::views::number(&mut check.asking(), view, found.right)?;
+    let Some(equal) = check.checker.members.offered(Role::Equal) else {
         return Ok(None);
     };
-    let equal = equal.target(check);
+    let equal = equal.target(check.checker);
     let Some((numbers, _)) = luminus_checker_asking::unify::applied(
-        check,
+        &mut check.asking(),
         luminus_rules::Callee::Member(equal),
         &[view.system, left, right],
     )
@@ -918,7 +942,7 @@ fn through_goal(
         Err(answer) => return Ok(Some(answer)),
     };
     let Some((value, _)) = luminus_checker_asking::views::lemma(
-        check,
+        &mut check.asking(),
         Role::ViewInjective,
         view,
         &[found.left, found.right, proof],

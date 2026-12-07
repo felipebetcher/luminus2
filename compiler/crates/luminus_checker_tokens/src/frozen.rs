@@ -9,7 +9,8 @@
 //! frozen again yet.
 
 use super::*;
-use crate::layer::Tokens;
+use crate::view::Tokens;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 
 /// An access a `Frozen` gave by `thaw`, to be frozen again: the address
@@ -30,7 +31,7 @@ pub struct Thawed {
 /// or above it.
 // tidy(decides type_of_waiting): the type of a fact found
 pub(crate) fn thawed(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,
     at: usize,
@@ -47,21 +48,23 @@ pub(crate) fn thawed(
         return Ok(None);
     };
     let Some((_, Some(families))) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         type_,
     )?
     else {
         return Ok(None);
     };
-    let fact = check.rules.converting().argument_at(families, 1)?;
-    let fact = check.rules.converting().family_head(fact)?;
-    let Some(Head::Former((block, member))) = token_head(check, fact)? else {
+    let fact = check.checker.rules.converting().argument_at(families, 1)?;
+    let fact = check.checker.rules.converting().family_head(fact)?;
+    let Some(Head::Former((block, member))) = token_head(&mut check.asking(), fact)? else {
         return Ok(None);
     };
-    let mut facts =
-        luminus_checker_asking::unify::facts_here(check, (block, member.index() as u32))?;
-    let asked_address = luminus_checker_asking::addresses::read(check, address)?;
+    let mut facts = luminus_checker_asking::unify::facts_here(
+        &mut check.asking(),
+        (block, member.index() as u32),
+    )?;
+    let asked_address = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
     // An address in read-only static data has its `Frozen` wherever it
     // is made (`language/values.md`, The address of a constant).
     for (address_of, frozen_of) in [
@@ -69,14 +72,17 @@ pub(crate) fn thawed(
         (Role::ConstantAddress, Role::ConstantFrozen),
     ] {
         if let Some(arguments) = luminus_checker_asking::library::library_call(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             asked_address.root,
             &[address_of],
-        )? && let Some(fact) =
-            luminus_checker_asking::library::offered_applied(check, frozen_of, &arguments)?
-        {
+        )? && let Some(fact) = luminus_checker_asking::library::offered_applied(
+            &mut check.asking(),
+            frozen_of,
+            &arguments,
+        )? {
             let type_ = check
+                .checker
                 .rules
                 .converting()
                 .type_of_waiting(fact)?
@@ -85,14 +91,14 @@ pub(crate) fn thawed(
         }
     }
     for (fact, type_) in facts {
-        let Some(frozen) = read(check, type_)? else {
+        let Some(frozen) = read(&mut check.asking(), type_)? else {
             continue;
         };
         let (Some(position), Some(content)) = (frozen.roles.address, frozen.roles.content) else {
             continue;
         };
         let theirs = frozen.arguments[position];
-        let held_address = luminus_checker_asking::addresses::read(check, theirs)?;
+        let held_address = luminus_checker_asking::addresses::read(&mut check.asking(), theirs)?;
         use crate::relation::Relation;
         let steps = match crate::relation::relation(check, node, &asked_address, &held_address)? {
             Relation::Same => Vec::new(),
@@ -125,7 +131,7 @@ pub(crate) fn thawed(
             ("fact", value_operand(check, node, fact)?),
         ];
         let made = moved_through(check, node, &instance, "thaw", operands, 2)?;
-        check.logs.thawed.insert(
+        check.tokens.logs.thawed.insert(
             made[1],
             Thawed {
                 address: theirs,

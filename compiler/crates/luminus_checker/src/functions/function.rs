@@ -34,11 +34,13 @@ use crate::calls::entries::{Callee, Entries, One, read_entries};
 use crate::functions::signatures::binders_to;
 use crate::statement_end::ends::Unsettled;
 use crate::walk::entries::written_type;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::function_drivers::{Item, argument_holes, driven, of_signature};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Children, FunctionWritten, Node, Pattern};
@@ -208,6 +210,7 @@ impl SettledSignature {
             });
         }
         let typed = check
+            .checker
             .rules
             .writing()
             .written_over_locals(read_type, &binders, awaited)?;
@@ -235,7 +238,7 @@ pub(crate) fn function<'s>(
     awaited: Awaited,
 ) -> Stopping<Written> {
     // With no body it is the function type its signature writes.
-    if let Some(Form { body: None, .. }) = form(check.here.statement(), node) {
+    if let Some(Form { body: None, .. }) = form(check.checker.here.statement(), node) {
         let (typed, binders) = signature_walked(check, node, kind, awaited.signature)?;
         let type_ = check.typing().value(&typed)?;
         warn_defaults(check, &binders, type_)?;
@@ -322,7 +325,7 @@ fn signature_walked(
     kind: Option<Kind>,
     awaited: Option<AwaitedSignature>,
 ) -> Stopping<(Typed, Vec<Item>)> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let Some(Form {
         binders, result, ..
     }) = form(statement, node)
@@ -343,7 +346,7 @@ fn signature_walked(
         None => (None, false),
     };
     if checked && kind.is_some_and(|kind| kind != Kind::Checked) {
-        return Err(check.error_found_by(
+        return Err(check.checker.error_found_by(
             Code::MarkDoesNotFit,
             "values.md#constants-and-keys",
             at_node(node),
@@ -357,7 +360,7 @@ fn signature_walked(
         true => Some(Kind::Checked),
         false => kind.or(result.is_none().then_some(Kind::Runs)),
     };
-    let mut binders = of_signature(check, &binders);
+    let mut binders = of_signature(&check.checker, &binders);
     // The body of `main` of one of its types is entered under what the
     // first thread holds (`root_module.rs`).
     let written = binders.clone();
@@ -379,7 +382,7 @@ fn written_signature(
     binders: &[Item],
     (node, result): (Node, Option<Node>),
 ) -> Stopping<Typed> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let (signature, _) = binders_to(
         check,
         stated,
@@ -393,7 +396,7 @@ fn written_signature(
                     argument_holes(statement, result, &mut holes);
                 }
                 if let Some(&hole) = holes.first() {
-                    return Err(check.error_found_by(
+                    return Err(check.checker.error_found_by(
                         Code::CannotInfer,
                         "syntax.md#application",
                         at_node(hole),
@@ -419,7 +422,7 @@ pub(crate) fn function_read<'s>(
     (before, awaited): (Before<'_, 's>, Option<AwaitedBody>),
     signature: Signature,
 ) -> Stopping<Written> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let Some(Form {
         label,
         body: Some(body),
@@ -434,7 +437,7 @@ pub(crate) fn function_read<'s>(
         binders,
         unsettled,
     } = signature;
-    let depth = check.scope.entries().len();
+    let depth = check.checker.scope.entries().len();
     let declare_none = !matches!(before, Before::Declare(_) | Before::DeclareOnceEnded(_));
     // The body reads the signature only once its statement is settled.
     let signature = match before {
@@ -496,17 +499,18 @@ pub(crate) fn function_read<'s>(
                     // A binder that stands for a local closed over is named
                     // by its level inside the member (`local.rs`).
                     if let Item::Closed(index, _) = binders[position] {
-                        let level =
-                            luminus_checker_state::checker::next_level(check.scope.entries());
+                        let level = luminus_checker_state::checker::next_level(
+                            check.checker.scope.entries(),
+                        );
                         check.closed_at(index as usize, level);
                     }
-                    let run = &mut check.below;
+                    let run = &mut check.checker;
                     run.scope.enter_marked(names[position], local, mark);
-                    stand_at(check, at_node(binders[position].node()));
+                    stand_at(&mut check.tokens(), at_node(binders[position].node()));
                 },
                 |check, _, result| {
                     // Its binders are the entries of the scope from `depth` on.
-                    let locals: Vec<luminus_rules::Local> = check.scope.entries()[depth..]
+                    let locals: Vec<luminus_rules::Local> = check.checker.scope.entries()[depth..]
                         .iter()
                         .map(|entry| entry.local)
                         .collect();
@@ -537,7 +541,7 @@ pub(crate) fn function_read<'s>(
         ),
         false => walk(check),
     };
-    check.scope.leave(depth);
+    check.checker.scope.leave(depth);
     Ok(Written {
         typed: function?,
         type_,
@@ -556,7 +560,11 @@ fn compared_ahead(check: &mut Walking<'_>, written: Value, expected: Value) -> S
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         Ok(
-            match luminus_checker_asking::unify::fits_or_waits(check, written, expected) {
+            match luminus_checker_asking::unify::fits_or_waits(
+                &mut check.asking(),
+                written,
+                expected,
+            ) {
                 Ok(()) => Tried::Kept(()),
                 Err(_) => Tried::GivenUp(()),
             },
@@ -580,12 +588,13 @@ pub(crate) fn lambda<'s>(
     expected: Expected,
     awaited: Option<AwaitedBody>,
 ) -> Stopping<Typed> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other refusal of the telescope, a wait among them, passes up whole"
     )]
     let telescope = check
+        .checker
         .rules
         .converting()
         .telescope(expected.type_())
@@ -595,7 +604,7 @@ pub(crate) fn lambda<'s>(
             }
             other => Stop::from(other),
         })?;
-    let mut signs = check.rules.converting().signature(&telescope)?;
+    let mut signs = check.checker.rules.converting().signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
     // The binder its body reads the tokens of the scope around through,
     // where the type expected leaves one open (`environment.rs`).
@@ -621,7 +630,7 @@ pub(crate) fn lambda<'s>(
             }) => Some(statement.text(name)),
             None if sign.asked != Asked::Written => None,
             None => {
-                return Err(check.error(
+                return Err(check.checker.error(
                     Code::WrongNumberOfArguments,
                     at_node(node),
                     Message::new("the lambda does not list the binder `{name}` of its type")
@@ -631,7 +640,7 @@ pub(crate) fn lambda<'s>(
             Some(_) => None,
         });
     }
-    let depth = check.scope.entries().len();
+    let depth = check.checker.scope.entries().len();
     // A lambda states no kind: it takes that of the type expected.
     luminus_checker_asking::function_drivers::function_driven(
         check,
@@ -643,11 +652,17 @@ pub(crate) fn lambda<'s>(
         |check, position| {
             names[position]
                 .filter(|name| !luminus_reduced::unwritten(name))
-                .map(|name| check.rules.name(name))
+                .map(|name| check.checker.rules.name(name))
         },
         |check, position, local, mark| {
-            check.scope.enter_marked(names[position], local, mark);
-            stand_at(check, at_node(patterns[position].unwrap_or(node)));
+            check
+                .checker
+                .scope
+                .enter_marked(names[position], local, mark);
+            stand_at(
+                &mut check.tokens(),
+                at_node(patterns[position].unwrap_or(node)),
+            );
         },
         |check, _, result| {
             let walk = |check: &mut Walking<'s>| {
@@ -661,7 +676,7 @@ pub(crate) fn lambda<'s>(
             let Some((position, kept)) = environment else {
                 return walk(check);
             };
-            let binder = check.scope.entries()[depth + position].local;
+            let binder = check.checker.scope.entries()[depth + position].local;
             crate::functions::environment::within(check, (node, binder, kept), walk)
         },
     )
@@ -683,6 +698,7 @@ pub(crate) fn open_binder(
     // As it stands: an unknown expected is no function type, and the
     // function's own type solves it.
     if check
+        .checker
         .rules
         .converting()
         .weak_head(expected.type_())?
@@ -692,7 +708,11 @@ pub(crate) fn open_binder(
     {
         return Ok(None);
     }
-    let telescope = check.rules.converting().telescope(expected.type_())?;
+    let telescope = check
+        .checker
+        .rules
+        .converting()
+        .telescope(expected.type_())?;
     Ok(crate::functions::environment::binder(check, &telescope)?.map(|(_, unknown)| unknown))
 }
 
@@ -709,6 +729,7 @@ pub(crate) fn warn_defaults(
     // The warning is said where no stage can answer the binder (`language/
     // syntax.md`, What is left out): where that waits, nothing is said.
     let found_by_no_rule = match check
+        .checker
         .rules
         .converting()
         .defaults_no_call_finds(type_)
@@ -722,9 +743,10 @@ pub(crate) fn warn_defaults(
     // and one whose type a decider answers is decided (`luminus_checker_search`, `deciders.rs`).
     let mut positions = Vec::new();
     for (position, type_) in found_by_no_rule {
-        let answered =
-            luminus_checker_asking::instances::of_the_table(check, type_).and_then(|table| {
-                Ok(table || luminus_checker_asking::unify::answers(check, type_, true)?)
+        let answered = luminus_checker_asking::instances::of_the_table(&mut check.asking(), type_)
+            .and_then(|table| {
+                Ok(table
+                    || luminus_checker_asking::unify::answers(&mut check.asking(), type_, true)?)
             });
         let answered = match answered {
             Ok(answered) => answered,
@@ -735,7 +757,7 @@ pub(crate) fn warn_defaults(
             positions.push(position);
         }
     }
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     for position in positions {
         let Some(Item::Binder(binder)) = binders.get(position) else {
             continue;
@@ -744,7 +766,7 @@ pub(crate) fn warn_defaults(
         let (Some((name, _)), Some(default)) = (form.bound(), form.default()) else {
             continue;
         };
-        let run = &mut check.below;
+        let run = &mut check.checker;
         let place = run.here.place(at_node(default));
         // The `=` before the default.
         let equals = run.here.place(luminus_names::At::Before(default));
@@ -770,7 +792,7 @@ pub(crate) fn infer_function<'s>(
     node: Node,
     signature: crate::functions::function::Signature,
 ) -> Stopping<Typed> {
-    stand_at(check, at_node(node));
+    stand_at(&mut check.tokens(), at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
             crate::functions::function::function_read(
@@ -782,7 +804,7 @@ pub(crate) fn infer_function<'s>(
             .map(|written| written.typed)
         })
     })
-    .map_err(|stop| blame(check, stop, at_node(node)))
+    .map_err(|stop| blame(&mut check.checker, stop, at_node(node)))
 }
 
 /// Where a function written with a kind mark stands where a function type
@@ -800,7 +822,7 @@ pub(crate) fn kind_asked(
         (Some(stated), Some(asked)) if stated != asked => Some("theory.md#where-marks-are-written"),
         (Some(_) | None, _) => None,
     };
-    let place = check.here.place(at_node(node));
+    let place = check.checker.here.place(at_node(node));
     Ok(luminus_checker_state::here::CheckAsked(
         section.map(|section| (place, section)),
     ))
@@ -815,6 +837,7 @@ pub(crate) fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stop
     // As it stands: an unknown expected is no function type, and the
     // function's own type solves it.
     if check
+        .checker
         .rules
         .converting()
         .weak_head(expected.type_())?
@@ -824,5 +847,10 @@ pub(crate) fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stop
     {
         return Ok(None);
     }
-    Ok(check.rules.converting().telescope(expected.type_())?.kind())
+    Ok(check
+        .checker
+        .rules
+        .converting()
+        .telescope(expected.type_())?
+        .kind())
 }

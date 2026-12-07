@@ -21,7 +21,8 @@
 //! Space: the pieces.
 
 use super::*;
-use crate::layer::Tokens;
+use crate::view::Tokens;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -33,11 +34,11 @@ use luminus_rules::{CutThroughPart, MendThroughPart};
 // tidy(decides write_in_front): the cut of a token through its former's instance of `Divisible`, a
 // move of the search written in front as any move is
 pub(crate) fn cut_through(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     held: &Held,
 ) -> Stopping<Option<Vec<(luminus_rules::FieldAt, Held)>>> {
-    let Some(asked) = read(check, held.type_)? else {
+    let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
     let Some(instance) = instance_of(check, Role::Divisible, &asked, Applied::Nothing)? else {
@@ -47,15 +48,16 @@ pub(crate) fn cut_through(
         return Ok(None);
     };
     // Read where the cut stands.
-    let pieces = luminus_checker_asking::heads::divided_pieces(check, trait_at, held.type_)??;
+    let pieces =
+        luminus_checker_asking::heads::divided_pieces(&mut check.asking(), trait_at, held.type_)??;
     let types = piece_types(check, held.type_, &pieces)?;
-    let Some(statement) = crate::in_front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check.tokens) else {
         return Err(no_room(check, node));
     };
     let count = types.len();
     let token = token_walked(check, held)?;
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
-        let began = check.rules.counting().began();
+        let began = check.checker.rules.counting().began();
         let mut token = Some(token);
         let step = check.typing().cut::<luminus_rules::Through>(Fresh::NEW);
         let cut =
@@ -83,11 +85,11 @@ pub(crate) fn cut_through(
 /// shell of the instance's family (`pieces.rs`). None where the former
 /// has no instance.
 pub(crate) fn cut_shelled<'s>(
-    check: &mut Tokens<'s>,
+    check: &mut Tokens<'_, 's>,
     node: Node,
     held: &Held,
 ) -> Stopping<Option<Vec<(luminus_rules::Piece, Held)>>> {
-    let Some(asked) = read(check, held.type_)? else {
+    let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
     let Some(instance) = instance_of(check, Role::Shelled, &asked, Applied::Nothing)? else {
@@ -99,7 +101,7 @@ pub(crate) fn cut_shelled<'s>(
     let Some(family) = check.typing().shelled_family(trait_at)? else {
         return Ok(None);
     };
-    let written = |check: &mut Tokens<'s>| instance_mentioned(check, &instance);
+    let written = |check: &mut Tokens<'_, 's>| instance_mentioned(check, &instance);
     crate::pieces::cut_shelled(check, node, held, family, &written).map(Some)
 }
 
@@ -113,7 +115,7 @@ pub(crate) fn cut_shelled<'s>(
 // tidy(decides write_in_front): the mend of a token through its former's instance of `Divisible`, a
 // move of the search written in front as any move is
 pub(crate) fn mended_through(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     type_: Value,
     asked: &Asked,
@@ -122,7 +124,7 @@ pub(crate) fn mended_through(
         return Ok(None);
     };
     if let Some(part) = asked.roles.part
-        && is_open(check, asked.arguments[part])?
+        && is_open(&mut check.asking(), asked.arguments[part])?
     {
         return Ok(None);
     }
@@ -134,7 +136,11 @@ pub(crate) fn mended_through(
     };
     // A token of a cell that is no record, or whose record has no field
     // in the program, is not mended so.
-    let pieces = match luminus_checker_asking::heads::divided_pieces(check, trait_at, type_)? {
+    let pieces = match luminus_checker_asking::heads::divided_pieces(
+        &mut check.asking(),
+        trait_at,
+        type_,
+    )? {
         Ok(pieces) => pieces,
         Err(refused)
             if matches!(
@@ -163,7 +169,7 @@ pub(crate) fn mended_through(
         };
         found.push(held);
     }
-    let Some(statement) = crate::in_front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check.tokens) else {
         return Err(no_room(check, node));
     };
     let count = found.len();
@@ -172,13 +178,13 @@ pub(crate) fn mended_through(
         walked.push(Some(token_walked(check, piece)?));
     }
     let made = crate::in_front::write_in_front(check, statement, walked, |check, mut walked| {
-        let began = check.rules.counting().began();
+        let began = check.checker.rules.counting().began();
         let step = check
             .typing()
             .mend::<luminus_rules::Through>(Fresh::NEW, count);
         let mend =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-                MendThroughPart::Type => Ok(check.rules.writing().written_typed(type_)?),
+                MendThroughPart::Type => Ok(check.checker.rules.writing().written_typed(type_)?),
                 MendThroughPart::Instance => instance_mentioned(check, &instance),
                 MendThroughPart::Piece(position) => Ok(walked
                     .get_mut(position)
@@ -197,17 +203,22 @@ pub(crate) fn mended_through(
 /// its own pieces where its former is cut so. O(the tokens of its class).
 // tidy(bounded): one level for each field of a record held in place in a cell, mended through an
 // instance of `Divisible` from the token at each field: the nesting of the cell type as written
-fn piece_of(check: &mut Tokens<'_>, node: Node, at: usize, type_: Value) -> Stopping<Option<Held>> {
-    let Some(asked) = read(check, type_)? else {
+fn piece_of(
+    check: &mut Tokens<'_, '_>,
+    node: Node,
+    at: usize,
+    type_: Value,
+) -> Stopping<Option<Held>> {
+    let Some(asked) = read(&mut check.asking(), type_)? else {
         return Ok(None);
     };
     let address = asked.arguments[at];
-    let target = luminus_checker_asking::addresses::read(check, address)?;
+    let target = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
     let (live, _) = at_class(check, asked.key(), address)?;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
         if crate::relation::is_at(check, node, theirs, &target)?
-            && check.converts_where_it_stands(held.type_, type_)?
+            && check.asking().converts_where_it_stands(held.type_, type_)?
         {
             return Ok(Some(held));
         }
@@ -219,7 +230,7 @@ fn piece_of(check: &mut Tokens<'_>, node: Node, at: usize, type_: Value) -> Stop
 /// field and the address of the field at their places, as the
 /// instance's family is at them.
 fn piece_types(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     whole: Value,
     pieces: &luminus_rules::DividedPieces,
 ) -> Stopping<Vec<Value>> {
@@ -251,7 +262,7 @@ fn piece_types(
 
 /// The tuple type of the pieces, written through the rule of a tuple
 /// type.
-fn tuple_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Typed> {
+fn tuple_of(check: &mut Tokens<'_, '_>, types: &[Value]) -> Stopping<Typed> {
     luminus_checker_asking::function_drivers::tuple_type_driven(
         check,
         types.len(),
@@ -260,10 +271,14 @@ fn tuple_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Typed> {
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.rules.writing().written_typed(types[position])?,
+                type_: check
+                    .checker
+                    .rules
+                    .writing()
+                    .written_typed(types[position])?,
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
-        |check, _, variable| check.scope.enter_marked(None, variable, None),
+        |check, _, variable| check.checker.scope.enter_marked(None, variable, None),
     )
 }

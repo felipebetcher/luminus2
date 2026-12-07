@@ -20,13 +20,15 @@ use crate::definitions::statement::reserve;
 use crate::functions::signatures::{as_written, binders_to};
 use crate::statement_end::ends::finish;
 use crate::walk::entries::{infer, not_built};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{
     Checker, Stop, Stopping, Written, name as at_name, node as at_node,
 };
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::roles::own;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{At, Constructor, Place};
@@ -63,7 +65,7 @@ pub(super) fn type_definition(
         (None, Some((type_, at))) => check
             .typing()
             .class_declared(type_)
-            .map_err(|refusal| blame(check, refusal.into(), at))?,
+            .map_err(|refusal| blame(&mut check.checker, refusal.into(), at))?,
         (class, _) => class,
     };
     type_over(
@@ -79,7 +81,7 @@ pub(super) fn type_definition(
     // `tracked`, whose last constructor `W` holds.
     if let Some((width, at)) = tag {
         let bytes = width.bytes();
-        let Some(former) = check.scope.self_type() else {
+        let Some(former) = check.checker.scope.self_type() else {
             return Ok(());
         };
         let last = constructors.len().saturating_sub(1) as u64;
@@ -90,7 +92,10 @@ pub(super) fn type_definition(
         );
         let needs = check.typing().own_needs_tag(former)?;
         if !held || erased || !needs {
-            return Err(luminus_checker_state::attributes::does_not_fit(check, at));
+            return Err(luminus_checker_state::attributes::does_not_fit(
+                &mut check.checker,
+                at,
+            ));
         }
     }
     Ok(())
@@ -104,7 +109,7 @@ pub(super) fn type_in_block(
     (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
     closed: (&[luminus_checker_asking::function_drivers::Item], bool),
 ) -> Stopping<Member> {
-    let first = luminus_checker_state::checker::unknowns(check).made();
+    let first = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let mut constructors = Vec::new();
     type_over(
         check,
@@ -115,7 +120,11 @@ pub(super) fn type_in_block(
         closed,
         None,
     )?;
-    check.scope.self_type().ok_or(Wrong::malformed().into())
+    check
+        .checker
+        .scope
+        .self_type()
+        .ok_or(Wrong::malformed().into())
 }
 
 /// A `type`, whose label names it in its body from its former on.
@@ -161,7 +170,7 @@ fn type_labelled<'s>(
     (closed, unbound): (&[luminus_checker_asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let InductiveType {
         label,
         parameters,
@@ -174,7 +183,7 @@ fn type_labelled<'s>(
     check.typing().declares_types();
     // The unknowns its own type makes, after those of a type declared for
     // it.
-    let own = luminus_checker_state::checker::unknowns(check).made();
+    let own = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
     let declared: Vec<Node> = declared.collect();
     let sort = |check: &mut Walking<'_>| Ok(check.typing().sort(Fresh::NEW, class, false)?);
@@ -199,10 +208,10 @@ fn type_labelled<'s>(
     };
     // What its declared type owes of its class is asked where it is
     // written, and the walk stands where it stood after.
-    let standing = check.rules.count_kept().standing_spot();
+    let standing = check.checker.rules.count_kept().standing_spot();
     let at = declared_at.map_or(name, |(_, at)| at);
     if declared_at.is_some() {
-        luminus_checker_tokens::checked::stand_at(check, at);
+        luminus_checker_tokens::checked::stand_at(&mut check.tokens(), at);
     }
     // The former stands at its declared type: what one of the two leaves
     // to find, the other fills, as a body fills the type of a definition.
@@ -210,15 +219,15 @@ fn type_labelled<'s>(
         .typing()
         .declare_former(former, &former_type, stated as u32, tag)
     {
-        Ok(fitted) => luminus_checker_asking::unify::fitted_at(check, fitted, at),
+        Ok(fitted) => luminus_checker_asking::unify::fitted_at(&mut check.asking(), fitted, at),
         Err(refusal) => Err(refusal.into()),
     };
     if declared_at.is_some() {
-        check.rules.counting().at(standing);
+        check.checker.rules.counting().at(standing);
     }
-    let forming = forming.map_err(|stop| blame(check, stop, at))?;
+    let forming = forming.map_err(|stop| blame(&mut check.checker, stop, at))?;
     finish(check, first)?;
-    check.below.scope.name_self_type(Some(former));
+    check.checker.scope.name_self_type(Some(former));
     if let Some(label) = label {
         let label = crate::definitions::local::TypeLabel {
             name: statement.text(label),
@@ -227,7 +236,7 @@ fn type_labelled<'s>(
         };
         *label_kept = Some(crate::definitions::local::label_kept(check, label));
     }
-    check.below.members.declare_former(former);
+    check.checker.members.declare_former(former);
 
     // The value parameters and the indices, which a some-type leaves out
     // and reaches by name as it reaches a field.
@@ -244,7 +253,7 @@ fn type_labelled<'s>(
             if let Some((name, _)) = statement.binder(field).bound()
                 && left_out.contains(&statement.text(name))
             {
-                return Err(check.error(
+                return Err(check.checker.error(
                     Code::ParameterAndFieldShareName,
                     at_name(name),
                     Message::new(
@@ -267,13 +276,13 @@ fn type_labelled<'s>(
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();
         let mut items = closed.to_vec();
         items.extend(as_written(&binders));
-        let depth = check.scope.entries().len();
+        let depth = check.checker.scope.entries().len();
         let result = |check: &mut Walking<'_>| match form.result {
             Some(result) => infer(check, result),
             None if written_stated == all.len() => at_parameters(check, former, depth, stated),
             // The type at the parameters alone is no type: an index is
             // what the constructor says it is.
-            None => Err(check.error(
+            None => Err(check.checker.error(
                 Code::WrongNumberOfArguments,
                 at_node(constructor),
                 Message::new("the type has an index, so each constructor writes its result type"),
@@ -283,7 +292,7 @@ fn type_labelled<'s>(
             // The rule of a declared type, as the rules read a
             // constructor's type that is no function type.
             declared_driven(check, result)
-                .map_err(|stop| blame(check, stop, at_node(constructor)))?
+                .map_err(|stop| blame(&mut check.checker, stop, at_node(constructor)))?
         } else {
             // Building a value is no call: the kind of the type of a
             // constructor says nothing, and is not found.
@@ -303,7 +312,7 @@ fn type_labelled<'s>(
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_name);
         if unbound && form.public {
-            return Err(check.error_found_by(
+            return Err(check.checker.error_found_by(
                 Code::StatementNotAllowedHere,
                 "syntax.md#inductive-types",
                 at_node(constructor),
@@ -315,7 +324,7 @@ fn type_labelled<'s>(
         let member = reserve(check, at);
         let name = form.name.map(|name| statement.text(name));
         forming.declare_constructor(&mut check.typing(), member, &type_, name)?;
-        let run = &mut check.below;
+        let run = &mut check.checker;
         let written = Constructor {
             name: name.map(str::to_owned),
             member,
@@ -336,19 +345,19 @@ fn type_labelled<'s>(
     // The type has its last constructor: the kinds that read it while it
     // lacked some are found, which wakes what waited on them.
     let formed = forming
-        .ends(&mut check.rules.typing())
-        .map_err(|refusal| blame(check, refusal.into(), name))?;
+        .ends(&mut check.checker.rules.typing())
+        .map_err(|refusal| blame(&mut check.checker, refusal.into(), name))?;
     crate::walk::steps::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
     // where the block ends, and the refusal is said at its name.
-    let run = &mut check.below;
+    let run = &mut check.checker;
     check
         .logs
         .formers_owed
         .push((former, run.here.statement_index(), name));
     formed
-        .judged(&mut check.rules.typing())
-        .map_err(|refusal| blame(check, refusal.into(), name))
+        .judged(&mut check.checker.rules.typing())
+        .map_err(|refusal| blame(&mut check.checker, refusal.into(), name))
 }
 
 /// Whether the type a binder writes is a sort, marked or not: the
@@ -374,7 +383,7 @@ fn stated_parameters(
     parameters: &[Node],
     constructors: &[Node],
 ) -> usize {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let name = |binder: Node| {
         statement
             .binder(binder)
@@ -390,7 +399,7 @@ fn stated_parameters(
         Some(Naming::Name(written)) => {
             let written = statement.text(written);
             label == Some(written)
-                && check.scope.find(written).is_none()
+                && check.checker.scope.find(written).is_none()
                 && !parameters
                     .iter()
                     .chain(fields)
@@ -480,18 +489,18 @@ fn at_parameters(
     depth: usize,
     count: usize,
 ) -> Stopping<Typed> {
-    let head = own(check, former)?;
+    let head = own(&mut check.checker, former)?;
     if count == 0 {
         return Ok(head);
     }
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     let applied = luminus_checker_tokens::checked::called(
         check,
         head,
         &subject,
         count,
         |check, parameter| {
-            let local = check.scope.entries()[depth + parameter.position].local;
+            let local = check.checker.scope.entries()[depth + parameter.position].local;
             Ok::<_, Stop>(check.typing().variable(Fresh::NEW, local)?)
         },
     )?;

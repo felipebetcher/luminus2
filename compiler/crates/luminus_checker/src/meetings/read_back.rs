@@ -12,7 +12,9 @@
 use crate::meetings::crossing::names_inside;
 use crate::meetings::meeting::{Change, Opening};
 use crate::meetings::opened::{opened_at, opened_type};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -53,9 +55,9 @@ pub(super) fn constructor_here(
     else {
         return Ok(None);
     };
-    let type_ = check.rules.local_type(variable);
+    let type_ = check.checker.rules.local_type(variable);
     let Some((former, _)) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
@@ -63,14 +65,14 @@ pub(super) fn constructor_here(
         return Ok(None);
     };
     let Some((constructor, _)) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         Value::Local(variable),
     )?
     else {
         return Ok(None);
     };
-    let run = &check.below;
+    let run = &check.checker;
     Ok(run
         .members
         .constructors(former.block, former.member)
@@ -115,7 +117,7 @@ pub(super) fn read_back(
         }
         match values.iter().find(|(one, _)| *one == number) {
             Some(&(_, other)) => {
-                if !check.converts_with_parts_open(value, other)? {
+                if !check.asking().converts_with_parts_open(value, other)? {
                     return Ok(None);
                 }
             }
@@ -128,24 +130,25 @@ pub(super) fn read_back(
     if names_inside(check, type_, depth)? {
         return Ok(None);
     }
-    let of = check.rules.local_type(variable);
+    let of = check.checker.rules.local_type(variable);
     let count = match luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         of,
     )? {
         Some((former, _)) => check
+            .checker
             .members
             .constructors(former.block, former.member)
             .map_or(0, <[_]>::len),
         _ => return Ok(None),
     };
-    let environment = check.rules.writer().environment_now();
+    let environment = check.checker.rules.writer().environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (of, Value::Local(variable), number, environment);
         let Some(bound) = luminus_rules::Typing::probing(check, asked, |check, probe| {
-            luminus_checker_search::cases::case_bound(check, probe)
+            luminus_checker_search::cases::case_bound(&mut check.searching(), probe)
         })?
         else {
             continue;
@@ -164,16 +167,16 @@ pub(super) fn read_back(
             result: luminus_rules::ProofPart::Value(value),
         });
     }
-    let typed = check.rules.writing().written_typed(type_)?;
+    let typed = check.checker.rules.writing().written_typed(type_)?;
     let expected = check.typing().as_expected(&typed)?;
     let (_, hole) = luminus_checker_asking::unify::unknown_at(
-        check,
+        &mut check.asking(),
         expected,
         at_node(node),
         luminus_checker_state::unknowns::Purpose::Made,
     )?;
     let hole = check.typing().value(&hole)?;
-    let Some(unknown) = check.rules.converting().waits_on(hole)? else {
+    let Some(unknown) = check.checker.rules.converting().waits_on(hole)? else {
         return Ok(None);
     };
     let cases = luminus_rules::ProofPart::Cases {
@@ -186,12 +189,13 @@ pub(super) fn read_back(
     // is that constructor, it is written for it (`luminus_typing`,
     // `quote.rs`, `case_over_variable`).
     match check
+        .checker
         .rules
         .writing()
         .solve_proof(unknown, &[], &[], &cases)?
         .refused_as_none()?
     {
-        Some(()) => Ok(Some(check.rules.converting().force(hole)?)),
+        Some(()) => Ok(Some(check.checker.rules.converting().force(hole)?)),
         None => Ok(None),
     }
 }

@@ -162,8 +162,6 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("handed_code", Group::Rules, 5),
     ("keeps_wait", Group::Checker, 13),
     ("layer", Group::Rules, 1),
-    ("layer", Group::Checker, 5),
-    ("mirror", Group::Rules, 1),
     ("table", Group::Rules, 76),
     ("table", Group::Checker, 88),
     ("waits escape_waits", Group::Checker, 7),

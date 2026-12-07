@@ -46,7 +46,7 @@
 //! `walked_again.rs` say. Space: one entry for each call.
 
 use crate::termination::order::{decide, fitted, natural, solve_call};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_tokens::fuel::{Callee, Fuel, Made, Measured};
@@ -63,8 +63,8 @@ pub(crate) fn begins(
     position: usize,
     made: Made,
 ) -> PushedFrame<Fuel> {
-    check.fueled(join, position);
-    check.push_fuel(Fuel {
+    check.tokens.fueled(join, position);
+    check.tokens.push_fuel(Fuel {
         members: vec![Measured::of(Callee::Join(join), position, made)],
         current: 0,
     })
@@ -73,7 +73,7 @@ pub(crate) fn begins(
 /// The body of a join point with a fuel failed: its fuel, which `begins`
 /// pushed, is popped with no measure read.
 pub(crate) fn given_up(check: &mut Walking<'_>, fuel: PushedFrame<Fuel>) -> Stopping<()> {
-    check.pop_fuel(fuel)?;
+    check.tokens.pop_fuel(fuel)?;
     Ok(())
 }
 
@@ -85,16 +85,20 @@ pub(crate) fn turn_at_last_call(
     join: Local,
     turn: luminus_checker_tokens::fuel::Turn,
 ) {
-    let inside = check.token_frames().iter::<Fuel>().find_map(|(at, fuel)| {
-        fuel.members
-            .iter()
-            .any(|measured| measured.callee == Callee::Join(join))
-            .then_some(at)
-    });
+    let inside = check
+        .tokens
+        .token_frames()
+        .iter::<Fuel>()
+        .find_map(|(at, fuel)| {
+            fuel.members
+                .iter()
+                .any(|measured| measured.callee == Callee::Join(join))
+                .then_some(at)
+        });
     let Some(inside) = inside else {
         return;
     };
-    check.change_frame::<Fuel, ()>(inside, move |part| {
+    check.tokens.change_frame::<Fuel, ()>(inside, move |part| {
         let current = part.current;
         let call = part.members[current].calls.len().checked_sub(1);
         if let Some(call) = call {
@@ -115,7 +119,7 @@ pub(crate) fn turn_at_last_call(
 
 /// The fuel binder of the function whose body is walked next.
 pub(crate) fn binder_entered(check: &mut Walking<'_>, local: luminus_rules::Local) {
-    check.change_last_frame::<Fuel, ()>(|fuel| {
+    check.tokens.change_last_frame::<Fuel, ()>(|fuel| {
         let current = fuel.current;
         let before = fuel.members[current].binder.replace(local);
         (
@@ -167,7 +171,7 @@ pub(crate) fn ends(
     place: Place,
     what: Recursion,
 ) -> Stopping<(Vec<u32>, bool)> {
-    let fuel = check.pop_fuel(fuel)?;
+    let fuel = check.tokens.pop_fuel(fuel)?;
     let measured = &fuel.members[0];
     let waits = measured
         .calls
@@ -186,11 +190,11 @@ pub(crate) fn ends(
         for call in &measured.calls {
             solve_call(check, call, Value::Local(binder))?;
         }
-        check.fuel_maker(join, every);
+        check.tokens.fuel_maker(join, every);
         return Ok((order, waits));
     }
     let at = luminus_checker_tokens::stages::Boundary::paths_meet();
     let maker = decide(check, (&fuel, at), place, what)?;
-    check.fuel_maker(join, maker);
+    check.tokens.fuel_maker(join, maker);
     Ok((vec![measured.position as u32], waits))
 }

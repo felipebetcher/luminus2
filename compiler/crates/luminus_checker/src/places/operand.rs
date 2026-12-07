@@ -13,14 +13,16 @@ use crate::front::bound_in_front::named;
 use crate::names::self_with_closed;
 use crate::places::place::{Place, Root};
 use crate::walk::entries::{infer, not_built};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::text;
 use luminus_checker_report::printer::constructor_field_signs;
 use luminus_checker_state::checker::{Reading as _, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::resolve::untyped;
 use luminus_checker_tokens::called::Which;
 use luminus_checker_tokens::checked::with_its_type;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Stands;
 use luminus_reduced::{Children, Name, Naming, Node, Postfix};
@@ -41,9 +43,9 @@ pub(crate) fn operand<'s>(
     postfixes: Children<'s>,
     (read, result): (crate::operators::operation::Read, Option<Expected>),
 ) -> Stopping<Typed> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     if statement.expression(primary).constructor().is_some() {
-        return Err(check.error(
+        return Err(check.checker.error(
             Code::ConstructorWithoutType,
             at_node(node),
             Message::new(""),
@@ -71,15 +73,20 @@ pub(crate) fn operand<'s>(
             .iter()
             .map_while(|postfix| postfix.field())
             .collect();
-        if let Some((stands, taken)) = luminus_checker_state::resolve::path(check, head, &fields)? {
+        if let Some((stands, taken)) =
+            luminus_checker_state::resolve::path(&mut check.checker, head, &fields)?
+        {
             postfixes.drain(..taken);
             reached = Some(match stands {
                 Stands::Member(block, member) => (block, *member),
                 Stands::Module(_) => {
-                    return Err(luminus_checker_state::resolve::no_value(check, node));
+                    return Err(luminus_checker_state::resolve::no_value(
+                        &mut check.checker,
+                        node,
+                    ));
                 }
                 Stands::Failed(failure) => {
-                    let run = &mut check.below;
+                    let run = &mut check.checker;
                     let written = run.here.statement().text(head);
                     return Err(untyped(&mut run.here, written, Some(failure)));
                 }
@@ -90,7 +97,7 @@ pub(crate) fn operand<'s>(
     // outermost is announced first, so that each holds those inside it.
     let mut subjects: Vec<Subject> = postfixes
         .iter()
-        .map(|_| check.rules.counting().subject())
+        .map(|_| check.checker.rules.counting().subject())
         .collect();
     let mut postfixes = postfixes.into_iter().peekable();
     // A call of the function of an operation on its operands alone is
@@ -98,7 +105,7 @@ pub(crate) fn operand<'s>(
     let callee = match (reached, primary_name) {
         (Some(reached), _) => Some(reached),
         (None, Some(name)) => {
-            let run = &mut check.below;
+            let run = &mut check.checker;
             let written = run.here.statement().text(name);
             luminus_checker_state::resolve::member_named(run, written)
         }
@@ -118,10 +125,11 @@ pub(crate) fn operand<'s>(
     ) && let Some(entries) = only.call()
         && statement.text(name) == "decide"
         && matches!(
-            luminus_checker_state::resolve::resolve(check, statement.text(name), false),
+            luminus_checker_state::resolve::resolve(&check.checker, statement.text(name), false),
             luminus_checker_state::resolve::Resolved::Outside
         )
-        && luminus_checker_state::resolve::bare(&check.members, statement.text(name)).is_none()
+        && luminus_checker_state::resolve::bare(&check.checker.members, statement.text(name))
+            .is_none()
     {
         let entries: Vec<Node> = entries.collect();
         if let [entry] = entries[..]
@@ -161,19 +169,19 @@ pub(crate) fn operand<'s>(
             .statement_walk
             .self_closed()
             .cloned()
-            .zip(check.scope.self_type()),
+            .zip(check.checker.scope.self_type()),
         Some(Naming::SelfValue) => check
             .statement_walk
             .self_value_closed()
             .cloned()
-            .zip(check.scope.self_value()),
+            .zip(check.checker.scope.self_value()),
         Some(Naming::Name(name))
             if check.statement_walk.self_value_closed().is_some()
                 && check
                     .statement_walk
                     .self_label()
                     .is_some_and(|(label, _)| label == statement.text(name))
-                && check.scope.find(statement.text(name)).is_none() =>
+                && check.checker.scope.find(statement.text(name)).is_none() =>
         {
             Some(self_with_closed(check)?).map(|(member, closed)| (closed, member))
         }
@@ -220,14 +228,15 @@ pub(crate) fn operand<'s>(
                     .is_some_and(|next| next.of_place().is_some()) =>
         {
             let written = statement.text(name);
-            match luminus_checker_asking::heads::local_of(check, written) {
-                Some((local, _)) if check.rules.is_constant(local) => {
+            match luminus_checker_asking::heads::local_of(&check.checker.scope, written) {
+                Some((local, _)) if check.checker.rules.is_constant(local) => {
                     Some(check.typing().variable(Fresh::NEW, local)?)
                 }
                 Some(_) => None,
-                None => match luminus_checker_state::resolve::member_named(check, written) {
+                None => match luminus_checker_state::resolve::member_named(&check.checker, written)
+                {
                     Some((block, member)) if local.is_none() => Some(
-                        luminus_checker_state::resolve::member(check, block, member)?,
+                        luminus_checker_state::resolve::member(&mut check.checker, block, member)?,
                     ),
                     _ => None,
                 },
@@ -247,7 +256,10 @@ pub(crate) fn operand<'s>(
                     .peek()
                     .is_some_and(|next| next.of_place().is_some()) =>
         {
-            match luminus_checker_asking::heads::local_of(check, statement.text(name)) {
+            match luminus_checker_asking::heads::local_of(
+                &check.checker.scope,
+                statement.text(name),
+            ) {
                 Some((local, _)) => Some(local),
                 _ => None,
             }
@@ -267,7 +279,7 @@ pub(crate) fn operand<'s>(
             Root::Value(typed)
         }
         (None, None, Some((block, member)), _) => Root::Value(
-            luminus_checker_state::resolve::member(check, block, member)?,
+            luminus_checker_state::resolve::member(&mut check.checker, block, member)?,
         ),
         (None, None, None, Some((name, written))) => {
             Root::Value(match postfixes.peek().and_then(|next| next.call()) {
@@ -281,7 +293,7 @@ pub(crate) fn operand<'s>(
                 _ if crate::definitions::local::find(check, written)
                     .is_some_and(|local| local.former) =>
                 {
-                    let subject = check.rules.counting().subject();
+                    let subject = check.checker.rules.counting().subject();
                     crate::definitions::local::called(check, node, written, None, subject)?
                 }
                 _ => return Err(crate::definitions::local::not_called(check, name)),
@@ -344,7 +356,7 @@ pub(crate) fn operand<'s>(
             // `break` is the one field of the name of a loop, which a
             // jump reads (`jumps.rs`, `jump`); no other value has it.
             Postfix::Break => {
-                return Err(check.error_found_by(
+                return Err(check.checker.error_found_by(
                     Code::NoSuchField,
                     "syntax.md#grammar",
                     at_node(node),
@@ -410,7 +422,7 @@ fn before_the_postfix<'s>(
 /// Anything else is a value, and the dot reads a field of it.
 pub(super) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopping<bool> {
     if luminus_checker_asking::shapes::kind(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         typed.type_(),
     )? == luminus_checker_asking::shapes::Kind::Sort
@@ -420,13 +432,13 @@ pub(super) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopp
     let value = check.typing().value(typed)?;
     Ok(
         match luminus_checker_asking::shapes::called(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::AsItStands,
             value,
         )? {
             Some((mentioned, _)) => match mentioned.block {
                 Some(block) => block.declaration(mentioned.member),
-                None => check.rules.writer().declaration(mentioned.member),
+                None => check.checker.rules.writer().declaration(mentioned.member),
             }
             .and_then(luminus_rules::terms::Declaration::former)
             .is_some(),
@@ -444,9 +456,9 @@ pub(crate) fn project<'s>(
     mut subject: Subject,
     name: Name,
 ) -> Stopping<Typed> {
-    let written = check.here.statement().text(name);
+    let written = check.checker.here.statement().text(name);
     loop {
-        if let Some(on) = check.rules.converting().waits_on(value.type_())? {
+        if let Some(on) = check.checker.rules.converting().waits_on(value.type_())? {
             let type_ = None;
             let step = Step::Project {
                 value,
@@ -456,31 +468,33 @@ pub(crate) fn project<'s>(
             return postpone(check, step, type_, on, at_name(name));
         }
         let whole_value = check.typing().value(&value)?;
-        let position = constructor_field_signs(check, value.type_(), Some(whole_value))?.and_then(
-            |(_, signs)| {
-                signs
-                    .iter()
-                    .position(|field| field.name.as_deref() == Some(written))
-            },
-        );
+        let position =
+            constructor_field_signs(&mut check.checker, value.type_(), Some(whole_value))?
+                .and_then(|(_, signs)| {
+                    signs
+                        .iter()
+                        .position(|field| field.name.as_deref() == Some(written))
+                });
         let Some(position) = position else {
             // A path goes through some value of a type to the value.
-            if let Some(count) = luminus_checker_tokens::pieces::fields(check, value.type_())? {
-                let whole = with_its_type(check, value, subject.began())?;
+            if let Some(count) =
+                luminus_checker_tokens::pieces::fields(&mut check.tokens(), value.type_())?
+            {
+                let whole = with_its_type(&mut check.tokens(), value, subject.began())?;
                 value = check
                     .typing()
                     .projection(Fresh::NEW, whole, &subject, count as u32 - 1)?;
-                subject = check.rules.counting().subject();
+                subject = check.checker.rules.counting().subject();
                 continue;
             }
-            return Err(check.error_found_by(
+            return Err(check.checker.error_found_by(
                 Code::NoSuchField,
                 "memory.md",
                 at_name(name),
                 Message::new("this value has no field `{name}`").with("name", text(written)),
             ));
         };
-        let whole = with_its_type(check, value, subject.began())?;
+        let whole = with_its_type(&mut check.tokens(), value, subject.began())?;
         let whole_type = whole.type_();
         let projected = check
             .typing()
@@ -500,14 +514,14 @@ pub(crate) fn project<'s>(
 // it stands
 fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Name) -> Stopping<()> {
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
     else {
         return Ok(());
     };
-    let run = &check.below;
+    let run = &check.checker;
     let hidden = run
         .members
         .constructors(mentioned.block, mentioned.member)
@@ -516,6 +530,7 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
         return Ok(());
     };
     match check
+        .checker
         .rules
         .converting()
         .class_of(field_type)
@@ -528,6 +543,7 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
     // parameter is declared so.
     // The words of a message: the field's type as it stands.
     let message = match check
+        .checker
         .rules
         .converting()
         .weak_head(field_type)?
@@ -544,7 +560,7 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
              holds it: call a function of the module",
         ),
     };
-    Err(check.error_found_by(
+    Err(check.checker.error_found_by(
         Code::TokensOpenedOutsideModule,
         "syntax.md#modules-and-visibility",
         at_name(name),

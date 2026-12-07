@@ -10,12 +10,13 @@ use crate::calls::entries::{Entries, One, argument, read_entries};
 use crate::front::bound_in_front::named;
 use crate::functions::signatures::{SourceBinders, as_written};
 use crate::walk::entries::infer;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::function_drivers::of_signature;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, escaped, node as at_node,
 };
 use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -33,7 +34,7 @@ use luminus_rules::{
 pub(crate) fn tuple_type(check: &mut Walking<'_>, binders: &[Node]) -> Stopping<Typed> {
     let holes = check.statement_walk.signature_holes.len();
     let binders = &if check.statement_walk.result_parameters().is_some() {
-        of_signature(check, binders)
+        of_signature(&check.checker, binders)
     } else {
         as_written(binders)
     };
@@ -58,24 +59,29 @@ pub(crate) fn tuple<'s>(
     entries: impl Iterator<Item = Node>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let weak = check.rules.converting().weak_head(expected.type_())?;
+    let weak = check
+        .checker
+        .rules
+        .converting()
+        .weak_head(expected.type_())?;
     let mut opened = None;
     let signs = match check.typing().shape(weak)? {
         (Shape::TupleType, weak) => {
             let telescope = check.typing().open(weak)?;
-            let signs = check.rules.converting().signature(&telescope)?;
+            let signs = check.checker.rules.converting().signature(&telescope)?;
             opened = Some(telescope);
             signs
         }
         (Shape::Unknown { .. }, _) => {
             let typed = tuple_of_its_fields(check, node, entries)?;
-            return checked(check, node, typed, expected);
+            return checked(&mut check.tokens(), node, typed, expected);
         }
         // A proof of an equality that stands for a tuple of proofs: its
         // fields have the names of the fields compared, and each is
         // written.
-        _ => match check.rules.converting().proof_fields(weak)? {
+        _ => match check.checker.rules.converting().proof_fields(weak)? {
             Some(telescope) => check
+                .checker
                 .rules
                 .converting()
                 .signature(&telescope)?
@@ -125,13 +131,13 @@ pub(crate) fn tuple_of_its_fields<'s>(
     node: Node,
     entries: impl Iterator<Item = Node>,
 ) -> Stopping<Typed> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let mut fields: Vec<TupleField<'s>> = Vec::new();
     for entry in entries {
         let form = statement.entry(entry);
         let bare = statement.expression(form.value).name();
         let Some(name) = form.name.or(bare) else {
-            return Err(check.error_found_by(
+            return Err(check.checker.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#tuple-types",
                 at_node(form.value),
@@ -140,7 +146,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
                 ),
             ));
         };
-        let began = check.rules.counting().began();
+        let began = check.checker.rules.counting().began();
         // The field stands in the tuple once its type is made: what its
         // walk uses is counted there.
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, form.value))?;
@@ -149,6 +155,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
         // A bare name holds the local it is, as it stands.
         let held = bare.and(
             check
+                .checker
                 .rules
                 .converting()
                 .force(value)?
@@ -199,7 +206,8 @@ fn tuple_of<'s>(
     // fields after, by the first that holds it: a program that wants the
     // others equal to it declares the type (`language/syntax.md`, Tuple
     // types).
-    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.scope.entries().len() as u32);
+    let depth =
+        luminus_rules::terms::Depth::OUTERMOST.deeper(check.checker.scope.entries().len() as u32);
     let mut named = Vec::new();
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
@@ -228,13 +236,13 @@ fn tuple_of<'s>(
                 &mut named,
             )
             .map_err(escaped)?;
-            let environment = check.rules.writer().environment_now();
+            let environment = check.checker.rules.writer().environment_now();
             let typed = check.typing().infer_written(term, environment)?;
             let type_value = check.typing().value(&typed)?;
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
             // where its type does not already say it.
-            let run = &check.below;
+            let run = &check.checker;
             let held_ghost = fields[position]
                 .held
                 .and_then(|local| run.scope.locals().get(&local))
@@ -244,6 +252,7 @@ fn tuple_of<'s>(
             let mark = (held_ghost
                 && !matches!(
                     check
+                        .checker
                         .rules
                         .converting()
                         .held(None, type_value, luminus_rules::Held::Linear)
@@ -251,7 +260,7 @@ fn tuple_of<'s>(
                     Some(luminus_rules::Held::Ghost)
                 ))
             .then_some(Class::Ghost);
-            let name = Some(check.rules.name(name));
+            let name = Some(check.checker.rules.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,
@@ -260,7 +269,7 @@ fn tuple_of<'s>(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.scope.enter(None, local),
+        |check, _, local| check.checker.scope.enter(None, local),
     );
     let expected = check.typing().as_expected(&tuple_type?)?;
     let count = fields.len();
@@ -273,6 +282,6 @@ fn tuple_of<'s>(
             (None, true, Some(local)) => check.typing().variable(Fresh::NEW, local)?,
             _ => return Err(luminus_rules::Wrong::malformed().into()),
         };
-        checked(check, node, typed, parameter.expected)
+        checked(&mut check.tokens(), node, typed, parameter.expected)
     })
 }

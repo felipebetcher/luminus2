@@ -91,16 +91,17 @@
 //! Time: O(the unknowns and walks the statement made) for each stage,
 //! beside what each solution wakes.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::walk::steps::{drain, take_up_chosen};
-use luminus_checker_asking::layer::ReachesAsking;
 use luminus_checker_asking::unify::{Since, at_an_end};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{open_message, open_section};
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::stages::{
     Boundary, Ending, Over, ask_at_last, propositions_with_unknowns, stages,
 };
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_reduced::TypeSource;
@@ -149,7 +150,7 @@ impl Unsettled {
     /// A statement that begins where the walk stands.
     pub(crate) fn begin(check: &mut Walking<'_>) -> Self {
         Self {
-            since: Since::begin(check),
+            since: Since::begin(&mut check.asking()),
         }
     }
 
@@ -238,7 +239,7 @@ impl Settled<crate::patterns::matches::Scrutinee> {
         let (typed, _) = self.0;
         let address = (check.typing().value(&typed)?, typed.type_());
         check.typing().given_up(typed);
-        let tag = luminus_checker_tokens::checked::inferred_here(check, tag)?;
+        let tag = luminus_checker_tokens::checked::inferred_here(&mut check.tokens(), tag)?;
         Ok((Settled((tag, value)), address))
     }
 }
@@ -263,12 +264,14 @@ fn settle_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
 fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     drain(check)?;
     stages_and_woken(check, Over::unsettled(since.unknowns), |check, over| {
-        stages(check, over, Ending::Statement)?;
-        propositions_with_unknowns(check, over)
+        stages(&mut check.tokens(), over, Ending::Statement)?;
+        propositions_with_unknowns(&mut check.tokens(), over)
     })?;
     let mut next = since.walks;
     let mut chose = false;
-    while let Some(kept) = luminus_checker_state::checker::unknowns(check).unsettled_walk_at(next) {
+    while let Some(kept) =
+        luminus_checker_state::checker::unknowns(&mut check.checker).unsettled_walk_at(next)
+    {
         next += 1;
         if let Some(chosen) = crate::walk::steps::chooses(check, kept)? {
             take_up_chosen(check, chosen)?;
@@ -280,12 +283,12 @@ fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     // again, where the statement stands (`environment.rs`).
     if chose {
         stages_and_woken(check, Over::unsettled(since.unknowns), |check, over| {
-            stages(check, over, Ending::Statement)?;
-            propositions_with_unknowns(check, over)
+            stages(&mut check.tokens(), over, Ending::Statement)?;
+            propositions_with_unknowns(&mut check.tokens(), over)
         })?;
     }
-    luminus_checker_state::checker::unknowns(check).unknowns_settled(since.unknowns);
-    luminus_checker_state::checker::unknowns(check).walks_settled(since.walks);
+    luminus_checker_state::checker::unknowns(&mut check.checker).unknowns_settled(since.unknowns);
+    luminus_checker_state::checker::unknowns(&mut check.checker).walks_settled(since.walks);
     Ok(())
 }
 
@@ -314,7 +317,7 @@ fn stages_and_woken(
         if !crate::walk::steps::drained(check)? {
             return Ok(());
         }
-        over = over.still_open(check);
+        over = over.still_open(&mut check.tokens());
     }
 }
 
@@ -326,7 +329,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     // The literals are decided first: a number that still waits on its
     // type is of the numbers the checker reasons with, where nothing
     // runs.
-    for kept in 0..luminus_checker_state::unknowns::steps(check) {
+    for kept in 0..luminus_checker_state::unknowns::steps(&mut check.checker) {
         if let Some(chosen) = crate::walk::steps::decided(check, kept as u32) {
             take_up_chosen(check, chosen)?;
             drain(check)?;
@@ -337,34 +340,34 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     // those are asked in turn, until a round makes none.
     let mut from = 0;
     loop {
-        let count = luminus_checker_state::unknowns::steps(check);
+        let count = luminus_checker_state::unknowns::steps(&mut check.checker);
         if from == count {
             break;
         }
-        ask_at_last(check, (from..count).collect(), true)?;
+        ask_at_last(&mut check.tokens(), (from..count).collect(), true)?;
         drain(check)?;
         from = count;
     }
     // A type that an unknown fixed since may have one value.
     stages_and_woken(check, Over::made(first), |check, over| {
-        stages(check, over, Ending::Definition)
+        stages(&mut check.tokens(), over, Ending::Definition)
     })?;
-    let count = luminus_checker_state::checker::unknowns(check).made();
+    let count = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     // A definition that holds a part that failed failed with it: its
     // error was said, and it keeps its declared type. What it leaves
     // open may rest on that part, and is not said (`a_part_failed`).
     let failed = (first..count).any(|index| {
-        let unknowns = luminus_checker_state::checker::unknowns(check);
+        let unknowns = luminus_checker_state::checker::unknowns(&mut check.checker);
         matches!(unknowns.at(index).role, Purpose::Failed(_))
     });
     if failed {
         return Err(luminus_checker_state::checker::Stop::Reported);
     }
     let unsolved = (first..count).find(|&index| {
-        let entry = luminus_checker_state::checker::unknowns(check)
+        let entry = luminus_checker_state::checker::unknowns(&mut check.checker)
             .at(index)
             .clone();
-        let writer = check.rules.writer();
+        let writer = check.checker.rules.writer();
         let found = match entry.role {
             Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
             // None is left here: a definition that holds one failed.
@@ -380,10 +383,10 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
             | Purpose::LoopValue { .. } => writer.solution(entry.unknown).is_some(),
         };
         // A value the end of the block decides is not found yet.
-        let late = check.asking().is_late(entry.unknown);
+        let late = check.asking.is_late(entry.unknown);
         // What a place leaves is open while its place is, said of that.
         let left = matches!(entry.role, Purpose::Left);
-        !check.rules.entry_given_up(entry.unknown) && !found && !late && !left
+        !check.checker.rules.entry_given_up(entry.unknown) && !found && !late && !left
     });
     let Some(index) = unsolved else {
         return Ok(());
@@ -391,27 +394,31 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     // What is left open where an error was said in the statement may
     // rest on it.
     if luminus_checker_state::unknowns::a_part_failed(
-        check,
+        &mut check.checker,
         luminus_checker_state::unknowns::Asked::WherePathsMeet,
     ) {
         return Err(luminus_checker_state::checker::Stop::Reported);
     }
-    let entry = luminus_checker_state::checker::unknowns(check)
+    let entry = luminus_checker_state::checker::unknowns(&mut check.checker)
         .at(index)
         .clone();
     // A value of the program a `_` or a binder left out asks for is
     // refused by the rules whatever fills it; that nothing does rests
     // on it.
     if matches!(entry.role, Purpose::Hole | Purpose::Binder { .. })
-        && let Some(fault) = check.rules.counting().found_refused(entry.unknown)?
+        && let Some(fault) = check
+            .checker
+            .rules
+            .counting()
+            .found_refused(entry.unknown)?
     {
-        luminus_checker_report::usage::said(check, Ok(vec![fault]), entry.place);
+        luminus_checker_report::usage::said(&mut check.checker, Ok(vec![fault]), entry.place);
         return Err(luminus_checker_state::checker::Stop::Reported);
     }
     let (at, unknown) = (entry.place, entry.unknown);
     // The value of a place is the part's, of the type the part has.
     let part = match entry.role {
-        Purpose::Part => check.rules.converting().entry_type(unknown),
+        Purpose::Part => check.checker.rules.converting().entry_type(unknown),
         Purpose::Place { of } => Some(of),
         Purpose::Late
         | Purpose::Hole
@@ -423,7 +430,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         | Purpose::Failed(_)
         | Purpose::LoopValue { .. } => None,
     };
-    let run = &mut check.below;
+    let run = &mut check.checker;
     // The part is read in its own statement, which an unknown of an
     // earlier statement of the definition is not.
     let written = run.here.written(at);
@@ -443,12 +450,12 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                 // A type expected that is an unknown at its head gives none.
                 let typed = match expected {
                     Some(expected) => {
-                        let weak = check.rules.converting().weak_head(expected)?;
+                        let weak = check.checker.rules.converting().weak_head(expected)?;
                         weak.as_it_stands().unknown().is_none().then_some(expected)
                     }
                     None => None,
                 };
-                let run = &mut check.below;
+                let run = &mut check.checker;
                 let Some(expected) = typed else {
                     return Err(run.error(
                         Code::ConstructorWithoutType,
@@ -459,10 +466,13 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                     ));
                 };
                 let name = name.map(|name| statement.text(name));
-                let type_text =
-                    luminus_checker_report::printer::printed_in(check, expected, unknown);
+                let type_text = luminus_checker_report::printer::printed_in(
+                    &mut check.checker,
+                    expected,
+                    unknown,
+                );
                 return Err(luminus_checker_tokens::called::unknown_constructor_of(
-                    check,
+                    &mut check.tokens(),
                     Place::new(at.statement(), At::Node(constructed)),
                     name,
                     &[],

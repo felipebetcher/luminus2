@@ -13,10 +13,11 @@ use crate::blocks::binding::{Declared, bind, bind_with, frame_array_bound};
 use crate::blocks::block::unit_typed;
 use crate::places::operand::operand;
 use crate::walk::entries::{infer, not_built};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Answered as _, Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::Stands;
@@ -40,7 +41,7 @@ enum ByName {
 /// own, and so is a function with a key where code runs, whose signature
 /// is read here, once (`local.rs`).
 fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let form = match marking(statement, value) {
         Marking::Type(_, operand) => operand,
         Marking::Plain
@@ -50,6 +51,7 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
         | Marking::Holding { .. } => value,
     };
     let in_front = check
+        .tokens
         .token_frames()
         .any::<luminus_checker_tokens::in_front::Front>();
     if statement.expression(form).inductive_type().is_some() {
@@ -62,7 +64,7 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
         Some(FunctionWritten::Function { .. }) => true,
         Some(FunctionWritten::Lambda { .. } | FunctionWritten::Type { .. }) | None => false,
     };
-    if !check.rules.count_kept().position_here().in_code() || !in_front || !function {
+    if !check.checker.rules.count_kept().position_here().in_code() || !in_front || !function {
         return Ok(ByName::Value);
     }
     crate::definitions::local::read(check, value).map(ByName::Function)
@@ -76,7 +78,7 @@ fn member_or_function(
     (name, value): (Name, Node),
     by_name: ByName,
 ) -> Stopping<()> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     match by_name {
         ByName::Type => {
             let (class, form) = match marking(statement, value) {
@@ -115,7 +117,7 @@ fn addressed<'s>(
     name: Name,
     local: luminus_rules::Local,
 ) -> Stopping<()> {
-    crate::writes::hiding(check, check.here.statement().text(name), local);
+    crate::writes::hiding(check, check.checker.here.statement().text(name), local);
     if !crate::places::place::has_cell(check, name, local)? {
         return Ok(());
     }
@@ -125,7 +127,7 @@ fn addressed<'s>(
 // tidy(forces_wait decided_for_the_block): how a binding by a pattern takes its value apart, read
 // where the statement of its value ends (`language/syntax.md`, Unification; `match`, The scrutinee)
 pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()> {
-    let source = check.here.statement();
+    let source = check.checker.here.statement();
     if module_bound(check, item)? {
         return Ok(());
     }
@@ -255,7 +257,7 @@ fn name_bound<'s>(
         let (_, binding) = bind(check, Some(name), None, value)?;
         return addressed(check, item, name, binding);
     };
-    if crate::places::starts::is_start(check.here.statement(), value)
+    if crate::places::starts::is_start(check.checker.here.statement(), value)
         && crate::places::starts::binding(check, item, name, declared_type, value)?
     {
         return Ok(());
@@ -276,14 +278,14 @@ fn name_bound<'s>(
 /// first row of a `match`, which is the pattern of the binding the
 /// `match` stands for (`language/syntax.md`, Patterns in a binding).
 pub(crate) fn taken_apart(check: &mut Walking<'_>, value: Node, pattern: Node) -> Stopping<Typed> {
-    let source = check.here.statement();
+    let source = check.checker.here.statement();
     let tuple = source
         .pattern(pattern)
         .apart()
         .is_some_and(|(head, _)| head.is_tuple());
     match (tuple, source.expression(value)) {
         (true, Expression::Operation { operands, .. }) => {
-            stand_at(check, at_node(value));
+            stand_at(&mut check.tokens(), at_node(value));
             crate::operators::operation::operation(
                 check,
                 value,
@@ -291,7 +293,7 @@ pub(crate) fn taken_apart(check: &mut Walking<'_>, value: Node, pattern: Node) -
                 None,
                 crate::operators::operation::Read::Whole,
             )
-            .map_err(|stop| blame(check, stop, at_node(value)))
+            .map_err(|stop| blame(&mut check.checker, stop, at_node(value)))
         }
         // And so on the function of an operation.
         (true, Expression::Operand { primary, postfixes }) => {
@@ -307,7 +309,7 @@ pub(crate) fn taken_apart(check: &mut Walking<'_>, value: Node, pattern: Node) -
 /// block, to what the path ends in, and the sequence gets no statement,
 /// since a module has no term. Answers whether the statement was one.
 fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
-    let source = check.here.statement();
+    let source = check.checker.here.statement();
     let (pattern, value) = match binds_a_name(source, item) {
         Some((name, None, value)) => (Err(name), value),
         Some((_, Some(_), _)) => return Ok(false),
@@ -326,7 +328,8 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
             (Ok(fields), value)
         }
     };
-    let Some(stands) = luminus_checker_state::resolve::stands_for(check, value)? else {
+    let Some(stands) = luminus_checker_state::resolve::stands_for(&mut check.checker, value)?
+    else {
         return Ok(false);
     };
     // A name bound to a member is the member's: its mention is walked
@@ -339,7 +342,7 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
         })?;
         check.typing().given_up(walked);
     }
-    let run = &mut check.below;
+    let run = &mut check.checker;
     match (pattern, stands) {
         (Err(name), stands) => run.scope.bind_alias(source.text(name), stands),
         (Ok(fields), Stands::Module(module)) => {

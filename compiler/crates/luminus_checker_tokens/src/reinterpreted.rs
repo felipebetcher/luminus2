@@ -45,7 +45,9 @@
 //! of types and numbers. Space: the pieces.
 
 use super::*;
-use crate::layer::Tokens;
+use crate::view::Tokens;
+use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsTyping;
@@ -62,7 +64,7 @@ struct Cell {
     part: Value,
 }
 
-fn cell(check: &mut Tokens<'_>, held: &Held) -> Stopping<Cell> {
+fn cell(check: &mut Tokens<'_, '_>, held: &Held) -> Stopping<Cell> {
     let Some([of, at, content, part]) = check.typing().access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -79,12 +81,12 @@ fn cell(check: &mut Tokens<'_>, held: &Held) -> Stopping<Cell> {
 /// asked. None where the token's former has no instance of
 /// `Reinterpretable`.
 pub(crate) fn cut_by(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     held: Held,
     to: Value,
 ) -> Stopping<Option<Held>> {
-    let Some(asked) = read(check, held.type_)? else {
+    let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
     let Some(instance) = instance_of(check, Role::Reinterpretable, &asked, Applied::Nothing)?
@@ -94,7 +96,7 @@ pub(crate) fn cut_by(
     let mut held = held;
     let token = cell(check, &held)?;
     // A cell that is no bytes goes to its bytes first.
-    if luminus_checker_asking::library::bytes_count(check, token.of)?.is_none()
+    if luminus_checker_asking::library::bytes_count(&mut check.asking(), token.of)?.is_none()
         || is_bytes_of(check, to, token.of)?
     {
         held = to_bytes(check, node, &instance, &held)?;
@@ -104,11 +106,11 @@ pub(crate) fn cut_by(
     }
     // Bytes, as many as a cell of `to` or more: the first of them taken.
     let bytes = cell(check, &held)?;
-    let count = luminus_checker_asking::library::bytes_count(check, bytes.of)?
+    let count = luminus_checker_asking::library::bytes_count(&mut check.asking(), bytes.of)?
         .ok_or(luminus_rules::Wrong::malformed())?;
-    let size = luminus_checker_search::valid::size(check, to)?;
-    if !check.converts_where_it_stands(count, size)? {
-        let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
+    let size = luminus_checker_search::valid::size(&mut check.searching(), to)?;
+    if !check.asking().converts_where_it_stands(count, size)? {
+        let zero = luminus_checker_asking::library::natural_value(&mut check.asking(), node, &[])?;
         let first = luminus_checker_asking::addresses::Step::Range {
             from: zero,
             count: size,
@@ -119,11 +121,17 @@ pub(crate) fn cut_by(
         };
         // The first bytes, at the address of the narrower bytes, which
         // owes that they are no more than the bytes.
-        let narrower =
-            luminus_checker_asking::library::bytes_type(check, size, Role::Reinterpretable)?;
-        let fits = check.needed(Role::NaturalLessOrEqual, at_node(node), NARROWER)?;
-        let fits = luminus_checker_asking::library::applied(check, fits, &[size, count])?;
-        let printed = luminus_checker_report::printer::printed(check, fits);
+        let narrower = luminus_checker_asking::library::bytes_type(
+            &mut check.asking(),
+            size,
+            Role::Reinterpretable,
+        )?;
+        let fits = check
+            .checker
+            .needed(Role::NaturalLessOrEqual, at_node(node), NARROWER)?;
+        let fits =
+            luminus_checker_asking::library::applied(&mut check.asking(), fits, &[size, count])?;
+        let printed = luminus_checker_report::printer::printed(check.checker, fits);
         let fits = crate::owed_proof(
             check,
             node,
@@ -137,9 +145,11 @@ pub(crate) fn cut_by(
                 .with("goal", Named::Text(printed)),
             ),
         )?;
-        let retype = check.needed(Role::Retype, at_node(node), NARROWER)?;
+        let retype = check
+            .checker
+            .needed(Role::Retype, at_node(node), NARROWER)?;
         let address = luminus_checker_asking::library::applied(
-            check,
+            &mut check.asking(),
             retype,
             &[bytes.of, narrower, bytes.at, fits],
         )?;
@@ -156,18 +166,18 @@ pub(crate) fn cut_by(
 /// narrower cell is taken back by the mend of the range of its bytes
 /// with the rest (`narrower_mended`).
 pub(crate) fn mended(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     (asked, at): (&Asked, usize),
     of: Value,
 ) -> Stopping<Option<Held>> {
     let address = asked.arguments[at];
-    let target = luminus_checker_asking::addresses::read(check, address)?;
+    let target = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
     let (live, _) = at_class(check, asked.key(), address)?;
     let mut found = None;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
-        let read = luminus_checker_asking::addresses::read(check, theirs)?;
+        let read = luminus_checker_asking::addresses::read(&mut check.asking(), theirs)?;
         if read.steps.len() != target.steps.len() + 1 {
             continue;
         }
@@ -188,7 +198,7 @@ pub(crate) fn mended(
     let Some((held, to)) = found else {
         return Ok(None);
     };
-    let Some(token) = read(check, held.type_)? else {
+    let Some(token) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
     let Some(instance) = instance_of(check, Role::Reinterpretable, &token, Applied::Nothing)?
@@ -197,12 +207,12 @@ pub(crate) fn mended(
     };
     let mut held = held;
     if !is_bytes_of(check, to, of)? {
-        let size = luminus_checker_search::valid::size(check, to)?;
-        let whole = luminus_checker_search::valid::size(check, of)?;
-        if luminus_checker_asking::library::bytes_count(check, to)?.is_none() {
+        let size = luminus_checker_search::valid::size(&mut check.searching(), to)?;
+        let whole = luminus_checker_search::valid::size(&mut check.searching(), of)?;
+        if luminus_checker_asking::library::bytes_count(&mut check.asking(), to)?.is_none() {
             held = to_bytes(check, node, &instance, &held)?;
         }
-        if !check.converts_where_it_stands(size, whole)? {
+        if !check.asking().converts_where_it_stands(size, whole)? {
             held = narrower_mended(check, node, held, (asked, at), (of, size, whole))?;
         }
     }
@@ -211,7 +221,7 @@ pub(crate) fn mended(
     if let Some(content) = super::mend::asked_content(check, asked)?
         && matches!(
             luminus_checker_asking::heads::content_value(
-                check,
+                &mut check.asking(),
                 luminus_checker_asking::shapes::Stands::WhereTheStepStands,
                 content
             )?,
@@ -220,7 +230,7 @@ pub(crate) fn mended(
     {
         let bytes = cell(check, &held)?;
         let holds = match luminus_checker_asking::heads::content_value(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             bytes.content,
         )? {
@@ -243,21 +253,29 @@ pub(crate) fn mended(
 /// range is mended with the pieces after it as any range of an array is.
 /// LUS4018 where the rest is not in scope.
 fn narrower_mended(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     bytes: Held,
     (asked, at): (&Asked, usize),
     (of, size, whole): (Value, Value, Value),
 ) -> Stopping<Held> {
     let address = asked.arguments[at];
-    let bytes_of = check.needed(Role::BytesOf, at_node(node), NARROWER)?;
-    let wider = luminus_checker_asking::library::applied(check, bytes_of, &[of, address])?;
-    let byte = check.members.proved(Role::Byte, Role::Reinterpretable)?;
-    let byte = luminus_checker_asking::library::applied(check, byte, &[])?;
-    let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
-    let at_offset = check.needed(Role::AtOffset, at_node(node), NARROWER)?;
+    let bytes_of = check
+        .checker
+        .needed(Role::BytesOf, at_node(node), NARROWER)?;
+    let wider =
+        luminus_checker_asking::library::applied(&mut check.asking(), bytes_of, &[of, address])?;
+    let byte = check
+        .checker
+        .members
+        .proved(Role::Byte, Role::Reinterpretable)?;
+    let byte = luminus_checker_asking::library::applied(&mut check.asking(), byte, &[])?;
+    let zero = luminus_checker_asking::library::natural_value(&mut check.asking(), node, &[])?;
+    let at_offset = check
+        .checker
+        .needed(Role::AtOffset, at_node(node), NARROWER)?;
     let first = luminus_checker_asking::library::applied(
-        check,
+        &mut check.asking(),
         at_offset,
         &[byte, whole, wider, zero, size],
     )?;
@@ -267,22 +285,30 @@ fn narrower_mended(
     let (Some(position), Some(part_at)) = (asked.roles.address, asked.roles.part) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let Some(theirs) = read(check, piece.type_)? else {
+    let Some(theirs) = read(&mut check.asking(), piece.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let part = theirs.arguments[part_at];
-    let all = luminus_checker_asking::library::bytes_type(check, whole, Role::Reinterpretable)?;
+    let all = luminus_checker_asking::library::bytes_type(
+        &mut check.asking(),
+        whole,
+        Role::Reinterpretable,
+    )?;
     let empty = crate::pieces::content(check, node, all, None)?;
     // The bytes held are an access.
-    let access = check.members.proved(Role::Access, Role::Access)?;
-    let over = luminus_checker_asking::library::applied(check, access, &[all, wider, empty, part])?;
-    let Some(request) = read(check, over)? else {
+    let access = check.checker.members.proved(Role::Access, Role::Access)?;
+    let over = luminus_checker_asking::library::applied(
+        &mut check.asking(),
+        access,
+        &[all, wider, empty, part],
+    )?;
+    let Some(request) = read(&mut check.asking(), over)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     match super::address::mended_below(check, node, &request, position)? {
         Some(mended) => Ok(mended),
         None => {
-            let printed = luminus_checker_report::printer::printed(check, over);
+            let printed = luminus_checker_report::printer::printed(check.checker, over);
             Err(crate::errors::missing(
                 check,
                 node,
@@ -297,13 +323,14 @@ fn narrower_mended(
 /// `as_full_bytes` of one below part 1, whose content is to be a value
 /// (LUS4019 otherwise, as a cut below part 1 is).
 fn to_bytes<'s>(
-    check: &mut Tokens<'s>,
+    check: &mut Tokens<'_, 's>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
 ) -> Stopping<Held> {
     let token = cell(check, held)?;
-    let whole = luminus_checker_asking::heads::is_whole(check, held.type_, token.part)?;
+    let whole =
+        luminus_checker_asking::heads::is_whole(&mut check.asking(), held.type_, token.part)?;
     let mut given = vec![
         ("T", value_operand(check, node, token.of)?),
         ("at", value_operand(check, node, token.at)?),
@@ -313,7 +340,7 @@ fn to_bytes<'s>(
         "as_bytes"
     } else {
         let Some(Some(item)) = luminus_checker_asking::heads::content_value(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             token.content,
         )?
@@ -333,7 +360,7 @@ fn to_bytes<'s>(
 /// `as_uninitialized` where they are all `.Uninitialized`, else
 /// `as_value`.
 fn from_bytes<'s>(
-    check: &mut Tokens<'s>,
+    check: &mut Tokens<'_, 's>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
@@ -348,7 +375,7 @@ fn from_bytes<'s>(
     let (empty, whole_empty) = luminus_checker_asking::heads::where_it_stands(check, |check| {
         Ok(
             match luminus_checker_asking::heads::content_value(
-                check,
+                &mut check.asking(),
                 luminus_checker_asking::shapes::Stands::WhereTheStepStands,
                 bytes.content,
             )? {
@@ -371,7 +398,7 @@ fn from_bytes<'s>(
         "as_uninitialized"
     } else {
         let Some(Some(cells)) = luminus_checker_asking::heads::content_value(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             bytes.content,
         )?
@@ -399,15 +426,15 @@ fn from_bytes<'s>(
 /// waits on an unknown, the request waits for it (`Stop::Waits`, which
 /// the search takes back to where the request began: `lib.rs`,
 /// `find_among`), since the value is what the rest of the request reads.
-fn valid_proof(check: &mut Tokens<'_>, node: Node, of: Value, bytes: Value) -> Stopping<Value> {
-    let goal = luminus_checker_search::valid::goal(check, of, bytes)?;
+fn valid_proof(check: &mut Tokens<'_, '_>, node: Node, of: Value, bytes: Value) -> Stopping<Value> {
+    let goal = luminus_checker_search::valid::goal(&mut check.searching(), of, bytes)?;
     let proved = luminus_rules::Typing::aside(check, |check| prove(check, node, goal))?;
     let why = match proved {
         Proved::Yes(proof) => return Ok(proof),
         Proved::Stopped(spent) => return Err(budget(check, node, spent)),
         Proved::No(why) => why,
     };
-    let goal = luminus_checker_report::printer::printed(check, goal);
+    let goal = luminus_checker_report::printer::printed(check.checker, goal);
     let message = match why.is_empty() {
         true => Message::new("the bytes asked as a cell are no value of its type: `{goal}` fails"),
         false => Message::new(
@@ -425,22 +452,32 @@ fn valid_proof(check: &mut Tokens<'_>, node: Node, of: Value, bytes: Value) -> S
 
 /// Whether the cells of an array of type `of` are `[.Uninitialized; n]`,
 /// by conversion: an empty cell's bytes, and an empty array spread.
-fn all_empty(check: &mut Tokens<'_>, cells: Value, of: Value) -> Stopping<bool> {
-    let array = luminus_checker_asking::library::array_type(check, of)?
+fn all_empty(check: &mut Tokens<'_, '_>, cells: Value, of: Value) -> Stopping<bool> {
+    let array = luminus_checker_asking::library::array_type(&mut check.asking(), of)?
         .ok_or(luminus_rules::Wrong::malformed())?;
     // `Reinterpretable`'s row writes `[.Uninitialized; n]`.
     let replicate = check
+        .checker
         .members
         .proved(Role::Replicate, Role::Reinterpretable)?;
-    let empty =
-        luminus_checker_asking::library::empty_cells(check, array.held, array.length, replicate)?;
-    check.converts_where_it_stands(cells, empty)
+    let empty = luminus_checker_asking::library::empty_cells(
+        &mut check.asking(),
+        array.held,
+        array.length,
+        replicate,
+    )?;
+    check.asking().converts_where_it_stands(cells, empty)
 }
 
 /// The token cast to the same token at `address`, along the proof
 /// decided equality writes that the two addresses are one.
-fn at_address(check: &mut Tokens<'_>, node: Node, held: Held, address: Value) -> Stopping<Held> {
-    let Some(asked) = read(check, held.type_)? else {
+fn at_address(
+    check: &mut Tokens<'_, '_>,
+    node: Node,
+    held: Held,
+    address: Value,
+) -> Stopping<Held> {
+    let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(position) = asked.roles.address else {
@@ -467,17 +504,18 @@ fn at_address(check: &mut Tokens<'_>, node: Node, held: Held, address: Value) ->
 
 /// Whether `bytes` is the type of the bytes of a cell of `of`,
 /// `Array(Byte, size(of))`, its count by conversion.
-fn is_bytes_of(check: &mut Tokens<'_>, bytes: Value, of: Value) -> Stopping<bool> {
-    let Some(count) = luminus_checker_asking::library::bytes_count(check, bytes)? else {
+fn is_bytes_of(check: &mut Tokens<'_, '_>, bytes: Value, of: Value) -> Stopping<bool> {
+    let Some(count) = luminus_checker_asking::library::bytes_count(&mut check.asking(), bytes)?
+    else {
         return Ok(false);
     };
-    let size = luminus_checker_search::valid::size(check, of)?;
-    check.converts_where_it_stands(count, size)
+    let size = luminus_checker_search::valid::size(&mut check.searching(), of)?;
+    check.asking().converts_where_it_stands(count, size)
 }
 
 /// A token below part 1 whose content is not known to be a value has no
 /// bytes to give: another holder may hold them as they are (LUS4019).
-fn below_whole(check: &mut Tokens<'_>, node: Node) -> Stop {
+fn below_whole(check: &mut Tokens<'_, '_>, node: Node) -> Stop {
     let message = Message::new(
         "the bytes of a cell below part 1 are asked, and its content is not known to be a value: below part 1 only a value with no empty cell is seen as its bytes",
     );
@@ -485,10 +523,13 @@ fn below_whole(check: &mut Tokens<'_>, node: Node) -> Stop {
 }
 
 /// A diagnostic of a move, found by the rule of the search.
-fn reported(check: &mut Tokens<'_>, node: Node, code: Code, message: Message) -> Stop {
-    let diagnostic =
-        luminus_diagnostics::Diagnostic::new(code, check.here.place(at_node(node)), message)
-            .found_by("tokens.md#the-search-for-tokens");
-    check.said.say(diagnostic);
+fn reported(check: &mut Tokens<'_, '_>, node: Node, code: Code, message: Message) -> Stop {
+    let diagnostic = luminus_diagnostics::Diagnostic::new(
+        code,
+        check.checker.here.place(at_node(node)),
+        message,
+    )
+    .found_by("tokens.md#the-search-for-tokens");
+    check.checker.said.say(diagnostic);
     Stop::Reported
 }

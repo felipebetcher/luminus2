@@ -12,14 +12,16 @@ use crate::calls::written::call_with;
 use crate::patterns::quotient::respected;
 use crate::patterns::rows::{Gives, Kind, Place, Root, Row, Rows, Stands, Taken, Toward, in_block};
 use crate::walk::entries::check_against;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::called::unknown_constructor;
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::{abstracts, motive_read_off, stated};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Branch, Head, Node, Pattern, Statement};
@@ -120,8 +122,8 @@ impl Rows {
         };
         match kind {
             kind @ (Kind::Record | Kind::Through(_)) => {
-                let depth = check.scope.entries().len();
-                let mut writing = Writing::new(check, 1, Some(expected));
+                let depth = check.checker.scope.entries().len();
+                let mut writing = Writing::new(&mut check.tokens(), 1, Some(expected));
                 let split = match kind {
                     Kind::Through(count) => {
                         self.through(check, &mut writing, &rows, place, pattern, count)?
@@ -134,7 +136,7 @@ impl Rows {
                     luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
                         check.nested(|check| self.value(check, split, expected))
                     })?;
-                writing.finish(check, depth, body?)
+                writing.finish(&mut check.tokens(), depth, body?)
             }
             Kind::Variant(constructors, of) => {
                 let (numbers, own, default) = Self::arms(
@@ -148,16 +150,22 @@ impl Rows {
                 )?;
                 let value = self.places[place].value;
                 let (typed, subject) = self.mention(check, place)?;
-                let depth = check.scope.entries().len();
+                let depth = check.checker.scope.entries().len();
                 let abstracted = self.abstracted(check, place)?;
                 let node = self.node;
                 let places = self.places.len();
-                stand_at(check, at_node(self.blamed(place, pattern)));
+                stand_at(&mut check.tokens(), at_node(self.blamed(place, pattern)));
                 let asking = check
                     .typing()
                     .eliminate(Fresh::NEW, typed, &subject, own, default);
                 let asking = self.answered(check, place, &constructors, asking)?;
-                let motive = motive_read_off(check, expected, value, asking.inside(), abstracted)?;
+                let motive = motive_read_off(
+                    &mut check.tokens(),
+                    expected,
+                    value,
+                    asking.inside(),
+                    abstracted,
+                )?;
                 let step = asking.answer(&mut check.typing(), motive);
                 let step = self.answered(check, place, &constructors, step)?;
                 let arms = Arms {
@@ -175,7 +183,7 @@ impl Rows {
                         MatchEnds::AsksBranchAt(_) => return Err(Wrong::malformed().into()),
                         MatchEnds::AsksRespects(asking) => {
                             let proved = respected(check, node, asking.names(), asking.equation());
-                            check.scope.leave(depth);
+                            check.checker.scope.leave(depth);
                             asking.answer(&mut check.typing(), proved?)?
                         }
                         MatchEnds::Typed(typed) => break typed,
@@ -201,7 +209,7 @@ impl Rows {
     /// rows end is decided first.
     pub(super) fn abstracted(&self, check: &mut Walking<'_>, place: usize) -> Stopping<bool> {
         let Place { type_, value, .. } = self.places[place];
-        let abstracted = abstracts(check, value, type_)?;
+        let abstracted = abstracts(&mut check.tokens(), value, type_)?;
         if abstracted {
             let ends = self.ends(check);
             crate::meetings::decided_early::decided_if_read(check, (self.node, ends), value)?;
@@ -223,7 +231,7 @@ impl Rows {
         loop {
             let next = match step {
                 SplitStep::AsksHypothesis(asking) => {
-                    let stated = stated(check, node, &asking.hypothesis())?;
+                    let stated = stated(&mut check.tokens(), node, &asking.hypothesis())?;
                     asking.answer(&mut check.typing(), stated)
                 }
                 SplitStep::AsksBranch(mut asking) => {
@@ -246,11 +254,11 @@ impl Rows {
                         self.taken.remove(&arms.place);
                     }
                     self.places.truncate(arms.places);
-                    check.scope.leave(arms.depth);
+                    check.checker.scope.leave(arms.depth);
                     asking.answer(&mut check.typing(), branch?)
                 }
                 SplitStep::Waits(waiting) => {
-                    luminus_checker_asking::unify::answered(check, *waiting)?
+                    luminus_checker_asking::unify::answered(&mut check.asking(), *waiting)?
                 }
                 SplitStep::Ends(ends) => return Ok(ends),
             };
@@ -294,7 +302,7 @@ impl Rows {
         constructors: &[Constructor],
         type_: Value,
     ) -> Stopping<(Vec<Option<ConstructorNumber>>, Vec<ConstructorNumber>, bool)> {
-        let statement = check.here.statement();
+        let statement = check.checker.here.statement();
         let by_name: Map<Option<&str>, ConstructorNumber> =
             ConstructorNumber::each(constructors.len())
                 .zip(constructors)
@@ -323,7 +331,7 @@ impl Rows {
                 | Pattern::Apart { .. }
                 | Pattern::Alternatives { .. }
                 | Pattern::Error => {
-                    return Err(check.error_found_by(
+                    return Err(check.checker.error_found_by(
                         Code::TypeMismatch,
                         "syntax.md#application",
                         at_node(pattern),
@@ -333,14 +341,14 @@ impl Rows {
             };
             let Some(&number) = by_name.get(&name) else {
                 return Err(unknown_constructor(
-                    check,
+                    &mut check.tokens(),
                     pattern,
                     name,
                     constructors,
                     type_,
                 ));
             };
-            check.may_write(
+            check.checker.may_write(
                 of,
                 number.item(constructors).ok_or(Wrong::malformed())?,
                 at_node(pattern),
@@ -393,7 +401,7 @@ impl Rows {
         };
         // The hypotheses are names of the scope the source cannot write.
         for hypothesis in offer.hypotheses {
-            check.scope.enter(None, *hypothesis);
+            check.checker.scope.enter(None, *hypothesis);
         }
         // The default branch makes the use the `match` made of the
         // scrutinee: a row there that names it takes it from the rule,
@@ -412,7 +420,7 @@ impl Rows {
                     ..
                 },
                 Some(_),
-            ) if check.scope.locals().contains_key(&local) => {
+            ) if check.checker.scope.locals().contains_key(&local) => {
                 Some((self.root.take(), self.root_is))
             }
             (
@@ -449,12 +457,12 @@ impl Rows {
         let expected = offer.expected;
         let dead = u32::from(offer.dead);
         self.dead += dead;
-        check.enter_unreached(dead);
+        check.tokens.enter_unreached(dead);
         let ends = self.ends(check);
         let body = luminus_checker_tokens::in_front::body(check, (expected, ends), |check| {
             check.nested(|check| self.value(check, inner, expected))
         });
-        check.leave_unreached(dead);
+        check.tokens.leave_unreached(dead);
         self.dead -= dead;
         if let Some((root, root_is)) = root {
             self.root = root;
@@ -542,7 +550,7 @@ impl Rows {
         (local, names, carried): (luminus_rules::Local, &[String], &[luminus_rules::Local]),
         expected: Expected,
     ) -> Stopping<Typed> {
-        let statement = check.here.statement();
+        let statement = check.checker.here.statement();
         let mut operands: Vec<Operand> = Vec::new();
         for name in names {
             let Some(&(_, place)) = row
@@ -559,15 +567,15 @@ impl Rows {
             let part = crate::loops::handed::current_standing(check, origin)?;
             operands.push(Operand::Walked { node: body, part });
         }
-        stand_at(check, at_node(body));
-        let subject = check.rules.counting().subject();
+        stand_at(&mut check.tokens(), at_node(body));
+        let subject = check.checker.rules.counting().subject();
         let function = check.typing().variable(Fresh::NEW, local)?;
         // The facts of the path, which the call leaves out, are proved
         // here, where the hypotheses of the path are in scope.
         let called = crate::statement_end::ends::ended(check, |check| {
             call_with(check, body, function, subject, operands, None)
         })?;
-        luminus_checker_tokens::checked::checked(check, body, called, expected)
+        luminus_checker_tokens::checked::checked(&mut check.tokens(), body, called, expected)
     }
 }
 
@@ -627,16 +635,16 @@ pub(crate) fn split_waits(
     branches: &[Branch],
     rest: Option<Node>,
 ) -> Stopping<Option<luminus_rules::terms::Unknown>> {
-    if !splits(check.here.statement(), branches, rest) {
+    if !splits(check.checker.here.statement(), branches, rest) {
         return Ok(None);
     }
-    if let Some(on) = check.rules.converting().waits_on(type_)? {
+    if let Some(on) = check.checker.rules.converting().waits_on(type_)? {
         return Ok(Some(on));
     }
     if opened_by_fields(check, type_)? {
         return Ok(None);
     }
-    if let Some(on) = check.rules.converting().waits_on(value)? {
+    if let Some(on) = check.checker.rules.converting().waits_on(value)? {
         return Ok(Some(on));
     }
     let patterns: Vec<Node> = rest
@@ -664,17 +672,23 @@ fn fits_wait(
     patterns: &[Node],
 ) -> Stopping<Option<luminus_rules::terms::Unknown>> {
     let stands = luminus_checker_asking::shapes::Stands::AsItStands;
-    let Some((asked, _)) = luminus_checker_asking::shapes::called(check, stands, type_)? else {
+    let Some((asked, _)) =
+        luminus_checker_asking::shapes::called(&mut check.asking(), stands, type_)?
+    else {
         return Ok(None);
     };
-    let Some(constructors) = check.members.constructors(asked.block, asked.member) else {
+    let Some(constructors) = check
+        .checker
+        .members
+        .constructors(asked.block, asked.member)
+    else {
         return Ok(None);
     };
     let names: Vec<Option<String>> = constructors
         .iter()
         .map(|constructor| constructor.name.clone())
         .collect();
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let mut every = patterns.is_empty();
     let mut named = Vec::new();
     for &pattern in patterns {
@@ -694,7 +708,7 @@ fn fits_wait(
             Pattern::Apart { .. } | Pattern::Alternatives { .. } | Pattern::Error => {}
         }
     }
-    let environment = check.rules.writer().environment_now();
+    let environment = check.checker.rules.writer().environment_now();
     for (at, number) in ConstructorNumber::each(names.len()).enumerate() {
         if !every && !named.contains(&at) {
             continue;
@@ -715,6 +729,11 @@ fn fits_wait(
 /// reading nothing of the value: a record, or a tuple type, that is no
 /// equality, which a constructor may take apart (`Rows::kind`).
 fn opened_by_fields(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
-    Ok(field_signs(check, type_)?.is_some()
-        && check.rules.converting().equal_sides(type_)?.is_none())
+    Ok(field_signs(&mut check.checker, type_)?.is_some()
+        && check
+            .checker
+            .rules
+            .converting()
+            .equal_sides(type_)?
+            .is_none())
 }

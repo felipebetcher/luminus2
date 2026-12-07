@@ -9,12 +9,13 @@
 
 use crate::construction::constructors::marked_type;
 use crate::walk::entries::{check_against, not_built, written_type};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::function_drivers::{Item, of_signature};
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::stages::settled_in_scope;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{BinderForm, Node};
 use luminus_rules::HoldsWriting;
@@ -31,13 +32,13 @@ pub(crate) fn as_written(binders: &[Node]) -> Vec<Item> {
 /// its `...`, where it writes one: those its signature has, `_` in the
 /// place of an argument included.
 pub(crate) fn variadic_place(check: &Walking<'_>, node: Node) -> Option<u32> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let (binders, _) = statement.expression(node).function()?.signature()?;
     let binders: Vec<Node> = binders.collect();
     let at = binders
         .iter()
         .position(|&binder| statement.binder(binder).is_variadic())?;
-    Some(of_signature(check, &binders[..at]).len() as u32)
+    Some(of_signature(&check.checker, &binders[..at]).len() as u32)
 }
 
 /// The binders of the source of a function type or of a tuple type, as
@@ -64,12 +65,12 @@ impl<'a> SourceBinders<'a> {
         position: usize,
     ) -> Option<luminus_rules::terms::Name> {
         let written = self.written_name(check, position)?;
-        Some(check.rules.name(written))
+        Some(check.checker.rules.name(written))
     }
 
     /// The name a binder writes, where it writes one.
     fn written_name<'s>(&self, check: &Walking<'s>, position: usize) -> Option<&'s str> {
-        let statement = check.here.statement();
+        let statement = check.checker.here.statement();
         match self.binders[position] {
             Item::Hole(_) | Item::Stated(..) => None,
             Item::Closed(index, _) => Some(check.closed[index as usize].name),
@@ -83,7 +84,7 @@ impl<'a> SourceBinders<'a> {
     /// The type of a binder: the one it writes, or, for a bare name of a
     /// result, the type and the mark of the parameter of that name.
     pub(crate) fn binder(&self, check: &mut Walking<'_>, position: usize) -> Stopping<BinderPart> {
-        let statement = check.here.statement();
+        let statement = check.checker.here.statement();
         let name = self.name(check, position);
         let binder = match self.binders[position] {
             Item::Binder(binder) => binder,
@@ -92,7 +93,7 @@ impl<'a> SourceBinders<'a> {
                 // the `_`; it stands for an argument of class `ghost`, so
                 // it is erased whatever the class of its type
                 // (`language/syntax.md`, `_` in a signature).
-                let type_ = unknown_type(check, at_node(hole))?;
+                let type_ = unknown_type(&mut check.tokens(), at_node(hole))?;
                 return Ok(BinderPart {
                     name,
                     mark: Some(Class::Ghost),
@@ -111,6 +112,7 @@ impl<'a> SourceBinders<'a> {
                     .filter_map(|before| before.level.map(|level| (before.local, level)))
                     .collect();
                 let type_ = check
+                    .checker
                     .rules
                     .writing()
                     .written_typed_naming(closed.type_, &naming)?;
@@ -128,7 +130,7 @@ impl<'a> SourceBinders<'a> {
                     name: None,
                     mark: None,
                     constant: false,
-                    type_: check.rules.writing().written_typed(type_)?,
+                    type_: check.checker.rules.writing().written_typed(type_)?,
                 });
             }
         };
@@ -140,7 +142,7 @@ impl<'a> SourceBinders<'a> {
                 let type_ = settled_in_scope(check, |check| written_type(check, type_node))?;
                 // What the rule says of the mark is said at the type as
                 // written.
-                stand_at(check, at_node(declared_type));
+                stand_at(&mut check.tokens(), at_node(declared_type));
                 Ok(BinderPart {
                     name,
                     mark,
@@ -149,7 +151,7 @@ impl<'a> SourceBinders<'a> {
                 })
             }
             BinderForm::Given { name: given, .. } => {
-                let run = &check.below;
+                let run = &check.checker;
                 let written = statement.text(given);
                 let parameter = run
                     .scope
@@ -162,7 +164,7 @@ impl<'a> SourceBinders<'a> {
                         run.scope.binders()[entry.binder as usize].mark,
                     )
                 }) else {
-                    return Err(check.error_found_by(
+                    return Err(check.checker.error_found_by(
                         Code::TupleValueWhereTypeIsExpected,
                         "syntax.md#functions",
                         at_name(given),
@@ -170,9 +172,9 @@ impl<'a> SourceBinders<'a> {
                             .with("name", text(written)),
                     ));
                 };
-                let type_value = check.rules.local_type(local);
-                let type_ = check.rules.writing().written_typed(type_value)?;
-                stand_at(check, at_name(given));
+                let type_value = check.checker.rules.local_type(local);
+                let type_ = check.checker.rules.writing().written_typed(type_value)?;
+                stand_at(&mut check.tokens(), at_name(given));
                 Ok(BinderPart {
                     name,
                     mark,
@@ -198,11 +200,11 @@ impl<'a> SourceBinders<'a> {
         position: usize,
         asked: Expected,
     ) -> Stopping<DefaultPart> {
-        let statement = check.here.statement();
+        let statement = check.checker.here.statement();
         let binder = match self.binders[position] {
             Item::Binder(binder) => binder,
             Item::Hole(hole) | Item::Stated(hole, _) => {
-                stand_at(check, at_node(hole));
+                stand_at(&mut check.tokens(), at_node(hole));
                 return Ok(DefaultPart::Found);
             }
             Item::Closed(..) => return Ok(DefaultPart::Written),
@@ -219,7 +221,7 @@ impl<'a> SourceBinders<'a> {
             Some(node) => DefaultPart::Given(check_against(check, node, asked)?),
         };
         // What the rule says of the default is said at the binder.
-        stand_at(check, at_node(binder));
+        stand_at(&mut check.tokens(), at_node(binder));
         Ok(default)
     }
 
@@ -249,10 +251,10 @@ impl<'a> SourceBinders<'a> {
         let mark = self.mark(check, position);
         // A local a member closes over is found at its level from here.
         if let Item::Closed(index, _) = self.binders[position] {
-            let level = luminus_checker_state::checker::next_level(check.scope.entries());
+            let level = luminus_checker_state::checker::next_level(check.checker.scope.entries());
             check.closed_at(index as usize, level);
         }
-        let run = &mut check.below;
+        let run = &mut check.checker;
         if let Item::Hole(hole) = self.binders[position] {
             check.statement_walk.signature_holes.push((
                 hole,
@@ -270,10 +272,10 @@ impl<'a> SourceBinders<'a> {
     /// `ghost` for a `_`, and of the local a member closes over.
     pub(crate) fn mark(&self, check: &mut Walking<'_>, position: usize) -> Option<Class> {
         match self.binders[position] {
-            Item::Binder(binder) => match check.here.statement().binder(binder) {
+            Item::Binder(binder) => match check.checker.here.statement().binder(binder) {
                 BinderForm::Binder { declared_type, .. } => marked_type(check, declared_type).0,
                 BinderForm::Given { name, .. } => {
-                    let run = &check.below;
+                    let run = &check.checker;
                     let text = run.here.statement().text(name);
                     run.scope
                         .find(text)
@@ -301,7 +303,7 @@ pub(crate) fn binders_to<'s>(
     binders: &[Item],
     result: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
 ) -> Stopping<(Typed, Kinded<Unknown>)> {
-    let run = &mut check.below;
+    let run = &mut check.checker;
     let depth = run.scope.entries().len();
     let holes = check.statement_walk.signature_holes.len();
     let source = SourceBinders::new(check, binders);
@@ -316,7 +318,7 @@ pub(crate) fn binders_to<'s>(
         |check, _| {
             // A fact the result leaves out is found among the binders,
             // while they are in scope.
-            let parameters = crate::walk::layer::ResultParameters(Some(depth));
+            let parameters = crate::walk::root::ResultParameters(Some(depth));
             settled_in_scope(check, |check| {
                 luminus_structures::setting::with(check, parameters, result)
             })

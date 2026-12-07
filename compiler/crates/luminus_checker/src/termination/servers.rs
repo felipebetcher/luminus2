@@ -62,10 +62,12 @@
 //! `Obligations` at `.Nil`, O(what it carries), and two quiet decisions
 //! for each `Effects` until one holds; the taking off is the head's.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::heads::Answered;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::deciders::Quietly;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
@@ -108,11 +110,11 @@ pub(crate) fn progressed_at(
     join: luminus_rules::Local,
     answered: &[Answered],
 ) -> Stopping<Option<Turn>> {
-    if check.members.offered(Role::Progressed).is_none() {
+    if check.checker.members.offered(Role::Progressed).is_none() {
         return Ok(None);
     }
     // The thread owes nothing at each call of its name.
-    let type_ = check.rules.local_type(join);
+    let type_ = check.checker.rules.local_type(join);
     let owes_nothing = check.typing().carries_obligations(type_)?;
     for answer in answered {
         let Some(turned) = answer.turned else {
@@ -123,12 +125,18 @@ pub(crate) fn progressed_at(
         {
             continue;
         }
-        let logs = luminus_checker_asking::log_entries::logs_of(check, answer.held.type_)?;
+        let logs =
+            luminus_checker_asking::log_entries::logs_of(&mut check.asking(), answer.held.type_)?;
         let Some(log) = logs.iter().find(|log| log.position == 0) else {
             continue;
         };
         // The token's index once cast along the casts to the turn.
-        let now = luminus_checker_asking::log_entries::joined(check, log, turned.done, turned.did)?;
+        let now = luminus_checker_asking::log_entries::joined(
+            &mut check.asking(),
+            log,
+            turned.done,
+            turned.did,
+        )?;
         let turn = Progressed {
             carried: answer.carried,
             casts: turned.casts,
@@ -154,9 +162,9 @@ pub(crate) fn given(
     turn: &Progressed,
     token: Typed,
 ) -> Stopping<Typed> {
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     let function = luminus_checker_asking::library::library(
-        check,
+        &mut check.asking(),
         node,
         Role::Progressed,
         "a turn of a server loop",
@@ -199,32 +207,36 @@ impl luminus_checker_state::checker::Leaves for Decided {}
 fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stopping<bool> {
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(
-            check,
+            &mut check.asking(),
             node,
             Role::Progressed,
             "a turn of a server loop",
         )?;
-        let mut binders = check.rules.converting().telescope(function.type_())?;
+        let mut binders = check
+            .checker
+            .rules
+            .converting()
+            .telescope(function.type_())?;
         for value in [turn.done, turn.did, turn.now] {
-            luminus_checker_asking::unify::give_fitted(check, &mut binders, value)?;
+            luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut binders, value)?;
         }
         // That `now` is `did` in front of `done`: by conversion, as the
         // taking off found it where it used no law of the monoid.
-        let grown = check.rules.converting().parameter(&binders)?;
+        let grown = check.checker.rules.converting().parameter(&binders)?;
         if !sides_convert(check, grown)? {
             return Ok(Tried::<(), Decided>::GivenUp(Decided::No));
         }
         // The proof of `grown` and the token, which the goal of
         // `progress` does not read.
-        check.rules.converting().bind(&mut binders)?;
-        check.rules.converting().bind(&mut binders)?;
-        let progress = check.rules.converting().parameter(&binders)?;
+        check.checker.rules.converting().bind(&mut binders)?;
+        check.checker.rules.converting().bind(&mut binders)?;
+        let progress = check.checker.rules.converting().parameter(&binders)?;
         Ok(Tried::GivenUp(decided(check, node, progress)?))
     })?;
     match tried {
         Tried::GivenUp(Decided::Yes) => Ok(true),
         Tried::GivenUp(Decided::No) | Tried::Kept(()) => Ok(false),
-        Tried::GivenUp(Decided::Stopped(budget)) => Err(check.error_found_by(
+        Tried::GivenUp(Decided::Stopped(budget)) => Err(check.checker.error_found_by(
             luminus_diagnostics::Code::BudgetPassed,
             "errors.md#limits",
             at_node(node),
@@ -241,14 +253,14 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
 // at the head, once cast along the laws the head's taking off used
 fn sides_convert(check: &mut Walking<'_>, goal: Value) -> Stopping<bool> {
     let Some((luminus_rules::terms::Known::Equal { .. }, sides)) =
-        check.rules.converting().known_applied(goal)?
+        check.checker.rules.converting().known_applied(goal)?
     else {
         return Ok(false);
     };
     let [_, left, right] = sides[..] else {
         return Ok(false);
     };
-    check.converts_with_parts_open(left, right)
+    check.asking().converts_with_parts_open(left, right)
 }
 
 /// A goal decided quietly where the call stands, nothing of it kept.
@@ -258,7 +270,7 @@ fn sides_convert(check: &mut Walking<'_>, goal: Value) -> Stopping<bool> {
 fn decided(check: &mut Walking<'_>, node: Node, goal: Value) -> Stopping<Decided> {
     Ok(
         match luminus_checker_search::deciders::quietly(
-            check,
+            &mut check.searching(),
             goal,
             Some(at_node(node)),
             None,

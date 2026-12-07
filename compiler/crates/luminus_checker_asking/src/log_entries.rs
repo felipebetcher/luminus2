@@ -87,10 +87,10 @@ use luminus_rules::Nesting;
 use luminus_rules::terms::{Kind, Member, Read as _, Target};
 use luminus_rules::{BinderPart, DefaultPart, Local, Step, Typed, Value};
 
-use crate::layer::Asking;
 use crate::shapes::Stands;
+use crate::view::Asking;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::layer::CheckerLayer;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_names::role_table::Role;
 
 /// The type of a log's monoid, typed by the rule of a function type: the
@@ -98,13 +98,17 @@ use luminus_names::role_table::Role;
 /// `Monoid` at the type of `binder`. LUS1004 where the run plays no
 /// `Monoid`.
 pub fn monoid_type(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     value: Node,
     type_: Value,
     binder: usize,
 ) -> Stopping<Typed> {
-    let telescope = std::cell::RefCell::new(check.rules.converting().telescope(type_)?);
-    let names = check.rules.converting().signature(&telescope.borrow())?;
+    let telescope = std::cell::RefCell::new(check.checker.rules.converting().telescope(type_)?);
+    let names = check
+        .checker
+        .rules
+        .converting()
+        .signature(&telescope.borrow())?;
     // The binders bound so far, which each next binder's type reads, and
     // the type of each.
     let bound = std::cell::RefCell::new(Vec::with_capacity(binder + 1));
@@ -116,27 +120,31 @@ pub fn monoid_type(
         (None, None),
         |check, position, _| {
             given(check, &mut telescope.borrow_mut(), &bound.borrow())?;
-            let type_ = check.rules.converting().parameter(&telescope.borrow())?;
+            let type_ = check
+                .checker
+                .rules
+                .converting()
+                .parameter(&telescope.borrow())?;
             types.borrow_mut().push(type_);
             let name = names[position]
                 .name
                 .as_deref()
-                .map(|name| check.rules.name(name));
+                .map(|name| check.checker.rules.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,
                 constant: false,
-                type_: check.rules.writing().written_typed(type_)?,
+                type_: check.checker.rules.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| {
-            check.scope.enter(None, local);
+            check.checker.scope.enter(None, local);
             bound.borrow_mut().push(local);
         },
         |check, _| {
             let index = types.borrow()[binder];
-            let monoid = check.needed(
+            let monoid = check.checker.needed(
                 Role::Monoid,
                 luminus_checker_state::checker::node(value),
                 "a log, which grows by a monoid,",
@@ -144,7 +152,7 @@ pub fn monoid_type(
             let monoid = crate::library::value(check, monoid)?;
             let (applied, _) =
                 crate::unify::applied(check, luminus_rules::Callee::Value(monoid), &[index])?;
-            Ok(check.rules.writing().written_typed(applied)?)
+            Ok(check.checker.rules.writing().written_typed(applied)?)
         },
     )?;
     Ok(typed)
@@ -153,7 +161,7 @@ pub fn monoid_type(
 /// Gives the former's telescope each binder bound since it was last
 /// given one.
 fn given(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     telescope: &mut luminus_rules::Telescope,
     bound: &[Local],
 ) -> Stopping<()> {
@@ -164,7 +172,7 @@ fn given(
 }
 
 /// The type of a former of the block in work, read off its value.
-pub fn former_type(check: &mut Asking<'_>, former: Member) -> Stopping<Value> {
+pub fn former_type(check: &mut Asking<'_, '_>, former: Member) -> Stopping<Value> {
     let value = check.computed_value(|check| {
         Ok::<_, Stop>(
             check
@@ -196,7 +204,7 @@ pub struct Log {
 // tidy(decides stated_logs): the logs of a token's former, which `logs_of` makes the monoids of at
 // its arguments and `log_positions` reads the positions of
 fn stated<'s>(
-    check: &mut Asking<'s>,
+    check: &mut Asking<'_, 's>,
     type_: Value,
 ) -> Stopping<
     Option<(
@@ -216,6 +224,7 @@ fn stated<'s>(
             .map(|stated| stated.logs.to_vec())
             .unwrap_or_default(),
         None => check
+            .checker
             .rules
             .writer()
             .stated(of.member)
@@ -228,7 +237,7 @@ fn stated<'s>(
 /// The positions among its binders of the logs the former of a token
 /// type declares: what `logs_of` reads, with no monoid made. O(the logs)
 /// past the reading of the type's head.
-pub fn log_positions(check: &mut Asking<'_>, type_: Value) -> Stopping<Vec<usize>> {
+pub fn log_positions(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Vec<usize>> {
     Ok(stated(check, type_)?.map_or_else(Vec::new, |(_, _, logs)| {
         logs.iter().map(|log| log.binder as usize).collect()
     }))
@@ -244,7 +253,7 @@ impl Log {
 /// The logs the former of a token type declares, at its arguments; none
 /// for a type that is no former applied. O(the logs, and the binders
 /// before each).
-pub fn logs_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Vec<Log>> {
+pub fn logs_of(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Vec<Log>> {
     let Some((of, arguments, stated)) = stated(check, type_)? else {
         return Ok(Vec::new());
     };
@@ -259,18 +268,25 @@ pub fn logs_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Vec<Log>> {
             continue;
         }
         let function = check.computed_value(|check| match block {
-            Some(block) => luminus_checker_state::resolve::member(check, block, monoid),
+            Some(block) => luminus_checker_state::resolve::member(check.checker, block, monoid),
             None => Ok(check
                 .typing()
                 .mention(luminus_rules::Fresh::NEW, Target::Own(monoid))?),
         })?;
         let mut before = Vec::with_capacity(position + 1);
         for at in 0..=position {
-            before.push(check.rules.converting().argument_at(arguments, at as u32)?);
+            before.push(
+                check
+                    .checker
+                    .rules
+                    .converting()
+                    .argument_at(arguments, at as u32)?,
+            );
         }
         let (monoid, _) =
             crate::unify::applied(check, luminus_rules::Callee::Value(function), &before)?;
         let index = check
+            .checker
             .rules
             .converting()
             .argument_at(arguments, position as u32)?;
@@ -299,7 +315,7 @@ pub struct Taken {
 /// The proof of the law of associativity of a log's monoid at `a`, `b`
 /// and `c`: `join(join(a, b), c) == join(a, join(b, c))`.
 pub(crate) fn associated(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     log: &Log,
     [a, b, c]: [Value; 3],
 ) -> Stopping<Value> {
@@ -312,7 +328,7 @@ pub(crate) fn associated(
 }
 
 /// `join(a, b)` of a log.
-pub fn joined(check: &mut Asking<'_>, log: &Log, a: Value, b: Value) -> Stopping<Value> {
+pub fn joined(check: &mut Asking<'_, '_>, log: &Log, a: Value, b: Value) -> Stopping<Value> {
     Ok(crate::unify::applied(check, luminus_rules::Callee::Value(log.join), &[a, b])?.0)
 }
 
@@ -323,7 +339,7 @@ type Placed = (usize, Value);
 /// the index's type, in their order, whose `join` converts with it, by
 /// their positions and values.
 fn as_join(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     stands: Stands,
     log: &Log,
     value: Value,
@@ -349,7 +365,7 @@ fn as_join(
 
 /// The positions of the arguments of the index's type.
 fn indexed(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     stands: Stands,
     log: &Log,
     arguments: &[Value],
@@ -374,13 +390,13 @@ fn indexed(
 /// gives, so a part it would rest on is not known to be the start there
 /// and stays to decide.
 pub fn taken_off(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     stands: Stands,
     log: &Log,
     start: Value,
     (index, path): (Value, &[Step]),
 ) -> Stopping<Option<Taken>> {
-    let taking = |check: &mut Asking<'_>, stands: Stands| {
+    let taking = |check: &mut Asking<'_, '_>, stands: Stands| {
         let mut steps = Vec::new();
         let entry =
             check.nested(|check| layer(check, stands, log, start, (index, path), &mut steps))?;
@@ -397,7 +413,12 @@ pub fn taken_off(
 /// rests on; as it stands, with such a part counted as differing.
 // tidy(decides converts_with_parts_open): the taking off of a log's start where a meeting or a head
 // decides its parts by it
-fn converts(check: &mut Asking<'_>, stands: Stands, left: Value, right: Value) -> Stopping<bool> {
+fn converts(
+    check: &mut Asking<'_, '_>,
+    stands: Stands,
+    left: Value,
+    right: Value,
+) -> Stopping<bool> {
     match stands {
         Stands::AsItStands => check.converts_with_parts_open(left, right),
         Stands::WhereTheStepStands => check.converts_where_it_stands(left, right),
@@ -423,7 +444,7 @@ pub enum Answers {
 /// a candidate's: `t` taken off the candidate's index, and `u` matched
 /// with the entries (`token_requests.rs`, `matching`).
 pub fn answers(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     log: &Log,
     (asked, theirs): (Value, Value),
     bound: &mut crate::token_requests::Bound,
@@ -453,13 +474,13 @@ pub fn answers(
 /// LUS2001 where an index at a log does not hold the start a type asks
 /// it to grow from (`language/syntax.md`, Where paths meet, Logs).
 pub fn not_held(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     at: luminus_names::names::At,
     (index, start): (Value, Value),
 ) -> Stop {
-    let index = luminus_checker_report::printer::printed(check, index);
-    let start = luminus_checker_report::printer::printed(check, start);
-    check.error_found_by(
+    let index = luminus_checker_report::printer::printed(check.checker, index);
+    let start = luminus_checker_report::printer::printed(check.checker, start);
+    check.checker.error_found_by(
         luminus_diagnostics::Code::TypeMismatch,
         "syntax.md#where-paths-meet",
         at,
@@ -474,7 +495,7 @@ pub fn not_held(
 /// One layer of the taking off: the entries, with the casts it needs
 /// added to `steps`.
 fn layer(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     stands: Stands,
     log: &Log,
     start: Value,
@@ -546,7 +567,7 @@ fn layer(
         // the entries below, whatever is not decided in them yet, and the
         // index as the casts before leave it, `x[join(start, entry)]`, is
         // the start joined with `x[entry]`.
-        let variable = Value::Local(check.rules.writing().proof_binder(log.of));
+        let variable = Value::Local(check.checker.rules.writing().proof_binder(log.of));
         let over = check.typing().replaced(index, &at, variable)?;
         let whole = joined(check, log, start, over)?;
         let variable_joined = joined(check, log, start, variable)?;

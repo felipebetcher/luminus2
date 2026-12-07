@@ -19,10 +19,13 @@
 //! Time: one step of computing for each head read, beside the walk of
 //! `P`, and one application for each decision.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::decisions::{Head, decision_value, head};
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
@@ -60,8 +63,8 @@ pub(crate) fn decided_of(
         decision => decision?,
     };
     let Some(decision) = decision else {
-        let printed = luminus_checker_report::printer::printed(check, proposition);
-        return Err(check.error_found_by(
+        let printed = luminus_checker_report::printer::printed(&mut check.checker, proposition);
+        return Err(check.checker.error_found_by(
             Code::TypeMismatch,
             "values.md#operators",
             at_node(node),
@@ -72,14 +75,17 @@ pub(crate) fn decided_of(
         ));
     };
     let expected = decision_of(check, node, proposition)?;
-    luminus_checker_tokens::checked::checked(check, node, decision, expected)
+    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, decision, expected)
 }
 
 /// `Decision(P)`, as the type a part is asked at.
 fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Expected> {
-    let decision = check.needed(Role::Decision, at_node(node), "`decide`")?;
-    let type_ = luminus_checker_asking::library::applied(check, decision, &[proposition])?;
-    let type_ = check.rules.writing().written_typed(type_)?;
+    let decision = check
+        .checker
+        .needed(Role::Decision, at_node(node), "`decide`")?;
+    let type_ =
+        luminus_checker_asking::library::applied(&mut check.asking(), decision, &[proposition])?;
+    let type_ = check.checker.rules.writing().written_typed(type_)?;
     Ok(check.typing().as_expected(&type_)?)
 }
 
@@ -90,14 +96,18 @@ fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopp
 /// written, its decision a part of the call of `decide_not`, as `!=`
 /// writes it (`operation.rs`).
 fn decision(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Option<Typed>> {
-    if let Some((value, type_)) = decision_value(check, at_node(node), proposition)? {
-        let type_ = check.rules.writing().written_typed(type_)?;
+    if let Some((value, type_)) =
+        decision_value(&mut check.searching(), at_node(node), proposition)?
+    {
+        let type_ = check.checker.rules.writing().written_typed(type_)?;
         let expected = check.typing().as_expected(&type_)?;
         return Ok(Some(luminus_checker_asking::unify::written_back(
-            check, value, expected,
+            &mut check.asking(),
+            value,
+            expected,
         )?));
     }
-    let Head::Not(inner) = head(check, proposition)? else {
+    let Head::Not(inner) = head(&mut check.searching(), proposition)? else {
         return Ok(None);
     };
     let mut found = true;
@@ -115,8 +125,12 @@ fn decision(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping
         Err(luminus_checker_state::checker::Stop::Reported) if !found => return Ok(None),
         Err(stop) => return Err(stop),
     };
-    let function =
-        luminus_checker_asking::library::library(check, node, Role::DecideNot, "`decide`")?;
+    let function = luminus_checker_asking::library::library(
+        &mut check.asking(),
+        node,
+        Role::DecideNot,
+        "`decide`",
+    )?;
     let decided = Operand::Walked { node, part };
     Ok(Some(crate::calls::written::call_written(
         check,

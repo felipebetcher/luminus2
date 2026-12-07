@@ -34,7 +34,7 @@ use crate::value::{Environment, Region, Value};
 /// part added does not compile until it says which views hold it, and
 /// the mark of an attempt names every part the view of typing holds
 /// (`Typing::mark_whole`).
-// tidy(layer): the check, which the checker's bottom layer reaches by dereference
+// tidy(layer): the check, which the checker holds and drives the rules through
 pub struct Check<'s> {
     /// The block in work: the writer of a block with unknowns.
     pub(crate) writer: Writer<'s>,

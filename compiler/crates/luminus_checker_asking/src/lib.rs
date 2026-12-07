@@ -4,7 +4,7 @@
 //! instances, a member of the library by its role, the drivers of binders
 //! and of a function, and what a request for a token reads.
 //!
-//! tidy(costless): the modules of a layer of the checker
+//! tidy(costless): the modules of a crate of the checker
 //!
 //! tidy(scope ends): the checker, whose every walk ends
 
@@ -20,7 +20,6 @@ pub mod crossing;
 pub mod function_drivers;
 pub mod heads;
 pub mod instances;
-pub mod layer;
 pub mod library;
 pub mod log_entries;
 pub mod operands;
@@ -28,5 +27,6 @@ pub mod parts;
 pub mod shapes;
 pub mod token_requests;
 pub mod unify;
+pub mod view;
 pub mod views;
 pub mod woken;

@@ -13,10 +13,11 @@
 use crate::patterns::casts::transport;
 use crate::statement_end::ends::Settled;
 use crate::walk::entries::infer;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -46,7 +47,7 @@ pub(crate) fn scrutinee_of_match<'s>(
 ) -> Stopping<Settled<Scrutinee>> {
     let first = branches
         .clone()
-        .find_map(|branch| check.here.statement().branch(branch))
+        .find_map(|branch| check.checker.here.statement().branch(branch))
         .map(|branch| branch.pattern);
     scrutinee_walked(check, scrutinee, first)
 }
@@ -72,7 +73,7 @@ pub(crate) fn scrutinee_walked<'s>(
     first: Option<Node>,
 ) -> Stopping<Settled<Scrutinee>> {
     let path = refined_path(check, scrutinee)?;
-    let began = check.rules.counting().began();
+    let began = check.checker.rules.counting().began();
     let walked = crate::statement_end::ends::settled(check, |check| {
         luminus_rules::Typing::part_apart(check, |check| match (path, first) {
             (Some(field), _) => Ok::<_, Stop>(check.typing().variable(Fresh::NEW, field)?),
@@ -100,30 +101,35 @@ fn refined_path<'s>(
     check: &mut Walking<'s>,
     scrutinee: Node,
 ) -> Stopping<Option<luminus_rules::Local>> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let Some((head, steps)) = statement.path(scrutinee) else {
         return Ok(None);
     };
     let steps: Vec<&str> = steps.into_iter().map(|step| statement.text(step)).collect();
     if steps.is_empty()
         || !check
+            .tokens
             .token_frames()
             .any::<luminus_checker_tokens::in_front::Front>()
     {
         return Ok(None);
     }
-    let Some((mut at, _)) = luminus_checker_asking::heads::local_of(check, statement.text(head))
+    let Some((mut at, _)) =
+        luminus_checker_asking::heads::local_of(&check.checker.scope, statement.text(head))
     else {
         return Ok(None);
     };
-    if check.rules.converting().local_value(at).is_some()
+    if check.checker.rules.converting().local_value(at).is_some()
         || crate::places::cells::cell_of(check, at).is_some()
     {
         return Ok(None);
     }
     for step in steps {
-        let type_ = check.rules.local_type(at);
-        let Some((fields, signs)) = field_signs(check, type_).refused_as_none()?.flatten() else {
+        let type_ = check.checker.rules.local_type(at);
+        let Some((fields, signs)) = field_signs(&mut check.checker, type_)
+            .refused_as_none()?
+            .flatten()
+        else {
             return Ok(None);
         };
         let Some(index) = signs
@@ -133,7 +139,7 @@ fn refined_path<'s>(
             return Ok(None);
         };
         let Some(bindings) =
-            luminus_checker_tokens::in_front::opened_local(check, at, fields.count)?
+            luminus_checker_tokens::in_front::opened_local(&mut check.tokens(), at, fields.count)?
         else {
             return Ok(None);
         };
@@ -158,7 +164,7 @@ pub(crate) fn match_on<'s>(
 ) -> Stopping<Typed> {
     let (typed, scrutinee_value) = walked.get();
     let (scrutinee_type, scrutinee_value) = (typed.type_(), *scrutinee_value);
-    let rows = crate::patterns::rows::branches(check.here.statement(), branches);
+    let rows = crate::patterns::rows::branches(check.checker.here.statement(), branches);
     // A split reads the type of the scrutinee, and one that takes it
     // apart by its constructors asks each whether it fits the value
     // (`Check::probe`), which reads its head. Rows that split nothing
@@ -207,7 +213,7 @@ pub(crate) fn case_on<'s>(
     walked: Settled<Scrutinee>,
     expected: Option<Expected>,
 ) -> Stopping<Option<Typed>> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     if !crate::patterns::tree::splits(statement, rows, rest) {
         // Rows that only name the scrutinee read nothing of it.
         let section = match rest {
@@ -221,7 +227,7 @@ pub(crate) fn case_on<'s>(
     // ended, whose head waits no longer (`luminus_checker_tokens`,
     // `stages.rs`, `pattern_asks`).
     let at = walked.boundary();
-    luminus_checker_tokens::stages::pattern_asks(check, at, walked.get().0.type_())?;
+    luminus_checker_tokens::stages::pattern_asks(&mut check.tokens(), at, walked.get().0.type_())?;
     // A `match` on an address takes apart the value in the cell, read for
     // its tag (`tags.rs`).
     let mut address = None;
@@ -259,6 +265,7 @@ pub(crate) fn case_on<'s>(
     let section = match rest {
         Some(_) => {
             let of_proof = check
+                .checker
                 .rules
                 .converting()
                 .is_proposition(scrutinee_type)

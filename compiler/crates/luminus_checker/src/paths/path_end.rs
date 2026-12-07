@@ -40,8 +40,10 @@
 //! Time: O(the binders since the depth left) beside the walks of the
 //! value, of each freeze and of each end of a cell.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Node, PartWithEnds};
 use luminus_rules::HoldsTyping;
@@ -273,7 +275,7 @@ pub(crate) enum Closing {
 /// access thawed, a cell, or what `main` leaves.
 fn closes_anything(check: &Walking<'_>, depth: usize) -> bool {
     crate::definitions::root_module::leaves_main(check, depth)
-        || check.scope.entries()[depth.min(check.scope.entries().len())..]
+        || check.checker.scope.entries()[depth.min(check.checker.scope.entries().len())..]
             .iter()
             .any(|entry| ending(check, entry.local).is_some())
 }
@@ -298,7 +300,7 @@ impl Ending {
 }
 
 fn ending(check: &Walking<'_>, local: Local) -> Option<Ending> {
-    match check.thawed(local) {
+    match check.tokens.thawed(local) {
         Some(thawed) => Some(Ending::Thawed(thawed)),
         None => crate::places::cells::cell_of(check, local).map(Ending::Cell),
     }
@@ -320,6 +322,7 @@ pub(crate) fn close<'s>(
     closing: Closing,
 ) -> Stopping<()> {
     let lent = match check
+        .tokens
         .token_frames()
         .last::<luminus_checker_tokens::in_front::Front>()
     {
@@ -327,8 +330,8 @@ pub(crate) fn close<'s>(
         Some(luminus_checker_tokens::in_front::Front::Body(_, _, _, lent)) => *lent,
         _ => false,
     };
-    let ends: Vec<(Local, Ending)> = check.scope.entries()
-        [depth.min(check.scope.entries().len())..]
+    let ends: Vec<(Local, Ending)> = check.checker.scope.entries()
+        [depth.min(check.checker.scope.entries().len())..]
         .iter()
         .rev()
         .filter_map(|entry| ending(check, entry.local).map(|ending| (entry.local, ending)))
@@ -357,7 +360,7 @@ pub(crate) fn close<'s>(
         };
         if gone {
             match ending {
-                Ending::Thawed(_) => check.frozen_again(local),
+                Ending::Thawed(_) => check.tokens.frozen_again(local),
                 Ending::Cell(_) => crate::places::cells::ended(check, local),
             }
         }
@@ -393,10 +396,10 @@ fn valued(
         Given::Nothing => crate::blocks::block::block_value(check, node, None, expected)?,
     };
     if check.statement_walk.body() == Some(node)
-        && !check.is_unreached()
-        && luminus_checker_asking::unify::never_built_here(check)?.is_none()
-        && !luminus_checker_asking::unify::live_held(check)?.is_empty()
-        && luminus_checker_tokens::contradicts_where_paths_meet(check, node)?
+        && !check.tokens.is_unreached()
+        && luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_none()
+        && !luminus_checker_asking::unify::live_held(&mut check.asking())?.is_empty()
+        && luminus_checker_tokens::contradicts_where_paths_meet(&mut check.tokens(), node)?
     {
         crate::blocks::block::contradiction_bound(check, node)?;
     }
@@ -409,7 +412,13 @@ fn valued(
 /// is a value there, so that what it leaves of the block around it ends
 /// after it.
 fn hands_on(check: &Walking<'_>, value: Node) -> bool {
-    match check.here.statement().expression(value).part_with_ends() {
+    match check
+        .checker
+        .here
+        .statement()
+        .expression(value)
+        .part_with_ends()
+    {
         Some(PartWithEnds::Block { .. } | PartWithEnds::Match { .. }) => true,
         Some(PartWithEnds::Loop { body, .. }) => crate::loops::in_work::calls_a_loop(check, body),
         None => false,
@@ -431,10 +440,10 @@ fn broken(check: &mut Walking<'_>, value: Option<Node>, asked: Value) -> Stoppin
     }
     let named = name(check, value, None)?;
     if let Given::Named(local) = named
-        && let type_ = check.rules.local_type(local)
+        && let type_ = check.checker.rules.local_type(local)
         && crate::blocks::block::unit_where_known(check, type_)? == Some(false)
     {
-        return Err(check.error_found_by(
+        return Err(check.checker.error_found_by(
             Code::BlockHasValue,
             "values.md#loop",
             luminus_checker_state::checker::node(node),

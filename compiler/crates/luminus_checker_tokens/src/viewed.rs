@@ -20,8 +20,9 @@
 //! the class of the address) to find the token back.
 
 use super::*;
-use crate::layer::Tokens;
+use crate::view::Tokens;
 use luminus_checker_asking::addresses::{Address, Step};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -31,7 +32,7 @@ use luminus_rules::ViewedPart;
 /// address: an empty cell at any values, a full one only at the values
 /// its content packs. None where the access is neither.
 pub(crate) fn into_view(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     held: &Held,
     view: Value,
@@ -44,7 +45,7 @@ pub(crate) fn into_view(
     };
     let value_type = check.typing().view_binder(some, &values)?;
     let viewed = match luminus_checker_asking::heads::content_value(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         content,
     )? {
@@ -52,7 +53,7 @@ pub(crate) fn into_view(
         Some(Some(packed)) => {
             for (position, &given) in values.iter().enumerate() {
                 let field = check.typing().field_of(packed, position as u32)?;
-                if !check.converts_where_it_stands(field, given)? {
+                if !check.asking().converts_where_it_stands(field, given)? {
                     return Ok(None);
                 }
             }
@@ -62,9 +63,12 @@ pub(crate) fn into_view(
         _ => return Ok(None),
     };
     // The token at the view is an access.
-    let access = check.members.proved(Role::Access, Role::Access)?;
-    let stated =
-        luminus_checker_asking::library::applied(check, access, &[value_type, view, viewed, part])?;
+    let access = check.checker.members.proved(Role::Access, Role::Access)?;
+    let stated = luminus_checker_asking::library::applied(
+        &mut check.asking(),
+        access,
+        &[value_type, view, viewed, part],
+    )?;
     moved(check, node, held, stated, true).map(Some)
 }
 
@@ -72,7 +76,7 @@ pub(crate) fn into_view(
 /// token at a view of it, where one is in scope: its content the values
 /// of the view packed with the value, or empty. None where none is.
 pub(crate) fn viewed_back(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     target: &Address,
 ) -> Stopping<Option<Held>> {
@@ -103,7 +107,7 @@ pub(crate) fn viewed_back(
             let Some(at) = at else {
                 continue;
             };
-            let mut read = luminus_checker_asking::addresses::read(check, at)?;
+            let mut read = luminus_checker_asking::addresses::read(&mut check.asking(), at)?;
             if !matches!(read.steps.pop(), Some(Step::View(_))) {
                 continue;
             }
@@ -119,7 +123,7 @@ pub(crate) fn viewed_back(
         return Ok(None);
     };
     for at in views {
-        let read = luminus_checker_asking::addresses::read(check, at)?;
+        let read = luminus_checker_asking::addresses::read(&mut check.asking(), at)?;
         let Some(held) = piece_at(check, node, &read, (None, &access))? else {
             continue;
         };
@@ -136,7 +140,7 @@ pub(crate) fn viewed_back(
             continue;
         };
         let back = match luminus_checker_asking::heads::content_value(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             content,
         )? {
@@ -144,15 +148,19 @@ pub(crate) fn viewed_back(
             Some(Some(value)) => {
                 let mut fields = values;
                 fields.push(value);
-                let packed = luminus_checker_asking::unify::tuple_at(check, some, &fields)?;
+                let packed =
+                    luminus_checker_asking::unify::tuple_at(&mut check.asking(), some, &fields)?;
                 crate::pieces::content(check, node, some, Some(packed))?
             }
             None => continue,
         };
         // The token taken back is an access.
-        let access = check.members.proved(Role::Access, Role::Access)?;
-        let stated =
-            luminus_checker_asking::library::applied(check, access, &[some, of, back, part])?;
+        let access = check.checker.members.proved(Role::Access, Role::Access)?;
+        let stated = luminus_checker_asking::library::applied(
+            &mut check.asking(),
+            access,
+            &[some, of, back, part],
+        )?;
         return moved(check, node, &held, stated, false).map(Some);
     }
     Ok(None)
@@ -163,23 +171,23 @@ pub(crate) fn viewed_back(
 // tidy(decides write_in_front): a move of a view, into it or back, a move of the search written in
 // front as any move is
 fn moved(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     held: &Held,
     stated: Value,
     into: bool,
 ) -> Stopping<Held> {
-    let Some(statement) = crate::in_front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check.tokens) else {
         return Err(no_room(check, node));
     };
     let token = token_walked(check, held)?;
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
-        let began = check.rules.counting().began();
+        let began = check.checker.rules.counting().began();
         let mut token = Some(token);
         let step = check.typing().viewed(Fresh::NEW, into);
         let moved =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-                ViewedPart::Type => Ok(check.rules.writing().written_typed(stated)?),
+                ViewedPart::Type => Ok(check.checker.rules.writing().written_typed(stated)?),
                 ViewedPart::Token => Ok(token.take().ok_or(luminus_rules::Wrong::malformed())?),
             })?;
         crate::in_front::opened(check, node, began, moved, 1)

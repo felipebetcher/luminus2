@@ -27,7 +27,7 @@ use luminus_rules::HoldsTyping;
 use luminus_rules::{Numeric, Value};
 
 use crate::instances::{is_former, key_of};
-use crate::layer::Asking;
+use crate::view::Asking;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 
@@ -46,8 +46,8 @@ pub struct ViewOf {
 /// declared former, applied or taking no argument, and the instance's
 /// number system is the `Natural` or the `Integer`. None otherwise, and
 /// where the instance asks for more than the arguments of the former.
-pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>> {
-    let Some(view_trait) = check.members.offered(Role::View) else {
+pub fn view_of(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<ViewOf>> {
+    let Some(view_trait) = check.checker.members.offered(Role::View) else {
         return Ok(None);
     };
     // A former applied, or one that takes no argument, which stands bare.
@@ -56,21 +56,27 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
     else {
         return Ok(None);
     };
-    if !is_former(check, &former) {
+    if !is_former(check.checker, &former) {
         return Ok(None);
     }
     let slot = (view_trait.key(), key_of(&former));
-    let Some((block, member)) = check.instance_told(slot)? else {
+    let Some((block, member)) = check.checker.instance_told(slot)? else {
         return Ok(None);
     };
     let target = match block {
-        Some(block) => check.rules.import(block, member),
+        Some(block) => check.checker.rules.import(block, member),
         None => luminus_rules::terms::Target::Own(member),
     };
     let mut values = Vec::new();
     if let Some(arguments) = arguments {
         for position in 0..arguments.count() {
-            values.push(check.rules.converting().argument_at(arguments, position)?);
+            values.push(
+                check
+                    .checker
+                    .rules
+                    .converting()
+                    .argument_at(arguments, position)?,
+            );
         }
     }
     let Some((view, view_type)) =
@@ -87,9 +93,9 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
     if given.count() != 2 {
         return Ok(None);
     }
-    let system = check.rules.converting().argument_at(given, 1)?;
+    let system = check.checker.rules.converting().argument_at(given, 1)?;
     if !matches!(
-        check.rules.converting().numeric(system)?,
+        check.checker.rules.converting().numeric(system)?,
         Numeric::Natural | Numeric::Integer
     ) {
         return Ok(None);
@@ -103,7 +109,7 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
 
 /// The number of a value through a view: the field `number` of the
 /// instance, applied.
-pub fn number(check: &mut Asking<'_>, view: ViewOf, value: Value) -> Stopping<Value> {
+pub fn number(check: &mut Asking<'_, '_>, view: ViewOf, value: Value) -> Stopping<Value> {
     let number = luminus_rules::Callee::Field(view.view, 0);
     Ok(crate::unify::applied(check, number, &[value])?.0)
 }
@@ -112,15 +118,15 @@ pub fn number(check: &mut Asking<'_>, view: ViewOf, value: Value) -> Stopping<Va
 /// hypothesis, its proof and its type. None where the run plays no such
 /// role or the values do not fit it.
 pub fn lemma(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     role: Role,
     view: ViewOf,
     values: &[Value],
 ) -> Stopping<Option<(Value, Value)>> {
-    let Some(lemma) = check.members.offered(role) else {
+    let Some(lemma) = check.checker.members.offered(role) else {
         return Ok(None);
     };
-    let target = lemma.target(check);
+    let target = lemma.target(check.checker);
     let mut given = vec![view.of, view.system, view.view];
     given.extend_from_slice(values);
     crate::unify::applied(check, luminus_rules::Callee::Member(target), &given).refused_as_none()
@@ -131,15 +137,15 @@ pub fn lemma(
 /// type of `x`, the atom read at its weak head, so that `pattern(x)`, met
 /// first, is `natural(x)`. None for any other atom.
 // tidy(decides type_of_waiting): the type a view reads a value of
-pub fn range_of(check: &mut Asking<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
-    let weak = check.rules.converting().weak_head(atom)?;
+pub fn range_of(check: &mut Asking<'_, '_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
+    let weak = check.checker.rules.converting().weak_head(atom)?;
     let Some((_, arguments)) = check.typing().application(weak)? else {
         return Ok(None);
     };
     let Some(&value) = arguments.last() else {
         return Ok(None);
     };
-    let Some(type_) = check.rules.converting().type_of_waiting(value)? else {
+    let Some(type_) = check.checker.rules.converting().type_of_waiting(value)? else {
         return Ok(None);
     };
     let Some(view) = view_of(check, type_)? else {

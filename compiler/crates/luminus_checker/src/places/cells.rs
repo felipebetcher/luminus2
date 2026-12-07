@@ -53,12 +53,14 @@
 use crate::calls::written::call_written;
 use crate::construction::constructors::construct_numbered;
 use crate::walk::entries::{check_against, infer};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::roles::Played;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::cell_type;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Name, Node, TypeSource};
@@ -90,8 +92,8 @@ pub(crate) fn bind<'s>(
     name: Name,
     initial: Local,
 ) -> Stopping<()> {
-    let written = check.here.statement().text(name);
-    let held = check.rules.local_type(initial);
+    let written = check.checker.here.statement().text(name);
+    let held = check.checker.rules.local_type(initial);
     made(
         check,
         item,
@@ -111,7 +113,7 @@ pub(super) fn bind_empty<'s>(
     name: Name,
     held: Value,
 ) -> Stopping<Local> {
-    let written = check.here.statement().text(name);
+    let written = check.checker.here.statement().text(name);
     made(check, item, Some(written), (None, held), false)
 }
 
@@ -163,8 +165,13 @@ pub(super) fn is_frame_array(
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> bool {
-    !check.rules.count_kept().position_here().erased()
-        && luminus_checker_state::roles::plays(check, Some(block), member, Role::Alloca)
+    !check.checker.rules.count_kept().position_here().erased()
+        && luminus_checker_state::roles::plays(
+            &mut check.checker,
+            Some(block),
+            member,
+            Role::Alloca,
+        )
 }
 
 /// The member that plays `alloca` and the entries of its call, where a
@@ -179,7 +186,7 @@ pub(crate) fn called_frame_array<'s>(
         luminus_reduced::Children<'s>,
     )>,
 > {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let Some((primary, postfixes)) = statement.expression(value).operand() else {
         return Ok(None);
     };
@@ -204,9 +211,9 @@ pub(crate) fn called_frame_array<'s>(
     let callee = match fields.is_empty() {
         true => {
             let written = statement.text(head);
-            luminus_checker_state::resolve::member_named(&check.below, written)
+            luminus_checker_state::resolve::member_named(&check.checker, written)
         }
-        false => match luminus_checker_state::resolve::path(check, head, &fields)? {
+        false => match luminus_checker_state::resolve::path(&mut check.checker, head, &fields)? {
             Some((luminus_names::names::Stands::Member(block, member), taken))
                 if taken == fields.len() =>
             {
@@ -231,10 +238,10 @@ pub(crate) fn frame_array_call<'s>(
 ) -> impl FnMut(&mut Walking<'s>) -> Stopping<luminus_rules::Typed> {
     let mut subject = subject;
     move |check: &mut Walking<'s>| {
-        let callee = luminus_checker_state::resolve::member(check, block, member)?;
+        let callee = luminus_checker_state::resolve::member(&mut check.checker, block, member)?;
         let subject = match subject.take() {
             Some(subject) => subject,
-            None => check.rules.counting().subject(),
+            None => check.checker.rules.counting().subject(),
         };
         crate::calls::call::call(check, node, callee, subject, (entries, None))
     }
@@ -265,7 +272,7 @@ fn made_by<'s>(
 ) -> Stopping<(Local, Local)> {
     let made = match place {
         Made::InFront { .. } => {
-            let began = check.rules.counting().began();
+            let began = check.checker.rules.counting().began();
             let call = walk(check)?;
             in_front(check, node, began, call, 3)?
         }
@@ -280,7 +287,7 @@ fn made_by<'s>(
     let held = match held {
         Some(held) => held,
         None => {
-            let address = check.rules.local_type(at);
+            let address = check.checker.rules.local_type(at);
             check
                 .typing()
                 .pointed(address)?
@@ -319,9 +326,9 @@ fn made<'s>(
     let write = role(check, node, Role::Write)?;
     let mut cell_call = move |check: &mut Walking<'s>| {
         let typed = luminus_rules::Typing::part_apart(check, |check| {
-            Ok::<_, Stop>(check.rules.writing().written_typed(held)?)
+            Ok::<_, Stop>(check.checker.rules.writing().written_typed(held)?)
         })?;
-        let cell = luminus_checker_asking::library::mentioned(check, cell)?;
+        let cell = luminus_checker_asking::library::mentioned(&mut check.asking(), cell)?;
         call_written(
             check,
             node,
@@ -330,14 +337,18 @@ fn made<'s>(
         )
     };
     let write_call = move |check: &mut Walking<'s>, at: Local, initial: Value| {
-        let write = luminus_checker_asking::library::mentioned(check, write)?;
+        let write = luminus_checker_asking::library::mentioned(&mut check.asking(), write)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.typing().variable(Fresh::NEW, at)?)
         })?;
         // The value is an operand of `write`, so what it uses is counted
         // there: a value used once is used by the write.
         let given = luminus_rules::Typing::part_apart(check, |check| {
-            let given = check.rules.writing().written_operand(initial, None)?;
+            let given = check
+                .checker
+                .rules
+                .writing()
+                .written_operand(initial, None)?;
             if packed {
                 let expected = check.typing().as_type(held)?;
                 return crate::construction::some::packed(check, node, given, expected);
@@ -368,7 +379,7 @@ fn made<'s>(
     match (initial, of_statement) {
         (None, _) => {}
         (Some(initial), true) => {
-            let began = check.rules.counting().began();
+            let began = check.checker.rules.counting().began();
             let call = write_call(check, at, initial)?;
             in_front(check, node, began, call, 1)?;
         }
@@ -388,7 +399,7 @@ fn in_front(
     call: luminus_rules::Typed,
     count: usize,
 ) -> Stopping<Vec<Local>> {
-    match luminus_checker_tokens::in_front::opened(check, node, began, call, count)? {
+    match luminus_checker_tokens::in_front::opened(&mut check.tokens(), node, began, call, count)? {
         Some(names) => Ok(names),
         None => Err(crate::front::bound_in_front::no_statement_takes(
             check,
@@ -414,19 +425,21 @@ pub(crate) fn read(
     at: Local,
     cell: Cell,
 ) -> Stopping<luminus_rules::Typed> {
-    if check.rules.count_kept().position_here().erased() {
-        let Some(held) = luminus_checker_tokens::address::held_at(check, node, Value::Local(at))?
+    if check.checker.rules.count_kept().position_here().erased() {
+        let Some(held) =
+            luminus_checker_tokens::address::held_at(&mut check.tokens(), node, Value::Local(at))?
         else {
-            return Err(check.error_found_by(
+            return Err(check.checker.error_found_by(
                 Code::NoAccessHere,
                 "memory.md",
                 at_node(node),
                 Message::new("no access to the cell of this local is in scope"),
             ));
         };
-        let Some(value) = luminus_checker_asking::heads::full_value(check, node, cell.held, held)?
+        let Some(value) =
+            luminus_checker_asking::heads::full_value(&mut check.asking(), node, cell.held, held)?
         else {
-            return Err(check.error_found_by(
+            return Err(check.checker.error_found_by(
                 Code::ReadOfCellNotFull,
                 "memory.md",
                 at_node(node),
@@ -434,11 +447,11 @@ pub(crate) fn read(
             ));
         };
         // A cell of a some-type holds the value packed.
-        let value = match luminus_checker_tokens::pieces::fields(check, cell.held)? {
+        let value = match luminus_checker_tokens::pieces::fields(&mut check.tokens(), cell.held)? {
             Some(count) => check.typing().field_of(value, count as u32 - 1)?,
             None => value,
         };
-        return Ok(check.rules.writing().written_typed(value)?);
+        return Ok(check.checker.rules.writing().written_typed(value)?);
     }
     let address = check.typing().variable(Fresh::NEW, at)?;
     crate::places::place::read_cell(check, node, address)
@@ -452,7 +465,7 @@ pub(crate) fn written<'s>(
     value: Node,
 ) -> Stopping<()> {
     let address = check.typing().variable(Fresh::NEW, at)?;
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     crate::places::place::write(
         check,
         item,
@@ -471,7 +484,7 @@ pub(crate) fn written<'s>(
 pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell) -> Stopping<()> {
     let end = role(check, node, Role::EndCell)?;
     let mut walk = move |check: &mut Walking<'s>| {
-        let end = luminus_checker_asking::library::mentioned(check, end)?;
+        let end = luminus_checker_asking::library::mentioned(&mut check.asking(), end)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.typing().variable(Fresh::NEW, at)?)
         })?;
@@ -522,7 +535,9 @@ pub(super) fn written_statement<'s>(
 /// The member that plays a role a local with an address reads; LUS1004,
 /// naming the form, where the run has none.
 pub(super) fn role<'s>(check: &mut Walking<'s>, node: Node, name: Role) -> Stopping<Played<'s>> {
-    check.needed(name, at_node(node), "a local with an address")
+    check
+        .checker
+        .needed(name, at_node(node), "a local with an address")
 }
 
 /// The member that plays a role a local with an address reads, mentioned
@@ -533,7 +548,7 @@ pub(crate) fn walked(
     name: Role,
 ) -> Stopping<luminus_rules::Typed> {
     let played = role(check, node, name)?;
-    luminus_checker_asking::library::mentioned(check, played)
+    luminus_checker_asking::library::mentioned(&mut check.asking(), played)
 }
 
 /// The address of the field `name` of the record in the cell at `at`
@@ -549,7 +564,7 @@ pub(super) fn field_address(
 ) -> Stopping<luminus_rules::Typed> {
     match field(check, node, at, name)? {
         Field::Cell(address) => Ok(address),
-        Field::Content(..) => Err(check.error(
+        Field::Content(..) => Err(check.checker.error(
             Code::NotAPlace,
             luminus_checker_state::checker::name(name),
             Message::new("an erased or `tracked` field has no cell, and so no address"),
@@ -587,12 +602,12 @@ pub(super) fn field_of(
     name: Name,
     known: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<Field> {
-    let written = check.here.statement().text(name);
+    let written = check.checker.here.statement().text(name);
     let Some(of) = check.typing().pointed(at.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let no_such_field = |check: &mut Walking<'_>| {
-        check.error_found_by(
+        check.checker.error_found_by(
             Code::NoSuchField,
             "memory.md",
             luminus_checker_state::checker::name(name),
@@ -606,21 +621,28 @@ pub(super) fn field_of(
     // cell).
     let (found, stated) = match check.typing().cell_record(of)? {
         Some(record) => (
-            luminus_checker_report::printer::constructor_field_signs(check, record, None)?,
+            luminus_checker_report::printer::constructor_field_signs(
+                &mut check.checker,
+                record,
+                None,
+            )?,
             true,
         ),
         None => {
             let address = check.typing().value(&at)?;
             let stated = match known {
                 Some(known) => Some(known),
-                None => {
-                    luminus_checker_tokens::address::stated_constructor(check, node, of, address)?
-                }
+                None => luminus_checker_tokens::address::stated_constructor(
+                    &mut check.tokens(),
+                    node,
+                    of,
+                    address,
+                )?,
             };
             match stated {
                 Some(constructor) => (
                     luminus_checker_report::printer::constructor_field_signs_at(
-                        check,
+                        &mut check.checker,
                         of,
                         constructor,
                     )?,
@@ -632,7 +654,7 @@ pub(super) fn field_of(
     };
     let Some((fields, signs)) = found else {
         return Err(match !stated && check.typing().has_constructors(of)? {
-            true => check.error_found_by(
+            true => check.checker.error_found_by(
                 Code::NoSuchField,
                 "memory.md",
                 luminus_checker_state::checker::name(name),
@@ -655,16 +677,16 @@ pub(super) fn field_of(
     let cell = match check.typing().field_cell(of, field)? {
         luminus_rules::FieldCell::None => return Ok(Field::Content(position as u32, at)),
         cell @ (luminus_rules::FieldCell::Type(_) | luminus_rules::FieldCell::Mentions) => {
-            cell_type(check, of, field, cell)?
+            cell_type(&mut check.tokens(), of, field, cell)?
         }
     };
     let _ = node;
     // The cell's address type is read as the known `Address`.
-    let pointer = check.members.proved(Role::Pointer, Role::Pointer)?;
-    let pointer = luminus_checker_asking::library::applied(check, pointer, &[cell])?;
+    let pointer = check.checker.members.proved(Role::Pointer, Role::Pointer)?;
+    let pointer = luminus_checker_asking::library::applied(&mut check.asking(), pointer, &[cell])?;
     let step = check.typing().field_address(Fresh::NEW, at, field)?;
     let address = luminus_checker_asking::parts::driven(check, step, |check, _, _| {
-        Ok(check.rules.writing().written_typed(pointer)?)
+        Ok(check.checker.rules.writing().written_typed(pointer)?)
     })?;
     Ok(Field::Cell(address))
 }
@@ -687,41 +709,54 @@ pub(super) fn content_field(
     };
     let address = check.typing().value(&address)?;
     let no_access = |check: &mut Walking<'_>| {
-        check.error_found_by(
+        check.checker.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(node),
             Message::new("no access to this cell is in scope"),
         )
     };
-    let Some(content) = luminus_checker_tokens::address::held_at(check, node, address)? else {
+    let Some(content) =
+        luminus_checker_tokens::address::held_at(&mut check.tokens(), node, address)?
+    else {
         return Err(no_access(check));
     };
     let Some(record) = check.typing().cell_record(of)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let Some(value) = luminus_checker_asking::heads::full_value(check, node, of, content)? else {
-        return Err(check.error_found_by(
+    let Some(value) =
+        luminus_checker_asking::heads::full_value(&mut check.asking(), node, of, content)?
+    else {
+        return Err(check.checker.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",
             at_node(node),
             Message::new("the cell holds no value here: write it first"),
         ));
     };
-    let (mark, type_) = check.rules.counting().field_type(record, value, position)?;
-    let class = check.rules.converting().class_of(type_)?;
+    let (mark, type_) = check
+        .checker
+        .rules
+        .counting()
+        .field_type(record, value, position)?;
+    let class = check.checker.rules.converting().class_of(type_)?;
     // Where nothing runs a `tracked` field is read off the content too:
     // nothing is moved there.
-    let erased = check.rules.count_kept().position_here().erased();
+    let erased = check.checker.rules.count_kept().position_here().erased();
     let token = !erased
         && mark != Some(luminus_rules::terms::Class::Ghost)
         && class.used_once == luminus_rules::Answer::Yes;
     if !token {
         let field = check.typing().field_of(value, position)?;
-        return Ok(check.rules.writing().written_typed(field)?);
+        return Ok(check.checker.rules.writing().written_typed(field)?);
     }
-    match luminus_checker_tokens::address::token_of_field(check, node, address, position)? {
-        Some(held) => luminus_checker_tokens::moves::written(check, &held),
+    match luminus_checker_tokens::address::token_of_field(
+        &mut check.tokens(),
+        node,
+        address,
+        position,
+    )? {
+        Some(held) => luminus_checker_tokens::moves::written(&mut check.tokens(), &held),
         None => Err(no_access(check)),
     }
 }
@@ -740,25 +775,25 @@ pub(super) fn read_at(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let pointer = match luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         part.type_(),
     )? {
         Some((of, Some(arguments)))
             if arguments.count() == 1
                 && luminus_checker_state::roles::plays(
-                    check,
+                    &mut check.checker,
                     of.block,
                     of.member,
                     Role::Pointer,
                 ) =>
         {
-            Some(check.rules.converting().argument_at(arguments, 0))
+            Some(check.checker.rules.converting().argument_at(arguments, 0))
         }
         _ => None,
     };
     let Some(held) = pointer else {
-        return Err(check.error_found_by(
+        return Err(check.checker.error_found_by(
             Code::NoSuchField,
             "memory.md",
             at_node(node),
@@ -767,12 +802,14 @@ pub(super) fn read_at(
             ),
         ));
     };
-    let free = matches!(check.rules.converting().class_of(held?)?, class if class.in_program == luminus_rules::Answer::Yes && class.used_once == luminus_rules::Answer::No);
+    let free = matches!(check.checker.rules.converting().class_of(held?)?, class if class.in_program == luminus_rules::Answer::Yes && class.used_once == luminus_rules::Answer::No);
     let name = if free { Role::Read } else { Role::MoveOut };
-    let read = check.needed(name, at_node(node), "a read of a cell")?;
-    let function = luminus_checker_asking::library::mentioned(check, read)?;
-    let depth = check.scope.entries().len();
-    let made = luminus_checker_state::checker::unknowns(check).made();
+    let read = check
+        .checker
+        .needed(name, at_node(node), "a read of a cell")?;
+    let function = luminus_checker_asking::library::mentioned(&mut check.asking(), read)?;
+    let depth = check.checker.scope.entries().len();
+    let made = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
     crate::places::place::known_read(check, node, (began, depth, made), read)
 }
@@ -789,7 +826,7 @@ pub(crate) fn initialized(
     expected: Expected,
 ) -> Stopping<Option<Typed>> {
     let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         expected.type_(),
     )?
@@ -799,14 +836,14 @@ pub(crate) fn initialized(
     if arguments.count() != 1 {
         return Ok(None);
     }
-    let Some(content) = check.members.offered(Role::Content) else {
+    let Some(content) = check.checker.members.offered(Role::Content) else {
         return Ok(None);
     };
     let is_content = |of: luminus_rules::Mentioned<'_>| content.is(of.block, of.member);
     if !is_content(asked) {
         return Ok(None);
     }
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     // A name and a call have a type of their own: a value of the
     // `Content` expected stands as it is. Any other form, as a `match`
     // or a block, is checked against the `Content`, and what gives its
@@ -839,12 +876,12 @@ pub(crate) fn initialized(
     }
     let part = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
     if let Some((of, _)) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         part.type_(),
     )? && is_content(of)
     {
-        return checked(check, node, part, expected).map(Some);
+        return checked(&mut check.tokens(), node, part, expected).map(Some);
     }
     // A value of the full type is packed where the content is of some
     // value of it.
@@ -852,7 +889,7 @@ pub(crate) fn initialized(
         if crate::construction::some::packs(check, part.type_(), asked.type_())? {
             return crate::construction::some::packed(check, node, part, asked);
         }
-        checked(check, node, part, asked)
+        checked(&mut check.tokens(), node, part, asked)
     })
     .map(Some)
 }

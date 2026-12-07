@@ -9,7 +9,8 @@
 //! Time: at a call, O(the frames of the fuels in work and their
 //! definitions).
 
-use crate::layer::Tokens;
+use crate::view::Tokens;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_names::names::{At, Place};
@@ -142,7 +143,7 @@ impl Measured {
 // tidy(as_it_stands): the callee as written: a join point a fuel was found for is called by its
 // name
 pub fn at_call(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     function: Value,
     parameter: &Parameter,
     at: At,
@@ -150,9 +151,9 @@ pub fn at_call(
     let position = parameter.position;
     // The callee as written: a join point is called by its name.
     if let Some(join) = function.as_it_stands().local()
-        && check.logs.fueled.contains(&(join, position))
+        && check.tokens.logs.fueled.contains(&(join, position))
     {
-        let inside = check.frames.iter::<Fuel>().find_map(|(at, fuel)| {
+        let inside = check.tokens.frames.iter::<Fuel>().find_map(|(at, fuel)| {
             fuel.members
                 .iter()
                 .position(|measured| {
@@ -165,7 +166,7 @@ pub fn at_call(
             None => entry(check, join, parameter, at),
         });
     }
-    let members_in_work = check.frames.iter::<Fuel>().any(|(_, fuel)| {
+    let members_in_work = check.tokens.frames.iter::<Fuel>().any(|(_, fuel)| {
         fuel.members
             .iter()
             .any(|measured| matches!(measured.callee, Callee::Member(_)))
@@ -183,9 +184,15 @@ pub fn at_call(
 /// The fuel a call from outside the body passes: the first, at the
 /// measure of the values it calls with, of one measure or of the order
 /// its body was found to go down by (`fuel_makers`).
-fn entry(check: &mut Tokens<'_>, join: Local, parameter: &Parameter, at: At) -> Stopping<Typed> {
+fn entry(
+    check: &mut Tokens<'_, '_>,
+    join: Local,
+    parameter: &Parameter,
+    at: At,
+) -> Stopping<Typed> {
     let measure = measure_of(check, parameter.expected.type_())?;
     let maker = check
+        .tokens
         .logs
         .fuel_makers
         .iter()
@@ -195,42 +202,46 @@ fn entry(check: &mut Tokens<'_>, join: Local, parameter: &Parameter, at: At) -> 
     let value = match maker {
         Some(maker) => {
             luminus_checker_asking::unify::applied(
-                check,
+                &mut check.asking(),
                 luminus_rules::Callee::Value(maker),
                 &[measure],
             )?
             .0
         }
         None => {
-            let every = check.needed(
+            let every = check.checker.needed(
                 Role::EveryNaturalIsAccessible,
                 at,
                 "a measure of termination",
             )?;
-            luminus_checker_asking::library::applied(check, every, &[measure])?
+            luminus_checker_asking::library::applied(&mut check.asking(), every, &[measure])?
         }
     };
-    let typed = check.rules.writing().written_typed(value)?;
+    let typed = check.checker.rules.writing().written_typed(value)?;
     crate::checked::checked(check, node_of(at)?, typed, parameter.expected)
 }
 
 fn inner_call(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     (inside, callee): (usize, usize),
     parameter: &Parameter,
     at: At,
 ) -> Stopping<Typed> {
-    let (fuel, typed) =
-        luminus_checker_asking::unify::unknown_at(check, parameter.expected, at, Purpose::Made)?;
+    let (fuel, typed) = luminus_checker_asking::unify::unknown_at(
+        &mut check.asking(),
+        parameter.expected,
+        at,
+        Purpose::Made,
+    )?;
     let passed = check.typing().value(&typed)?;
     let call = Call {
         fuel,
         passed,
-        at: check.here.place(at),
+        at: check.checker.here.place(at),
         callee,
         turn: Turn::Measured,
     };
-    check.frames.change::<Fuel, ()>(inside, |part| {
+    check.tokens.frames.change::<Fuel, ()>(inside, |part| {
         let current = part.current;
         part.members[current].calls.push(call);
         (
@@ -244,28 +255,29 @@ fn inner_call(
 }
 
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
-pub fn measure_of(check: &mut Tokens<'_>, type_: Value) -> Stopping<Value> {
-    let weak = check.rules.converting().weak_head(type_)?;
+pub fn measure_of(check: &mut Tokens<'_, '_>, type_: Value) -> Stopping<Value> {
+    let weak = check.checker.rules.converting().weak_head(type_)?;
     type_argument(check, weak, 2)?.ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// The definition of a cycle in work whose fuel a binder is: its type is
 /// `Accessible(T, ...)` with `T` the unknown of that fuel's type.
 fn member_callee(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     parameter: &Parameter,
 ) -> Stopping<Option<(usize, usize)>> {
     let weak = check
+        .checker
         .rules
         .converting()
         .weak_head(parameter.expected.type_())?;
     let Some(of) = type_argument(check, weak, 0)? else {
         return Ok(None);
     };
-    let Some(of) = check.rules.converting().unknown_left(of)? else {
+    let Some(of) = check.checker.rules.converting().unknown_left(of)? else {
         return Ok(None);
     };
-    Ok(check.frames.iter::<Fuel>().find_map(|(at, fuel)| {
+    Ok(check.tokens.frames.iter::<Fuel>().find_map(|(at, fuel)| {
         fuel.members
             .iter()
             .position(|measured| {
@@ -286,12 +298,12 @@ fn node_of(at: At) -> Stopping<luminus_reduced::Node> {
 
 /// An argument of a type that is a former at its arguments.
 pub fn type_argument(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     type_: Value,
     position: usize,
 ) -> Stopping<Option<Value>> {
     let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
@@ -303,6 +315,7 @@ pub fn type_argument(
     }
     Ok(Some(
         check
+            .checker
             .rules
             .converting()
             .argument_at(arguments, position as u32)?,

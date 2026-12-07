@@ -32,10 +32,11 @@
 use crate::definitions::statement::{statement, undefined};
 use crate::definitions::types::field_place;
 use crate::statement_end::members_owed::statement_ends;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::said;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Answered as _, Checker, Stop, node as at_node};
-use luminus_checker_state::layer::CheckerLayer;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::blocks::BlockSource;
 use luminus_names::names::{
@@ -83,31 +84,27 @@ pub fn check_block<'s>(
     let errors_said = rules_check
         .errors_said()
         .expect("a check made now has lent nothing");
-    let mut check = Walking::new(luminus_checker_tokens::layer::Tokens::new(
-        luminus_checker_search::layer::Searching::new(luminus_checker_asking::layer::Asking::new(
-            Checker::new(
-                rules_check,
-                (statements, first),
-                (names, program),
-                (admissions, errors_said),
-                &luminus_checker_search::deciders::DECIDED,
-            ),
-        )),
+    let mut check = Walking::new(Checker::new(
+        rules_check,
+        (statements, first),
+        (names, program),
+        (admissions, errors_said),
+        &luminus_checker_search::deciders::DECIDED,
     ));
     // The operations of numbers the block stands on, before anything is
     // said.
-    crate::operators::called::read_number_operations(&mut check);
+    crate::operators::called::read_number_operations(&mut check.searching());
     let mut exports = Vec::new();
     for &index in &source.statements {
         check.start_statement(statements[index as usize], index);
         // No reading is open between two top-level statements.
-        check.rules.converting().forget_met();
+        check.checker.rules.converting().forget_met();
         // Each statement spends within the budgets of the run, and its
         // `budget(n)` raises them from the attribute on.
-        let run = check.members.admissions().limits();
-        check.rules.within(run);
-        let diagnostics = check.said.said().len();
-        let declared = check.members.places().len();
+        let run = check.checker.members.admissions().limits();
+        check.checker.rules.within(run);
+        let diagnostics = check.checker.said.said().len();
+        let declared = check.checker.members.places().len();
         let outcome = statement(&mut check, &mut exports);
         statement_ends(&mut check, outcome, diagnostics, declared);
         // A definition alone in its cycle with no list is walked again,
@@ -118,9 +115,9 @@ pub fn check_block<'s>(
     // What the checker searches where the block ends, which the rules
     // hold where it ends: how each cycle left open ends, and which
     // definitions are actions.
-    luminus_checker_state::termination::block_ends(&mut check);
-    luminus_checker_asking::actions::settle(&mut check);
-    luminus_checker_state::roles::rows_told(&mut check);
+    luminus_checker_state::termination::block_ends(&mut check.checker);
+    luminus_checker_asking::actions::settle(&mut check.asking());
+    luminus_checker_state::roles::rows_told(&mut check.checker);
     let (block_check, mut walked) = check.into_parts();
     let mut ended = block_check.with_rules(Check::block_ends);
     block_end_said(&mut ended, &mut walked, statements);
@@ -475,7 +472,7 @@ pub(super) fn admission_refused(
 // the field was written
 fn block_end_said<'s>(
     check: &mut Checker<'s, luminus_rules::Judged<'s>>,
-    walked: &mut crate::walk::layer::Walked,
+    walked: &mut crate::walk::root::Walked,
     statements: &'s [Statement<'s>],
 ) {
     let end = check.rules.end().clone();

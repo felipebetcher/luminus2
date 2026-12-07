@@ -15,12 +15,14 @@ use crate::calls::written::call_with;
 use crate::functions::signatures::SourceBinders;
 use crate::loops::calls::opened_operand;
 use crate::loops::in_work::InWork;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::writes::{carried_operand, current, type_of, written_by};
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -55,8 +57,8 @@ pub(super) fn entry_invariants<'s>(
         return Ok(None);
     }
     let source = SourceBinders::new(check, invariants);
-    let rebinding = Rebinding::of(check, written, false, &[])?;
-    let level = WriterLevel::now(check);
+    let rebinding = Rebinding::of(check.asking().checker, written, false, &[])?;
+    let level = WriterLevel::now(&check.asking());
     let count = written.len() + invariants.len();
     // The tuple's type, and the tuple, are settled before the body: what
     // waits in them is taken up here.
@@ -67,8 +69,8 @@ pub(super) fn entry_invariants<'s>(
             |check, position, _| match written.get(position) {
                 Some(name) => {
                     let type_ = type_of(check, name)?;
-                    let type_ = rebinding.written(check, type_, level, position)?;
-                    let name = Some(check.rules.name(name));
+                    let type_ = rebinding.written(&mut check.checker, type_, level, position)?;
+                    let name = Some(check.checker.rules.name(name));
                     Ok(BinderPart {
                         name,
                         mark: Some(luminus_rules::terms::Class::Ghost),
@@ -93,7 +95,7 @@ pub(super) fn entry_invariants<'s>(
             |check, position, local| match written.get(position) {
                 Some(name) => {
                     let mark = Some(luminus_rules::terms::Class::Ghost);
-                    check.scope.enter_marked(Some(*name), local, mark);
+                    check.checker.scope.enter_marked(Some(*name), local, mark);
                 }
                 None => source.bound(check, position - written.len(), local),
             },
@@ -102,20 +104,29 @@ pub(super) fn entry_invariants<'s>(
         let shape = check.typing().value(&typed)?;
         let expected = check.typing().as_expected(&typed)?;
         let whole = crate::blocks::binding::bind_walked_value(check, node, &mut |check| {
-            let weak = check.rules.converting().weak_head(expected.type_())?;
+            let weak = check
+                .checker
+                .rules
+                .converting()
+                .weak_head(expected.type_())?;
             let telescope = check.typing().open(weak)?;
-            let signs = check.rules.converting().signature(&telescope)?;
+            let signs = check.checker.rules.converting().signature(&telescope)?;
             let left_out: Vec<bool> = (0..count)
                 .map(|position| position >= written.len())
                 .collect();
-            let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &[])?;
+            let last = luminus_checker_tokens::given_last(
+                &mut check.tokens(),
+                &telescope,
+                &left_out,
+                &[],
+            )?;
             let step = check.typing().tuple(Fresh::NEW, expected, count)?;
             luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
                 let position = parameter.position;
                 if let Some(name) = written.get(position) {
                     let part = current(check, name)?;
                     return luminus_checker_tokens::checked::checked(
-                        check,
+                        &mut check.tokens(),
                         node,
                         part,
                         parameter.expected,
@@ -125,9 +136,9 @@ pub(super) fn entry_invariants<'s>(
                 // What the thread owes is the token the entry found.
                 let at = position - written.len();
                 if let (Some(Item::Stated(..)), Some(held)) = (invariants.get(at), owed) {
-                    let part = luminus_checker_tokens::moves::written(check, held)?;
+                    let part = luminus_checker_tokens::moves::written(&mut check.tokens(), held)?;
                     return luminus_checker_tokens::checked::checked(
-                        check,
+                        &mut check.tokens(),
                         node,
                         part,
                         parameter.expected,
@@ -165,14 +176,19 @@ pub(super) fn owed_at_entry(
 ) -> Stopping<Option<(Value, luminus_checker_asking::token_requests::Held)>> {
     use luminus_checker_state::checker::Tried;
     use luminus_names::role_table::Role;
-    if check.rules.count_kept().position_here().nothing_runs()
-        || check.members.offered(Role::Obligations).is_none()
+    if check
+        .checker
+        .rules
+        .count_kept()
+        .position_here()
+        .nothing_runs()
+        || check.checker.members.offered(Role::Obligations).is_none()
     {
         return Ok(None);
     }
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let Some(former) =
-            luminus_checker_asking::library::offered_value(check, Role::Obligations)?
+            luminus_checker_asking::library::offered_value(&mut check.asking(), Role::Obligations)?
         else {
             return Ok(Tried::GivenUp(()));
         };
@@ -181,28 +197,31 @@ pub(super) fn owed_at_entry(
         };
         // `Obligations(thread, owed)`: the thread is found, and the list
         // owed is the empty one at the type of its binder.
-        let mut telescope = check.rules.converting().telescope(declared)?;
-        let thread_type = check.rules.converting().parameter(&telescope)?;
-        let thread_type = check.rules.writing().written_typed(thread_type)?;
+        let mut telescope = check.checker.rules.converting().telescope(declared)?;
+        let thread_type = check.checker.rules.converting().parameter(&telescope)?;
+        let thread_type = check.checker.rules.writing().written_typed(thread_type)?;
         let expected = check.typing().as_expected(&thread_type)?;
         let (_, thread) = luminus_checker_asking::unify::unknown_at(
-            check,
+            &mut check.asking(),
             expected,
             at_node(node),
             luminus_checker_state::unknowns::Purpose::Part,
         )?;
         let thread = check.typing().value(&thread)?;
-        luminus_checker_asking::unify::give_fitted(check, &mut telescope, thread)?;
-        let list = check.rules.converting().parameter(&telescope)?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, thread)?;
+        let list = check.checker.rules.converting().parameter(&telescope)?;
         let empty = luminus_rules::enumerations::ListForm::Nil.number();
-        let Some(nothing) =
-            luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
-                .and_then(|at| at.value)
-        else {
+        let Some(nothing) = luminus_checker_asking::unify::constructor_fields(
+            &mut check.asking(),
+            list,
+            empty,
+            &[],
+        )?
+        .and_then(|at| at.value) else {
             return Ok(Tried::GivenUp(()));
         };
         let Some(type_) = luminus_checker_asking::library::offered_applied(
-            check,
+            &mut check.asking(),
             Role::Obligations,
             &[thread, nothing],
         )?
@@ -211,7 +230,7 @@ pub(super) fn owed_at_entry(
         };
         Ok(
             match luminus_checker_tokens::answer(
-                check,
+                &mut check.tokens(),
                 (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
                 type_,
                 (None, &[]),
@@ -246,15 +265,19 @@ pub(super) fn invariant_type(
     (written, depth): (usize, usize),
     (invariants, at): (usize, usize),
 ) -> Stopping<Value> {
-    let weak = check.rules.converting().weak_head(shape)?;
+    let weak = check.checker.rules.converting().weak_head(shape)?;
     let mut telescope = check.typing().open(weak)?;
     let given = (0..written).map(|position| depth + position);
     let before = (0..at).map(|position| invariants + position);
     for place in given.chain(before) {
-        let local = check.scope.entries()[place].local;
-        luminus_checker_asking::unify::give_fitted(check, &mut telescope, local.into())?;
+        let local = check.checker.scope.entries()[place].local;
+        luminus_checker_asking::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            local.into(),
+        )?;
     }
-    Ok(check.rules.converting().parameter(&telescope)?)
+    Ok(check.checker.rules.converting().parameter(&telescope)?)
 }
 
 /// An invariant runs nothing: a value that runs is a written variable
@@ -265,9 +288,9 @@ fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> S
     let type_ = check.typing().value(&part.type_)?;
     // One whose class waits is judged by the rules once it is known, as
     // every binder of the loop's function is.
-    match check.rules.converting().held(part.mark, type_, Held::Linear).decided() {
+    match check.checker.rules.converting().held(part.mark, type_, Held::Linear).decided() {
         Ok(Ok(Held::Ghost | Held::Tracked)) | Err(Stop::Waits(_)) => Ok(()),
-        Ok(Ok(Held::Free | Held::Linear)) => Err(check.error_found_by(
+        Ok(Ok(Held::Free | Held::Linear)) => Err(check.checker.error_found_by(
             Code::DefaultDoesNotFit,
             "values.md#loop",
             at_node(item.node()),
@@ -308,23 +331,35 @@ pub(super) fn handed_operands<'s>(
                     .casts
                     .split_at(progressed.map_or(0, |turn| turn.casts));
                 let token = luminus_rules::Typing::part_apart(check, |check| {
-                    let token = luminus_checker_tokens::moves::written(check, &answer.held)?;
-                    luminus_checker_tokens::proof_casts::cast_along(check, node, token, to_the_turn)
+                    let token =
+                        luminus_checker_tokens::moves::written(&mut check.tokens(), &answer.held)?;
+                    luminus_checker_tokens::proof_casts::cast_along(
+                        &mut check.tokens(),
+                        node,
+                        token,
+                        to_the_turn,
+                    )
                 })?;
                 let part = luminus_rules::Typing::part_apart(check, |check| {
                     let given = match progressed {
                         Some(turn) => crate::termination::servers::given(check, node, turn, token)?,
                         None => token,
                     };
-                    luminus_checker_tokens::proof_casts::cast_along(check, node, given, past)
+                    luminus_checker_tokens::proof_casts::cast_along(
+                        &mut check.tokens(),
+                        node,
+                        given,
+                        past,
+                    )
                 })?;
                 Operand::Walked { node, part }
             }
             Some(answer) => {
                 let part = luminus_rules::Typing::part_apart(check, |check| {
-                    let token = luminus_checker_tokens::moves::written(check, &answer.held)?;
+                    let token =
+                        luminus_checker_tokens::moves::written(&mut check.tokens(), &answer.held)?;
                     luminus_checker_tokens::proof_casts::cast_along(
-                        check,
+                        &mut check.tokens(),
                         node,
                         token,
                         &answer.casts,
@@ -355,10 +390,10 @@ pub(super) fn call_loop_at_entry<'s>(
     // Every exit is walked: the class of the join point's result the rule
     // of the call reads is what they fixed, pressed where paths meet, and
     // LUS2002 where nothing fixes it (`language/syntax.md`, A loop's type).
-    let join_type = check.rules.local_type(local);
+    let join_type = check.checker.rules.local_type(local);
     let at = luminus_checker_tokens::stages::Boundary::paths_meet();
     luminus_checker_tokens::stages::pressed(check, at, |check| {
-        match check.rules.counting().verdict_waits(join_type)? {
+        match check.checker.rules.counting().verdict_waits(join_type)? {
             Some(on) => Err(luminus_checker_state::checker::waits(on)),
             None => Ok(()),
         }
@@ -367,13 +402,14 @@ pub(super) fn call_loop_at_entry<'s>(
     // where that does not convert, as a call casts its own.
     let mut answered = Vec::new();
     if let Some(head) = join.head {
-        for (index, steps) in luminus_checker_asking::heads::entry_casts(check, head)? {
+        for (index, steps) in luminus_checker_asking::heads::entry_casts(&mut check.asking(), head)?
+        {
             let handed = carried[index];
             if crate::writes::searched(check, handed)? {
                 continue;
             }
-            let local = standing(check, handed)?;
-            let type_ = check.rules.local_type(local);
+            let local = standing(&check.checker, handed)?;
+            let type_ = check.checker.rules.local_type(local);
             let held = luminus_checker_asking::token_requests::Held {
                 local,
                 path: Vec::new(),
@@ -397,7 +433,7 @@ pub(super) fn call_loop_at_entry<'s>(
         })?;
         operands.push(Operand::Walked { node, part });
     }
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     let function = check.typing().variable(Fresh::NEW, local)?;
     call_with(check, node, function, subject, operands, None)
 }
@@ -415,7 +451,7 @@ pub(super) fn with_cells<'s>(
 ) -> Stopping<Vec<Handed<'s>>> {
     for written in written_by(check, node) {
         let name = written.name;
-        let Some((at, _)) = local_of(check, name) else {
+        let Some((at, _)) = local_of(&check.checker.scope, name) else {
             continue;
         };
         if crate::places::cells::cell_of(check, at).is_none() {
@@ -426,10 +462,13 @@ pub(super) fn with_cells<'s>(
             if !handed.token {
                 continue;
             }
-            let local = standing(check, handed)?;
-            let type_ = check.rules.local_type(local);
-            if let Some(address) = luminus_checker_tokens::address::access_address(check, type_)?
-                && check.converts_where_it_stands(address, Value::Local(at))?
+            let local = standing(&check.checker, handed)?;
+            let type_ = check.checker.rules.local_type(local);
+            if let Some(address) =
+                luminus_checker_tokens::address::access_address(&mut check.tokens(), type_)?
+                && check
+                    .asking()
+                    .converts_where_it_stands(address, Value::Local(at))?
             {
                 found = Some(index);
                 break;
@@ -471,33 +510,43 @@ pub(super) fn opened_at_entry(
     let mut tried: Vec<luminus_rules::Local> = Vec::new();
     loop {
         let mut opened = false;
-        for (_, held) in luminus_checker_asking::unify::live_held(check)? {
+        for (_, held) in luminus_checker_asking::unify::live_held(&mut check.asking())? {
             let local = held.local;
             if held.path.is_empty() || tried.contains(&local) || written.contains(&local) {
                 continue;
             }
             tried.push(local);
-            if check.rules.converting().local_value(local).is_some()
+            if check
+                .checker
+                .rules
+                .converting()
+                .local_value(local)
+                .is_some()
                 || crate::places::cells::cell_of(check, local).is_some()
-                || named
-                    .iter()
-                    .any(|name| local_of(check, name).is_some_and(|(at, _)| at == local))
+                || named.iter().any(|name| {
+                    local_of(&check.checker.scope, name).is_some_and(|(at, _)| at == local)
+                })
             {
                 continue;
             }
-            let type_ = check.rules.local_type(local);
-            let weak = check.rules.converting().weak_head(type_)?;
-            if luminus_checker_asking::unify::private_constructor(check, weak)? {
+            let type_ = check.checker.rules.local_type(local);
+            let weak = check.checker.rules.converting().weak_head(type_)?;
+            if luminus_checker_asking::unify::private_constructor(&mut check.asking(), weak)? {
                 continue;
             }
-            let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, type_)
-                .refused_as_none()?
-                .flatten()
+            let Some((fields, _)) =
+                luminus_checker_report::printer::field_signs(&mut check.checker, type_)
+                    .refused_as_none()?
+                    .flatten()
             else {
                 continue;
             };
-            opened |= luminus_checker_tokens::in_front::opened_local(check, local, fields.count)?
-                .is_some();
+            opened |= luminus_checker_tokens::in_front::opened_local(
+                &mut check.tokens(),
+                local,
+                fields.count,
+            )?
+            .is_some();
         }
         if !opened {
             return Ok(());

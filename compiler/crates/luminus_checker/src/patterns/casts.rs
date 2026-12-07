@@ -11,11 +11,12 @@
 //! `proof_casts.rs`, beside the walk of the branch.
 
 use crate::walk::entries::check_against;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::proof_casts::cast_over;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Branch, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Typed, Value};
@@ -38,7 +39,7 @@ pub(super) fn transport<'s>(
     asked: Expected,
 ) -> Stopping<Option<Typed>> {
     let expected = asked.type_();
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let [Branch { pattern, body }] = rows else {
         return Ok(None);
     };
@@ -51,15 +52,30 @@ pub(super) fn transport<'s>(
     if !named_constructor || form.alias().is_some() {
         return Ok(None);
     }
-    let Some([of, left, right]) = check.rules.converting().equal_sides(scrutinee_type)? else {
+    let Some([of, left, right]) = check
+        .checker
+        .rules
+        .converting()
+        .equal_sides(scrutinee_type)?
+    else {
         return Ok(None);
     };
     // The side that is a variable with no value, the other not naming it.
     let mut sides = None;
     for (variable, other) in [(right, left), (left, right)] {
-        if let Some(local) = check.rules.converting().settled_forced(variable)?.local()
-            && check.rules.converting().local_value(local).is_none()
-            && !check.rules.converting().names_local(other, local)?
+        if let Some(local) = check
+            .checker
+            .rules
+            .converting()
+            .settled_forced(variable)?
+            .local()
+            && check
+                .checker
+                .rules
+                .converting()
+                .local_value(local)
+                .is_none()
+            && !check.checker.rules.converting().names_local(other, local)?
         {
             sides = Some((local, other));
             break;
@@ -71,7 +87,7 @@ pub(super) fn transport<'s>(
     // Nothing else in scope names the variable: its dependents by type
     // or value (`luminus_checker_state`, `dependents.rs`).
     let named = luminus_checker_state::dependents::dependents_of(
-        check,
+        &mut check.checker,
         variable,
         (
             luminus_checker_state::dependents::Through::TypeOrValue,
@@ -88,8 +104,13 @@ pub(super) fn transport<'s>(
     // is a cast decides its meeting before its ends.
     let ends = crate::writes::ends_at(check, node);
     crate::meetings::decided_early::decided_before(check, node, ends)?;
-    if check.rules.converting().waits_on(expected)?.is_some()
-        || !matches!(check.rules.converting().class_of(expected).refused_as_none()?, Some(class) if !class.proposition)
+    if check
+        .checker
+        .rules
+        .converting()
+        .waits_on(expected)?
+        .is_some()
+        || !matches!(check.checker.rules.converting().class_of(expected).refused_as_none()?, Some(class) if !class.proposition)
     {
         return Ok(None);
     }
@@ -104,7 +125,7 @@ pub(super) fn transport<'s>(
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
-            let run = &check.below;
+            let run = &check.checker;
             let depth = run.scope.entries().len();
             let named = run
                 .scope
@@ -119,14 +140,14 @@ pub(super) fn transport<'s>(
                 return check_against(check, *body, expected);
             };
             // The binding is held as the variable is.
-            let mut writing = Writing::new(check, 1, Some(expected));
-            writing.bind_in_place_of(check, other, of, name, mark)?;
+            let mut writing = Writing::new(&mut check.tokens(), 1, Some(expected));
+            writing.bind_in_place_of(&mut check.tokens(), other, of, name, mark)?;
             let (writing, walked) =
                 luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
                     check_against(check, *body, expected)
                 })?;
-            writing.finish(check, depth, walked?)
+            writing.finish(&mut check.tokens(), depth, walked?)
         },
     )?;
-    checked(check, node, cast, asked).map(Some)
+    checked(&mut check.tokens(), node, cast, asked).map(Some)
 }

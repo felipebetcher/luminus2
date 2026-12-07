@@ -27,12 +27,14 @@ use crate::patterns::rows::{
 };
 use crate::patterns::sides::{has_alternatives, paths_disagree};
 use crate::walk::entries::check_against;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::heads::Handed;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::empty;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::names::Constructor;
 use luminus_reduced::{Head, Name, Node, Pattern};
 use luminus_rules::HoldsConverting;
@@ -128,7 +130,7 @@ impl Rows {
             luminus_names::role_table::Role::Equal,
             luminus_names::role_table::Role::Empty,
         ] {
-            if check.members.offered(name).is_none() {
+            if check.checker.members.offered(name).is_none() {
                 return Ok(Vec::new());
             }
         }
@@ -169,7 +171,7 @@ impl Rows {
         (names, facts): (&[Named], &[Value]),
         (expected, meeting): (Expected, Option<usize>),
     ) -> Stopping<Join> {
-        let statement = check.here.statement();
+        let statement = check.checker.here.statement();
         let texts: Vec<&str> = names
             .iter()
             .map(|(name, _, _)| statement.text(*name))
@@ -201,14 +203,14 @@ impl Rows {
         (names, texts, carried, facts): JoinBinders<'_, 's>,
         (expected, meeting): (Expected, Option<usize>),
     ) -> Stopping<luminus_rules::Local> {
-        let kind = check.rules.count_kept().position_here().kind();
+        let kind = check.checker.rules.count_kept().position_here().kind();
         let cells: Vec<Name> = names.iter().map(|&(name, _, _)| name).collect();
         let all: Vec<Option<&'s str>> = texts
             .iter()
             .map(|text| Some(*text))
             .chain(carried.iter().map(|handed| handed.name))
             .collect();
-        writing.reserve(check, 1);
+        writing.reserve(&mut check.tokens(), 1);
         let declaring = check.typing().join_begins(Fresh::NEW, None);
         let signature = Self::join_signature(
             check,
@@ -224,8 +226,8 @@ impl Rows {
             let join = binding.expected().type_();
             crate::meetings::decided_early::decided_unless_carried(check, body, meeting, join)?;
         }
-        check.scope.enter(None, binding.name());
-        let level = luminus_checker_asking::heads::WriterLevel::now(check);
+        check.checker.scope.enter(None, binding.name());
+        let level = luminus_checker_asking::heads::WriterLevel::now(&check.asking());
         let rebinding = luminus_checker_asking::heads::Rebinding::standing_for(Self::stood_for(
             check, names, carried,
         )?);
@@ -238,7 +240,7 @@ impl Rows {
                 all.get(position)
                     .copied()
                     .flatten()
-                    .map(|name| check.rules.name(name))
+                    .map(|name| check.checker.rules.name(name))
             },
             |check, position, local, mark| {
                 let name = all.get(position).copied().flatten();
@@ -248,10 +250,11 @@ impl Rows {
                 {
                     Some(handed) => {
                         check
+                            .checker
                             .scope
                             .enter_standing_for(name, local, mark, handed.origin);
                     }
-                    None => check.scope.enter_marked(name, local, mark),
+                    None => check.checker.scope.enter_marked(name, local, mark),
                 }
             },
             // The body reads the binders in place of the locals they stand
@@ -294,7 +297,8 @@ impl Rows {
         }
         for &handed in carried {
             stands_for.push(Some(luminus_checker_asking::heads::standing(
-                check, handed,
+                &check.checker,
+                handed,
             )?));
         }
         Ok(stands_for)
@@ -313,7 +317,7 @@ impl Rows {
         (names, carried, facts): (&[Named], &[Handed<'s>], &[Value]),
         (expected, over_binders, meeting): (Expected, bool, Option<usize>),
     ) -> Stopping<Typed> {
-        let statement = check.here.statement();
+        let statement = check.checker.here.statement();
         // Each binder stands for the local of a name's place, or of a
         // value carried: a type is written over the binders before it.
         let stands_for = Self::stood_for(check, names, carried)?;
@@ -323,11 +327,11 @@ impl Rows {
             given.push((Some(statement.text(name)), type_, None));
         }
         for &handed in carried {
-            let local = luminus_checker_asking::heads::standing(check, handed)?;
-            let mark = check.scope.mark_of_local(local);
-            given.push((handed.name, check.rules.local_type(local), mark));
+            let local = luminus_checker_asking::heads::standing(&check.checker, handed)?;
+            let mark = check.checker.scope.mark_of_local(local);
+            given.push((handed.name, check.checker.rules.local_type(local), mark));
         }
-        let level = luminus_checker_asking::heads::WriterLevel::now(check);
+        let level = luminus_checker_asking::heads::WriterLevel::now(&check.asking());
         let naming =
             |open: usize| -> Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> {
                 stands_for[..open]
@@ -350,6 +354,7 @@ impl Rows {
                     .and_then(|at| facts.get(at))
                 {
                     let Some(type_) = check
+                        .checker
                         .rules
                         .writing()
                         .written_typed_naming(fact, &naming(given.len()))
@@ -366,6 +371,7 @@ impl Rows {
                 }
                 let (name, type_, mark) = given[position];
                 let Some(type_) = check
+                    .checker
                     .rules
                     .writing()
                     .written_typed_naming(type_, &naming(position))
@@ -373,7 +379,7 @@ impl Rows {
                 else {
                     return Err(paths_disagree(check, body));
                 };
-                let name = name.map(|name| check.rules.name(name));
+                let name = name.map(|name| check.checker.rules.name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
                     mark,
@@ -389,7 +395,7 @@ impl Rows {
             },
             |check, position, local| {
                 let name = given.get(position).and_then(|(name, _, _)| *name);
-                check.scope.enter(name, local);
+                check.checker.scope.enter(name, local);
             },
             // A join point gives its type over its binders; a label gives
             // the type of its sequence. Where the meeting of the ends is
@@ -398,10 +404,13 @@ impl Rows {
             // over them (`decision.rs`, `read_under`).
             |check, _| {
                 if let Some(meeting) = meeting {
-                    let typed =
-                        luminus_checker_tokens::checked::unknown_type(check, at_node(body))?;
+                    let typed = luminus_checker_tokens::checked::unknown_type(
+                        &mut check.tokens(),
+                        at_node(body),
+                    )?;
                     let value = check.typing().value(&typed)?;
                     let inner = check
+                        .checker
                         .rules
                         .converting()
                         .waits_on(value)?
@@ -422,6 +431,7 @@ impl Rows {
                     Vec::new()
                 };
                 Ok(check
+                    .checker
                     .rules
                     .writing()
                     .written_typed_naming(expected.type_(), &naming)?)
@@ -477,7 +487,7 @@ impl Rows {
         let Place { type_, value, .. } = self.places[place];
         match self.kind(check, place, pattern)? {
             Kind::Record => {
-                let Some((fields, signs)) = field_signs(check, type_)? else {
+                let Some((fields, signs)) = field_signs(&mut check.checker, type_)? else {
                     return Err(Wrong::malformed().into());
                 };
                 let first = self.places.len();
@@ -516,7 +526,7 @@ impl Rows {
                     &constructors,
                     self.places[place].type_,
                 )?;
-                let environment = check.rules.writer().environment_now();
+                let environment = check.checker.rules.writer().environment_now();
                 let places = self.places.len();
                 for &number in &own {
                     let asked = (type_, value, number, environment);
@@ -525,7 +535,8 @@ impl Rows {
                             let held = Self::held(&rows, &numbers, Arm::Constructor(number));
                             let signs = match check.typing().fields_at(type_, number)? {
                                 Some(telescope) => {
-                                    let all = check.rules.converting().signature(&telescope)?;
+                                    let all =
+                                        check.checker.rules.converting().signature(&telescope)?;
                                     all[telescope.given() as usize..].to_vec()
                                 }
                                 None => Vec::new(),
@@ -534,7 +545,7 @@ impl Rows {
                                 .split(check, &held, place, &signs, places, |_, _| Ok(true))
                                 .and_then(|split| {
                                     for &local in &probe.fields {
-                                        let type_ = check.rules.local_type(local);
+                                        let type_ = check.checker.rules.local_type(local);
                                         self.places.push(Place {
                                             at: Stands::Level(u32::MAX),
                                             type_,
@@ -581,7 +592,11 @@ impl Rows {
         count: usize,
     ) -> Stopping<()> {
         for field in 0..count as u32 {
-            let (_, field_type) = check.rules.counting().field_type(type_, value, field)?;
+            let (_, field_type) = check
+                .checker
+                .rules
+                .counting()
+                .field_type(type_, value, field)?;
             let field_value = check.typing().field_of(value, field)?;
             self.places.push(Place {
                 at: Stands::Level(u32::MAX),
@@ -598,7 +613,7 @@ impl Rows {
 /// them; none for any other pattern, one with a name `as` gives among
 /// them. O(the pattern).
 fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stopping<Option<Value>> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     match statement.pattern(pattern) {
         Pattern::Apart {
             head: Head::Constructor(name),
@@ -606,7 +621,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             alias: None,
         } => {
             let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
-                check,
+                &mut check.asking(),
                 luminus_checker_asking::shapes::Stands::AsItStands,
                 type_,
             )?
@@ -615,13 +630,18 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             };
             let written = name.map(|name| statement.text(name));
             let Some(number) = check
+                .checker
                 .members
                 .constructors(mentioned.block, mentioned.member)
                 .and_then(|known| Constructor::numbered(known, written))
             else {
                 return Ok(None);
             };
-            let Some(mut record) = check.rules.writing().constructor_fields_of(type_, number)?
+            let Some(mut record) = check
+                .checker
+                .rules
+                .writing()
+                .constructor_fields_of(type_, number)?
             else {
                 return Ok(None);
             };
@@ -630,13 +650,13 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                 if entry.name.is_some() {
                     return Ok(None);
                 }
-                let Some(of) = check.rules.writing().next_record_field(&record)? else {
+                let Some(of) = check.checker.rules.writing().next_record_field(&record)? else {
                     return Ok(None);
                 };
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
                     Some(value) => {
                         luminus_checker_asking::unify::give_record_field(
-                            check,
+                            &mut check.asking(),
                             &mut record,
                             value,
                         )?;
@@ -644,7 +664,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                     None => return Ok(None),
                 }
             }
-            Ok(check.rules.writing().record_value(&record)?)
+            Ok(check.checker.rules.writing().record_value(&record)?)
         }
         Pattern::Apart {
             head: Head::Tuple,
@@ -666,15 +686,15 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             if entries.len() != count || entries.iter().any(|entry| entry.name.is_some()) {
                 return Ok(None);
             }
-            let mut record = check.rules.writing().tuple_fields(type_)?;
+            let mut record = check.checker.rules.writing().tuple_fields(type_)?;
             for entry in entries {
-                let Some(of) = check.rules.writing().next_record_field(&record)? else {
+                let Some(of) = check.checker.rules.writing().next_record_field(&record)? else {
                     return Ok(None);
                 };
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
                     Some(value) => {
                         luminus_checker_asking::unify::give_record_field(
-                            check,
+                            &mut check.asking(),
                             &mut record,
                             value,
                         )?;
@@ -682,7 +702,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                     None => return Ok(None),
                 }
             }
-            Ok(check.rules.writing().record_value(&record)?)
+            Ok(check.checker.rules.writing().record_value(&record)?)
         }
         Pattern::Binder { .. }
         | Pattern::Apart { .. }
@@ -700,18 +720,21 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
         Some(luminus_rules::terms::Kind::Erased),
         (None, None),
         |check, _, _| {
-            let equal =
-                luminus_checker_asking::library::equal_of_role(check, at_node(node), sides)?;
+            let equal = luminus_checker_asking::library::equal_of_role(
+                &mut check.asking(),
+                at_node(node),
+                sides,
+            )?;
             Ok::<_, Stop>(BinderPart {
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.rules.writing().written_typed(equal)?,
+                type_: check.checker.rules.writing().written_typed(equal)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.scope.enter(None, local),
-        |check, _| empty(check, node),
+        |check, _, local| check.checker.scope.enter(None, local),
+        |check, _| empty(&mut check.tokens(), node),
     );
     let (typed, _) = typed?;
     Ok(check.typing().value(&typed)?)

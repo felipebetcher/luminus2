@@ -28,9 +28,11 @@
 //! tidy(reads_origin): the tests a measure is read from are tried in the order the source writes
 //! them
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::fuel::{Candidate, Made, type_argument};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -43,6 +45,7 @@ use luminus_rules::{BinderPart, DefaultPart, DefaultShape, Typed, Value};
 /// and its loops go down by a list or are refused.
 pub(crate) fn available(check: &mut Walking<'_>) -> bool {
     check
+        .checker
         .members
         .offered(Role::EveryNaturalIsAccessible)
         .is_some()
@@ -62,9 +65,11 @@ pub(crate) fn binder<'s>(
     measured: usize,
 ) -> Stopping<(Typed, Made)> {
     let tests = tests_of(check, node);
-    let accessible = check.needed(Role::Accessible, at_node(node), MEASURE)?;
-    let subject = check.rules.counting().subject();
-    let function = luminus_checker_asking::library::mentioned(check, accessible)?;
+    let accessible = check
+        .checker
+        .needed(Role::Accessible, at_node(node), MEASURE)?;
+    let subject = check.checker.rules.counting().subject();
+    let function = luminus_checker_asking::library::mentioned(&mut check.asking(), accessible)?;
     let type_ = luminus_checker_tokens::checked::called(
         check,
         function,
@@ -72,17 +77,22 @@ pub(crate) fn binder<'s>(
         3,
         |check, parameter| {
             Ok::<_, luminus_checker_state::checker::Stop>(
-                check.rules.writing().hole_of(parameter.expected.type_())?.1,
+                check
+                    .checker
+                    .rules
+                    .writing()
+                    .hole_of(parameter.expected.type_())?
+                    .1,
             )
         },
     )?;
     let fuel_type = check.typing().value(&type_)?;
-    let fuel_type = check.rules.converting().weak_head(fuel_type)?;
+    let fuel_type = check.checker.rules.converting().weak_head(fuel_type)?;
     let mut parts = [None; 3];
     for (position, part) in parts.iter_mut().enumerate() {
-        let value =
-            type_argument(check, fuel_type, position)?.ok_or(luminus_rules::Wrong::malformed())?;
-        *part = check.rules.converting().unknown_left(value)?;
+        let value = type_argument(&mut check.tokens(), fuel_type, position)?
+            .ok_or(luminus_rules::Wrong::malformed())?;
+        *part = check.checker.rules.converting().unknown_left(value)?;
     }
     let [Some(of), Some(less), Some(measure)] = parts else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -123,14 +133,15 @@ pub(crate) fn fueled_type<'s>(
     type_: Value,
     names: &[Option<&'s str>],
 ) -> Stopping<(Typed, Made, usize)> {
-    let telescope = check.rules.converting().telescope(type_)?;
+    let telescope = check.checker.rules.converting().telescope(type_)?;
     let count = telescope.count() as usize;
     let kind = check
+        .checker
         .rules
         .converting()
         .telescope_kind(&telescope)
         .refused_as_none()?;
-    let depth = check.scope.entries().len();
+    let depth = check.checker.scope.entries().len();
     let telescope = std::cell::RefCell::new(telescope);
     let mut made = None;
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
@@ -140,11 +151,11 @@ pub(crate) fn fueled_type<'s>(
         (None, None),
         |check, position, _| {
             if position == count {
-                let binders: Vec<(Option<&str>, luminus_rules::Local)> = check.scope.entries()
-                    [depth..]
-                    .iter()
-                    .map(|entry| (entry.name, entry.local))
-                    .collect();
+                let binders: Vec<(Option<&str>, luminus_rules::Local)> =
+                    check.checker.scope.entries()[depth..]
+                        .iter()
+                        .map(|entry| (entry.name, entry.local))
+                        .collect();
                 let (type_, fuel) = binder(check, node, &binders, count)?;
                 made = Some(fuel);
                 return Ok(BinderPart {
@@ -156,14 +167,14 @@ pub(crate) fn fueled_type<'s>(
             }
             let at = telescope.borrow();
             let shape = check.typing().binder_shape(&at)?;
-            let parameter = check.rules.converting().parameter(&at)?;
+            let parameter = check.checker.rules.converting().parameter(&at)?;
             drop(at);
-            let name = shape.name.map(|name| check.rules.name(&name));
+            let name = shape.name.map(|name| check.checker.rules.name(&name));
             Ok::<_, luminus_checker_state::checker::Stop>(BinderPart {
                 name,
                 mark: shape.mark,
                 constant: shape.constant,
-                type_: check.rules.writing().written_typed(parameter)?,
+                type_: check.checker.rules.writing().written_typed(parameter)?,
             })
         },
         |check, position, _, asked| {
@@ -177,9 +188,12 @@ pub(crate) fn fueled_type<'s>(
                 DefaultShape::Written => DefaultPart::Written,
                 DefaultShape::Found => DefaultPart::Found,
                 DefaultShape::Given(default) => {
-                    let typed = check.rules.writing().written_typed(default)?;
+                    let typed = check.checker.rules.writing().written_typed(default)?;
                     DefaultPart::Given(luminus_checker_tokens::checked::checked(
-                        check, node, typed, asked,
+                        &mut check.tokens(),
+                        node,
+                        typed,
+                        asked,
                     )?)
                 }
             })
@@ -189,19 +203,23 @@ pub(crate) fn fueled_type<'s>(
             // reads it and not a local of the same name around the
             // function; its type is read off the function's type at it.
             let name = names.get(position).copied().flatten();
-            check.scope.enter_marked(name, local, None);
+            check.checker.scope.enter_marked(name, local, None);
             // Read by the rule again, which refuses or waits where it does
             // not fit.
             #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
             let _ = luminus_checker_asking::unify::give_fitted(
-                check,
+                &mut check.asking(),
                 &mut telescope.borrow_mut(),
                 local.into(),
             );
         },
         |check, _| {
-            let result = check.rules.converting().result(&telescope.borrow())?;
-            Ok(check.rules.writing().written_typed(result)?)
+            let result = check
+                .checker
+                .rules
+                .converting()
+                .result(&telescope.borrow())?;
+            Ok(check.checker.rules.writing().written_typed(result)?)
         },
     );
     let (typed, _) = typed?;
@@ -223,7 +241,7 @@ fn tests_of(
     node: luminus_reduced::Node,
 ) -> Vec<(luminus_reduced::Node, luminus_reduced::Node)> {
     use luminus_reduced::{Binding, FunctionWritten, Naming, PartWithEnds};
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let stands_for = &check
         .statement_walk
         .uses
@@ -346,7 +364,7 @@ fn gap(
     below: luminus_reduced::Node,
     above: luminus_reduced::Node,
 ) -> Stopping<Option<Candidate>> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let text =
         |node: luminus_reduced::Node| luminus_checker_report::written::spaced(statement, node);
     let (a_text, b_text) = (text(below), text(above));
@@ -371,9 +389,15 @@ fn gap(
     } else {
         (second, first)
     };
-    let type_ = check.rules.converting().weak_head(type_)?;
+    let type_ = check.checker.rules.converting().weak_head(type_)?;
     Ok(
-        match check.rules.converting().numeric(type_).refused_as_none()? {
+        match check
+            .checker
+            .rules
+            .converting()
+            .numeric(type_)
+            .refused_as_none()?
+        {
             Some(luminus_rules::Numeric::Natural) => Some(Candidate {
                 text: format!("truncated_difference({b_text}, {a_text})"),
                 value: measured(check, node, Role::TruncatedDifference, &[b, a])?,
@@ -382,7 +406,7 @@ fn gap(
                 signed: Some(false),
                 ..
             }) => {
-                let Some(width) = type_argument(check, type_, 1)? else {
+                let Some(width) = type_argument(&mut check.tokens(), type_, 1)? else {
                     return Ok(None);
                 };
                 let a = measured(check, node, Role::NaturalOf, &[width, a])?;
@@ -417,7 +441,7 @@ fn operand(
         let read = luminus_rules::Typing::aside(check, |check| {
             let typed = match type_ {
                 Some(type_) => {
-                    let written = check.rules.writing().written_typed(type_)?;
+                    let written = check.checker.rules.writing().written_typed(type_)?;
                     let expected = check.typing().as_expected(&written)?;
                     crate::walk::entries::check_against(check, node, expected)
                 }
@@ -451,9 +475,15 @@ fn candidate(
 ) -> Stopping<Option<Candidate>> {
     let local = Value::from(of);
     let name = name.unwrap_or("_");
-    let type_ = check.rules.local_type(of);
-    let type_ = check.rules.converting().weak_head(type_)?;
-    let Some(numeric) = check.rules.converting().numeric(type_).refused_as_none()? else {
+    let type_ = check.checker.rules.local_type(of);
+    let type_ = check.checker.rules.converting().weak_head(type_)?;
+    let Some(numeric) = check
+        .checker
+        .rules
+        .converting()
+        .numeric(type_)
+        .refused_as_none()?
+    else {
         return Ok(None);
     };
     Ok(match numeric {
@@ -465,7 +495,7 @@ fn candidate(
             signed: Some(false),
             ..
         } => {
-            let Some(width) = type_argument(check, type_, 1)? else {
+            let Some(width) = type_argument(&mut check.tokens(), type_, 1)? else {
                 return Ok(None);
             };
             Some(Candidate {
@@ -480,12 +510,12 @@ fn candidate(
         | luminus_rules::Numeric::Float { .. }
         | luminus_rules::Numeric::Other => {
             let is_list = match luminus_checker_asking::shapes::called(
-                check,
+                &mut check.asking(),
                 luminus_checker_asking::shapes::Stands::AsItStands,
                 type_,
             )? {
                 Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
-                    check,
+                    &mut check.checker,
                     mentioned.block,
                     mentioned.member,
                     Role::List,
@@ -493,7 +523,7 @@ fn candidate(
                 _ => false,
             };
             if is_list {
-                let Some(item) = type_argument(check, type_, 0)? else {
+                let Some(item) = type_argument(&mut check.tokens(), type_, 0)? else {
                     return Ok(None);
                 };
                 return Ok(Some(Candidate {
@@ -504,8 +534,8 @@ fn candidate(
             // Of another inductive type, the number of its constructors.
             // `nodes` is offered: where the run plays none, it is no
             // candidate.
-            if !check.rules.converting().counts_nodes(type_)?
-                || check.members.offered(Role::Nodes).is_none()
+            if !check.checker.rules.converting().counts_nodes(type_)?
+                || check.checker.members.offered(Role::Nodes).is_none()
             {
                 return Ok(None);
             }
@@ -528,6 +558,6 @@ fn measured(
     role: Role,
     arguments: &[Value],
 ) -> Stopping<Value> {
-    let played = check.needed(role, at_node(node), MEASURE)?;
-    luminus_checker_asking::library::applied(check, played, arguments)
+    let played = check.checker.needed(role, at_node(node), MEASURE)?;
+    luminus_checker_asking::library::applied(&mut check.asking(), played, arguments)
 }

@@ -16,11 +16,13 @@
 use crate::loops::calls::{call_join, call_loop, call_on_path, turned};
 use crate::loops::in_work::{InWork, loop_named};
 use crate::loops::local_recursion::FunctionBody;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::writes::{Ends, exit, opened};
 use luminus_checker_asking::heads::Handed;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::here::CheckAsked;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Node, Postfix};
 use luminus_rules::HoldsConverting;
@@ -52,7 +54,7 @@ pub(crate) fn is_jump(check: &Walking<'_>, node: Node) -> bool {
 /// whose body holds the expression outside every function written in
 /// it, which a call of the loop would leave (`FunctionBody`).
 pub(crate) fn jump<'s>(check: &Walking<'s>, node: Node) -> Option<Jump<'s>> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let (primary, postfixes) = statement.expression(node).operand()?;
     let name = statement.expression(primary).name()?;
     let of = reached(check, statement.text(name))?;
@@ -100,7 +102,12 @@ pub(crate) fn comes_back<'s>(
     name: &str,
     postfixes: &[Postfix<'s>],
 ) -> Stopping<Option<Typed>> {
-    let nothing_runs = check.rules.count_kept().position_here().nothing_runs();
+    let nothing_runs = check
+        .checker
+        .rules
+        .count_kept()
+        .position_here()
+        .nothing_runs();
     let ([only], true) = (postfixes, nothing_runs) else {
         return Ok(None);
     };
@@ -110,7 +117,7 @@ pub(crate) fn comes_back<'s>(
     let Some(of) = reached(check, name) else {
         return Ok(None);
     };
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     let (written, meeting) = {
         let context = &check.frames;
         let ends = context.get::<Ends>(context.get::<InWork>(of).ends);
@@ -153,7 +160,7 @@ pub(crate) fn misplaced_name<'s>(
 ) -> Stop {
     match postfixes {
         [Postfix::Call(_), ..] | [Postfix::Break, Postfix::Call(_), ..] => not_a_jump(check, node),
-        _ => check.error_found_by(
+        _ => check.checker.error_found_by(
             Code::NoSuchField,
             "values.md#loop",
             at_node(node),
@@ -167,7 +174,13 @@ pub(crate) fn misplaced_name<'s>(
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
 pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
-    let message = match !check.rules.count_kept().position_here().nothing_runs() {
+    let message = match !check
+        .checker
+        .rules
+        .count_kept()
+        .position_here()
+        .nothing_runs()
+    {
         false => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
@@ -175,7 +188,7 @@ pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
             "a call of a loop and `name.break(...)` are jumps: each stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
     };
-    check.error_found_by(
+    check.checker.error_found_by(
         Code::LoopCallNotInTailPosition,
         "values.md#loop",
         at_node(node),
@@ -189,12 +202,12 @@ pub(crate) fn break_value(
     node: Node,
     jump: Jump<'_>,
 ) -> Stopping<Option<Node>> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let entries: Vec<Node> = jump.entries.collect();
     match entries[..] {
         [] => Ok(None),
         [entry] => Ok(Some(statement.entry(entry).value)),
-        _ => Err(check.error(
+        _ => Err(check.checker.error(
             Code::WrongNumberOfArguments,
             at_node(node),
             Message::new("`break` leaves a loop with one value, or with none"),
@@ -228,7 +241,7 @@ pub(crate) fn jumped<'s>(
         crate::writes::exit_tried(check, jump.call, gives)?;
         // The loop asks what its `break` gives (`language/values.md`,
         // `loop`): a block of no value there names it.
-        let place = check.here.place(at_node(node));
+        let place = check.checker.here.place(at_node(node));
         let asked = CheckAsked(Some((place, "values.md#loop")));
         return luminus_structures::setting::with(check, asked, |check| {
             match check.frames.get::<Ends>(gives).meeting {
@@ -248,8 +261,8 @@ pub(crate) fn jumped<'s>(
     // A call of a loop whose head is not decided is a path of the head,
     // and waits for it (`luminus_checker_asking`, `heads.rs`).
     if let Some(head) = check.frames.get::<InWork>(jump.of).head
-        && luminus_checker_asking::heads::waits(check, head)
-        && let Some(on) = luminus_checker_asking::heads::waited_on(check, head)
+        && luminus_checker_asking::heads::waits(&check.asking, head)
+        && let Some(on) = luminus_checker_asking::heads::waited_on(&check.asking, head)
     {
         let path = crate::loops::loop_heads::path(check, node, head)?;
         let step = crate::walk::steps::Step::Turn {
@@ -262,8 +275,8 @@ pub(crate) fn jumped<'s>(
         let placeholder =
             crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node))?;
         let value = check.typing().value(&placeholder)?;
-        if let Some(at) = check.rules.converting().waits_on(value)? {
-            luminus_checker_asking::heads::stands(check, head, path, at);
+        if let Some(at) = check.checker.rules.converting().waits_on(value)? {
+            luminus_checker_asking::heads::stands(&mut check.asking(), head, path, at);
         }
         return Ok(placeholder);
     }
@@ -274,8 +287,8 @@ pub(crate) fn jumped<'s>(
         let in_work = check.frames.get::<InWork>(jump.of);
         (in_work.join, in_work.head)
     };
-    let join_type = check.rules.local_type(join);
-    if let Some(on) = check.rules.counting().verdict_waits(join_type)? {
+    let join_type = check.checker.rules.local_type(join);
+    if let Some(on) = check.checker.rules.counting().verdict_waits(join_type)? {
         let step = match head {
             Some(head) => crate::walk::steps::Step::Turn {
                 node,
@@ -305,7 +318,7 @@ pub(crate) fn jumped<'s>(
         return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
-    luminus_checker_tokens::checked::checked(check, node, typed, expected)
+    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
 }
 
 /// A jump to a loop kept while the class of its join point's result
@@ -325,5 +338,5 @@ pub(crate) fn jump_taken_up<'s>(
         (None, Vec::new()),
         Some(entries),
     )?;
-    luminus_checker_tokens::checked::checked(check, node, typed, expected)
+    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
 }

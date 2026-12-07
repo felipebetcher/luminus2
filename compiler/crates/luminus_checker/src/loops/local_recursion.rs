@@ -9,9 +9,10 @@
 use crate::calls::written::call_with;
 use crate::loops::join_point::join_ended;
 use crate::walk::entries::check_against;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsCounting;
@@ -31,14 +32,14 @@ pub(crate) fn function_body<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    crate::walk::layer::framed(check, FunctionBody, |check, _| walk(check))?.1
+    crate::walk::root::framed(check, FunctionBody, |check, _| walk(check))?.1
 }
 
 /// The body of a function against its result: nothing of the function
 /// follows it, so it gives no names it writes, which are the function's
 /// binders or its own.
 pub(crate) fn body<'s>(check: &mut Walking<'s>, body: Node, result: Expected) -> Stopping<Typed> {
-    luminus_structures::setting::with(check, crate::walk::layer::Body(Some(body)), |check| {
+    luminus_structures::setting::with(check, crate::walk::root::Body(Some(body)), |check| {
         check_against(check, body, result)
     })
 }
@@ -58,7 +59,7 @@ pub(crate) fn calls_itself(check: &Walking<'_>, label: Option<Name>, body: Optio
     let Some(body) = body else {
         return false;
     };
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let label = label.map(|label| statement.text(label));
     luminus_names::blocks::walk_from(
         statement,
@@ -101,7 +102,7 @@ pub(crate) fn local_recursion<'s>(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let join = joined?;
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     let function = check.typing().variable(Fresh::NEW, join)?;
     let mut operands = Vec::with_capacity(parameters.len());
     for parameter in parameters {
@@ -112,7 +113,7 @@ pub(crate) fn local_recursion<'s>(
         operands.push(Operand::Walked { node, part });
     }
     let called = call_with(check, node, function, subject, operands, None)?;
-    luminus_checker_tokens::checked::checked(check, node, called, result)
+    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, called, result)
 }
 
 // tidy(drops_error): the stop of the order passes up once the join point is ended, which it is on
@@ -125,15 +126,15 @@ fn recursive_join<'s>(
     (type_, names): (Value, &[Option<&'s str>]),
     body: Node,
 ) -> Stopping<luminus_rules::Local> {
-    writing.reserve(check, 1);
-    let interned = label.map(|label| check.rules.name(label));
+    writing.reserve(&mut check.tokens(), 1);
+    let interned = label.map(|label| check.checker.rules.name(label));
     // The join point has a fuel after the function's binders, whose
     // measure is found once its body is walked (`measure.rs`).
     let fueled = crate::termination::fuel::available(check);
     let mut made = None;
     let declaring = check.typing().join_begins(Fresh::NEW, interned);
     let written = match fueled {
-        false => check.rules.writing().written_typed(type_)?,
+        false => check.checker.rules.writing().written_typed(type_)?,
         true => {
             let (typed, fuel, _) =
                 crate::termination::fuel::fueled_type(check, node, type_, names)?;
@@ -144,15 +145,15 @@ fn recursive_join<'s>(
     let (binding, awaited) =
         declaring.answer(&mut check.typing(), &mut writing.sequence, written)?;
     let join = binding.name();
-    check.scope.enter(None, binding.name());
-    let depth = check.scope.entries().len();
+    check.checker.scope.enter(None, binding.name());
+    let depth = check.checker.scope.entries().len();
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
     let fuel_at = names.len();
     let fuel = made.map(|made| crate::termination::measure::begins(check, join, fuel_at, made));
     let expected = binding.expected();
     let recursive = Recursive { label, join, depth };
-    let (_, function) = crate::walk::layer::framed(check, recursive, |check, _| {
+    let (_, function) = crate::walk::root::framed(check, recursive, |check, _| {
         luminus_checker_asking::function_drivers::function_driven(
             check,
             (expected, Some(awaited)),
@@ -163,13 +164,13 @@ fn recursive_join<'s>(
                     .get(position)
                     .copied()
                     .flatten()
-                    .map(|name| check.rules.name(name))
+                    .map(|name| check.checker.rules.name(name))
             },
             |check, position, local, mark| match names.get(position) {
-                Some(name) => check.scope.enter(*name, local),
+                Some(name) => check.checker.scope.enter(*name, local),
                 None => {
                     crate::termination::measure::binder_entered(check, local);
-                    check.scope.enter_own(local, mark);
+                    check.checker.scope.enter_own(local, mark);
                 }
             },
             |check, _, asked| {
@@ -189,7 +190,7 @@ fn recursive_join<'s>(
         }
     };
     let calls = check.typing().join_calls()?;
-    let place = check.here.place(at_node(node));
+    let place = check.checker.here.place(at_node(node));
     let order = match fuel {
         // A function in a body is no loop: none of its calls waits.
         Some(fuel) => {
@@ -197,7 +198,7 @@ fn recursive_join<'s>(
             crate::termination::measure::ends(check, fuel, &calls, place, what).map(|(order, _)| order)
         }
         None => luminus_checker_state::termination::join_order(&calls, place).ok_or_else(|| {
-            check.error(
+            check.checker.error(
                 Code::RecursionNotStructural,
                 at_node(node),
                 Message::new(

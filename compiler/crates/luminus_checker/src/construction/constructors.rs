@@ -10,11 +10,13 @@
 use crate::calls::call::builds;
 use crate::calls::entries::{Entries, One, argument, read_entries};
 use crate::calls::written::call_with;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::called::{Constructing, Which, constructing, entries_left_out};
 use luminus_checker_tokens::checked::{Answer, checked, stand_at};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::marking;
 use luminus_reduced::{Children, Node};
@@ -35,7 +37,7 @@ pub(crate) fn former_applied<'s>(
 ) -> Stopping<Expected> {
     let value = check.typing().value(&typed)?;
     let Some((_, None)) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )?
@@ -44,16 +46,16 @@ pub(crate) fn former_applied<'s>(
     };
     let type_ = typed.type_();
     if luminus_checker_asking::shapes::kind(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )? != luminus_checker_asking::shapes::Kind::FunctionType
     {
         return Ok(check.typing().as_expected(&typed)?);
     };
-    let telescope = check.rules.converting().telescope(type_)?;
-    let signs = check.rules.converting().signature(&telescope)?;
-    let subject = check.rules.counting().subject();
+    let telescope = check.checker.rules.converting().telescope(type_)?;
+    let signs = check.checker.rules.converting().signature(&telescope)?;
+    let subject = check.checker.rules.counting().subject();
     let count = signs.len();
     let applied = luminus_checker_tokens::checked::called(
         check,
@@ -79,7 +81,9 @@ pub(crate) fn construct<'s>(
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
     // A some-type is the one tuple type a constructor goes through.
-    if let Some(count) = luminus_checker_tokens::pieces::fields(check, expected.type_())? {
+    if let Some(count) =
+        luminus_checker_tokens::pieces::fields(&mut check.tokens(), expected.type_())?
+    {
         return luminus_checker_tokens::called::through(
             check,
             node,
@@ -92,12 +96,12 @@ pub(crate) fn construct<'s>(
         head,
         count,
         parameters,
-    } = constructing(check, node, expected.type_(), name)?;
+    } = constructing(&mut check.tokens(), node, expected.type_(), name)?;
     let declared = head.type_();
     let callee = builds(check, expected.type_())?;
     let entries = entries.into_iter().flatten();
     if luminus_checker_asking::shapes::kind(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         declared,
     )? != luminus_checker_asking::shapes::Kind::FunctionType
@@ -111,10 +115,10 @@ pub(crate) fn construct<'s>(
             Entries::Values,
             One::Field,
         )?;
-        return checked(check, node, head, expected);
+        return checked(&mut check.tokens(), node, head, expected);
     };
-    let telescope = check.rules.converting().telescope(declared)?;
-    let signs = check.rules.converting().signature(&telescope)?;
+    let telescope = check.checker.rules.converting().telescope(declared)?;
+    let signs = check.checker.rules.converting().signature(&telescope)?;
     let of_fields = signs.get(count..).unwrap_or(&[]);
     let fields = read_entries(
         check,
@@ -125,27 +129,30 @@ pub(crate) fn construct<'s>(
         Entries::Values,
         One::Field,
     )?;
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     let count_all = signs.len();
     let mut left_out = vec![parameters.is_none(); count.min(count_all)];
-    left_out.extend(entries_left_out(check, &fields));
+    left_out.extend(entries_left_out(&check.tokens(), &fields));
     let mut waiting = vec![false; count.min(count_all)];
     waiting.extend(luminus_checker_tokens::called::entries_waiting(
-        check, &fields,
+        &check.tokens(),
+        &fields,
     ));
-    let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &waiting)?;
-    let head = luminus_checker_tokens::checked::inferred_here(check, head)?;
+    let last =
+        luminus_checker_tokens::given_last(&mut check.tokens(), &telescope, &left_out, &waiting)?;
+    let head = luminus_checker_tokens::checked::inferred_here(&mut check.tokens(), head)?;
     let step = check.typing().call(Fresh::NEW, head, &subject, count_all)?;
     let built = luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
                 let value = check
+                    .checker
                     .rules
                     .converting()
                     .argument_at(parameters, position as u32)?;
                 Ok(Answer::Given(luminus_checker_asking::unify::written_back(
-                    check,
+                    &mut check.asking(),
                     value,
                     parameter.expected,
                 )?))
@@ -159,7 +166,7 @@ pub(crate) fn construct<'s>(
             ),
         }
     })?;
-    checked(check, node, built, expected)
+    checked(&mut check.tokens(), node, built, expected)
 }
 
 /// The constructor of that number of the type expected, over the one
@@ -177,19 +184,24 @@ pub(crate) fn construct_numbered(
         head,
         count,
         parameters,
-    } = constructing(check, node, expected.type_(), Which::Numbered(number))?;
+    } = constructing(
+        &mut check.tokens(),
+        node,
+        expected.type_(),
+        Which::Numbered(number),
+    )?;
     // A constructor of no binder is its mention.
     if luminus_checker_asking::shapes::kind(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         head.type_(),
     )? != luminus_checker_asking::shapes::Kind::FunctionType
     {
-        return checked(check, node, head, expected);
+        return checked(&mut check.tokens(), node, head, expected);
     };
-    let telescope = check.rules.converting().telescope(head.type_())?;
-    let signs = check.rules.converting().signature(&telescope)?;
-    let subject = check.rules.counting().subject();
+    let telescope = check.checker.rules.converting().telescope(head.type_())?;
+    let signs = check.checker.rules.converting().signature(&telescope)?;
+    let subject = check.checker.rules.counting().subject();
     let mut field = Some(field);
     let count_all = signs.len();
     let built = luminus_checker_tokens::checked::called(
@@ -202,11 +214,12 @@ pub(crate) fn construct_numbered(
             match parameters.filter(|_| position < count) {
                 Some(parameters) => {
                     let value = check
+                        .checker
                         .rules
                         .converting()
                         .argument_at(parameters, position as u32)?;
                     Ok(luminus_checker_asking::unify::written_back(
-                        check,
+                        &mut check.asking(),
                         value,
                         parameter.expected,
                     )?)
@@ -214,14 +227,14 @@ pub(crate) fn construct_numbered(
                 None => match field.take() {
                     Some(field) => {
                         let typed = field(check, parameter.expected)?;
-                        checked(check, node, typed, parameter.expected)
+                        checked(&mut check.tokens(), node, typed, parameter.expected)
                     }
                     None => Err(Stop::from(luminus_rules::Wrong::ArgumentCount)),
                 },
             }
         },
     )?;
-    checked(check, node, built, expected)
+    checked(&mut check.tokens(), node, built, expected)
 }
 
 /// A record of a type from its fields, each a part walked apart: the
@@ -233,9 +246,10 @@ pub(crate) fn record_of(
     type_: Value,
     parts: Vec<Operand>,
 ) -> Stopping<Typed> {
-    let written = check.rules.writing().written_typed(type_)?;
+    let written = check.checker.rules.writing().written_typed(type_)?;
     let expected = check.typing().as_expected(&written)?;
     if check
+        .checker
         .rules
         .converting()
         .settled_head(type_)?
@@ -253,8 +267,8 @@ pub(crate) fn record_of(
                 else {
                     return Err(Stop::from(luminus_rules::Wrong::malformed()));
                 };
-                stand_at(check, at_node(at));
-                checked(check, at, part, parameter.expected)
+                stand_at(&mut check.tokens(), at_node(at));
+                checked(&mut check.tokens(), at, part, parameter.expected)
             },
         );
     }
@@ -262,31 +276,32 @@ pub(crate) fn record_of(
         head,
         count,
         parameters,
-    } = constructing(check, node, type_, Which::Only)?;
+    } = constructing(&mut check.tokens(), node, type_, Which::Only)?;
     let mut operands: Vec<Operand> = Vec::with_capacity(count + parts.len());
     for position in 0..count {
         let Some(parameters) = parameters else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let value = check
+            .checker
             .rules
             .converting()
             .argument_at(parameters, position as u32)?;
         let part = luminus_rules::Typing::part_apart(check, |check| {
-            Ok::<_, Stop>(check.rules.writing().written_typed(value)?)
+            Ok::<_, Stop>(check.checker.rules.writing().written_typed(value)?)
         })?;
         operands.push(Operand::Walked { node, part });
     }
     operands.extend(parts);
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     let built = call_with(check, node, head, subject, operands, None)?;
-    checked(check, node, built, expected)
+    checked(&mut check.tokens(), node, built, expected)
 }
 
 /// The mark, whether it is `constant`, and the type of a type written
 /// at the head of a binder or of a statement (`luminus_names`, `marks.rs`).
 pub(crate) fn marked_type(check: &Walking<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
-    marking(check.here.statement(), declared_type).of_binder(declared_type)
+    marking(check.checker.here.statement(), declared_type).of_binder(declared_type)
 }
 
 /// A constructor called on its entries, against the type expected: an
@@ -298,7 +313,7 @@ pub(crate) fn construct_called<'s>(
     (primary, mut postfixes): (Node, Children<'s>),
     expected: Expected,
 ) -> Stopping<Typed> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let name = statement
         .expression(primary)
         .constructor()
@@ -313,7 +328,7 @@ pub(crate) fn construct_called<'s>(
         // What follows reads the constructor's value, which takes its type
         // from nothing around it (`language/syntax.md`, Application,
         // Constructors).
-        _ => Err(check.error(
+        _ => Err(check.checker.error(
             Code::ConstructorWithoutType,
             at_node(node),
             Message::new(""),

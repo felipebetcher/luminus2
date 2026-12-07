@@ -10,7 +10,8 @@
 //!
 //! tidy(mentions_role): `Empty` as the type of a branch, taken by the rule of the branch
 
-use crate::layer::Tokens;
+use crate::view::Tokens;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
 use luminus_reduced::Node;
@@ -27,15 +28,17 @@ use luminus_rules::{
 /// Refinement): a scrutinee that is no variable, which no refinement
 /// reaches. One whose type has one value, a proof or a token, is every
 /// value of its type: nothing of the type expected is read as it.
-pub fn abstracts(check: &mut Tokens<'_>, value: Value, type_: Value) -> Stopping<bool> {
+pub fn abstracts(check: &mut Tokens<'_, '_>, value: Value, type_: Value) -> Stopping<bool> {
     Ok(check
+        .checker
         .rules
         .converting()
         .settled_head(value)?
         .local()
         .is_none()
-        && !check.rules.converting().one_value_type(type_)?
+        && !check.checker.rules.converting().one_value_type(type_)?
         && check
+            .checker
             .rules
             .converting()
             .one_value(type_)
@@ -53,7 +56,7 @@ pub fn abstracts(check: &mut Tokens<'_>, value: Value, type_: Value) -> Stopping
 // tidy(waits stop_waits): a type expected that holds what is not known yet is read as it stands:
 // the motive is constant, and the rules fit each branch to it
 pub fn motive_read_off(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     expected: Expected,
     value: Value,
     inside: luminus_rules::Environment,
@@ -64,6 +67,7 @@ pub fn motive_read_off(
         return Ok(constant);
     }
     let level = check
+        .checker
         .rules
         .writer()
         .depth()
@@ -95,7 +99,7 @@ pub fn motive_read_off(
 /// abstracted, where it types: a family under the variable of the rule.
 /// None where it does not, and what typing it did is given up.
 fn family_motive(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     family: luminus_rules::terms::Term,
     inside: luminus_rules::Environment,
 ) -> Stopping<Option<Motive>> {
@@ -112,9 +116,9 @@ fn family_motive(
 }
 
 /// The `Equal` in scope at the type and the two sides of an equation.
-pub fn equal_of(check: &mut Tokens<'_>, node: Node, equation: &Equation) -> Stopping<Value> {
+pub fn equal_of(check: &mut Tokens<'_, '_>, node: Node, equation: &Equation) -> Stopping<Value> {
     let sides = [equation.left_type, equation.left, equation.right];
-    luminus_checker_asking::library::equal_of_role(check, at_node(node), sides)
+    luminus_checker_asking::library::equal_of_role(&mut check.asking(), at_node(node), sides)
 }
 
 /// The type a branch states for a hypothesis the rule asks of: the
@@ -123,7 +127,7 @@ pub fn equal_of(check: &mut Tokens<'_>, node: Node, equation: &Equation) -> Stop
 /// value: the names the branch binds are not open in the builder yet, and
 /// `hypothesis_type` writes it once they are.
 pub fn stated(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     hypothesis: &Hypothesis<'_>,
 ) -> Stopping<Option<Value>> {
@@ -135,7 +139,7 @@ pub fn stated(
                 luminus_names::role_table::Role::Equal,
                 luminus_names::role_table::Role::Empty,
             ] {
-                if check.members.offered(name).is_none() {
+                if check.checker.members.offered(name).is_none() {
                     return Ok(None);
                 }
             }
@@ -152,7 +156,7 @@ pub fn stated(
 /// hypotheses of a branch). O(the fields).
 // tidy(drops_error): a field given its value where the driver enters it, which has no way to stop:
 // the rule reads it again, and refuses or waits where it does not fit
-fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stopping<Value> {
+fn excluded(check: &mut Tokens<'_, '_>, node: Node, exclusion: &Exclusion) -> Stopping<Value> {
     let fields = check.typing().excluded_fields(exclusion)?;
     let count = fields
         .as_ref()
@@ -171,6 +175,7 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
                 let (fields, bound) = &*state.borrow();
                 if position < count {
                     check
+                        .checker
                         .rules
                         .converting()
                         .parameter(fields.as_ref().ok_or(Wrong::malformed())?)?
@@ -182,7 +187,11 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
                             indexed_sides(check, &exclusion, family, indices, bound, value)?
                         }
                     };
-                    luminus_checker_asking::library::equal_of_role(check, at_node(node), sides)?
+                    luminus_checker_asking::library::equal_of_role(
+                        &mut check.asking(),
+                        at_node(node),
+                        sides,
+                    )?
                 }
             };
             // Nothing runs in it: a field of a type used once is no use
@@ -191,7 +200,7 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                type_: check.rules.writing().written_typed(type_)?,
+                type_: check.checker.rules.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -203,11 +212,15 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
                     // A field given its value is read by the rule again,
                     // which refuses or waits where it does not fit.
                     #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
-                    let _ = luminus_checker_asking::unify::give_fitted(check, fields, local.into());
+                    let _ = luminus_checker_asking::unify::give_fitted(
+                        &mut check.asking(),
+                        fields,
+                        local.into(),
+                    );
                 }
                 bound.push(Value::from(local));
             }
-            check.scope.enter(None, local);
+            check.checker.scope.enter(None, local);
         },
         |check, _| empty(check, node),
     );
@@ -223,7 +236,7 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
 // tidy(drops_error): a binder given its value where the driver enters it, which has no way to stop:
 // the rule reads it again, and refuses or waits where it does not fit
 fn indexed_sides(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     exclusion: &Exclusion,
     family: luminus_rules::Telescope,
     indices: Vec<Value>,
@@ -239,7 +252,7 @@ fn indexed_sides(
             let type_ = {
                 let (family, bound) = &*state.borrow();
                 if position < count {
-                    check.rules.converting().parameter(family)?
+                    check.checker.rules.converting().parameter(family)?
                 } else {
                     check.typing().excluded_family(exclusion, bound)?
                 }
@@ -248,7 +261,7 @@ fn indexed_sides(
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.rules.writing().written_typed(type_)?,
+                type_: check.checker.rules.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -259,10 +272,14 @@ fn indexed_sides(
                 // Read by the rule again, which refuses or waits where it
                 // does not fit.
                 #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
-                let _ = luminus_checker_asking::unify::give_fitted(check, family, local.into());
+                let _ = luminus_checker_asking::unify::give_fitted(
+                    &mut check.asking(),
+                    family,
+                    local.into(),
+                );
                 bound.push(Value::from(local));
             }
-            check.scope.enter(None, local);
+            check.checker.scope.enter(None, local);
         },
     );
     let of = check.typing().value(&typed?)?;
@@ -272,17 +289,17 @@ fn indexed_sides(
     right.push(value);
     Ok([
         of,
-        luminus_checker_asking::unify::tuple_at(check, of, &left)?,
-        luminus_checker_asking::unify::tuple_at(check, of, &right)?,
+        luminus_checker_asking::unify::tuple_at(&mut check.asking(), of, &left)?,
+        luminus_checker_asking::unify::tuple_at(&mut check.asking(), of, &right)?,
     ])
 }
 
 /// The known `Empty`, mentioned.
-pub fn empty(check: &mut Tokens<'_>, node: Node) -> Stopping<Typed> {
-    let empty = check.needed(
+pub fn empty(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<Typed> {
+    let empty = check.checker.needed(
         luminus_names::role_table::Role::Empty,
         at_node(node),
         "an `Empty` the checker states",
     )?;
-    luminus_checker_state::roles::role_mention(check, empty)
+    luminus_checker_state::roles::role_mention(check.checker, empty)
 }

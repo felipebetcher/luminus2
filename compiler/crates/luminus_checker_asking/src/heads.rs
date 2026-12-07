@@ -115,8 +115,8 @@ use luminus_rules::TypingReads;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{AsItStands, Step, Typed, Value};
 
-use crate::layer::Asking;
 use crate::token_requests::Held;
+use crate::view::Asking;
 use luminus_checker_state::checker::{
     Parts, Reading as _, Refused, Stop, Stopping, node as at_node,
 };
@@ -285,7 +285,7 @@ impl<'s> Head<'s> {
 /// The body of the loop begins: how it reads the scope around, and the
 /// binders each part is a function of.
 pub fn enters(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     head: usize,
     (rebinding, level, given): (Rebinding, WriterLevel, usize),
     binders: &[luminus_rules::Local],
@@ -298,20 +298,21 @@ pub fn enters(
         spine,
     };
     check
+        .asking
         .heads
         .change(head, |at| ((), Change::Body(at.body.replace(body))));
 }
 
 /// Whether a head has parts the decision has not decided yet: a call of
 /// its loop then waits.
-pub fn waits(check: &Asking<'_>, head: usize) -> bool {
-    let at = &check.heads[head];
+pub fn waits(asking: &crate::view::AskingKept<'_>, head: usize) -> bool {
+    let at = &asking.heads[head];
     at.opened.is_some() && at.decided.is_none()
 }
 
 /// The unknown a call of the loop waits on: the type of the opened parts.
-pub fn waited_on(check: &Asking<'_>, head: usize) -> Option<Unknown> {
-    check.heads[head].opened.map(|(_, unknown)| unknown)
+pub fn waited_on(asking: &crate::view::AskingKept<'_>, head: usize) -> Option<Unknown> {
+    asking.heads[head].opened.map(|(_, unknown)| unknown)
 }
 
 /// What a path's index at a log added to the index at the entry, as it
@@ -325,7 +326,7 @@ pub fn waited_on(check: &Asking<'_>, head: usize) -> Option<Unknown> {
 // tidy(decides converts_with_parts_open): whether what the turns before and the turn added are one
 // grouping, where a head decides its parts by it
 pub fn grown(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     (log, start): (&crate::log_entries::Log, Value),
     done: Option<Value>,
     index: Value,
@@ -376,18 +377,18 @@ pub fn grown(
 /// The token that answered each value carried with parts on a path, by
 /// the value's place: the call gives it, cast along a log's laws, and
 /// where its type is proved the binder's (`checked::checked`).
-pub fn answers(check: &Asking<'_>, head: usize, path: usize) -> Vec<Answered> {
-    check.heads[head].paths[path].answers.clone()
+pub fn answers(asking: &crate::view::AskingKept<'_>, head: usize, path: usize) -> Vec<Answered> {
+    asking.heads[head].paths[path].answers.clone()
 }
 
 /// What the entry gives each value carried with a log, as a call does: the
 /// casts that show the index there, `t0`, is `join(t0, unit)`, where that
 /// does not convert (`log_entries::taken_off`).
 pub fn entry_casts(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     head: usize,
 ) -> Stopping<Vec<(usize, Vec<crate::heads::Along>)>> {
-    let parts: Vec<(usize, u32, Option<LogStart>)> = check.heads[head]
+    let parts: Vec<(usize, u32, Option<LogStart>)> = check.asking.heads[head]
         .parts
         .iter()
         .map(|part| (part.carried, part.argument, part.log))
@@ -408,8 +409,8 @@ pub fn entry_casts(
 
 /// Where a path's call stands: the unknown that stands for it, which
 /// waits on the head.
-pub fn stands(check: &mut Asking<'_>, head: usize, path: usize, at: Unknown) {
-    check.heads.change(head, |head| {
+pub fn stands(check: &mut Asking<'_, '_>, head: usize, path: usize, at: Unknown) {
+    check.asking.heads.change(head, |head| {
         let before = head.paths[path].at.replace(at);
         ((), Change::PathAt { path, before })
     });
@@ -421,13 +422,13 @@ pub fn stands(check: &mut Asking<'_>, head: usize, path: usize, at: Unknown) {
 /// binder's type. None where none does, or two keep as much: the call
 /// says it when it is taken up.
 pub fn answering(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     handed: Handed<'_>,
     taken: &[crate::token_requests::Held],
 ) -> Stopping<Option<crate::token_requests::Held>> {
-    let local = crate::heads::standing(check, handed)?;
-    let type_ = check.rules.local_type(local);
-    if luminus_checker_state::path_index::spent(check, local, &[])?.is_none() {
+    let local = crate::heads::standing(check.checker, handed)?;
+    let type_ = check.checker.rules.local_type(local);
+    if luminus_checker_state::path_index::spent(check.checker, local, &[])?.is_none() {
         return Ok(Some(crate::token_requests::Held {
             local,
             path: Vec::new(),
@@ -450,24 +451,24 @@ pub fn answering(
 /// a part, at most the parts of the heads that wait.
 // tidy(waits stop_waits): the door of a loop's head: a reading that waits on a part of a head that
 // waits keeps that part and reads again, and passes the wait up otherwise
-pub fn where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
+pub fn where_it_stands<'s, L: crate::view::HoldsAsking<'s>, T>(
     check: &mut L,
     mut read: impl FnMut(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
     loop {
-        let start = check.asking().rules.converting().reading_starts();
+        let start = check.checker().rules.converting().reading_starts();
         let answer = read(check);
-        if !any_waits(check.asking()) {
+        if !any_waits(check.asking().asking) {
             return answer;
         }
-        let mut rested = check.asking().rules.converting().rested_on(start);
+        let mut rested = check.checker().rules.converting().rested_on(start);
         // A reading that waits on an unknown rested on it.
         if let Err(Stop::Waits(on)) = &answer
             && !rested.contains(on)
         {
             rested.push(*on);
         }
-        if !kept_rested(check.asking(), &rested)? {
+        if !kept_rested(&mut check.asking(), &rested)? {
             return answer;
         }
     }
@@ -482,7 +483,7 @@ pub fn where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
 /// answer that rests on it, never for a probe on the way to one.
 /// Time: the reading once, and as `where_it_stands` where it finds
 /// nothing as it stands.
-pub fn found_where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
+pub fn found_where_it_stands<'s, L: crate::view::HoldsAsking<'s>, T>(
     check: &mut L,
     mut read: impl FnMut(&mut L, crate::shapes::Stands) -> Stopping<Option<T>>,
 ) -> Stopping<Option<T>> {
@@ -498,7 +499,7 @@ pub fn found_where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
 /// a refusal for an unknown is what the reading rested on, as through the
 /// door, and where it reaches no part to keep it the reading waits on it,
 /// passed up; any other refusal is the answer. Time: as `where_it_stands`.
-pub fn refusing_where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
+pub fn refusing_where_it_stands<'s, L: crate::view::HoldsAsking<'s>, T>(
     check: &mut L,
     mut read: impl FnMut(&mut L) -> Result<T, luminus_rules::Refusal>,
 ) -> Stopping<Result<T, Refused>> {
@@ -510,8 +511,8 @@ pub fn refusing_where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
 /// each part of a head that waits that they reach is kept, as through
 /// `where_it_stands`, and the answer is whether any was, so the rule
 /// reads again. O(what `rested_parts` costs), once a round.
-pub(crate) fn kept_where_read(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<bool> {
-    if !any_waits(check) {
+pub(crate) fn kept_where_read(check: &mut Asking<'_, '_>, met: &[Unknown]) -> Stopping<bool> {
+    if !any_waits(check.asking) {
         return Ok(false);
     }
     kept_rested(check, met)
@@ -522,7 +523,7 @@ pub(crate) fn kept_where_read(check: &mut Asking<'_>, met: &[Unknown]) -> Stoppi
 /// kept, and compared again. Where it waits on an unknown no part
 /// reaches, it waits on it. The one reader of it in the checker.
 // tidy(decides is_whole): the one reader of whether a part is the whole where a step stands
-pub fn is_whole(check: &mut Asking<'_>, token: Value, part: Value) -> Stopping<bool> {
+pub fn is_whole(check: &mut Asking<'_, '_>, token: Value, part: Value) -> Stopping<bool> {
     where_it_stands(check, |check| Ok(check.typing().is_whole(token, part)?))
 }
 
@@ -537,7 +538,7 @@ pub fn is_whole(check: &mut Asking<'_>, token: Value, part: Value) -> Stopping<b
 /// (`Check::compared_as_it_stands`), so it is the only thing done again.
 /// Time: one comparison, and one more for each round that keeps a part,
 /// at most the parts of the heads that wait.
-fn compared_where_it_stands<'s, L: crate::layer::ReachesAsking<'s>>(
+fn compared_where_it_stands<'s, L: crate::view::HoldsAsking<'s>>(
     check: &mut L,
     compare: impl Fn(&mut L) -> Result<AsItStands, luminus_rules::Wrong>,
 ) -> Stopping<bool> {
@@ -546,7 +547,7 @@ fn compared_where_it_stands<'s, L: crate::layer::ReachesAsking<'s>>(
             AsItStands::Equal => return Ok(true),
             AsItStands::Apart => return Ok(false),
             AsItStands::Waits(on) => {
-                if !any_waits(check.asking()) || !kept_rested(check.asking(), &on)? {
+                if !any_waits(check.asking().asking) || !kept_rested(&mut check.asking(), &on)? {
                     return Ok(false);
                 }
             }
@@ -554,7 +555,7 @@ fn compared_where_it_stands<'s, L: crate::layer::ReachesAsking<'s>>(
     }
 }
 
-impl Asking<'_> {
+impl Asking<'_, '_> {
     /// Whether two values convert as they stand, where the step stands:
     /// the one comparison as they stand of the checker, which keeps a
     /// part of a loop's head the answer would rest on
@@ -563,6 +564,7 @@ impl Asking<'_> {
     pub fn converts_where_it_stands(&mut self, left: Value, right: Value) -> Stopping<bool> {
         compared_where_it_stands(self, |check| {
             check
+                .checker
                 .rules
                 .converting()
                 .compared_as_it_stands_asked(left, right)
@@ -578,7 +580,11 @@ impl Asking<'_> {
         right: Value,
     ) -> Stopping<bool> {
         compared_where_it_stands(self, |check| {
-            check.rules.converting().compared_levels_aside(left, right)
+            check
+                .checker
+                .rules
+                .converting()
+                .compared_levels_aside(left, right)
         })
     }
 
@@ -591,6 +597,7 @@ impl Asking<'_> {
     // tidy(decides compared_as_it_stands_asked): the comparison where a part that differs opens
     pub fn converts_with_parts_open(&mut self, left: Value, right: Value) -> Stopping<bool> {
         Ok(self
+            .checker
             .rules
             .converting()
             .compared_as_it_stands_asked(left, right)?
@@ -600,8 +607,8 @@ impl Asking<'_> {
 
 /// Whether a head of a loop around waits: its parts are unknowns not
 /// decided yet, which a reading meets where it stands.
-fn any_waits(check: &Asking<'_>) -> bool {
-    check
+fn any_waits(asking: &crate::view::AskingKept<'_>) -> bool {
+    asking
         .heads
         .iter()
         .any(|head| head.opened.is_some() && head.decided.is_none())
@@ -610,11 +617,11 @@ fn any_waits(check: &Asking<'_>) -> bool {
 /// Keeps each part of a head that waits that the unknowns `met` reach
 /// (`rested_parts`), and takes up the comparisons and kinds that wait on
 /// the unknowns on the way, held or not, so the reading that goes on
-/// reads what they solved; a stage or a walk woken is left to its layer.
+/// reads what they solved; a stage or a walk woken is left to its crate.
 /// Whether any part was kept.
-fn kept_rested(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<bool> {
+fn kept_rested(check: &mut Asking<'_, '_>, met: &[Unknown]) -> Stopping<bool> {
     let (parts, through) = rested_parts(check, met)?;
-    let mark = luminus_checker_state::unknowns::woken_so_far(check);
+    let mark = luminus_checker_state::unknowns::woken_so_far(check.checker);
     let mut kept = false;
     for part in parts {
         kept |= keeps(check, part)?;
@@ -623,7 +630,7 @@ fn kept_rested(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<bool> {
         return Ok(false);
     }
     for unknown in through {
-        luminus_checker_state::checker::unknowns(check).wake(unknown);
+        luminus_checker_state::checker::unknowns(check.checker).wake(unknown);
     }
     crate::woken::part_ends(check, mark)?;
     Ok(true)
@@ -638,8 +645,12 @@ fn kept_rested(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<bool> {
 /// waits, reads `c`: only `c`, once it has a value, fixes `x`.
 /// O(the unknowns made since the first head that waits, and the
 /// comparisons that wait on them, times their size).
-fn rested_parts(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<(Vec<Unknown>, Vec<Unknown>)> {
+fn rested_parts(
+    check: &mut Asking<'_, '_>,
+    met: &[Unknown],
+) -> Stopping<(Vec<Unknown>, Vec<Unknown>)> {
     let parts: Vec<Unknown> = check
+        .asking
         .heads
         .iter()
         .filter(|head| head.opened.is_some() && head.decided.is_none())
@@ -654,11 +665,16 @@ fn rested_parts(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<(Vec<Unknow
     // Each comparison as the unknowns it joins.
     let mut joins: Vec<Vec<Unknown>> = Vec::new();
     for (on, comparison) in
-        luminus_checker_state::checker::unknowns(check).comparisons_waiting(from)
+        luminus_checker_state::checker::unknowns(check.checker).comparisons_waiting(from)
     {
-        let mut held = check.rules.converting().unknowns_left(comparison.found())?;
+        let mut held = check
+            .checker
+            .rules
+            .converting()
+            .unknowns_left(comparison.found())?;
         held.extend(
             check
+                .checker
                 .rules
                 .converting()
                 .unknowns_left(comparison.expected())?,
@@ -689,8 +705,8 @@ fn rested_parts(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<(Vec<Unknow
 }
 
 /// Whether `unknown` is a part of a head that waits.
-pub(crate) fn waiting_part(check: &Asking<'_>, unknown: Unknown) -> bool {
-    check.heads.iter().any(|head| {
+pub(crate) fn waiting_part(asking: &crate::view::AskingKept<'_>, unknown: Unknown) -> bool {
+    asking.heads.iter().any(|head| {
         head.opened.is_some()
             && head.decided.is_none()
             && head.parts.iter().any(|part| part.unknown == unknown)
@@ -700,14 +716,19 @@ pub(crate) fn waiting_part(check: &Asking<'_>, unknown: Unknown) -> bool {
 /// A step that cannot wait met `unknown` (`where_it_stands`): where it is
 /// a part of a head that waits, it is kept, and the answer is whether it
 /// was.
-pub fn keeps(check: &mut Asking<'_>, unknown: Unknown) -> Stopping<bool> {
-    let found = check.heads.iter().enumerate().find_map(|(head, at)| {
-        let waits = at.opened.is_some() && at.decided.is_none();
-        let part = at.parts.iter().position(|part| part.unknown == unknown)?;
-        waits.then_some((head, part))
-    });
+pub fn keeps(check: &mut Asking<'_, '_>, unknown: Unknown) -> Stopping<bool> {
+    let found = check
+        .asking
+        .heads
+        .iter()
+        .enumerate()
+        .find_map(|(head, at)| {
+            let waits = at.opened.is_some() && at.decided.is_none();
+            let part = at.parts.iter().position(|part| part.unknown == unknown)?;
+            waits.then_some((head, part))
+        });
     match found {
-        Some((head, part)) if check.rules.writer().solution(unknown).is_none() => {
+        Some((head, part)) if check.checker.rules.writer().solution(unknown).is_none() => {
             solve(check, head, part, Choice::Kept)
         }
         _ => Ok(false),
@@ -721,7 +742,7 @@ pub fn keeps(check: &mut Asking<'_>, unknown: Unknown) -> Stopping<bool> {
 /// a content in the checker.
 // tidy(decides check_content_value): the one reader of a content where a step stands
 pub fn content_value(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     stands: crate::shapes::Stands,
     content: Value,
 ) -> Stopping<Option<Option<Value>>> {
@@ -745,7 +766,7 @@ pub fn content_value(
 /// answer wherever it is read. None for a content `.Uninitialized`, which
 /// holds no value.
 pub fn full_value(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     node: Node,
     of: Value,
     content: Value,
@@ -753,7 +774,7 @@ pub fn full_value(
     match content_value(check, crate::shapes::Stands::WhereTheStepStands, content)? {
         Some(value) => Ok(value),
         None => {
-            let full = check.needed(
+            let full = check.checker.needed(
                 luminus_names::role_table::Role::Full,
                 luminus_checker_state::checker::node(node),
                 "a content read as a value",
@@ -774,7 +795,7 @@ pub fn full_value(
 // tidy(decides content_constructor): the one reader of the constructor a content holds where a step
 // stands
 pub fn content_constructor(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     of: Value,
     content: Value,
 ) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
@@ -788,7 +809,7 @@ pub fn content_constructor(
 // tidy(decides kept_constructor): the one reader of the constructor a shell keeps where a step
 // stands
 pub fn kept_constructor(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     kept: Value,
 ) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
     where_it_stands(check, |check| Ok(check.typing().kept_constructor(kept)?))
@@ -799,7 +820,7 @@ pub fn kept_constructor(
 /// cut in the checker.
 // tidy(decides cut_pieces): the one reader of a cut where a step stands
 pub fn cut_pieces(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     of: Value,
     content: Value,
     constructor: Option<luminus_rules::terms::ConstructorNumber>,
@@ -815,7 +836,7 @@ pub fn cut_pieces(
 /// (`where_it_stands`): the one reader of such a cut in the checker.
 // tidy(decides divided_pieces): the one reader of a cut by `Divisible` where a step stands
 pub fn divided_pieces(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     instance: Value,
     token: Value,
 ) -> Stopping<Result<luminus_rules::DividedPieces, Refused>> {
@@ -825,7 +846,11 @@ pub fn divided_pieces(
 }
 
 /// Every part solved as `choices` say: the parts that could not be.
-pub fn applied(check: &mut Asking<'_>, head: usize, choices: &[Choice]) -> Stopping<Vec<usize>> {
+pub fn applied(
+    check: &mut Asking<'_, '_>,
+    head: usize,
+    choices: &[Choice],
+) -> Stopping<Vec<usize>> {
     let mut unsolved = Vec::new();
     for (part, &choice) in choices.iter().enumerate() {
         if !solve(check, head, part, choice)? {
@@ -836,8 +861,13 @@ pub fn applied(check: &mut Asking<'_>, head: usize, choices: &[Choice]) -> Stopp
 }
 
 /// The candidate after `choice` for a part.
-pub fn next(check: &Asking<'_>, head: usize, part: usize, choice: Choice) -> Choice {
-    let follows = check.heads[head].parts[part].follows.len();
+pub fn next(
+    asking: &crate::view::AskingKept<'_>,
+    head: usize,
+    part: usize,
+    choice: Choice,
+) -> Choice {
+    let follows = asking.heads[head].parts[part].follows.len();
     match choice {
         Choice::Kept if follows > 0 => Choice::Follows(0),
         Choice::Follows(at) if at + 1 < follows => Choice::Follows(at + 1),
@@ -848,21 +878,25 @@ pub fn next(check: &Asking<'_>, head: usize, part: usize, choice: Choice) -> Cho
 }
 
 /// The number of a value through the view of its type.
-pub fn number(check: &mut Asking<'_>, view: crate::views::ViewOf, value: Value) -> Stopping<Value> {
+pub fn number(
+    check: &mut Asking<'_, '_>,
+    view: crate::views::ViewOf,
+    value: Value,
+) -> Stopping<Value> {
     let callee = luminus_rules::Callee::Field(view.view, 0);
     Ok(crate::unify::applied(check, callee, &[value])?.0)
 }
 
 /// What the calls wait on solved, once the parts are: they are taken up.
-pub fn opens(check: &mut Asking<'_>, head: usize) -> Stopping<()> {
-    let Some((binder, gate)) = check.heads[head].opened else {
+pub fn opens(check: &mut Asking<'_, '_>, head: usize) -> Stopping<()> {
+    let Some((binder, gate)) = check.asking.heads[head].opened else {
         return Ok(());
     };
-    let node = check.heads[head].node;
-    let type_ = check.rules.local_type(binder);
+    let node = check.asking.heads[head].node;
+    let type_ = check.checker.rules.local_type(binder);
     luminus_checker_state::checker::where_entry_stands(check, (gate, Parts::Kept), |check| {
-        let typed = check.rules.writing().written_typed(type_)?;
-        let fitted = check.rules.writing().fill_unknown(gate, typed)?;
+        let typed = check.checker.rules.writing().written_typed(type_)?;
+        let fitted = check.checker.rules.writing().fill_unknown(gate, typed)?;
         crate::unify::fitted_at(check, fitted, at_node(node))
     })?
 }
@@ -872,17 +906,17 @@ pub fn opens(check: &mut Asking<'_>, head: usize) -> Stopping<()> {
 // tidy(waits escape_waits): the decision of a head is made where its paths meet
 // (`language/values.md`, The carried type): a candidate whose solution cannot be written there is
 // none, and the part follows the next
-fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> Stopping<bool> {
+fn solve(check: &mut Asking<'_, '_>, head: usize, part: usize, choice: Choice) -> Stopping<bool> {
     if choice == Choice::Fixed {
         return Ok(true);
     }
-    let unknown = check.heads[head].parts[part].unknown;
+    let unknown = check.asking.heads[head].parts[part].unknown;
     let Some(value) = value_of(check, head, part, choice)? else {
         return Ok(false);
     };
     let (Some(type_), Some(spine)) = (
-        check.rules.converting().entry_type(unknown),
-        check.heads[head]
+        check.checker.rules.converting().entry_type(unknown),
+        check.asking.heads[head]
             .body
             .as_ref()
             .map(|body| body.spine.clone()),
@@ -892,6 +926,7 @@ fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> St
     let restricts = luminus_rules::Restricts::Nothing;
     Ok(
         match check
+            .checker
             .rules
             .writing()
             .solve_to_spine(unknown, type_, &spine, value, restricts)?
@@ -914,44 +949,48 @@ fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> St
 /// What a part is where the body stands, as its choice makes it: none
 /// where it cannot be written there.
 fn value_of(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     head: usize,
     part: usize,
     choice: Choice,
 ) -> Stopping<Option<Value>> {
     let (entry, type_) = {
-        let part = &check.heads[head].parts[part];
+        let part = &check.asking.heads[head].parts[part];
         (part.entry, part.type_)
     };
-    let Some((rebinding, level, given, opened)) = check.heads[head].body.as_ref().map(|body| {
-        let opened = body.spine.last().copied();
-        (body.rebinding.clone(), body.level, body.given, opened)
-    }) else {
+    let Some((rebinding, level, given, opened)) =
+        check.asking.heads[head].body.as_ref().map(|body| {
+            let opened = body.spine.last().copied();
+            (body.rebinding.clone(), body.level, body.given, opened)
+        })
+    else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let typed = match choice {
-        Choice::Kept => match rebinding.written_of_type(check, (entry, type_), level, given) {
-            Ok(typed) => typed,
-            // A bound passed refuses where it was met.
-            Err(Stop::Refusal(refused))
-                if !matches!(
-                    refused.refusal(),
-                    luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Bound(_))
-                ) =>
-            {
-                return Ok(None);
+        Choice::Kept => {
+            match rebinding.written_of_type(check.checker, (entry, type_), level, given) {
+                Ok(typed) => typed,
+                // A bound passed refuses where it was met.
+                Err(Stop::Refusal(refused))
+                    if !matches!(
+                        refused.refusal(),
+                        luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Bound(_))
+                    ) =>
+                {
+                    return Ok(None);
+                }
+                Err(stop) => return Err(stop),
             }
-            Err(stop) => return Err(stop),
-        },
+        }
         Choice::Follows(at) => {
-            let (_, outside, view) = check.heads[head].parts[part].follows[at];
-            let binder = rebinding.written(check, outside, level, given)?;
+            let (_, outside, view) = check.asking.heads[head].parts[part].follows[at];
+            let binder = rebinding.written(check.checker, outside, level, given)?;
             match view {
                 None => binder,
                 Some(view) => {
                     let binder = check.typing().value(&binder)?;
                     let number = number(check, view, binder)?;
-                    check.rules.writing().written_typed(number)?
+                    check.checker.rules.writing().written_typed(number)?
                 }
             }
         }
@@ -974,8 +1013,12 @@ fn value_of(
 /// token answered, and of each other part its value at the entry, which
 /// nothing reads and which is of its field's type whatever the call
 /// gives; at the entry, where `path` is none, the entry's.
-pub fn opened_values(check: &Asking<'_>, head: usize, path: Option<usize>) -> Vec<Option<Value>> {
-    let at = &check.heads[head];
+pub fn opened_values(
+    asking: &crate::view::AskingKept<'_>,
+    head: usize,
+    path: Option<usize>,
+) -> Vec<Option<Value>> {
+    let at = &asking.heads[head];
     (0..at.parts.len())
         .map(|part| {
             let opens = at
@@ -993,7 +1036,11 @@ pub fn opened_values(check: &Asking<'_>, head: usize, path: Option<usize>) -> Ve
 /// The token of the former of `type_` that keeps the most of it where the
 /// walk stands, none where none does or two keep as much: a loop's head
 /// reads it at a call, and the call says what is wrong when it is made.
-fn keeping_most(check: &mut Asking<'_>, type_: Value, answered: &[Held]) -> Stopping<Option<Held>> {
+fn keeping_most(
+    check: &mut Asking<'_, '_>,
+    type_: Value,
+    answered: &[Held],
+) -> Stopping<Option<Held>> {
     Ok(match most(check, (type_, &[]), (answered, None))? {
         Most::One(held) => Some(held),
         Most::None | Most::Several => None,
@@ -1004,7 +1051,7 @@ fn keeping_most(check: &mut Asking<'_>, type_: Value, answered: &[Held]) -> Stop
 /// the value given, whose parts that differ from `type_` with `opened`
 /// open are among those of every other.
 pub fn most(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     (type_, opened): (Value, &[Vec<u32>]),
     (answered, given): (&[Held], Option<luminus_rules::Local>),
 ) -> Stopping<Most> {
@@ -1058,7 +1105,7 @@ pub fn covering<T>(candidates: Vec<(T, Vec<Vec<u32>>)>) -> Vec<T> {
 /// where it converts, compared in turn where both are one head called on
 /// arguments, and opened otherwise.
 pub fn differing(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     type_: Value,
     opened: &[Vec<u32>],
     other: Value,
@@ -1075,7 +1122,7 @@ pub fn differing(
 
 // tidy(decides converts_with_parts_open): the parts that differ where paths meet open
 fn differ(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     (mine, theirs): (Value, Value),
     path: Vec<u32>,
     opened: &[Vec<u32>],
@@ -1105,20 +1152,26 @@ fn differ(
 /// on them, read before any definition in it is unfolded; none for any
 /// other value.
 // tidy(decides shape): where paths meet a type is read before any definition in it unfolds
-pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Value>>> {
+pub fn arguments(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<Vec<Value>>> {
     let Some((_, Some(arguments))) = check.typing().shape(value)?.0.member_applied() else {
         return Ok(None);
     };
     let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
-        values.push(check.rules.converting().argument_at(arguments, position)?);
+        values.push(
+            check
+                .checker
+                .rules
+                .converting()
+                .argument_at(arguments, position)?,
+        );
     }
     Ok(Some(values))
 }
 
 /// Whether two values are one former, constructor or declared member.
 // tidy(decides shape): where paths meet a type is read before any definition in it unfolds
-fn same_head(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<bool> {
+fn same_head(check: &mut Asking<'_, '_>, one: Value, other: Value) -> Stopping<bool> {
     let Some((left, _)) = check.typing().shape(one)?.0.member_applied() else {
         return Ok(false);
     };
@@ -1131,34 +1184,37 @@ fn same_head(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<bool>
 /// The types of the binders of the head of a value called on `values`,
 /// each under the values before it.
 pub fn argument_types(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     value: Value,
     values: &[Value],
 ) -> Stopping<Vec<Value>> {
-    let forced = check.rules.converting().force(value)?;
-    let Some(declared) = check.rules.writing().head_type(forced)? else {
+    let forced = check.checker.rules.converting().force(value)?;
+    let Some(declared) = check.checker.rules.writing().head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let mut telescope = check.rules.converting().telescope(declared)?;
+    let mut telescope = check.checker.rules.converting().telescope(declared)?;
     let mut types = Vec::with_capacity(values.len());
     for &value in values {
         if telescope.given() >= telescope.count() {
             break;
         }
-        types.push(check.rules.converting().parameter(&telescope)?);
+        types.push(check.checker.rules.converting().parameter(&telescope)?);
         crate::unify::give_fitted(check, &mut telescope, value)?;
     }
     Ok(types)
 }
 
 /// The local that stands for one handed on where the walk is.
-pub fn standing(check: &Asking<'_>, handed: Handed<'_>) -> Stopping<luminus_rules::Local> {
+pub fn standing(
+    check: &luminus_checker_state::checker::Checker<'_>,
+    handed: Handed<'_>,
+) -> Stopping<luminus_rules::Local> {
     standing_for(check, handed.origin)
 }
 
 /// The local that stands for an origin where the walk is.
 pub fn standing_for(
-    check: &Asking<'_>,
+    check: &luminus_checker_state::checker::Checker<'_>,
     origin: luminus_rules::Local,
 ) -> Stopping<luminus_rules::Local> {
     match check.scope.standing_for(origin) {
@@ -1207,11 +1263,13 @@ pub enum Most {
 /// The local a name is bound to where the walk stands, and how many
 /// binders stand outside it: none where the name is not in scope. A
 /// scope lookup: what the name is bound to now is the answer.
-pub fn local_of(check: &Asking<'_>, name: &str) -> Option<(luminus_rules::Local, usize)> {
-    let run = check;
-    let depth = run.scope.find_depth(name)?;
-    let entry = run.scope.find(name)?;
-    Some((run.scope.binders()[entry.binder as usize].local, depth))
+pub fn local_of(
+    scope: &luminus_checker_state::scope::Scope<'_>,
+    name: &str,
+) -> Option<(luminus_rules::Local, usize)> {
+    let depth = scope.find_depth(name)?;
+    let entry = scope.find(name)?;
+    Some((scope.binders()[entry.binder as usize].local, depth))
 }
 
 /// The locals that the binders of a join point, or the fields of a
@@ -1237,8 +1295,8 @@ pub struct WriterLevel(luminus_rules::terms::Depth);
 
 impl WriterLevel {
     /// The level of the binder the writer opens next.
-    pub fn now(check: &Asking<'_>) -> Self {
-        Self(check.rules.writer().depth())
+    pub fn now(check: &Asking<'_, '_>) -> Self {
+        Self(check.checker.rules.writer().depth())
     }
 
     /// The level `binders` binders further in.
@@ -1263,14 +1321,14 @@ impl Rebinding {
     /// stands, then none for the value where `value`, then those that
     /// stand for what is carried.
     pub fn of(
-        check: &Asking<'_>,
+        check: &luminus_checker_state::checker::Checker<'_>,
         written: &[&str],
         value: bool,
         carried: &[Handed<'_>],
     ) -> Stopping<Self> {
         let mut locals: Vec<Option<luminus_rules::Local>> = written
             .iter()
-            .map(|name| local_of(check, name).map(|(local, _)| local))
+            .map(|name| local_of(&check.scope, name).map(|(local, _)| local))
             .collect();
         if value {
             locals.push(None);
@@ -1340,11 +1398,11 @@ impl Rebinding {
     /// open, the first at `level` of the writer.
     pub fn read(
         &self,
-        check: &mut Asking<'_>,
+        check: &mut Asking<'_, '_>,
         type_: Value,
         level: WriterLevel,
     ) -> Stopping<Value> {
-        let typed = self.written(check, type_, level, self.locals.len())?;
+        let typed = self.written(check.checker, type_, level, self.locals.len())?;
         Ok(check.typing().value(&typed)?)
     }
 }

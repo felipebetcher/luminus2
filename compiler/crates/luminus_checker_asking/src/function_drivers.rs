@@ -7,7 +7,7 @@
 //!
 //! Time: O(the binders) beside the walk of their types.
 
-use crate::layer::Asking;
+use crate::view::Asking;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_reduced::{BinderForm, Node};
 use luminus_rules::HoldsTyping;
@@ -20,7 +20,10 @@ use luminus_rules::{
 /// The binders of a signature: each `_` in the place of an argument in
 /// the type of a binder is a binder of its own before it. O(the nodes of
 /// the types down to their arguments).
-pub fn of_signature(check: &Asking<'_>, binders: &[Node]) -> Vec<Item> {
+pub fn of_signature(
+    check: &luminus_checker_state::checker::Checker<'_>,
+    binders: &[Node],
+) -> Vec<Item> {
     let statement = check.here.statement();
     let mut items = Vec::with_capacity(binders.len());
     let mut holes = Vec::new();
@@ -42,11 +45,11 @@ pub fn of_signature(check: &Asking<'_>, binders: &[Node]) -> Vec<Item> {
 
 /// The node of a binder of the function type written at `node`, by its
 /// number among the binders of the type: a binder or a `_`.
-pub(crate) fn signature_binder(check: &Asking<'_>, node: Node, position: u32) -> Option<Node> {
-    let statement = check.here.statement();
+pub(crate) fn signature_binder(check: &Asking<'_, '_>, node: Node, position: u32) -> Option<Node> {
+    let statement = check.checker.here.statement();
     let (binders, _) = statement.expression(node).function()?.signature()?;
     let binders: Vec<Node> = binders.collect();
-    match of_signature(check, &binders).get(position as usize)? {
+    match of_signature(check.checker, &binders).get(position as usize)? {
         Item::Binder(node) | Item::Hole(node) => Some(*node),
         Item::Closed(..) | Item::Stated(..) => None,
     }
@@ -100,7 +103,7 @@ pub fn argument_holes(
 /// `bound` enters are in scope for the walk and left when the rule ends,
 /// on every path: the scope is a bracket the caller cannot leave open.
 #[expect(clippy::too_many_arguments, reason = "the parts of a function type")]
-pub fn function_type_driven<'s, L: crate::layer::ReachesAsking<'s>>(
+pub fn function_type_driven<'s, L: crate::view::HoldsAsking<'s>>(
     check: &mut L,
     count: usize,
     stated: Option<Kind>,
@@ -110,7 +113,7 @@ pub fn function_type_driven<'s, L: crate::layer::ReachesAsking<'s>>(
     mut bound: impl FnMut(&mut L, usize, Local),
     result: impl FnOnce(&mut L, Environment) -> Stopping<Typed>,
 ) -> Stopping<(Typed, Kinded<Unknown>)> {
-    let depth = check.asking().scope.entries().len();
+    let depth = check.checker().scope.entries().len();
     let typed = (|| -> Stopping<(Typed, Kinded<Unknown>)> {
         let step =
             check
@@ -125,33 +128,33 @@ pub fn function_type_driven<'s, L: crate::layer::ReachesAsking<'s>>(
         let (typed, kind, _) = asking.answer(&mut check.asking().typing(), walked)?;
         Ok((typed, kind))
     })();
-    check.asking().scope.leave(depth);
+    check.checker().scope.leave(depth);
     typed
 }
 
 /// The rule of a tuple type, driven as `function_type_driven` drives the
 /// binders of a function type, and the scope left as it was found.
-pub fn tuple_type_driven<'s, L: crate::layer::ReachesAsking<'s>>(
+pub fn tuple_type_driven<'s, L: crate::view::HoldsAsking<'s>>(
     check: &mut L,
     count: usize,
     mut binder: impl FnMut(&mut L, usize, Environment) -> Stopping<BinderPart>,
     mut default: impl FnMut(&mut L, usize, Environment, Expected) -> Stopping<DefaultPart>,
     mut bound: impl FnMut(&mut L, usize, Local),
 ) -> Stopping<Typed> {
-    let depth = check.asking().scope.entries().len();
+    let depth = check.checker().scope.entries().len();
     let typed = check
         .checker()
         .typing()
         .tuple_type(Fresh::NEW, count)
         .map_err(Stop::from)
         .and_then(|step| binders_driven(check, step, &mut binder, &mut default, &mut bound));
-    check.asking().scope.leave(depth);
+    check.checker().scope.leave(depth);
     typed
 }
 
 /// The steps of a telescope of binders, each answered until every binder
 /// is bound: the step after the last.
-fn binders_driven<'s, L: crate::layer::ReachesAsking<'s>, E: Closing>(
+fn binders_driven<'s, L: crate::view::HoldsAsking<'s>, E: Closing>(
     check: &mut L,
     mut step: BindersStep<E>,
     binder: &mut impl FnMut(&mut L, usize, Environment) -> Stopping<BinderPart>,
@@ -170,7 +173,7 @@ fn binders_driven<'s, L: crate::layer::ReachesAsking<'s>, E: Closing>(
                 let written = default(check, position, asking.inside(), asking.expected())?;
                 asking.answer(&mut check.asking().typing(), written)?
             }
-            BindersStep::Waits(waiting) => crate::unify::went_on(check.asking(), *waiting)?,
+            BindersStep::Waits(waiting) => crate::unify::went_on(&mut check.asking(), *waiting)?,
             BindersStep::Closed(closed) => return Ok(closed),
         }
     }
@@ -181,7 +184,7 @@ fn binders_driven<'s, L: crate::layer::ReachesAsking<'s>, E: Closing>(
 /// position; `entered` is told each binder entered before the next part
 /// is walked, and `body` walks the body under every binder at the result
 /// type.
-pub fn driven<'s, L: crate::layer::ReachesAsking<'s>>(
+pub fn driven<'s, L: crate::view::HoldsAsking<'s>>(
     check: &mut L,
     mut step: FunctionStep,
     mut name: impl FnMut(&mut L, usize) -> Option<luminus_rules::terms::Name>,
@@ -206,7 +209,7 @@ pub fn driven<'s, L: crate::layer::ReachesAsking<'s>>(
                 let walked = body(check, asking.inside(), asking.expected())?;
                 asking.answer(&mut check.asking().typing(), walked)?
             }
-            FunctionStep::Waits(waiting) => crate::unify::went_on(check.asking(), *waiting)?,
+            FunctionStep::Waits(waiting) => crate::unify::went_on(&mut check.asking(), *waiting)?,
             FunctionStep::Typed(typed) => return Ok(typed),
         }
     }
@@ -218,7 +221,7 @@ pub fn driven<'s, L: crate::layer::ReachesAsking<'s>>(
 /// point in work awaits (`luminus_rules`, `AwaitedBody`). The binders
 /// `entered` enters are left when the rule ends, on every path: the scope
 /// is a bracket the caller cannot leave open.
-pub fn function_driven<'s, L: crate::layer::ReachesAsking<'s>>(
+pub fn function_driven<'s, L: crate::view::HoldsAsking<'s>>(
     check: &mut L,
     (expected, awaited): (Expected, Option<AwaitedBody>),
     stated: Option<Kind>,
@@ -227,14 +230,14 @@ pub fn function_driven<'s, L: crate::layer::ReachesAsking<'s>>(
     entered: impl FnMut(&mut L, usize, Local, Option<luminus_rules::terms::Class>),
     body: impl FnOnce(&mut L, Environment, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let depth = check.asking().scope.entries().len();
+    let depth = check.checker().scope.entries().len();
     let typed = check
         .checker()
         .typing()
         .function(Fresh::NEW, expected, (stated, count), awaited)
         .map_err(Stop::from)
         .and_then(|step| driven(check, step, name, entered, body));
-    check.asking().scope.leave(depth);
+    check.checker().scope.leave(depth);
     typed
 }
 

@@ -126,7 +126,7 @@
 //! work, as any goal asked under it does. A set of rules whose instances do not
 //! end reaches it, and the goal is LUS9002: nothing is accepted because
 //! the budget ran out. A rule of a goal spends one question of the
-//! budget of cases (`layer.rs`, `QuestionBudget`), as a split does.
+//! budget of cases (`view.rs`, `QuestionBudget`), as a split does.
 //!
 //! Time: a round is one walk of the head's tree for each call read whose
 //! head has a rule with a condition (O(1) for any other), each position a
@@ -146,13 +146,14 @@
 //! instance each, among C(n + 1, 3) matches; the arithmetic is told that
 //! its two atoms are one. Space: the nodes, and the matches tried.
 
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_decide::closure::{Closed, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
 use luminus_rules::{Budget, ProofPart, ProofStep, Value};
 
 use crate::deciders::{Answer, Goal, Proof};
-use crate::layer::Searching;
+use crate::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
@@ -228,7 +229,7 @@ enum Bound {
 /// instance is made once, and the closure of the equations in scope is
 /// asked over it (`equality.rs`, `of_atoms`).
 pub(crate) fn steps(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     roots: &[(Value, Value)],
     stepping: &mut Stepping,
@@ -240,7 +241,7 @@ pub(crate) fn steps(
     }
     let mut consistent = true;
     loop {
-        match reader.closure.close(check.rules.limits().merges) {
+        match reader.closure.close(check.checker.rules.limits().merges) {
             Closed::Consistent => {}
             Closed::Contradiction(_) => {
                 consistent = false;
@@ -313,13 +314,14 @@ impl Stepping {
 /// while a condition is being decided further out (module top, What a
 /// condition is decided over).
 pub(crate) fn instances(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     reader: &mut crate::equality::Reader,
     matching: &mut Matching,
 ) -> Stopping<bool> {
     if matching.steps.stopped.is_some()
         || check
+            .searching
             .in_work
             .iter()
             .any(|(_, in_work)| !matches!(in_work, InWork::Fields(_)))
@@ -349,6 +351,7 @@ pub(crate) fn instances(
     for call in reader.calls() {
         let value = reader.value_of(call);
         let matches = check
+            .checker
             .rules
             .converting()
             .conditional_matches(value, Some(&classes))?;
@@ -392,14 +395,14 @@ pub(crate) fn instances(
             }
             matching.tried.push((rule, bound));
             // An instance is a step of the closure: it counts as a merge.
-            if matching.asked >= check.rules.limits().merges {
+            if matching.asked >= check.checker.rules.limits().merges {
                 matching.steps.stopped = Some(Budget::Merges);
                 return Ok(given);
             }
             matching.asked += 1;
-            check.in_work.push((value, InWork::Read));
+            check.searching.in_work.push((value, InWork::Read));
             let made = applied(check, goal, &matched, &mut matching.steps.proof);
-            check.in_work.pop();
+            check.searching.in_work.pop();
             match made? {
                 Applied::Lemma(lemma, stated) => {
                     crate::equality::instance_given(check, reader, lemma, stated)?;
@@ -409,7 +412,7 @@ pub(crate) fn instances(
                     // reads it (`holds_equal`); a contradiction or the
                     // budget is the caller's to read.
                     if !matches!(
-                        reader.closure.close(check.rules.limits().merges),
+                        reader.closure.close(check.checker.rules.limits().merges),
                         Closed::Consistent
                     ) {
                         return Ok(given);
@@ -439,22 +442,25 @@ enum Applied {
 /// the goal, its proof a step of `proof`. One mention of the lemma, so
 /// the goals of its conditions are read at its levels.
 fn applied<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     goal: &Goal<'_>,
     matched: &luminus_rules::Matched<'s>,
     proof: &mut Vec<ProofStep>,
 ) -> Stopping<Applied> {
     let (block, member) = matched.rule.lemma();
-    let target = check.rules.import(block, member);
-    let (lemma, type_) =
-        luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let mut telescope = check.rules.converting().telescope(type_)?;
+    let target = check.checker.rules.import(block, member);
+    let (lemma, type_) = luminus_checker_asking::unify::applied(
+        &mut check.asking(),
+        luminus_rules::Callee::Member(target),
+        &[],
+    )?;
+    let mut telescope = check.checker.rules.converting().telescope(type_)?;
     let mut arguments = Vec::with_capacity(matched.values.len());
     for value in &matched.values {
         let argument = match value {
             Some(value) => *value,
             None => {
-                let condition = check.rules.converting().parameter(&telescope)?;
+                let condition = check.checker.rules.converting().parameter(&telescope)?;
                 match decided(check, goal, condition, proof)? {
                     Some(Some(proved)) => proved,
                     Some(None) => return Ok(Applied::Undecided(condition)),
@@ -466,7 +472,11 @@ fn applied<'s>(
         // one occurrence of it read: where the binder stands twice, as `T`
         // in `Valid(T, to_bytes(item))`, the value read at one may not be
         // of the type the other gives it, and then the rule does not match.
-        match luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument) {
+        match luminus_checker_asking::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            argument,
+        ) {
             Ok(()) => {}
             Err(
                 luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Unfitted)
@@ -476,14 +486,14 @@ fn applied<'s>(
         }
         arguments.push(argument);
     }
-    let stated = check.rules.converting().result(&telescope)?;
+    let stated = check.checker.rules.converting().result(&telescope)?;
     // A lemma of no binders is a function all the same: the rule is its
     // call (`language/theory.md`, Rules of a goal), where a lemma whose
     // type is the rule's own is the lemma itself.
     let lemma = match matched.rule.lemma_is_a_function() {
         true => {
             luminus_checker_asking::unify::called_on(
-                check,
+                &mut check.asking(),
                 luminus_rules::Callee::Value(lemma),
                 &arguments,
             )?
@@ -502,28 +512,35 @@ fn applied<'s>(
 /// a variable of its type there. O(the binders of the lemma, and the
 /// walk of the right side for each condition).
 fn right_side<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     matched: &luminus_rules::Matched<'s>,
 ) -> Stopping<Option<Value>> {
     let (block, member) = matched.rule.lemma();
-    let target = check.rules.import(block, member);
-    let (_, type_) =
-        luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let mut telescope = check.rules.converting().telescope(type_)?;
+    let target = check.checker.rules.import(block, member);
+    let (_, type_) = luminus_checker_asking::unify::applied(
+        &mut check.asking(),
+        luminus_rules::Callee::Member(target),
+        &[],
+    )?;
+    let mut telescope = check.checker.rules.converting().telescope(type_)?;
     let mut conditions = Vec::new();
     for value in &matched.values {
         let argument = match value {
             Some(value) => *value,
             None => {
-                let condition = check.rules.converting().parameter(&telescope)?;
-                let variable = check.rules.writing().proof_binder(condition);
+                let condition = check.checker.rules.converting().parameter(&telescope)?;
+                let variable = check.checker.rules.writing().proof_binder(condition);
                 conditions.push(variable);
                 Value::Local(variable)
             }
         };
         // A value of another type than its binder's: the rule does not
         // match (`applied`), and no right side is known.
-        match luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument) {
+        match luminus_checker_asking::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            argument,
+        ) {
             Ok(()) => {}
             Err(
                 luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Unfitted)
@@ -532,12 +549,17 @@ fn right_side<'s>(
             Err(refusal) => return Err(refusal.into()),
         }
     }
-    let stated = check.rules.converting().result(&telescope)?;
-    let Some([_, _, right]) = check.rules.converting().equal_sides(stated)? else {
+    let stated = check.checker.rules.converting().result(&telescope)?;
+    let Some([_, _, right]) = check.checker.rules.converting().equal_sides(stated)? else {
         return Ok(None);
     };
     for condition in conditions {
-        if check.rules.converting().names_local(right, condition)? {
+        if check
+            .checker
+            .rules
+            .converting()
+            .names_local(right, condition)?
+        {
             return Ok(None);
         }
     }
@@ -551,11 +573,15 @@ fn right_side<'s>(
 /// neither proved nor refuted, which cases splits on. A goal asked again
 /// while the conditions of a rule on it are asked is not read again.
 pub(crate) fn by_rules(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
 ) -> Stopping<Result<Proof, Vec<Value>>> {
     let value = goal.type_();
-    let matches = check.rules.converting().conditional_matches(value, None)?;
+    let matches = check
+        .checker
+        .rules
+        .converting()
+        .conditional_matches(value, None)?;
     let mut undecided = Vec::new();
     if matches.iter().all(|matched| !matched.rule.of_a_goal()) || asked_under(check, value)? {
         return Ok(Err(undecided));
@@ -569,12 +595,15 @@ pub(crate) fn by_rules(
             break;
         }
         let mut steps = Vec::new();
-        check.in_work.push((value, InWork::Rules(scope.clone())));
+        check
+            .searching
+            .in_work
+            .push((value, InWork::Rules(scope.clone())));
         let made = applied(check, goal, &matched, &mut steps);
-        check.in_work.pop();
+        check.searching.in_work.pop();
         match made? {
             Applied::Lemma(lemma, stated) => {
-                if check.converts_where_it_stands(stated, value)? {
+                if check.asking().converts_where_it_stands(stated, value)? {
                     return Ok(Ok(Proof {
                         steps,
                         result: ProofPart::Value(lemma),
@@ -599,7 +628,7 @@ pub(crate) fn by_rules(
 // undecided where neither is proved: the rule is split on it (`Applied::Undecided`), and each case
 // asked again
 fn decided(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     condition: Value,
     proof: &mut Vec<ProofStep>,
@@ -607,8 +636,11 @@ fn decided(
     if let Ok(named) = goal.named_part_of_procedures(check, condition, proof)? {
         return Ok(Some(Some(named)));
     }
-    let Some(negation) =
-        luminus_checker_asking::library::offered_applied(check, Role::Not, &[condition])?
+    let Some(negation) = luminus_checker_asking::library::offered_applied(
+        &mut check.asking(),
+        Role::Not,
+        &[condition],
+    )?
     else {
         return Ok(Some(None));
     };
@@ -622,13 +654,13 @@ fn decided(
 /// Whether the conditions of the rules at a call are being decided
 /// already, further out: the same call read again through a hypothesis.
 /// O(the goals and calls in work), each a conversion.
-fn asked_under(check: &mut Searching<'_>, call: Value) -> Stopping<bool> {
-    let asked = check.in_work.clone();
+fn asked_under(check: &mut Searching<'_, '_>, call: Value) -> Stopping<bool> {
+    let asked = check.searching.in_work.clone();
     for (before, in_work) in asked {
         if matches!(in_work, InWork::Fields(_)) {
             continue;
         }
-        if before == call || check.converts_where_it_stands(before, call)? {
+        if before == call || check.asking().converts_where_it_stands(before, call)? {
             return Ok(true);
         }
     }
@@ -657,10 +689,10 @@ pub(crate) struct Scope {
 
 impl Scope {
     /// The scope of a goal. O(its hypotheses).
-    pub(crate) fn of(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Rc<Scope>> {
+    pub(crate) fn of(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Rc<Scope>> {
         Ok(Rc::new(Scope {
             hypotheses: goal.hypotheses(check)?,
-            refinement: check.rules.converting().refinement(),
+            refinement: check.checker.rules.converting().refinement(),
         }))
     }
 }
@@ -676,12 +708,12 @@ impl Scope {
 /// each a comparison of the scopes and, where they are one, a
 /// conversion.
 pub(crate) fn asked_further_out(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     part: Value,
     hypotheses: &[(Value, Value)],
 ) -> Stopping<bool> {
-    let refinement = check.rules.converting().refinement();
-    let asked = check.in_work.clone();
+    let refinement = check.checker.rules.converting().refinement();
+    let asked = check.searching.in_work.clone();
     for (before, in_work) in asked {
         let (InWork::Rules(scope) | InWork::Fields(scope)) = in_work else {
             continue;
@@ -689,7 +721,7 @@ pub(crate) fn asked_further_out(
         if scope.refinement != refinement || scope.hypotheses != hypotheses {
             continue;
         }
-        if before == part || check.converts_where_it_stands(before, part)? {
+        if before == part || check.asking().converts_where_it_stands(before, part)? {
             return Ok(true);
         }
     }
@@ -698,6 +730,6 @@ pub(crate) fn asked_further_out(
 
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`deciders::budget`).
-fn spent(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<bool> {
+fn spent(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<bool> {
     Ok(crate::deciders::budget(check, goal)?.split())
 }

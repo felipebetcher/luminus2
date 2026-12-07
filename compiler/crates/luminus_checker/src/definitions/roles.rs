@@ -7,7 +7,7 @@
 //! Time: one check of the shape and of the type for each role a
 //! declaration plays.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
@@ -53,21 +53,28 @@ pub(crate) fn role_owed(check: &mut Walking<'_>, owed: RoleOwed, member: Member)
     match owed {
         RoleOwed::Whole(role, node) => state_role(check, Some((role, node)), Some(member)),
         RoleOwed::Declared(role, node) => {
-            let at = check.here.place(at_node(node));
+            let at = check.checker.here.place(at_node(node));
             known_of(check, role, at)?;
             crate::definitions::expected_types::type_fits(check, role, member, at)?;
-            check.members.role_declared(role, member);
+            check.checker.members.role_declared(role, member);
             Ok(())
         }
         RoleOwed::Defined(role, at) => {
             let known = known_of(check, role, at)?;
             role_known(check, role, member, known, at)?;
-            if let Err(stop) = luminus_checker_state::roles::names_fit(check, role, member, at)
-                .and_then(|()| {
-                    crate::definitions::expected_types::constructors_fit(check, role, member, at)
-                })
+            if let Err(stop) =
+                luminus_checker_state::roles::names_fit(&mut check.checker, role, member, at)
+                    .and_then(|()| {
+                        crate::definitions::expected_types::constructors_fit(
+                            check, role, member, at,
+                        )
+                    })
             {
-                check.rules.state_known(member, None).refused_as_none()?;
+                check
+                    .checker
+                    .rules
+                    .state_known(member, None)
+                    .refused_as_none()?;
                 return Err(stop);
             }
             Ok(())
@@ -83,15 +90,18 @@ fn known_of(check: &mut Walking<'_>, name: Role, at: Place) -> Stopping<Option<K
     let known = name.known(|name| {
         // Needed: one the run does not play is LUS1004 at the attribute
         // (`not_played`).
-        let found = check.members.offered(name);
+        let found = check.checker.members.offered(name);
         if found.is_none() {
             missing.get_or_insert(name);
         }
-        Some(found?.target(check))
+        Some(found?.target(&mut check.checker))
     });
     if let Some(missing) = missing {
         return Err(luminus_checker_state::roles::not_played(
-            check, name, missing, at,
+            &mut check.checker,
+            name,
+            missing,
+            at,
         ));
     }
     Ok(known)
@@ -109,12 +119,13 @@ fn role_known(
 ) -> Stopping<()> {
     if known.is_some()
         && check
+            .checker
             .rules
             .state_known(member, known)
             .refused_as_none()?
             .is_none()
     {
-        return Err(check.error_found_by(
+        return Err(check.checker.error_found_by(
             Code::AttributeDoesNotFit,
             "library.md#roles",
             at,
@@ -136,14 +147,18 @@ pub(super) fn state_role(
     let (Some((name, node)), Some(member)) = (role, member) else {
         return Ok(());
     };
-    let at = check.here.place(at_node(node));
+    let at = check.checker.here.place(at_node(node));
     let known = known_of(check, name, at)?;
     role_known(check, name, member, known, at)?;
     if let Err(stop) = crate::definitions::expected_types::fits_expected(check, name, member, at) {
         // A member stated no known name stands as any other.
-        check.rules.state_known(member, None).refused_as_none()?;
+        check
+            .checker
+            .rules
+            .state_known(member, None)
+            .refused_as_none()?;
         return Err(stop);
     }
-    check.members.role_declared(name, member);
+    check.checker.members.role_declared(name, member);
     Ok(())
 }

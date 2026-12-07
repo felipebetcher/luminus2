@@ -8,8 +8,9 @@
 //!
 //! Time: O(the steps of the two addresses), beside each proof asked.
 
-use crate::layer::Tokens;
+use crate::view::Tokens;
 use luminus_checker_asking::addresses::*;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
@@ -19,7 +20,7 @@ use luminus_rules::terms::Unknown;
 
 /// `high` less `low`, as `Numbers::difference` writes it.
 pub(crate) fn difference(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     high: Value,
     low: Value,
@@ -38,7 +39,7 @@ pub(crate) fn difference(
 /// high` where `strict`; where it is not, what the arithmetic found
 /// against it.
 pub(crate) fn proved_order(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     (low, high): (Value, Value),
     strict: bool,
@@ -85,7 +86,7 @@ impl SameNumber {
 /// (`Numbers::same`). Read where it stands, as `relation` reads: a part
 /// of a loop's head the answer rests on is kept, and the two read again.
 pub(crate) fn same_number(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     one: Value,
     other: Value,
@@ -134,12 +135,17 @@ pub(crate) enum Relation {
 /// a root an equation in scope makes it one with (`addresses.rs`, The
 /// class), as `Equal(back, home)` of `from_exposed` makes `back` the cell
 /// `home` is. O(the roots of the two classes, squared).
-fn of_two_allocations(check: &mut Tokens<'_>, one: Value, other: Value) -> Stopping<bool> {
+fn of_two_allocations(check: &mut Tokens<'_, '_>, one: Value, other: Value) -> Stopping<bool> {
     let ones = linked_roots(check, one)?;
     let others = linked_roots(check, other)?;
     for &one in &ones {
         for &other in &others {
-            if check.rules.converting().of_two_allocations(one, other)? {
+            if check
+                .checker
+                .rules
+                .converting()
+                .of_two_allocations(one, other)?
+            {
                 return Ok(true);
             }
         }
@@ -150,13 +156,13 @@ fn of_two_allocations(check: &mut Tokens<'_>, one: Value, other: Value) -> Stopp
 /// A root and the roots the links in scope make one with it.
 // tidy(as_it_stands): the root an address is kept by, as it stands, as the links in scope keep it
 // (`luminus_checker_asking`, `addresses.rs`, `key`)
-fn linked_roots(check: &mut Tokens<'_>, root: Value) -> Stopping<Vec<Value>> {
+fn linked_roots(check: &mut Tokens<'_, '_>, root: Value) -> Stopping<Vec<Value>> {
     // The root as it stands, as the links in scope keep it.
     let Some(local) = root.as_it_stands().local() else {
         return Ok(vec![root]);
     };
     let mut roots = vec![root];
-    for linked in class(check, local)? {
+    for linked in class(&mut check.asking(), local)? {
         if linked != local {
             roots.push(Value::Local(linked));
         }
@@ -171,7 +177,7 @@ fn linked_roots(check: &mut Tokens<'_>, root: Value) -> Stopping<Vec<Value>> {
 /// (`luminus_conversion`, `addresses.rs`, The allocation), whatever their
 /// types. O(the steps).
 pub(crate) fn relation(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Address,
     held: &Address,
@@ -186,12 +192,15 @@ pub(crate) fn relation(
 
 /// `relation`, read as it stands.
 fn relation_here(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Address,
     held: &Address,
 ) -> Stopping<Relation> {
-    if !check.converts_where_it_stands(asked.root, held.root)? {
+    if !check
+        .asking()
+        .converts_where_it_stands(asked.root, held.root)?
+    {
         if of_two_allocations(check, asked.root, held.root)? {
             return Ok(Relation::Apart);
         }
@@ -253,7 +262,7 @@ fn relation_here(
 /// range by conversion, then by decided arithmetic over the starts and
 /// the counts. At most eight decided goals.
 fn step_relation(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     asked: Step,
     held: Step,
@@ -364,7 +373,7 @@ fn step_relation(
 /// values hold the same cell at two types, which neither proves apart.
 /// O(the values).
 fn view_relation(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     asked: luminus_rules::Arguments,
     held: Step,
 ) -> Stopping<Relation> {
@@ -375,9 +384,17 @@ fn view_relation(
         return Err(luminus_rules::Wrong::malformed().into());
     }
     for position in 0..asked.count() {
-        let one = check.rules.converting().argument_at(asked, position)?;
-        let other = check.rules.converting().argument_at(held, position)?;
-        if !check.converts_where_it_stands(one, other)? {
+        let one = check
+            .checker
+            .rules
+            .converting()
+            .argument_at(asked, position)?;
+        let other = check
+            .checker
+            .rules
+            .converting()
+            .argument_at(held, position)?;
+        if !check.asking().converts_where_it_stands(one, other)? {
             return Ok(Relation::Doubt(
                 "one cell viewed at other values".to_string(),
             ));
@@ -392,17 +409,17 @@ fn view_relation(
 /// (`retype_retype`: the bytes seen at a type are the cell seen at it).
 /// Two other types are two views of its first bytes, which neither
 /// proves apart. O(one conversion and the array's type).
-fn retype_relation(check: &mut Tokens<'_>, asked: Value, held: Step) -> Stopping<Relation> {
+fn retype_relation(check: &mut Tokens<'_, '_>, asked: Value, held: Step) -> Stopping<Relation> {
     let Step::Retype(held) = held else {
         return Ok(Relation::Doubt(
             "a cell seen at another type and a step inside it".to_string(),
         ));
     };
-    if check.converts_where_it_stands(asked, held)? {
+    if check.asking().converts_where_it_stands(asked, held)? {
         return Ok(Relation::Same);
     }
     Ok(
-        match luminus_checker_asking::library::bytes_count(check, held)? {
+        match luminus_checker_asking::library::bytes_count(&mut check.asking(), held)? {
             Some(_) => Relation::Inside(vec![Step::Retype(asked)]),
             None => Relation::Doubt("one cell seen at two types".to_string()),
         },
@@ -412,8 +429,8 @@ fn retype_relation(check: &mut Tokens<'_>, asked: Value, held: Step) -> Stopping
 /// The decided goals over the numbers of two steps, asked where the
 /// search stands: what they found against a goal not proved, and the
 /// budget that stopped one.
-struct Numbers<'c, 's> {
-    check: &'c mut Tokens<'s>,
+struct Numbers<'c, 'v, 's> {
+    check: &'c mut Tokens<'v, 's>,
     node: Node,
     why: String,
     stopped: Option<luminus_rules::Budget>,
@@ -421,24 +438,27 @@ struct Numbers<'c, 's> {
     waited: Option<Unknown>,
 }
 
-impl Numbers<'_, '_> {
+impl Numbers<'_, '_, '_> {
     /// Whether two numbers are the same: by conversion, `Some(true)`;
     /// proved by decided equality, `Some(false)`; none where not proved.
     fn same(&mut self, one: Value, other: Value) -> Stopping<Option<bool>> {
-        if self.check.converts_where_it_stands(one, other)? {
+        if self.check.asking().converts_where_it_stands(one, other)? {
             return Ok(Some(true));
         }
         if self.closed_order(one, other)?.is_some() {
             return Ok(None);
         }
-        let Some(natural) =
-            luminus_checker_asking::library::offered_applied(self.check, Role::Natural, &[])?
+        let Some(natural) = luminus_checker_asking::library::offered_applied(
+            &mut self.check.asking(),
+            Role::Natural,
+            &[],
+        )?
         else {
             return Ok(None);
         };
         let node = luminus_checker_state::checker::node(self.node);
         let Some(goal) = luminus_checker_asking::library::equation_goal(
-            self.check,
+            &mut self.check.asking(),
             node,
             [natural, one, other],
         )?
@@ -450,7 +470,7 @@ impl Numbers<'_, '_> {
 
     /// Whether `low <= high` is proved.
     fn at_most(&mut self, low: Value, high: Value) -> Stopping<bool> {
-        if self.check.converts_where_it_stands(low, high)? {
+        if self.check.asking().converts_where_it_stands(low, high)? {
             return Ok(true);
         }
         if let Some(order) = self.closed_order(low, high)? {
@@ -472,8 +492,12 @@ impl Numbers<'_, '_> {
     /// proved, orders them as any other does. None where either is open.
     fn closed_order(&mut self, one: Value, other: Value) -> Stopping<Option<std::cmp::Ordering>> {
         let (Some(one), Some(other)) = (
-            self.check.rules.converting().closed_natural(one)?,
-            self.check.rules.converting().closed_natural(other)?,
+            self.check.checker.rules.converting().closed_natural(one)?,
+            self.check
+                .checker
+                .rules
+                .converting()
+                .closed_natural(other)?,
         ) else {
             return Ok(None);
         };
@@ -496,7 +520,11 @@ impl Numbers<'_, '_> {
     }
 
     fn order(&mut self, role: Role, low: Value, high: Value) -> Stopping<bool> {
-        match luminus_checker_asking::library::offered_applied(self.check, role, &[low, high])? {
+        match luminus_checker_asking::library::offered_applied(
+            &mut self.check.asking(),
+            role,
+            &[low, high],
+        )? {
             Some(goal) => self.proved(goal),
             None => Ok(false),
         }
@@ -544,16 +572,16 @@ impl Numbers<'_, '_> {
     }
 
     fn one(&mut self) -> Stopping<Value> {
-        luminus_checker_asking::library::natural_value(self.check, self.node, &[1])
+        luminus_checker_asking::library::natural_value(&mut self.check.asking(), self.node, &[1])
     }
 
     fn sum(&mut self, one: Value, other: Value) -> Stopping<Value> {
-        let natural_sum = self.check.needed(
+        let natural_sum = self.check.checker.needed(
             Role::NaturalSum,
             luminus_checker_state::checker::node(self.node),
             "the end of a range of an array",
         )?;
-        sum(self.check, natural_sum, one, other)
+        sum(&mut self.check.asking(), natural_sum, one, other)
     }
 
     /// `high` less `low`, the offset of one edge from another: 0 where
@@ -564,30 +592,44 @@ impl Numbers<'_, '_> {
     /// the same cells (`language/theory.md`, Arithmetic); otherwise the
     /// truncated difference.
     fn difference(&mut self, high: Value, low: Value) -> Stopping<Value> {
-        if self.check.converts_where_it_stands(high, low)? {
-            return luminus_checker_asking::library::natural_value(self.check, self.node, &[]);
+        if self.check.asking().converts_where_it_stands(high, low)? {
+            return luminus_checker_asking::library::natural_value(
+                &mut self.check.asking(),
+                self.node,
+                &[],
+            );
         }
-        if let Some(words) = self.check.rules.converting().linear_difference(high, low)? {
-            return luminus_checker_asking::library::natural_value(self.check, self.node, &words);
+        if let Some(words) = self
+            .check
+            .checker
+            .rules
+            .converting()
+            .linear_difference(high, low)?
+        {
+            return luminus_checker_asking::library::natural_value(
+                &mut self.check.asking(),
+                self.node,
+                &words,
+            );
         }
-        let difference = self.check.needed(
+        let difference = self.check.checker.needed(
             Role::TruncatedDifference,
             luminus_checker_state::checker::node(self.node),
             "the count of a range past another",
         )?;
-        luminus_checker_asking::library::applied(self.check, difference, &[high, low])
+        luminus_checker_asking::library::applied(&mut self.check.asking(), difference, &[high, low])
     }
 }
 
 /// Whether an address is the one `target` reads as, each step by
 /// conversion.
 pub(crate) fn is_at(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     address: Value,
     target: &Address,
 ) -> Stopping<bool> {
-    let read = read(check, address)?;
+    let read = read(&mut check.asking(), address)?;
     Ok(matches!(
         relation(check, node, target, &read)?,
         Relation::Same

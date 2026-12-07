@@ -32,6 +32,7 @@
 //! chain of decisions, asked in turn as a loop (`chain`). Space: the
 //! proof, and one level of the chain for each case decided.
 
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
@@ -42,7 +43,7 @@ use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Local, ProofCase, ProofPart, ProofStep, Value};
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
-use crate::layer::Searching;
+use crate::view::Searching;
 use luminus_checker_state::checker::Stopping;
 
 /// A case of the disjunction: its number, and its fields, each a new
@@ -56,7 +57,7 @@ struct Case {
 type Decision = (Value, Value);
 
 /// The decider of a disjunction.
-pub(crate) fn disjunction(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn disjunction(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let Some(cases) = cases(check, type_)? else {
         return Ok(Answer::NotMine);
@@ -120,13 +121,13 @@ fn neither() -> Answer {
 /// constructors or more, each with fields and each field a proposition
 /// or a disjunction. None for
 /// any other goal.
-fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>> {
+fn cases(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<Option<Vec<Case>>> {
     // A goal is erased: a type of which a value runs is data.
-    if check.rules.converting().class_of(type_)?.in_program != luminus_rules::Answer::No {
+    if check.checker.rules.converting().class_of(type_)?.in_program != luminus_rules::Answer::No {
         return Ok(None);
     }
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
@@ -136,26 +137,35 @@ fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>>
     let Some(block) = mentioned.block else {
         return Ok(None);
     };
-    let count = match check.members.constructors(Some(block), mentioned.member) {
+    let count = match check
+        .checker
+        .members
+        .constructors(Some(block), mentioned.member)
+    {
         Some(constructors) if constructors.len() >= 2 => constructors.len(),
         _ => return Ok(None),
     };
     let mut found = Vec::with_capacity(count);
     for number in ConstructorNumber::each(count) {
         let mut fields: Vec<(Local, Value)> = Vec::new();
-        let Some(mut record) = check.rules.writing().constructor_fields_of(type_, number)? else {
+        let Some(mut record) = check
+            .checker
+            .rules
+            .writing()
+            .constructor_fields_of(type_, number)?
+        else {
             return Ok(None);
         };
-        while let Some(field) = check.rules.writing().next_record_field(&record)? {
+        while let Some(field) = check.checker.rules.writing().next_record_field(&record)? {
             // A field is a goal: a proposition, or a disjunction.
-            if !check.rules.converting().is_proposition(field)?
+            if !check.checker.rules.converting().is_proposition(field)?
                 && check.nested(|check| cases(check, field))?.is_none()
             {
                 return Ok(None);
             }
-            let local = check.rules.writing().proof_binder(field);
+            let local = check.checker.rules.writing().proof_binder(field);
             luminus_checker_asking::unify::give_record_field(
-                check,
+                &mut check.asking(),
                 &mut record,
                 Value::Local(local),
             )?;
@@ -173,7 +183,7 @@ fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>>
 /// The constructor of a case at its fields, each a part of the goal
 /// under the hypotheses and `more`: the proof, or what a field answered.
 fn fields_proved(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     type_: Value,
     case: &Case,
@@ -199,7 +209,7 @@ fn fields_proved(
                     .map(|&(local, _)| Value::Local(local))
                     .collect();
                 let Some(value) = luminus_checker_asking::unify::constructor_fields(
-                    check,
+                    &mut check.asking(),
                     type_,
                     case.number,
                     &given,
@@ -247,7 +257,7 @@ fn fields_proved(
 /// they close. O(the cases), each a `.Yes` probed beside, with no level
 /// of the stack for each.
 fn chain(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     type_: Value,
     decided: &[(&Case, Decision)],
@@ -300,7 +310,10 @@ impl Chain<'_, '_> {
     /// The next case, under the probes open: its `.Yes` probed and made,
     /// and the `.No` to probe; or none where no case is left, the last
     /// case proved, or the case ended.
-    fn begin(&mut self, check: &mut Searching<'_>) -> Stopping<Option<luminus_rules::ProbeAsked>> {
+    fn begin(
+        &mut self,
+        check: &mut Searching<'_, '_>,
+    ) -> Stopping<Option<luminus_rules::ProbeAsked>> {
         let Some(&(case, decision)) = self.decided.get(self.levels.len()) else {
             self.inner = Some(fields_proved(
                 check, self.goal, self.type_, self.last, &self.more,
@@ -308,8 +321,8 @@ impl Chain<'_, '_> {
             return Ok(None);
         };
         let (_, decision_type) = decision;
-        let variable = check.rules.writing().proof_binder(decision_type);
-        let environment = check.rules.writer().environment_now();
+        let variable = check.checker.rules.writing().proof_binder(decision_type);
+        let environment = check.checker.rules.writer().environment_now();
         let type_ = self.type_;
         let yes = DecisionForm::Yes.number();
         let asked = (decision_type, Value::Local(variable), yes, environment);
@@ -319,7 +332,7 @@ impl Chain<'_, '_> {
             };
             // `.Yes(p)`: the case at `p`.
             let branch = luminus_checker_asking::unify::constructor_fields(
-                check,
+                &mut check.asking(),
                 type_,
                 case.number,
                 &[Value::Local(bound.fields[0])],
@@ -406,14 +419,14 @@ impl Chain<'_, '_> {
     }
 }
 
-impl<'s> luminus_rules::ProbesInTurn<Searching<'s>> for Chain<'_, '_> {
+impl<'s> luminus_rules::ProbesInTurn<Searching<'_, 's>> for Chain<'_, '_> {
     type Error = luminus_checker_state::checker::Stop;
 
     /// Under the `.No(n)` of the innermost case: `n` among the hypotheses,
     /// and the next case begun.
     fn under(
         &mut self,
-        check: &mut Searching<'s>,
+        check: &mut Searching<'_, 's>,
         probe: &luminus_rules::Probe,
     ) -> Stopping<Option<luminus_rules::ProbeAsked>> {
         let Some(bound) = single_field(check, probe)? else {
@@ -425,7 +438,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'s>> for Chain<'_, '_> {
         };
         let field = bound.fields[0];
         self.more
-            .push((Value::Local(field), check.rules.local_type(field)));
+            .push((Value::Local(field), check.checker.rules.local_type(field)));
         if let Some(level) = self.levels.last_mut() {
             level.no = Some(bound);
         }
@@ -433,14 +446,14 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'s>> for Chain<'_, '_> {
     }
 
     /// The `.No` of the innermost case fits no value: its `.Yes` alone.
-    fn unfit(&mut self, _: &mut Searching<'s>) -> Stopping<()> {
+    fn unfit(&mut self, _: &mut Searching<'_, 's>) -> Stopping<()> {
         let level = self.levels.pop().ok_or(luminus_rules::Wrong::malformed())?;
         self.inner = Some(Ok(self.made(level)));
         Ok(())
     }
 
     /// The innermost case, as its `.No` closes: the rest made its branch.
-    fn closing(&mut self, check: &mut Searching<'s>, _: &luminus_rules::Probe) -> Stopping<()> {
+    fn closing(&mut self, check: &mut Searching<'_, 's>, _: &luminus_rules::Probe) -> Stopping<()> {
         let mut level = self.levels.pop().ok_or(luminus_rules::Wrong::malformed())?;
         if level.ended {
             return Ok(());
@@ -469,7 +482,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'s>> for Chain<'_, '_> {
 /// What the branch of a probe binds, where it binds one field and no
 /// hypothesis, as a branch of a decision does; none for any other.
 fn single_field(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     probe: &luminus_rules::Probe,
 ) -> Stopping<Option<crate::cases::CaseBound>> {
     Ok(crate::cases::case_bound(check, probe)?

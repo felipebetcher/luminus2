@@ -47,12 +47,13 @@
 //! Time: O(1) for each part asked, and for one that is bound its type
 //! written back. Space: one statement for each part bound.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::{
     Front, InFront, Reservation, bind, decided_late, with_sequence,
 };
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsCounting;
@@ -67,7 +68,7 @@ pub(crate) fn closed<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    luminus_checker_tokens::layer::framed(check, Front::Closed, walk)?.1
+    luminus_checker_tokens::view::framed(check, Front::Closed, walk)?.1
 }
 
 /// The term of a part a rule looks at or gives to a binder, walked since
@@ -93,7 +94,7 @@ pub(crate) fn named_in_front(
 ) -> Stopping<(Typed, bool)> {
     match named_or_kept(check, node, began, typed)? {
         (typed, Some(began)) => {
-            check.rules.counting().began_unused(began)?;
+            check.checker.rules.counting().began_unused(began)?;
             Ok((typed, false))
         }
         (name, None) => Ok((name, true)),
@@ -112,9 +113,9 @@ pub(crate) fn named_with_its_type(
 ) -> Stopping<Typed<luminus_rules::terms::Inferable>> {
     let (typed, began) = match named_or_kept(check, node, began, typed)? {
         (typed, Some(began)) => (typed, began),
-        (name, None) => (name, check.rules.counting().began()),
+        (name, None) => (name, check.checker.rules.counting().began()),
     };
-    luminus_checker_tokens::checked::with_its_type(check, typed, began)
+    luminus_checker_tokens::checked::with_its_type(&mut check.tokens(), typed, began)
 }
 
 /// As `named`: the name of the statement that binds the part in front,
@@ -128,7 +129,7 @@ fn named_or_kept(
     // The rules say whether the part needs a statement in front: where
     // no call that is no term may stand, they refuse it where it stands
     // (rule 6 of `language/theory.md`, Rules), and it is left in place.
-    let verdict = check.rules.count_kept().front_needed(&began);
+    let verdict = check.checker.rules.count_kept().front_needed(&began);
     if verdict == Verdict::Term {
         return Ok((typed, Some(began)));
     }
@@ -139,7 +140,13 @@ fn named_or_kept(
         let depth = writing.depth;
         (
             depth,
-            bind(check, writing, (node, began, None), typed, false),
+            bind(
+                &mut check.tokens(),
+                writing,
+                (node, began, None),
+                typed,
+                false,
+            ),
         )
     });
     let (depth, bound) = match written {
@@ -147,12 +154,16 @@ fn named_or_kept(
         InFront::NoneStands((began, typed)) if verdict == Verdict::Undecided => {
             // It stands where it is: refused where a member it leans on
             // is an action.
-            let spot = check.here.place(at_node(node)).spot();
-            check.rules.counting().stands_leaning(&began, spot)?;
+            let spot = check.checker.here.place(at_node(node)).spot();
+            check
+                .checker
+                .rules
+                .counting()
+                .stands_leaning(&began, spot)?;
             return Ok((typed, Some(began)));
         }
         InFront::NoneStands(_) => {
-            return Err(check.error_found_by(
+            return Err(check.checker.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#application",
                 at_node(node),
@@ -166,7 +177,7 @@ fn named_or_kept(
     // A call bound in front is a statement of its own: what a `Frozen`
     // thawed for it is frozen again right after it.
     crate::front::refreezing::frozen_in_front(check, node, depth)?;
-    stand_at(check, at_node(node));
+    stand_at(&mut check.tokens(), at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
     let name = luminus_rules::Typing::part_apart(check, |check| {
         check.typing().variable(Fresh::NEW, local)
@@ -190,8 +201,14 @@ pub(crate) fn no_statement_takes(
     what: &'static str,
     section: &'static str,
 ) -> luminus_checker_state::checker::Stop {
-    if !check.rules.count_kept().position_here().new_value_stands() {
-        return check.error_found_by(
+    if !check
+        .checker
+        .rules
+        .count_kept()
+        .position_here()
+        .new_value_stands()
+    {
+        return check.checker.error_found_by(
             Code::CallIsNoTerm,
             "theory.md#rules",
             at_node(node),
@@ -216,19 +233,25 @@ pub(crate) fn bound_named<'s>(
         let depth = writing.depth;
         (
             depth,
-            bind(check, writing, (node, began, Some(name)), typed, false),
+            bind(
+                &mut check.tokens(),
+                writing,
+                (node, began, Some(name)),
+                typed,
+                false,
+            ),
         )
     });
     let (depth, bound) = match written {
         InFront::Written(written) => written,
         InFront::NoneStands((began, _)) => {
-            check.rules.counting().began_unused(began)?;
+            check.checker.rules.counting().began_unused(began)?;
             return Ok(None);
         }
     };
     let local = bound?;
     crate::front::refreezing::frozen_in_front(check, node, depth)?;
-    stand_at(check, at_node(node));
+    stand_at(&mut check.tokens(), at_node(node));
     Ok(Some(local))
 }
 
@@ -239,8 +262,9 @@ pub(crate) fn bound_named<'s>(
 /// state. Elsewhere it is read in its place, inside what is computed
 /// around it (`language/values.md`, Constants and keys).
 pub(crate) fn constant_in_front(check: &mut Walking<'_>) -> bool {
-    check.rules.count_kept().position_here().in_code()
+    check.checker.rules.count_kept().position_here().in_code()
         && check
+            .tokens
             .token_frames()
             .any::<luminus_checker_tokens::in_front::Front>()
 }
@@ -256,17 +280,23 @@ pub(crate) fn constant(
     typed: Typed,
 ) -> Stopping<Result<Typed, Typed>> {
     let written = with_sequence(check, (began, typed), |check, writing, (began, typed)| {
-        bind(check, writing, (node, began, None), typed, true)
+        bind(
+            &mut check.tokens(),
+            writing,
+            (node, began, None),
+            typed,
+            true,
+        )
     });
     let bound = match written {
         InFront::Written(bound) => bound,
         InFront::NoneStands((began, typed)) => {
-            check.rules.counting().began_unused(began)?;
+            check.checker.rules.counting().began_unused(began)?;
             return Ok(Err(typed));
         }
     };
     let local = bound?;
-    stand_at(check, at_node(node));
+    stand_at(&mut check.tokens(), at_node(node));
     Ok(Ok(check.typing().variable(Fresh::NEW, local)?))
 }
 
@@ -280,12 +310,18 @@ pub(crate) fn bound_constant<'s>(
     typed: Typed,
 ) -> Stopping<Option<luminus_rules::Local>> {
     let written = with_sequence(check, (began, typed), |check, writing, (began, typed)| {
-        bind(check, writing, (node, began, Some(name)), typed, true)
+        bind(
+            &mut check.tokens(),
+            writing,
+            (node, began, Some(name)),
+            typed,
+            true,
+        )
     });
     match written {
         InFront::Written(bound) => Ok(Some(bound?)),
         InFront::NoneStands((began, _)) => {
-            check.rules.counting().began_unused(began)?;
+            check.checker.rules.counting().began_unused(began)?;
             Ok(None)
         }
     }
@@ -306,13 +342,14 @@ pub(crate) fn settle(
     let local = reservation.reserved.local();
     let unknown = reservation.reserved.unknown();
     let held = check
+        .checker
         .rules
         .writing()
         .settle_reserved(reservation.reserved, gave)?;
-    decided_late(check, local)?;
-    check.reservation_closed(unknown);
-    if !check.sequence_ended(reservation.serial) && verdict != Verdict::Term {
-        check.held_late(reservation.serial, held);
+    decided_late(&mut check.tokens(), local)?;
+    check.tokens.reservation_closed(unknown);
+    if !check.tokens.sequence_ended(reservation.serial) && verdict != Verdict::Term {
+        check.tokens.held_late(reservation.serial, held);
     }
     Ok(())
 }

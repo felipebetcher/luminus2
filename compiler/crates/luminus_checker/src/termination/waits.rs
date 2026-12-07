@@ -41,10 +41,13 @@
 //! tokens of the role `Observed` in hand, and one decision of membership
 //! for each until one holds.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::deciders::Quietly;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -60,16 +63,16 @@ pub(crate) fn signals_of(
     check: &mut Walking<'_>,
     depth: usize,
 ) -> Stopping<Option<(Value, usize)>> {
-    if check.members.offered(Role::WaitsOn).is_none() {
+    if check.checker.members.offered(Role::WaitsOn).is_none() {
         return Ok(None);
     }
-    let from = depth.min(check.scope.entries().len());
-    let locals: Vec<luminus_rules::Local> = check.scope.entries()[from..]
+    let from = depth.min(check.checker.scope.entries().len());
+    let locals: Vec<luminus_rules::Local> = check.checker.scope.entries()[from..]
         .iter()
         .map(|entry| entry.local)
         .collect();
     for (at, local) in locals.into_iter().enumerate() {
-        let type_ = check.rules.local_type(local);
+        let type_ = check.checker.rules.local_type(local);
         if let Some(signals) = argument_of_role(check, type_, Role::WaitsOn)? {
             return Ok(Some((signals, from + at)));
         }
@@ -84,21 +87,24 @@ pub(super) fn argument_of_role(
     type_: Value,
     role: Role,
 ) -> Stopping<Option<Value>> {
-    let type_ = check.rules.converting().weak_head(type_)?;
+    let type_ = check.checker.rules.converting().weak_head(type_)?;
     let plays = match luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )? {
-        Some((mentioned, Some(_))) => {
-            luminus_checker_state::roles::plays(check, mentioned.block, mentioned.member, role)
-        }
+        Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
+            &mut check.checker,
+            mentioned.block,
+            mentioned.member,
+            role,
+        ),
         _ => false,
     };
     if !plays {
         return Ok(None);
     }
-    luminus_checker_tokens::fuel::type_argument(check, type_, 0)
+    luminus_checker_tokens::fuel::type_argument(&mut check.tokens(), type_, 0)
 }
 
 /// The wait a call of a loop that names `signals`, by its binder at
@@ -117,6 +123,7 @@ pub(crate) fn wait(
     obligations: Operand,
 ) -> Stopping<Result<Operand, Operand>> {
     let Some(key) = check
+        .checker
         .members
         .offered(Role::Observed)
         .map(luminus_checker_state::roles::Played::key)
@@ -124,12 +131,13 @@ pub(crate) fn wait(
         return Ok(Err(obligations));
     };
     let head = luminus_checker_asking::token_requests::Head::Former(key);
-    let tokens = luminus_checker_asking::unify::tokens_here(check, &head)?;
+    let tokens = luminus_checker_asking::unify::tokens_here(&mut check.asking(), &head)?;
     for token in tokens {
         if (token.position() as usize) <= named_at {
             continue;
         }
-        let Some(signal) = luminus_checker_tokens::fuel::type_argument(check, token.type_, 0)?
+        let Some(signal) =
+            luminus_checker_tokens::fuel::type_argument(&mut check.tokens(), token.type_, 0)?
         else {
             continue;
         };
@@ -137,9 +145,9 @@ pub(crate) fn wait(
             continue;
         }
         let part = luminus_rules::Typing::part_apart(check, |check| {
-            let subject = check.rules.counting().subject();
+            let subject = check.checker.rules.counting().subject();
             let function = luminus_checker_asking::library::library(
-                check,
+                &mut check.asking(),
                 node,
                 Role::Waited,
                 "a turn that waits",
@@ -188,19 +196,23 @@ impl luminus_checker_state::checker::Leaves for Named {}
 fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> Stopping<bool> {
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(
-            check,
+            &mut check.asking(),
             node,
             Role::Waited,
             "a turn that waits",
         )?;
-        let mut binders = check.rules.converting().telescope(function.type_())?;
-        luminus_checker_asking::unify::give_fitted(check, &mut binders, signals)?;
-        luminus_checker_asking::unify::give_fitted(check, &mut binders, signal)?;
+        let mut binders = check
+            .checker
+            .rules
+            .converting()
+            .telescope(function.type_())?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut binders, signals)?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut binders, signal)?;
         // The observation, which the goal does not read.
-        check.rules.converting().bind(&mut binders)?;
-        let goal = check.rules.converting().parameter(&binders)?;
+        check.checker.rules.converting().bind(&mut binders)?;
+        let goal = check.checker.rules.converting().parameter(&binders)?;
         let read = match luminus_checker_search::deciders::hole_quietly(
-            check,
+            &mut check.searching(),
             goal,
             at_node(node),
             None,
@@ -218,7 +230,7 @@ fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> 
     match tried {
         Tried::GivenUp(Named::Yes) => Ok(true),
         Tried::GivenUp(Named::No) | Tried::Kept(()) => Ok(false),
-        Tried::GivenUp(Named::Stopped(budget)) => Err(check.error_found_by(
+        Tried::GivenUp(Named::Stopped(budget)) => Err(check.checker.error_found_by(
             luminus_diagnostics::Code::BudgetPassed,
             "errors.md#limits",
             at_node(node),

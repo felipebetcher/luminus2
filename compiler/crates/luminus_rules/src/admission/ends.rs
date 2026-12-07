@@ -1009,8 +1009,6 @@ fn instances_grow(mentions: &[CycleMention]) -> bool {
 /// check in work and one that ended (`Judged`) are read so, so one text
 /// says what each refused; what a read of a `Judged` wrote is taken back
 /// before its block is frozen.
-// tidy(mirror): what a check in work and one that ended (`Judged`) are read by, to say what the
-// rules refused
 pub trait Reads<'s>: luminus_typing::reads::TypingReads<'s> {
     /// The writer of the block, to read.
     fn writer(&self) -> &Writer<'s>;

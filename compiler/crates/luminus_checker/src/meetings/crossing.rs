@@ -46,10 +46,12 @@
 
 use crate::meetings::meeting::{Change, Crossing, Logged};
 use crate::meetings::opened::part_at;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::heads::{Most, argument_types, arguments, covering, differing, most};
 use luminus_checker_asking::token_requests::Held;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -77,18 +79,17 @@ pub(super) fn fixed(
         // A token a loop carries stands for the outside one it was.
         let origin = match held.path.is_empty() {
             true => {
-                let origin = check.scope.origin_of(held.local);
-                let level = check
-                    .scope
-                    .locals()
-                    .get(&origin)
-                    .map(|&binder| check.scope.binders()[binder as usize].level as usize);
+                let origin = check.checker.scope.origin_of(held.local);
+                let level =
+                    check.checker.scope.locals().get(&origin).map(|&binder| {
+                        check.checker.scope.binders()[binder as usize].level as usize
+                    });
                 level.is_some_and(|level| level < depth).then_some(origin)
             }
             false => None,
         };
         let mut opened = Vec::new();
-        if let Some(arguments) = arguments(check, held.type_)? {
+        if let Some(arguments) = arguments(&mut check.asking(), held.type_)? {
             for (at, argument) in arguments.into_iter().enumerate() {
                 inside(check, argument, depth, vec![at as u32], &mut opened)?;
             }
@@ -134,7 +135,8 @@ fn logged(
     if starts.is_empty() {
         return Ok(Vec::new());
     }
-    let positions = luminus_checker_asking::log_entries::log_positions(check, held.type_)?;
+    let positions =
+        luminus_checker_asking::log_entries::log_positions(&mut check.asking(), held.type_)?;
     if positions.is_empty() {
         return Ok(Vec::new());
     }
@@ -145,16 +147,21 @@ fn logged(
     let chosen: Vec<Held> = match itself {
         Some(start) => vec![start.clone()],
         None => {
-            let former = luminus_checker_asking::token_requests::token_head(check, held.type_)?;
+            let former = luminus_checker_asking::token_requests::token_head(
+                &mut check.asking(),
+                held.type_,
+            )?;
             let mut candidates = Vec::new();
             for start in starts {
                 if former.is_none()
-                    || luminus_checker_asking::token_requests::token_head(check, start.type_)?
-                        != former
+                    || luminus_checker_asking::token_requests::token_head(
+                        &mut check.asking(),
+                        start.type_,
+                    )? != former
                 {
                     continue;
                 }
-                let mut differ = differing(check, held.type_, &[], start.type_)?;
+                let mut differ = differing(&mut check.asking(), held.type_, &[], start.type_)?;
                 differ.retain(|path| {
                     !positions
                         .iter()
@@ -171,7 +178,7 @@ fn logged(
     // The monoid takes the index too: read at an end's, it would hold a
     // variable of that end's scope, and the type written after the
     // meeting would hold what `join(start, part)` opens to, not the call.
-    let logs = luminus_checker_asking::log_entries::logs_of(check, first.type_)?;
+    let logs = luminus_checker_asking::log_entries::logs_of(&mut check.asking(), first.type_)?;
     let mut logged = Vec::with_capacity(logs.len());
     for log in logs {
         let at = [log.position as u32];
@@ -180,7 +187,7 @@ fn logged(
         };
         for other in &chosen[1..] {
             match part_at(check, other.type_, &at)? {
-                Some((index, _)) if check.converts_with_parts_open(index, start)? => {}
+                Some((index, _)) if check.asking().converts_with_parts_open(index, start)? => {}
                 _ => return Ok(Vec::new()),
             }
         }
@@ -216,7 +223,7 @@ pub(super) fn entries_left(
                 luminus_rules::Step::Argument(position),
             ];
             taken.push(luminus_checker_asking::log_entries::taken_off(
-                check,
+                &mut check.asking(),
                 luminus_checker_asking::shapes::Stands::AsItStands,
                 &log,
                 start,
@@ -261,7 +268,8 @@ pub(super) fn answered(
             };
             // An outside token still unused on this path is that token.
             if let Some((local, path)) = outside
-                && luminus_checker_state::path_index::spent(check, local, &path)?.is_none()
+                && luminus_checker_state::path_index::spent(&mut check.checker, local, &path)?
+                    .is_none()
                 && let Some(held) = live_as(check, local, &path)?
             {
                 answers[at] = Some(held);
@@ -275,7 +283,7 @@ pub(super) fn answered(
                 Some(held) => held,
                 None => kept_most(check, node, (type_, &opened), (&taken, given))?,
             };
-            let differ = differing(check, type_, &opened, held.type_)?;
+            let differ = differing(&mut check.asking(), type_, &opened, held.type_)?;
             if check.meetings[meeting].crossing.is_some() {
                 check.meetings.change(meeting, |meeting| {
                     let opened = &mut meeting.crossing.as_mut().unwrap()[at].opened;
@@ -315,7 +323,7 @@ fn place_fixed(
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let (asked, _) = open_arguments(check, node, type_, opened)?;
-        let fixed = luminus_checker_tokens::part_fixed_at_address(check, asked)?;
+        let fixed = luminus_checker_tokens::part_fixed_at_address(&mut check.tokens(), asked)?;
         Ok(Tried::<(), bool>::GivenUp(fixed))
     })?;
     Ok(match tried {
@@ -329,7 +337,7 @@ fn left(
     check: &mut Walking<'_>,
     given: Option<luminus_rules::Local>,
 ) -> Stopping<Vec<(usize, Held)>> {
-    let mut live = luminus_checker_asking::unify::live_held(check)?;
+    let mut live = luminus_checker_asking::unify::live_held(&mut check.asking())?;
     live.retain(|(_, held)| Some(held.local) != given);
     Ok(live)
 }
@@ -340,10 +348,12 @@ fn live_as(
     local: luminus_rules::Local,
     path: &[u32],
 ) -> Stopping<Option<Held>> {
-    Ok(luminus_checker_asking::unify::live_held(check)?
-        .into_iter()
-        .map(|(_, held)| held)
-        .find(|held| held.local == local && held.path == path))
+    Ok(
+        luminus_checker_asking::unify::live_held(&mut check.asking())?
+            .into_iter()
+            .map(|(_, held)| held)
+            .find(|held| held.local == local && held.path == path),
+    )
 }
 
 /// The search asked for a token of `type_` with the arguments that hold
@@ -362,7 +372,7 @@ fn request(
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let (asked, holes) = open_arguments(check, node, type_, opened)?;
         let Some(held) = luminus_checker_tokens::answer(
-            check,
+            &mut check.tokens(),
             (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
             asked,
             (given, answered),
@@ -374,12 +384,13 @@ fn request(
         // which the search's comparison may leave waiting, as on a part
         // of a loop's head not decided yet: nothing else fixes it.
         if !holes.is_empty() {
-            let theirs = arguments(check, held.type_)?.unwrap_or_default();
+            let theirs = arguments(&mut check.asking(), held.type_)?.unwrap_or_default();
             for (unknown, at) in holes {
-                if check.rules.writer().solution(unknown).is_none()
+                if check.checker.rules.writer().solution(unknown).is_none()
                     && let Some(&value) = theirs.get(at)
                 {
                     check
+                        .checker
                         .rules
                         .writing()
                         .solve_to(unknown, value, None)?
@@ -403,20 +414,20 @@ fn open_arguments(
     type_: Value,
     opened: &[Vec<u32>],
 ) -> Stopping<(Value, Vec<(Unknown, usize)>)> {
-    let Some(mut values) = arguments(check, type_)? else {
+    let Some(mut values) = arguments(&mut check.asking(), type_)? else {
         return Ok((type_, Vec::new()));
     };
     let mut holes = Vec::new();
-    let types = argument_types(check, type_, &values)?;
+    let types = argument_types(&mut check.asking(), type_, &values)?;
     for (at, value) in values.iter_mut().enumerate() {
         if opened.iter().any(|path| path.first() == Some(&(at as u32))) {
             let Some(&binder) = types.get(at) else {
                 return Err(luminus_rules::Wrong::malformed().into());
             };
-            let typed = check.rules.writing().written_typed(binder)?;
+            let typed = check.checker.rules.writing().written_typed(binder)?;
             let expected = check.typing().as_expected(&typed)?;
             let (unknown, hole) = luminus_checker_asking::unify::unknown_at(
-                check,
+                &mut check.asking(),
                 expected,
                 at_node(node),
                 luminus_checker_state::unknowns::Purpose::Made,
@@ -446,7 +457,7 @@ fn kept_most(
     (type_, opened): (Value, &[Vec<u32>]),
     (answered, given): (&[Held], Option<luminus_rules::Local>),
 ) -> Stopping<Held> {
-    match most(check, (type_, opened), (answered, given))? {
+    match most(&mut check.asking(), (type_, opened), (answered, given))? {
         Most::One(held) => Ok(held),
         Most::None => Err(missing(check, node)),
         Most::Several => Err(tokens_differ(
@@ -462,12 +473,12 @@ fn kept_most(
 /// and take, so what the paths leave may rest on it (`a_part_failed`).
 fn tokens_differ(check: &mut Walking<'_>, node: Node, words: &'static str) -> Stop {
     if luminus_checker_state::unknowns::a_part_failed(
-        check,
+        &mut check.checker,
         luminus_checker_state::unknowns::Asked::WherePathsMeet,
     ) {
         return Stop::Reported;
     }
-    check.error_found_by(
+    check.checker.error_found_by(
         Code::TokensDifferWherePathsMeet,
         "syntax.md#where-paths-meet",
         at_node(node),
@@ -505,7 +516,7 @@ pub(super) fn inside(
     if !names_inside(check, value, depth)? {
         return Ok(());
     }
-    match arguments(check, value)? {
+    match arguments(&mut check.asking(), value)? {
         Some(arguments) if !arguments.is_empty() => {
             for (at, argument) in arguments.into_iter().enumerate() {
                 let mut deeper = path.clone();
@@ -531,8 +542,8 @@ pub(super) fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) 
     let mut seen: luminus_structures::Set<luminus_rules::Local> =
         luminus_structures::Set::default();
     while let Some(value) = read.pop() {
-        for local in check.rules.counting().locals_named(value)? {
-            let run = &check.below;
+        for local in check.checker.rules.counting().locals_named(value)? {
+            let run = &check.checker;
             let level = run
                 .scope
                 .locals()
@@ -541,7 +552,7 @@ pub(super) fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) 
             if !level.is_some_and(|level| level >= depth) || !seen.insert(local) {
                 continue;
             }
-            match check.rules.converting().local_value(local) {
+            match check.checker.rules.converting().local_value(local) {
                 Some(bound_to) => read.push(bound_to),
                 None => return Ok(true),
             }

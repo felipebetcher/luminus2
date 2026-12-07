@@ -1,12 +1,12 @@
 //! The parts in work around the walk, as a stack of frames for each
-//! layer that keeps parts in work: the askers (`luminus_checker_asking`, `layer.rs`), the
-//! search for tokens (`luminus_checker_tokens`, `layer.rs`) and the walk (`luminus_checker`, `layer.rs`),
+//! crate that keeps parts in work: the askers (`luminus_checker_asking`, `view.rs`), the
+//! search for tokens (`luminus_checker_tokens`, `view.rs`) and the walk (`luminus_checker`, `walk/root.rs`),
 //! each of its own kinds (`frames!`). A part whose parts in work are
-//! kept by several layers pushes a frame on each, and pops them together.
+//! kept by several crates pushes a frame on each, and pops them together.
 //!
 //! A frame is pushed where a part begins and popped where it ends, by
 //! one closure (`framed`) that pops on every path what it pushed, so the
-//! frames of every kind of a layer nest as the parts do. A frame that
+//! frames of every kind of a crate nest as the parts do. A frame that
 //! outlives the function that pushes it is pushed by `push_kept`, which
 //! gives a `PushedFrame` of its kind, and popped by `pop_kept`, which
 //! takes it: the fuel of a measure (`luminus_checker`, `measure.rs`,
@@ -21,7 +21,7 @@
 //! frame that is not at the top, as two such frames that did not nest.
 //!
 //! **Kinds.** Each kind of frame is a type that is `Framed` in the frames
-//! of its layer. A frame is named by its place in the stack, which stays
+//! of its crate. A frame is named by its place in the stack, which stays
 //! its own while it is in work, whatever is pushed above it.
 //!
 //! **Cost.** Each frame keeps the place of the frame of its kind that it
@@ -37,7 +37,7 @@
 //! pop: O(what it changed). A part nests in an attempt or around it, so
 //! no frame pushed before an attempt is popped inside it (`pop`).
 
-/// The frames of a layer: an enum of a variant for each kind
+/// The frames of a crate: an enum of a variant for each kind
 /// (`frames!`).
 pub trait Frame<'s>: Sized + 's {
     /// How many kinds.
@@ -54,7 +54,7 @@ pub trait Framed<'s, F: Frame<'s>>: Sized + 's {
     fn unframed(frame: F) -> Option<Self>;
 }
 
-/// The frames of a layer, `frames!(pub Name<'s>; 0 Variant(Type), ...)`,
+/// The frames of a crate, `frames!(pub Name<'s>; 0 Variant(Type), ...)`,
 /// or `Name` where no kind holds a lifetime: the enum of a variant for
 /// each kind, numbered from 0, with the visibility written before its
 /// name, and each type `Framed` in it.

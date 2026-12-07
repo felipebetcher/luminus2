@@ -15,8 +15,9 @@
 //! to read them where the meeting is decided.
 
 use crate::meetings::meeting::{End, Logged, Opening};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::heads::{argument_types, arguments};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_rules::HoldsTyping;
 use luminus_rules::{Nesting, Value};
@@ -30,10 +31,10 @@ pub(crate) fn part_at(
     let mut at = value;
     let mut type_ = None;
     for &step in path {
-        let Some(values) = arguments(check, at)? else {
+        let Some(values) = arguments(&mut check.asking(), at)? else {
             return Ok(None);
         };
-        let types = argument_types(check, at, &values)?;
+        let types = argument_types(&mut check.asking(), at, &values)?;
         let (Some(&next), Some(&of)) = (values.get(step as usize), types.get(step as usize)) else {
             return Ok(None);
         };
@@ -58,7 +59,12 @@ pub(super) fn written_open(
             Opening::Entries(log) => {
                 let Logged { log, start } =
                     check.meetings[meeting].crossing.as_ref().unwrap()[at].logs[*log];
-                let index = luminus_checker_asking::log_entries::joined(check, &log, start, value)?;
+                let index = luminus_checker_asking::log_entries::joined(
+                    &mut check.asking(),
+                    &log,
+                    start,
+                    value,
+                )?;
                 (vec![log.position as u32], index)
             }
         });
@@ -78,7 +84,7 @@ fn replaced(check: &mut Walking<'_>, value: Value, parts: &[(&[u32], Value)]) ->
     if parts.is_empty() {
         return Ok(value);
     }
-    let Some(mut values) = arguments(check, value)? else {
+    let Some(mut values) = arguments(&mut check.asking(), value)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     for (at, argument) in values.iter_mut().enumerate() {
@@ -125,7 +131,7 @@ pub(super) fn opened_at(
                 part_at(check, held, &[log.position as u32])?.map_or(held, |(index, _)| index);
             let at = at_node(node);
             return Err(luminus_checker_asking::log_entries::not_held(
-                check,
+                &mut check.asking(),
                 at,
                 (index, start),
             ));

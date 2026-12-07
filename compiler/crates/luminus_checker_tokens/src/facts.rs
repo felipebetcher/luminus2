@@ -16,7 +16,8 @@
 //! answer.
 
 use super::*;
-use crate::layer::Tokens;
+use crate::view::Tokens;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 
@@ -27,28 +28,29 @@ type FactFit = (Value, Value, Value);
 /// The facts in scope that answer a request, innermost first, those that
 /// convert with another counted once.
 pub(crate) fn facts_answering(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,
 ) -> Stopping<Vec<FactFit>> {
     let mut fixed = Vec::with_capacity(asked.arguments.len());
     for &argument in &asked.arguments {
-        fixed.push(!is_open(check, argument)?);
+        fixed.push(!is_open(&mut check.asking(), argument)?);
     }
     let mut answering: Vec<FactFit> = Vec::new();
     // A fact is a declared former (`Check::is_fact`).
     let Head::Former((block, member)) = asked.head else {
         return Ok(Vec::new());
     };
-    'facts: for (value, held) in
-        luminus_checker_asking::unify::facts_here(check, (block, member.index() as u32))?
-    {
+    'facts: for (value, held) in luminus_checker_asking::unify::facts_here(
+        &mut check.asking(),
+        (block, member.index() as u32),
+    )? {
         let mut target = held;
         let mut bound = Bound::new();
         for (position, &argument) in asked.arguments.iter().enumerate() {
             let theirs = argument_of(check, held, position)?;
             if !fixed[position] {
-                if matching(check, argument, theirs, &mut bound)? == Matched::No {
+                if matching(&mut check.asking(), argument, theirs, &mut bound)? == Matched::No {
                     continue 'facts;
                 }
                 continue;
@@ -72,7 +74,7 @@ pub(crate) fn facts_answering(
         }
         // One that says what another says is the same fact again.
         for &(_, other, _) in &answering {
-            if check.converts_where_it_stands(other, held)? {
+            if check.asking().converts_where_it_stands(other, held)? {
                 continue 'facts;
             }
         }
@@ -81,7 +83,7 @@ pub(crate) fn facts_answering(
     // Where some fact converts, those answer, as tokens do (`answering`).
     let mut converting = Vec::with_capacity(answering.len());
     for &(value, held, target) in &answering {
-        if check.converts_where_it_stands(held, target)? {
+        if check.asking().converts_where_it_stands(held, target)? {
             converting.push((value, held, target));
         }
     }
@@ -94,7 +96,11 @@ pub(crate) fn facts_answering(
 
 /// The fact that answers a request; none where none does, and LUS4020
 /// where several that say different things do.
-fn answering_fact(check: &mut Tokens<'_>, node: Node, asked: &Asked) -> Stopping<Option<FactFit>> {
+fn answering_fact(
+    check: &mut Tokens<'_, '_>,
+    node: Node,
+    asked: &Asked,
+) -> Stopping<Option<FactFit>> {
     let answering = facts_answering(check, node, asked)?;
     match answering.as_slice() {
         [] => Ok(None),
@@ -106,7 +112,7 @@ fn answering_fact(check: &mut Tokens<'_>, node: Node, asked: &Asked) -> Stopping
 /// The search for a fact given last: the fact, or the fact cast in front
 /// to the arguments asked where `moves` allows it.
 pub(crate) fn fact_found(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,
     moves: bool,
@@ -114,7 +120,7 @@ pub(crate) fn fact_found(
     let Some((value, held, target)) = answering_fact(check, node, asked)? else {
         return Ok(Found::Missing(None));
     };
-    if check.converts_where_it_stands(held, target)? {
+    if check.asking().converts_where_it_stands(held, target)? {
         return Ok(Found::Fact(value));
     }
     if !moves {
@@ -127,7 +133,7 @@ pub(crate) fn fact_found(
         // stands where the cast takes it.
         &move |check| {
             let fact = luminus_rules::Typing::part_apart(check, |check| {
-                Ok::<_, Stop>(check.rules.writing().written_typed(value)?)
+                Ok::<_, Stop>(check.checker.rules.writing().written_typed(value)?)
             })?;
             Ok(fact)
         },
@@ -143,30 +149,31 @@ pub(crate) fn fact_found(
 // tidy(decides unify_fit): the fit of the fact found for a `_` no call gives last, which solves its
 // open arguments before the fact stands for it
 pub(crate) fn fact(
-    check: &mut Tokens<'_>,
+    check: &mut Tokens<'_, '_>,
     own: &luminus_checker_asking::unify::Own,
     type_: Value,
     at: luminus_names::names::Place,
 ) -> Stopping<bool> {
     // The fact is cast in front of the statement the walk stands in.
-    let Some(node) = check.here.node_in_work(at) else {
+    let Some(node) = check.checker.here.node_in_work(at) else {
         return Ok(false);
     };
-    let Some(asked) = read(check, type_)? else {
+    let Some(asked) = read(&mut check.asking(), type_)? else {
         return Ok(false);
     };
     let Some((value, held, target)) = answering_fact(check, node, &asked)? else {
         return Ok(false);
     };
-    if !check.converts_where_it_stands(held, target)? {
+    if !check.asking().converts_where_it_stands(held, target)? {
         return Ok(false);
     }
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         Ok(
-            match luminus_checker_asking::unify::fit(check, held, type_)
+            match luminus_checker_asking::unify::fit(&mut check.asking(), held, type_)
                 .refused_as_none()?
                 .is_some()
                 && check
+                    .checker
                     .rules
                     .writing()
                     .solve_to(own.unknown(), value, None)?

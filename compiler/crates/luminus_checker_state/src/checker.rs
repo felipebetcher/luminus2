@@ -30,7 +30,7 @@
 //! the solution alone (`luminus_checker_asking`, `unify.rs`, `quote.rs`).
 //!
 //! **Giving up.** An attempt marks the rules' checkpoint and every field
-//! of the layer it is given (`layer.rs`), here each part of the checker
+//! of the holder it is given (`holder.rs`), here each part of the checker
 //! (`Checker::mark`, which names each part, each of which names each of
 //! its fields and how it comes back, so a field added does not compile
 //! until it says). Giving it up takes all of it back, at the cost of what
@@ -64,7 +64,7 @@ use luminus_rules::{
 };
 use luminus_structures::Part;
 
-use crate::layer::CheckerLayer;
+use crate::holder::HoldsChecker;
 use crate::scope::Standing;
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns};
 use luminus_names::names::{At, Constructor, Names, Place, Program};
@@ -89,8 +89,6 @@ use luminus_structures::setting::{Bracket, Setting};
 /// what the judgments where the block ends refused and writes nothing of:
 /// a function that says a refusal reads the check through `Reads`, and
 /// so says it of either.
-// tidy(layer): the bottom layer of the checker, the rules' check and the checker's state over a
-// block, which reaches `Check`
 pub struct Checker<'s, C = Check<'s>> {
     pub rules: C,
     /// The statement in work (`here.rs`).
@@ -286,9 +284,8 @@ impl<'s> luminus_rules::HoldsTyping<'s> for Checker<'s> {
     }
 }
 
-/// The bottom layer: its mark is the state's (`Driver`).
-impl<'s> crate::layer::CheckerLayer<'s> for Checker<'s> {
-    /// The bottom keeps no part in work.
+/// The checker holds no part in work of its own.
+impl<'s> crate::holder::HoldsChecker<'s> for Checker<'s> {
     type Aside = ();
 
     fn set_aside(&mut self, _: Parts) {}
@@ -298,17 +295,9 @@ impl<'s> crate::layer::CheckerLayer<'s> for Checker<'s> {
     fn checker(&mut self) -> &mut Checker<'s> {
         self
     }
-
-    fn into_checker(self) -> Checker<'s> {
-        self
-    }
-
-    fn start_statement(&mut self, statement: Statement<'s>, index: u32) {
-        start(self, statement, index);
-    }
 }
 
-/// The bottom layer is a layer of the rules': its stack is the check's.
+/// The checker is a crate of the rules': its stack is the check's.
 impl<'s> luminus_rules::Layer<'s> for Checker<'s> {
     fn steps(&mut self) -> luminus_rules::Steps<'_, 's> {
         luminus_rules::Layer::steps(&mut self.rules)
@@ -381,7 +370,7 @@ pub fn step<'c, 's>(check: &'c Checker<'s>, kept: u32) -> &'c crate::unknowns::W
 
 /// Starts a statement with nothing in scope and nothing waiting: what
 /// the rules made before is an entry of the statement before.
-fn start<'s>(check: &mut Checker<'s>, statement: Statement<'s>, index: u32) {
+pub fn start<'s>(check: &mut Checker<'s>, statement: Statement<'s>, index: u32) {
     unknowns(check);
     // The binders a failed statement left open are given up.
     check.rules.statement_starts();
@@ -433,15 +422,15 @@ pub fn position_of<T>(scope: &[T], level: luminus_rules::terms::BinderLevel) -> 
 
 /// Where a walk stands, besides the binders of its scope: where it
 /// stood, and whether the parts in work around it (the frames of
-/// each layer, `context.rs`) are its own or set aside. A walk taken up
+/// each crate, `context.rs`) are its own or set aside. A walk taken up
 /// elsewhere and a member written at the top of a block go there by
 /// this setting alone (`luminus_structures`, `setting.rs`), which brings all of it back. It
 /// moves what the checker holds of where it stands; the writer and the
 /// refinement in force are the rules' to move, inside one of their
 /// brackets around it: where an entry stands (`Check::in_scope_of`) or
 /// at the top (`Check::at_top`). O(the binders between the two scopes)
-/// to put and to put back. It is of the source `'s` of the layer it is
-/// put in, since what it sets aside is that layer's (`CheckerLayer::Aside`).
+/// to put and to put back. It is of the source `'s` of the crate it is
+/// put in, since what it sets aside is that crate's (`HoldsChecker::Aside`).
 pub struct Surroundings<'s> {
     standing: Standing,
     parts: Parts,
@@ -468,7 +457,7 @@ pub enum Parts {
     Apart,
 }
 
-impl<'s, L: CheckerLayer<'s>> Setting<L> for Surroundings<'s> {
+impl<'s, L: HoldsChecker<'s>> Setting<L> for Surroundings<'s> {
     /// Where the walk stood, and its parts in work as they were.
     type Before = (Standing, L::Aside);
 
@@ -491,7 +480,7 @@ impl<'s, L: CheckerLayer<'s>> Setting<L> for Surroundings<'s> {
 /// refinement and the scope of the entry (`Check::in_scope_of`), and
 /// what the checker holds of where it stood (`Surroundings`), the parts
 /// in work as `parts` says.
-pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
+pub fn where_entry_stands<'s, L: HoldsChecker<'s>, T>(
     check: &mut L,
     (unknown, parts): (Unknown, Parts),
     walk: impl FnOnce(&mut L) -> T,
@@ -528,7 +517,7 @@ pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
 /// named; a wait here holds no value, since what a step did before it met
 /// the unknown is kept by the place that catches it or taken back.
 ///
-/// What a wait waits on is one type at every layer: the unknown, as the
+/// What a wait waits on is one type at every crate: the unknown, as the
 /// rules' `Refusal::Stuck` holds it, which `?` turns into `Waits`. A step
 /// waits on one unknown at a time (`unknowns.rs`), so no set of them, as
 /// Agda's `UnblockOnAll`, is needed.
@@ -841,7 +830,7 @@ impl<C> Checker<'_, C> {
 /// member, and the version that stood before is put back after.
 pub struct SelfValue(pub Option<Member>);
 
-impl<'s, L: CheckerLayer<'s>> Setting<L> for SelfValue {
+impl<'s, L: HoldsChecker<'s>> Setting<L> for SelfValue {
     /// The version that stood.
     type Before = u32;
 
@@ -862,7 +851,7 @@ impl<'s, L: CheckerLayer<'s>> Setting<L> for SelfValue {
 /// stands under that stood as the block began is put back after it.
 pub struct NamesOfBlock;
 
-impl<'s, L: CheckerLayer<'s>> Setting<L> for NamesOfBlock {
+impl<'s, L: HoldsChecker<'s>> Setting<L> for NamesOfBlock {
     /// The version that stood.
     type Before = u32;
 
@@ -884,7 +873,7 @@ impl<'s, L: CheckerLayer<'s>> Setting<L> for NamesOfBlock {
 /// (`luminus_checker`, `expected_types.rs`).
 pub struct StatementApart<'s>(pub Statement<'s>);
 
-impl<'s, L: CheckerLayer<'s>> Setting<L> for StatementApart<'s> {
+impl<'s, L: HoldsChecker<'s>> Setting<L> for StatementApart<'s> {
     type Before = (
         L::Aside,
         (Statement<'s>, crate::here::StatementFacts<'s>),
@@ -921,7 +910,7 @@ pub enum Tried<T, L> {
 /// held values of an attempt given up, and the checker crashed). An
 /// `Unknown` may leave: one the attempt made is given up, never released, so
 /// what reads it reads that it is gone. Implemented here for the types of
-/// the state and the rules, and beside each type of a layer above, each
+/// the state and the rules, and beside each type of a crate above, each
 /// for a type that holds no value (`luminus_tidy`, `decides`), or one
 /// that drops what holds a value as it leaves (`left`): a refusal leaves
 /// bare.
@@ -1024,7 +1013,7 @@ impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
 /// that holds several open across a loop takes a stack of them
 /// (`attempts`).
 // tidy(decides opens_attempt): the one attempt, a closure
-pub fn attempt<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
+pub fn attempt<'s, Y: HoldsChecker<'s>, T, L: Leaves>(
     check: &mut Y,
     body: impl FnOnce(&mut Y) -> Stopping<Tried<T, L>>,
 ) -> Stopping<Tried<T, L>> {
@@ -1058,7 +1047,7 @@ pub struct Failed(());
 // there (`language/errors.md`, What a run reports)
 // tidy(decides opens_attempt): a part that may fail, a closure: given up but what it said where it
 // failed
-pub fn failing<'s, Y: CheckerLayer<'s>, T>(
+pub fn failing<'s, Y: HoldsChecker<'s>, T>(
     check: &mut Y,
     walk: impl FnOnce(&mut Y) -> Stopping<T>,
 ) -> Stopping<Result<T, Failed>> {
@@ -1102,11 +1091,11 @@ pub fn failing<'s, Y: CheckerLayer<'s>, T>(
 /// answers, every attempt still open is ended as `attempt` ends its one,
 /// innermost first: kept where it answers `Kept`, given up where it
 /// answers `GivenUp`, and by its stop where it stops (`stopped`). So no
-/// path leaves one open. The stack holds the layer and is lent to `body`
+/// path leaves one open. The stack holds the crate and is lent to `body`
 /// alone (`luminus_rules::attempts`).
 // tidy(decides opens_attempt): a stack of attempts, each a choice of a search, which `attempts`
 // ends on every path
-pub fn attempts<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
+pub fn attempts<'s, Y: HoldsChecker<'s>, T, L: Leaves>(
     check: &mut Y,
     body: impl FnOnce(&mut Stack<'_, 's, Y>) -> Stopping<Tried<T, L>>,
 ) -> Stopping<Tried<T, L>> {

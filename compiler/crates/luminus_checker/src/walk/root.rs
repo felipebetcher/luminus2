@@ -1,25 +1,29 @@
-//! The layer of the walk over the source, the top of the checker: the
-//! layer below it (`luminus_checker_state`, `layer.rs`) and what the walk alone holds over
-//! the block: the `match`es whose ends meet, the constructors of the
+//! The root of the checker over one block: the checker (the rules'
+//! check and the state's parts), what the askers, the search and the
+//! search for tokens keep, and what the walk alone holds over the block,
+//! side by side: the `match`es whose ends meet, the constructors of the
 //! block and where they were written, the members the blocks bind by
 //! name and what they close over, the shapes of the `type`s nothing
 //! binds, what the walk holds for the statement in work, and the walks
-//! that wait.
+//! that wait. It lends each crate below its view (`HoldsAsking`,
+//! `HoldsSearching`, `HoldsTokens`).
 //!
-//! **An attempt.** `mark_own` names each field and how it comes back: a
-//! table changed in place by its trail, a list that only grows by its
-//! length, a value a part sets by what it was. O(the fields) to mark and
-//! O(what changed) to take back.
+//! **An attempt.** The mark of the root names every part and each field
+//! of the walk's own, with how it comes back (`Driver`): a table changed
+//! in place by its trail, a list that only grows by its length, a value a
+//! part sets by what it was. O(the parts and fields) to mark and O(what
+//! changed) to take back.
 
 use crate::definitions::local::{Closed, LocalMember};
 use crate::meetings::meeting::Meetings;
 use crate::walk::steps::Step;
-use luminus_checker_asking::layer::Asking;
-use luminus_checker_search::layer::Searching;
+use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
+use luminus_checker_search::view::{HoldsSearching, SearchKept, Searching};
 use luminus_checker_state::checker::{Checker, Parts, Written};
 use luminus_checker_state::context::Context;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::logs::Appended;
-use luminus_checker_tokens::layer::Tokens;
+use luminus_checker_tokens::view::{HoldsTokens, Tokens, TokensKept};
 use luminus_checker_tokens::waiting::Postponed;
 use luminus_names::names::{At, NotChecked};
 use luminus_reduced::Node;
@@ -28,15 +32,14 @@ use luminus_structures::Part;
 use luminus_structures::{Trail, TrailMark, TrailedMap};
 use std::sync::Arc;
 
-/// The walk over the source at work over one block, which `check_block`
+/// The checker at work over one block, which `check_block`
 /// (`definition.rs`) makes, walks the block with and takes apart to
 /// freeze the check once the walk is done.
-// tidy(layer): the top layer of the checker, the walk over the source, which reaches `Tokens` by
-// dereference
 pub(crate) struct Walking<'s> {
-    /// The layer below, which the walk reaches by dereference, and by
-    /// this field where a borrow of it stands beside one of the walk's.
-    pub(crate) below: Tokens<'s>,
+    pub(crate) checker: Checker<'s>,
+    pub(crate) asking: AskingKept<'s>,
+    pub(crate) searching: SearchKept,
+    pub(crate) tokens: TokensKept<'s>,
     /// How many statements of a block whose value is walked were opened,
     /// the number of the next (`block.rs`).
     pub(crate) statements_made: u32,
@@ -74,8 +77,6 @@ pub(crate) struct Walking<'s> {
     /// The parts in work of the walk (`luminus_checker_state`, `context.rs`).
     pub(crate) frames: Context<'s, WalkFrame<'s>>,
 }
-
-luminus_checker_state::layer!(Walking, below: Tokens, [Searching, Asking, Checker]);
 
 luminus_checker_state::frames! { pub(crate) WalkFrame<'s>;
     0 Ends(crate::writes::Ends<'s>),
@@ -131,7 +132,7 @@ pub(crate) struct Walked {
 
 /// What the walk holds for the statement in work, beside what the state
 /// read of it (`luminus_checker_state`, `checker.rs`, `StatementFacts`):
-/// `statement_starts_own` makes it anew, so nothing of it outlives its
+/// `start_statement` makes it anew, so nothing of it outlives its
 /// statement.
 #[derive(Default)]
 pub(crate) struct StatementWalk<'s> {
@@ -338,9 +339,13 @@ enum Change {
     },
 }
 
-/// Where the walk stood as an attempt began, field by field
-/// (`Walking::mark_own`).
-pub(crate) struct Mark {
+/// Where the root stood as an attempt began, part by part and field by
+/// field (`Driver::attempt_marks`).
+pub(crate) struct Mark<'s> {
+    checker: <Checker<'s> as luminus_rules::Driver<'s>>::Mark,
+    asking: luminus_checker_asking::view::Mark,
+    searching: luminus_checker_search::view::Mark,
+    tokens: luminus_checker_tokens::view::Mark,
     result_parameters: Option<usize>,
     frames: luminus_checker_state::context::Mark,
     kept: usize,
@@ -359,9 +364,12 @@ pub(crate) struct Mark {
 }
 
 impl<'s> Walking<'s> {
-    pub(crate) fn new(below: Tokens<'s>) -> Self {
+    pub(crate) fn new(checker: Checker<'s>) -> Self {
         Self {
-            below,
+            checker,
+            asking: AskingKept::new(),
+            searching: SearchKept::new(),
+            tokens: TokensKept::new(),
             statements_made: 0,
             fields: TrailedMap::default(),
             shapes: Vec::new(),
@@ -377,17 +385,17 @@ impl<'s> Walking<'s> {
         }
     }
 
-    /// The layer below and what the walk leaves, where it is done.
+    /// The checker and what the walk leaves, where it is done.
     pub(crate) fn into_parts(self) -> (Checker<'s>, Walked) {
         let Self {
-            below,
+            checker,
             shapes,
             logs,
             fields,
             ..
         } = self;
         (
-            luminus_checker_state::layer::CheckerLayer::into_checker(below),
+            checker,
             Walked {
                 shapes,
                 logs,
@@ -419,17 +427,40 @@ impl<'s> Walking<'s> {
         self.changes
             .record(|| Change::ClosedLevel { index, before });
     }
+
+    /// Starts a statement with nothing in scope and nothing waiting: each
+    /// part makes anew what lives for one statement.
+    pub(crate) fn start_statement(
+        &mut self,
+        statement: luminus_reduced::Statement<'s>,
+        index: u32,
+    ) {
+        luminus_checker_state::checker::start(&mut self.checker, statement, index);
+        self.asking.statement_starts();
+        self.searching.statement_starts();
+        self.tokens.statement_starts();
+        self.statement_walk = StatementWalk::default();
+        self.kept.clear();
+        self.frames = Context::default();
+    }
 }
 
-impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
-    type OwnMark = Mark;
-    type OwnAside = (Option<Context<'s, WalkFrame<'s>>>, Option<usize>);
+/// An attempt marks every part of the root and each field of the walk's
+/// own, and ends them in the same order: the walk's, then each part from
+/// the top down to the checker.
+impl<'s> luminus_rules::Driver<'s> for Walking<'s> {
+    type Mark = Mark<'s>;
 
-    /// Marks every field of the walk as an attempt begins, each named
-    /// with how it comes back. O(the fields).
-    fn mark_own(&mut self) -> Self::OwnMark {
+    fn before_attempt(&mut self) {
+        self.checker.before_attempt();
+    }
+
+    fn attempt_marks(&mut self) -> Mark<'s> {
         let Self {
-            below: _,
+            checker,
+            asking,
+            searching,
+            tokens,
             // A numbering no answer reads as made by the attempt.
             statements_made: _,
             fields,
@@ -461,6 +492,10 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
             name_places: _,
         } = statement_walk;
         Mark {
+            checker: checker.attempt_marks(),
+            asking: asking.mark(),
+            searching: searching.mark(),
+            tokens: tokens.mark(),
             result_parameters: *result_parameters,
             frames: frames.mark(),
             kept: kept.len(),
@@ -479,16 +514,24 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
         }
     }
 
-    fn keep_own(&mut self, mark: Self::OwnMark) {
+    fn attempt_ends(&mut self) {
+        self.checker.attempt_ends();
+    }
+
+    fn attempt_kept(&mut self, mark: Mark<'s>) {
         self.frames.keep(mark.frames);
         self.fields.keep(mark.fields);
         self.meetings.keep(mark.meetings);
         self.logs.keep(mark.logs);
         self.statement_walk.ends_at.keep(mark.ends_at);
         self.changes.commit(mark.changes);
+        self.tokens.keep(mark.tokens);
+        self.searching.keep(mark.searching);
+        self.asking.keep(mark.asking);
+        self.checker.attempt_kept(mark.checker);
     }
 
-    fn back_own(&mut self, mark: Self::OwnMark) {
+    fn attempt_given_up(&mut self, mark: Mark<'s>) {
         self.frames.back(mark.frames);
         self.fields.back(mark.fields);
         self.meetings.back(mark.meetings);
@@ -513,37 +556,99 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
         self.statement_walk.body = mark.body;
         self.statement_walk.defining = mark.defining;
         self.statement_walk.result_parameters = mark.result_parameters;
+        self.tokens.back(mark.tokens);
+        self.searching.back(mark.searching);
+        self.asking.back(mark.asking);
+        self.checker.attempt_given_up(mark.checker);
     }
 
-    /// The parts in work where they are `Apart`, and always where the
-    /// binders of the result written next start, which no part walked
-    /// elsewhere is.
-    fn set_aside_own(
-        &mut self,
-        parts: Parts,
-    ) -> (Option<Context<'s, WalkFrame<'s>>>, Option<usize>) {
+    fn after_given_up(&mut self) {
+        self.checker.after_given_up();
+    }
+}
+
+/// The root lends the askers' view.
+impl<'s> HoldsAsking<'s> for Walking<'s> {
+    fn asking(&mut self) -> Asking<'_, 's> {
+        Asking {
+            checker: &mut self.checker,
+            asking: &mut self.asking,
+        }
+    }
+}
+
+/// The root lends the search's view.
+impl<'s> HoldsSearching<'s> for Walking<'s> {
+    fn searching(&mut self) -> Searching<'_, 's> {
+        Searching {
+            checker: &mut self.checker,
+            asking: &mut self.asking,
+            searching: &mut self.searching,
+        }
+    }
+}
+
+/// The root lends the view of the search for tokens.
+impl<'s> HoldsTokens<'s> for Walking<'s> {
+    fn tokens(&mut self) -> Tokens<'_, 's> {
+        Tokens {
+            checker: &mut self.checker,
+            asking: &mut self.asking,
+            searching: &mut self.searching,
+            tokens: &mut self.tokens,
+        }
+    }
+}
+
+/// The root lends the rules' stack of the check.
+impl<'s> luminus_rules::Layer<'s> for Walking<'s> {
+    fn steps(&mut self) -> luminus_rules::Steps<'_, 's> {
+        luminus_rules::Layer::steps(&mut self.checker.rules)
+    }
+
+    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        luminus_rules::Layer::walk_stack(&mut self.checker.rules)
+    }
+}
+
+/// The root lends the view of typing of the check.
+impl<'s> luminus_rules::HoldsTyping<'s> for Walking<'s> {
+    #[inline]
+    fn typing(&mut self) -> luminus_rules::Typing<'_, 's> {
+        self.checker.rules.typing()
+    }
+}
+
+/// The parts in work of the walk, the search for tokens and the askers
+/// are set aside where they are `Apart`, and always where the binders of
+/// the result written next start, which no part walked elsewhere is.
+impl<'s> HoldsChecker<'s> for Walking<'s> {
+    fn checker(&mut self) -> &mut Checker<'s> {
+        &mut self.checker
+    }
+
+    type Aside = (
+        Option<Context<'s, WalkFrame<'s>>>,
+        Option<usize>,
+        luminus_checker_tokens::view::Aside<'s>,
+        luminus_checker_asking::view::Aside<'s>,
+    );
+
+    fn set_aside(&mut self, parts: Parts) -> Self::Aside {
         (
             matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames)),
             self.statement_walk.result_parameters.take(),
+            self.tokens.set_aside(parts),
+            self.asking.set_aside(parts),
         )
     }
 
-    fn bring_back_own(
-        &mut self,
-        (frames, result_parameters): (Option<Context<'s, WalkFrame<'s>>>, Option<usize>),
-    ) {
+    fn bring_back(&mut self, (frames, result_parameters, tokens, asking): Self::Aside) {
         if let Some(frames) = frames {
             self.frames = frames;
         }
         self.statement_walk.result_parameters = result_parameters;
-    }
-
-    /// Starts a statement with nothing in scope and nothing waiting
-    /// (`CheckerLayer::start_statement`): what lives for the one before is
-    /// gone.
-    fn statement_starts_own(&mut self) {
-        self.statement_walk = StatementWalk::default();
-        self.kept.clear();
-        self.frames = Context::default();
+        self.tokens.bring_back(tokens);
+        self.asking.bring_back(asking);
     }
 }

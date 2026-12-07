@@ -31,10 +31,11 @@
 //! in a run, one read of the instance's field; one step of computing for
 //! each head read, and one application for each decision.
 
-use crate::layer::Searching;
+use crate::view::Searching;
 use luminus_checker_asking::instances::{is_former, key_of};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::layer::CheckerLayer;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::resolve::InTable;
 use luminus_checker_state::roles::{Played, plays};
 use luminus_names::names::Key;
@@ -50,7 +51,7 @@ use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
 /// variables.
 // tidy(decides unfold): the value of an instance opened to its record: no goal
 fn field_member<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     target: luminus_rules::terms::Target,
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     field: &str,
@@ -61,15 +62,17 @@ fn field_member<'s>(
     let read = check.read_goal_head(
         declared,
         &mut |check, function| {
-            let mut telescope = check.rules.converting().telescope(function)?;
+            let mut telescope = check.checker.rules.converting().telescope(function)?;
             while telescope.given() < telescope.count() {
-                arguments.push(Value::from(check.rules.converting().bind(&mut telescope)?));
+                arguments.push(Value::from(
+                    check.checker.rules.converting().bind(&mut telescope)?,
+                ));
             }
             Ok::<_, luminus_checker_state::checker::Stop>(Some(
-                check.rules.converting().result(&telescope)?,
+                check.checker.rules.converting().result(&telescope)?,
             ))
         },
-        &mut |check, head| Ok(check.rules.converting().judgment_at(head)?),
+        &mut |check, head| Ok(check.checker.rules.converting().judgment_at(head)?),
     )?;
     let type_ = match read {
         luminus_rules::GoalHead::Stopped(_, at_judgment) => at_judgment,
@@ -77,20 +80,20 @@ fn field_member<'s>(
         luminus_rules::GoalHead::Waits(_) => declared,
     };
     let value = luminus_checker_asking::unify::applied(
-        check,
+        &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &arguments,
     )?
     .0;
     // The instance is opened to its record, and its field read as it is.
-    let mut value = check.rules.converting().weak_head(value)?;
+    let mut value = check.checker.rules.converting().weak_head(value)?;
     while let Some(neutral) = luminus_checker_asking::shapes::stuck(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )? {
         match check.typing().unfold(neutral)? {
-            Some(next) => value = check.rules.converting().weak_head(next)?,
+            Some(next) => value = check.checker.rules.converting().weak_head(next)?,
             None => break,
         }
     }
@@ -100,7 +103,7 @@ fn field_member<'s>(
     // The record is its constructor at the parameters of the trait, then
     // its fields.
     let Some((_, Some(parameters))) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
@@ -108,7 +111,7 @@ fn field_member<'s>(
         return Ok(None);
     };
     let Some((_, Some(fields))) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )?
@@ -116,6 +119,7 @@ fn field_member<'s>(
         return Ok(None);
     };
     let held = check
+        .checker
         .rules
         .converting()
         .argument_at(fields, parameters.count() + index as u32)?;
@@ -124,11 +128,12 @@ fn field_member<'s>(
 
 /// The number of the field of that name of a record type.
 pub fn field_index(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     type_: Value,
     field: &str,
 ) -> Stopping<Option<usize>> {
-    let Some((_, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
+    let Some((_, signs)) = luminus_checker_report::printer::field_signs(check.checker, type_)?
+    else {
         return Ok(None);
     };
     Ok(signs
@@ -142,20 +147,21 @@ pub fn field_index(
 /// own, as a default the trait writes. None where the table gives none
 /// there. O(the binders of the instance and the fields of its trait).
 fn instance_field<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     former: Key,
     held: Held,
 ) -> Stopping<Option<Field<'s>>> {
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
         return Ok(None);
     };
-    let Some(trait_) = check.members.offered(role).map(Played::key) else {
+    let Some(trait_) = check.checker.members.offered(role).map(Played::key) else {
         return Ok(None);
     };
-    let InTable::Declared(Some(block), member) = check.members.instance((trait_, former)) else {
+    let InTable::Declared(Some(block), member) = check.checker.members.instance((trait_, former))
+    else {
         return Ok(None);
     };
-    let target = check.rules.import(block, member);
+    let target = check.checker.rules.import(block, member);
     // The field is read off the instance's type, and what reading did is
     // taken back.
     let tried = luminus_checker_state::checker::attempt(check, |check| {
@@ -163,18 +169,19 @@ fn instance_field<'s>(
             let mut type_ = check.typing().declared_type_of(target)?;
             let mut binders = 0;
             while check
+                .checker
                 .rules
                 .converting()
                 .settled_head(type_)?
                 .function_type()
                 .is_some()
             {
-                let mut telescope = check.rules.converting().telescope(type_)?;
+                let mut telescope = check.checker.rules.converting().telescope(type_)?;
                 while telescope.given() < telescope.count() {
-                    check.rules.converting().bind(&mut telescope)?;
+                    check.checker.rules.converting().bind(&mut telescope)?;
                     binders += 1;
                 }
-                type_ = check.rules.converting().result(&telescope)?;
+                type_ = check.checker.rules.converting().result(&telescope)?;
             }
             Ok::<_, Stop>(field_index(check, type_, field)?.map(|index| (index, binders)))
         })();
@@ -230,7 +237,7 @@ pub enum Written {
 /// holds or as the field, as `written` says. None where the table gives
 /// no instance there.
 fn decides<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     former: Key,
     held_: Held,
     written: Written,
@@ -253,7 +260,7 @@ fn decides<'s>(
 // tidy(decides shape): the member a value is read to through the unfoldings of its own block
 // tidy(decides unfold): the member a value calls: no goal
 fn head_member<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     value: Value,
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
 ) -> Stopping<Option<MemberOf<'s>>> {
@@ -271,7 +278,7 @@ fn head_member<'s>(
             Shape::Neutral(neutral) => {
                 let mut eliminated = Some(neutral);
                 while let Some(at) = eliminated {
-                    let read = check.rules.neutral(at);
+                    let read = check.checker.rules.neutral(at);
                     if read
                         .elimination
                         .and_then(luminus_rules::EliminationShape::case)
@@ -281,7 +288,7 @@ fn head_member<'s>(
                     }
                     eliminated = read.of;
                 }
-                let found = match check.rules.neutral(neutral).head {
+                let found = match check.checker.rules.neutral(neutral).head {
                     luminus_rules::HeadShape::Definition(mentioned) => {
                         Some((mentioned.block, mentioned.member))
                     }
@@ -310,9 +317,9 @@ fn head_member<'s>(
             Shape::Function => {
                 let mut telescope = check.typing().open(forced)?;
                 while telescope.given() < telescope.count() {
-                    check.rules.converting().bind(&mut telescope)?;
+                    check.checker.rules.converting().bind(&mut telescope)?;
                 }
-                value = check.rules.converting().result(&telescope)?;
+                value = check.checker.rules.converting().result(&telescope)?;
             }
             Shape::Sort(..)
             | Shape::FunctionType
@@ -332,7 +339,7 @@ fn head_member<'s>(
 /// field calls no member. Read once in a run (`Members::held`).
 /// O(1) expected past the first read.
 pub fn held<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     former: Key,
     held: Held,
 ) -> Stopping<
@@ -348,24 +355,24 @@ pub fn held<'s>(
 /// with whether it gives a tuple (`gives_tuple`), which the run keeps
 /// beside it.
 fn held_giving<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     former: Key,
     held: Held,
 ) -> Stopping<Option<(Admitted<'s>, bool)>> {
-    if luminus_checker_state::kept::reads_kept(check)
-        && let Some(found) = check.members.held().get(&(former, held))
+    if luminus_checker_state::kept::reads_kept(check.checker)
+        && let Some(found) = check.checker.members.held().get(&(former, held))
     {
         return Ok(found.map(|(block, member, tuple)| ((block, member), tuple)));
     }
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
         return Ok(None);
     };
-    let Some(trait_) = check.members.offered(role).map(Played::key) else {
+    let Some(trait_) = check.checker.members.offered(role).map(Played::key) else {
         return Ok(None);
     };
-    let found = match check.members.instance((trait_, former)) {
+    let found = match check.checker.members.instance((trait_, former)) {
         InTable::Declared(Some(block), member) => {
-            let target = check.rules.import(block, member);
+            let target = check.checker.rules.import(block, member);
             let tried = luminus_checker_state::checker::attempt(check, |check| {
                 Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp(
                     field_member(check, target, Some(block), field),
@@ -384,7 +391,7 @@ fn held_giving<'s>(
         }
         InTable::Declared(None, _) | InTable::RestsOn(..) | InTable::Absent => None,
     };
-    check.members.hold((former, held), found);
+    check.checker.members.hold((former, held), found);
     Ok(found.map(|(block, member, tuple)| ((block, member), tuple)))
 }
 
@@ -396,7 +403,7 @@ fn held_giving<'s>(
 /// instance of the trait. The one reading of an operation at a former,
 /// a number of the table or any other type.
 pub fn operation_at<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     former: Key,
     held_: Held,
     written: Written,
@@ -413,27 +420,28 @@ pub fn operation_at<'s>(
 /// operation of the machine does, which is no operator where it is
 /// printed.
 pub fn gives_tuple<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Stopping<bool> {
-    let target = check.rules.import(block, member);
+    let target = check.checker.rules.import(block, member);
     let mut type_ = check.typing().declared_type_of(target)?;
     while check
+        .checker
         .rules
         .converting()
         .settled_head(type_)?
         .function_type()
         .is_some()
     {
-        let mut telescope = check.rules.converting().telescope(type_)?;
+        let mut telescope = check.checker.rules.converting().telescope(type_)?;
         while telescope.given() < telescope.count() {
-            check.rules.converting().bind(&mut telescope)?;
+            check.checker.rules.converting().bind(&mut telescope)?;
         }
-        type_ = check.rules.converting().result(&telescope)?;
+        type_ = check.checker.rules.converting().result(&telescope)?;
     }
     Ok(luminus_checker_asking::shapes::kind(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )? == luminus_checker_asking::shapes::Kind::TupleType)
@@ -444,34 +452,35 @@ pub fn gives_tuple<'s>(
 /// that `HELD` reads. For the printer, which writes an operator in its
 /// place. O(the fields `HELD` names).
 fn held_by<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Stopping<Option<(Held, Key)>> {
-    let target = check.rules.import(block, member);
+    let target = check.checker.rules.import(block, member);
     let mut type_ = check.typing().declared_type_of(target)?;
     let mut last = None;
     while check
+        .checker
         .rules
         .converting()
         .settled_head(type_)?
         .function_type()
         .is_some()
     {
-        let mut telescope = check.rules.converting().telescope(type_)?;
+        let mut telescope = check.checker.rules.converting().telescope(type_)?;
         while telescope.given() < telescope.count() {
-            let parameter = check.rules.converting().parameter(&telescope)?;
+            let parameter = check.checker.rules.converting().parameter(&telescope)?;
             if let Some((former, _)) = luminus_checker_asking::shapes::called(
-                check,
+                &mut check.asking(),
                 luminus_checker_asking::shapes::Stands::AsItStands,
                 parameter,
-            )? && is_former(check, &former)
+            )? && is_former(check.checker, &former)
             {
                 last = Some(key_of(&former));
             }
-            check.rules.converting().bind(&mut telescope)?;
+            check.checker.rules.converting().bind(&mut telescope)?;
         }
-        type_ = check.rules.converting().result(&telescope)?;
+        type_ = check.checker.rules.converting().result(&telescope)?;
     }
     let Some(former) = last else {
         return Ok(None);
@@ -493,7 +502,7 @@ fn held_by<'s>(
 /// Operators). `!=` with no decision of its own is the negation of `==`:
 /// the second says so. None where the former has neither.
 pub fn decision_at<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     former: Key,
     relation: Relation,
     written: Written,
@@ -514,25 +523,25 @@ pub fn decision_at<'s>(
 /// decision of its equality. None for any other head, and where the
 /// decision is the negation of another.
 fn decision_by_head<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
     arguments: Option<luminus_rules::Arguments>,
 ) -> Stopping<Option<Decides<'s>>> {
     if let Some(arguments) = arguments
         && arguments.count() == 3
-        && plays(check, Some(block), member, Role::Equal)
+        && plays(check.checker, Some(block), member, Role::Equal)
     {
-        let type_ = check.rules.converting().argument_at(arguments, 0)?;
+        let type_ = check.checker.rules.converting().argument_at(arguments, 0)?;
         let Some((former, _)) = luminus_checker_asking::shapes::called(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::AsItStands,
             type_,
         )?
         else {
             return Ok(None);
         };
-        if !is_former(check, &former) {
+        if !is_former(check.checker, &former) {
             return Ok(None);
         }
         return Ok(
@@ -560,28 +569,38 @@ fn decision_by_head<'s>(
 /// of its `DecidableEquality`: `decide_not` of a decision that runs reads
 /// its proposition as a key, which an operand of the program is not.
 /// None elsewhere.
-fn negated_equality<'s>(check: &mut Searching<'s>, equal: Value) -> Stopping<Option<Decides<'s>>> {
+fn negated_equality<'s>(
+    check: &mut Searching<'_, 's>,
+    equal: Value,
+) -> Stopping<Option<Decides<'s>>> {
     let Some((mentioned, Some(arguments))) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         equal,
     )?
     else {
         return Ok(None);
     };
-    if arguments.count() != 3 || !plays(check, mentioned.block, mentioned.member, Role::Equal) {
+    if arguments.count() != 3
+        || !plays(
+            check.checker,
+            mentioned.block,
+            mentioned.member,
+            Role::Equal,
+        )
+    {
         return Ok(None);
     }
-    let type_ = check.rules.converting().argument_at(arguments, 0)?;
+    let type_ = check.checker.rules.converting().argument_at(arguments, 0)?;
     let Some((former, _)) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
     else {
         return Ok(None);
     };
-    if !is_former(check, &former) {
+    if !is_former(check.checker, &former) {
         return Ok(None);
     }
     decides(
@@ -595,7 +614,7 @@ fn negated_equality<'s>(check: &mut Searching<'s>, equal: Value) -> Stopping<Opt
 /// The head of a proposition, read before each step of computing it: a
 /// `Not`, or a head the table decides (`decisions.rs`,
 /// `decision_by_head`). A loop over the steps. O(the steps).
-pub fn head<'s>(check: &mut Searching<'s>, proposition: Value) -> Stopping<Head<'s>> {
+pub fn head<'s>(check: &mut Searching<'_, 's>, proposition: Value) -> Stopping<Head<'s>> {
     let read = check.read_goal_head(
         proposition,
         &mut |_, _| Ok::<_, luminus_checker_state::checker::Stop>(None),
@@ -616,7 +635,7 @@ pub fn head<'s>(check: &mut Searching<'s>, proposition: Value) -> Stopping<Head<
 /// What a head a proposition is read to says: a `Not`, or a head the table
 /// decides; none for any other, which is opened a step.
 // tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
-fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<'s>>> {
+fn at_head<'s>(check: &mut Searching<'_, 's>, value: Value) -> Stopping<Option<Head<'s>>> {
     let (shape, _) = check.typing().shape(value)?;
     let (head, arguments) = match shape.member_applied() {
         Some((mentioned, arguments)) => (
@@ -625,7 +644,7 @@ fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<
         ),
         None => match shape {
             Shape::Neutral(neutral) => {
-                let read = check.rules.neutral(neutral);
+                let read = check.checker.rules.neutral(neutral);
                 match (read.head, read.elimination) {
                     (
                         HeadShape::Definition(mentioned),
@@ -654,10 +673,10 @@ fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<
     };
     if let Some(arguments) = arguments
         && arguments.count() == 1
-        && luminus_checker_state::roles::plays(check, Some(block), member, Role::Not)
+        && luminus_checker_state::roles::plays(check.checker, Some(block), member, Role::Not)
     {
         return Ok(Some(Head::Not(
-            check.rules.converting().argument_at(arguments, 0)?,
+            check.checker.rules.converting().argument_at(arguments, 0)?,
         )));
     }
     Ok(
@@ -675,7 +694,7 @@ fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<
 /// the head is none the table decides, and at a `Not` but that of `Equal`
 /// at an integer type: `decide_not` is written as a call (`decision`).
 pub fn decision_value(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     _at: impl luminus_checker_state::checker::Where,
     proposition: Value,
 ) -> Stopping<Option<(Value, Value)>> {
@@ -692,9 +711,9 @@ pub fn decision_value(
     };
     let value = match decides {
         crate::decisions::Decides::Member((block, member)) => {
-            let target = check.rules.import(block, member);
+            let target = check.checker.rules.import(block, member);
             luminus_checker_asking::unify::applied(
-                check,
+                &mut check.asking(),
                 luminus_rules::Callee::Member(target),
                 &arguments,
             )?
@@ -707,24 +726,27 @@ pub fn decision_value(
             let Some((keys, operands)) = arguments.split_at_checked(field.binders) else {
                 return Ok(None);
             };
-            let target = check.rules.import(block, member);
+            let target = check.checker.rules.import(block, member);
             let instance = luminus_checker_asking::unify::applied(
-                check,
+                &mut check.asking(),
                 luminus_rules::Callee::Member(target),
                 keys,
             )?
             .0;
-            let decision = check.rules.field_of(instance, field.index)?;
+            let decision = check.checker.rules.field_of(instance, field.index)?;
             luminus_checker_asking::unify::applied(
-                check,
+                &mut check.asking(),
                 luminus_rules::Callee::Value(decision),
                 operands,
             )?
             .0
         }
     };
-    let Some(type_) =
-        luminus_checker_asking::library::offered_applied(check, Role::Decision, &[proposition])?
+    let Some(type_) = luminus_checker_asking::library::offered_applied(
+        &mut check.asking(),
+        Role::Decision,
+        &[proposition],
+    )?
     else {
         return Ok(None);
     };
@@ -735,12 +757,12 @@ pub fn decision_value(
 /// for `Equal(T, a, b)` the arguments of the former of `T` and then `a`
 /// and `b`. O(the arguments).
 // tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
-fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Value>>> {
+fn decided_at(check: &mut Searching<'_, '_>, read: Value) -> Stopping<Option<Vec<Value>>> {
     let (shape, _) = check.typing().shape(read)?;
     let (mentioned, arguments) = match shape.member_applied() {
         Some((mentioned, Some(arguments))) => (mentioned, arguments),
         Some((_, None)) | None => match shape {
-            Shape::Neutral(neutral) => match check.rules.neutral(neutral) {
+            Shape::Neutral(neutral) => match check.checker.rules.neutral(neutral) {
                 luminus_rules::NeutralShape {
                     head: HeadShape::Definition(mentioned),
                     elimination: Some(EliminationShape::Apply(arguments)),
@@ -761,10 +783,20 @@ fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Val
         },
     };
     let values = (0..arguments.count())
-        .map(|position| check.rules.converting().argument_at(arguments, position))
+        .map(|position| {
+            check
+                .checker
+                .rules
+                .converting()
+                .argument_at(arguments, position)
+        })
         .collect::<Result<Vec<_>, _>>()?;
-    let equal =
-        luminus_checker_state::roles::plays(check, mentioned.block, mentioned.member, Role::Equal);
+    let equal = luminus_checker_state::roles::plays(
+        check.checker,
+        mentioned.block,
+        mentioned.member,
+        Role::Equal,
+    );
     if !equal {
         return Ok(Some(values));
     }
@@ -772,12 +804,18 @@ fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Val
         return Ok(None);
     };
     let mut keys = match luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )? {
         Some((_, Some(arguments))) => (0..arguments.count())
-            .map(|position| check.rules.converting().argument_at(arguments, position))
+            .map(|position| {
+                check
+                    .checker
+                    .rules
+                    .converting()
+                    .argument_at(arguments, position)
+            })
             .collect::<Result<Vec<_>, _>>()?,
         _ => Vec::new(),
     };
@@ -810,11 +848,16 @@ type MemberOf<'s> = (
 
 /// What the field of the instance at the former of a domain holds.
 pub fn domain_held<'s>(
-    check: &mut Searching<'s>,
+    check: &mut Searching<'_, 's>,
     domain: luminus_checker_state::operations::Domain,
     what: luminus_names::operations::Held,
 ) -> Stopping<Option<Admitted<'s>>> {
-    let Some(former) = check.members.offered(domain.former()).map(Played::key) else {
+    let Some(former) = check
+        .checker
+        .members
+        .offered(domain.former())
+        .map(Played::key)
+    else {
         return Ok(None);
     };
     held(check, former, what)

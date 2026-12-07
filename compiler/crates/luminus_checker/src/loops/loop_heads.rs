@@ -7,11 +7,13 @@
 //! Time: for each round, O(the calls times the parts) comparisons, each
 //! in an attempt given up after.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::heads::{
     Choice, Handed, LogStart, Path, answering, applied, grown, keeps, next, number, opens, waits,
 };
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Parts, Stop, Stopping, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::Node;
 use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Read as _, Unknown};
@@ -28,7 +30,7 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
     // is answered first (`meeting.rs`, `pressed`).
     crate::meetings::meeting::pressed(check)?;
     let carried: Vec<(usize, Handed<'_>)> = {
-        let head = &check.heads()[head];
+        let head = &check.asking.heads()[head];
         let mut seen: Vec<usize> = head.parts.iter().map(|part| part.carried).collect();
         seen.dedup();
         seen.into_iter().map(|at| (at, head.carried[at])).collect()
@@ -37,13 +39,13 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         Vec::new();
     let mut taken: Vec<luminus_checker_asking::token_requests::Held> = Vec::new();
     for (index, handed) in carried {
-        let held = answering(check, handed, &taken)?;
+        let held = answering(&mut check.asking(), handed, &taken)?;
         if let Some(held) = &held {
             taken.push(held.clone());
         }
         answers.push((index, held));
     }
-    let parts: Vec<(usize, u32, Option<LogStart>)> = check.heads()[head]
+    let parts: Vec<(usize, u32, Option<LogStart>)> = check.asking.heads()[head]
         .parts
         .iter()
         .map(|part| (part.carried, part.argument, part.log))
@@ -68,11 +70,12 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         values.push(match (at, log) {
             (Some((index, _)), Some((log, start))) => {
                 let done = crate::loops::calls::at_the_turn(check, head, carried, argument)?;
-                let Some((taken, turned)) = grown(check, (&log, start), done, index, argument)?
+                let Some((taken, turned)) =
+                    grown(&mut check.asking(), (&log, start), done, index, argument)?
                 else {
                     let at = at_node(node);
                     return Err(luminus_checker_asking::log_entries::not_held(
-                        check,
+                        &mut check.asking(),
                         at,
                         (index, start),
                     ));
@@ -110,7 +113,7 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         values,
         types,
     };
-    Ok(check.change_head(head, |at| {
+    Ok(check.asking.change_head(head, |at| {
         at.paths.push(path);
         (
             at.paths.len() - 1,
@@ -122,14 +125,14 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
 /// Decides the head once the body is walked, solves its parts, and wakes
 /// the calls that wait on it.
 pub(super) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
-    if !waits(check, head) {
+    if !waits(&check.asking, head) {
         return Ok(());
     }
-    let count = check.heads()[head].parts.len();
+    let count = check.asking.heads()[head].parts.len();
     let mut choices: Vec<Choice> = (0..count)
         .map(|part| {
-            let unknown = check.heads()[head].parts[part].unknown;
-            match check.rules.writer().solution(unknown).is_some() {
+            let unknown = check.asking.heads()[head].parts[part].unknown;
+            match check.checker.rules.writer().solution(unknown).is_some() {
                 true => Choice::Fixed,
                 false => Choice::Kept,
             }
@@ -143,18 +146,18 @@ pub(super) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
             break;
         }
         for part in failing {
-            choices[part] = next(check, head, part, choices[part]);
+            choices[part] = next(&check.asking, head, part, choices[part]);
         }
     }
     // What the solutions wake, the calls first, is taken up here, held or
     // not, before the join point's function ends.
-    let woken = luminus_checker_state::unknowns::woken_so_far(check);
-    let unsolved = applied(check, head, &choices)?;
+    let woken = luminus_checker_state::unknowns::woken_so_far(&mut check.checker);
+    let unsolved = applied(&mut check.asking(), head, &choices)?;
     if !unsolved.is_empty() {
         return Err(luminus_rules::Wrong::malformed().into());
     }
-    opens(check, head)?;
-    check.change_head(head, |at| {
+    opens(&mut check.asking(), head)?;
+    check.asking.change_head(head, |at| {
         (
             (),
             luminus_checker_asking::heads::Change::Decided(at.decided.replace(choices)),
@@ -171,16 +174,16 @@ pub(super) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
 /// walked so far. A call walked before that gives a part another value
 /// does not fit its join point, LUS2001 at that call.
 pub(super) fn decided_where_read(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
-    if !waits(check, head) {
+    if !waits(&check.asking, head) {
         return Ok(());
     }
-    let parts: Vec<Unknown> = check.heads()[head]
+    let parts: Vec<Unknown> = check.asking.heads()[head]
         .parts
         .iter()
         .map(|part| part.unknown)
         .collect();
     for unknown in parts {
-        keeps(check, unknown)?;
+        keeps(&mut check.asking(), unknown)?;
     }
     decide(check, head)
 }
@@ -190,10 +193,10 @@ pub(super) fn decided_where_read(check: &mut Walking<'_>, head: usize) -> Stoppi
 fn failing(check: &mut Walking<'_>, head: usize, choices: &[Choice]) -> Stopping<Vec<usize>> {
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let mut failing = applied(check, head, choices)?;
-        let paths = check.heads()[head].paths.len();
+        let mut failing = applied(&mut check.asking(), head, choices)?;
+        let paths = check.asking.heads()[head].paths.len();
         for path in 0..paths {
-            let Some(at) = check.heads()[head].paths[path].at else {
+            let Some(at) = check.asking.heads()[head].paths[path].at else {
                 continue;
             };
             let failed = luminus_checker_state::checker::where_entry_stands(
@@ -234,13 +237,13 @@ fn holds(
     choice: Choice,
 ) -> Stopping<bool> {
     let (Some(value), Some(there)) = (
-        check.heads()[head].paths[path].values[part],
-        check.heads()[head].paths[path].types[part],
+        check.asking.heads()[head].paths[path].values[part],
+        check.asking.heads()[head].paths[path].types[part],
     ) else {
         return Ok(false);
     };
     let (node, entry, type_) = {
-        let at = &check.heads()[head];
+        let at = &check.asking.heads()[head];
         (at.node, at.parts[part].entry, at.parts[part].type_)
     };
     // Where the type of its place at the call is not the candidate's, an
@@ -248,21 +251,21 @@ fn holds(
     // or one that is no part, where the call does not fit whatever this
     // part is, LUS2001 at the call. The call says nothing of this part,
     // and two values of two types are never compared.
-    if !check.converts_with_parts_open(there, type_)? {
+    if !check.asking().converts_with_parts_open(there, type_)? {
         return Ok(true);
     }
     let asked = match choice {
         Choice::Kept => crate::writes::telescoped(check, entry)?,
         Choice::Follows(at) => {
-            let (name, _, view) = check.heads()[head].parts[part].follows[at];
+            let (name, _, view) = check.asking.heads()[head].parts[part].follows[at];
             let current = crate::writes::current(check, name)?;
             let current = check.typing().value(&current)?;
             match view {
-                Some(view) => number(check, view, current)?,
+                Some(view) => number(&mut check.asking(), view, current)?,
                 None => current,
             }
         }
         Choice::Fixed | Choice::Opened(_) => return Ok(true),
     };
-    luminus_checker_tokens::request::same_part(check, node, type_, value, asked)
+    luminus_checker_tokens::request::same_part(&mut check.tokens(), node, type_, value, asked)
 }

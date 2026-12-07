@@ -173,12 +173,6 @@ const RULES: &[Rule] = &[
         opt_in: None,
         counted: Counted::Marks,
     },
-    Rule {
-        name: "mirror",
-        places: ITEM,
-        opt_in: None,
-        counted: Counted::Marks,
-    },
     // `variants.rs`
     Rule {
         name: "tests_variant",

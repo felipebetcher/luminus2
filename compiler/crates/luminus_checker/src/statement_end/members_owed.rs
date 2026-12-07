@@ -10,7 +10,7 @@
 
 use crate::definitions::roles::role_owed;
 use crate::definitions::statement::state_budget;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_report::blame::said;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_rules::terms::Member;
@@ -27,9 +27,9 @@ pub(crate) fn statement_ends(
     declared: usize,
 ) -> bool {
     // What the rows the statement asked rest on is its own.
-    luminus_checker_state::roles::rows_told(check);
+    luminus_checker_state::roles::rows_told(&mut check.checker);
     // What rests on an error said before it in the statement goes.
-    check.said.withdraw_resting();
+    check.checker.said.withdraw_resting();
     state_budget(check, declared);
     let owed = check.logs.members_owed.take();
     let own = check.logs.bodies.take();
@@ -49,7 +49,11 @@ pub(crate) fn statement_ends(
                 })
                 .and_then(|()| {
                     bodies.extend(own);
-                    check.rules.statement_ends(&bodies).map_err(Stop::from)
+                    check
+                        .checker
+                        .rules
+                        .statement_ends(&bodies)
+                        .map_err(Stop::from)
                 });
             (true, ended)
         }
@@ -59,23 +63,32 @@ pub(crate) fn statement_ends(
         Ok(ended) => ended,
         Err(stop) => {
             check.logs.known_owed.clear();
-            let root = check.here.statement().root();
+            let root = check.checker.here.statement().root();
             // What the walk of the statement logged is said before what
             // rests on it.
-            let stop = match check.rules.statement_fails() {
+            let stop = match check.checker.rules.statement_fails() {
                 Ok(logged) => {
-                    luminus_checker_report::usage::said(check, Ok(logged), at_node(root));
+                    luminus_checker_report::usage::said(
+                        &mut check.checker,
+                        Ok(logged),
+                        at_node(root),
+                    );
                     stop
                 }
                 Err(wrong) => Stop::from(wrong),
             };
-            luminus_checker_report::blame::blame_ended(check, stop, at_node(root));
+            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
             // Or it rests on an error an earlier statement said, as the
             // definition of a name whose declaration failed.
             debug_assert!(
-                check.said.said().len() > diagnostics
-                    || check.here.statement_facts().mentions_untyped().is_some()
-                    || check.said.said().iter().any(|diagnostic| {
+                check.checker.said.said().len() > diagnostics
+                    || check
+                        .checker
+                        .here
+                        .statement_facts()
+                        .mentions_untyped()
+                        .is_some()
+                    || check.checker.said.said().iter().any(|diagnostic| {
                         diagnostic.code.severity() == luminus_diagnostics::Severity::Error
                     }),
                 "a statement that fails says why"
@@ -83,25 +96,28 @@ pub(crate) fn statement_ends(
             return walked;
         }
     };
-    let root = check.here.statement().root();
-    luminus_checker_report::usage::said(check, ended.faults, at_node(root));
-    check.cycles.holds_found(ended.not_ending, ended.asked);
+    let root = check.checker.here.statement().root();
+    luminus_checker_report::usage::said(&mut check.checker, ended.faults, at_node(root));
+    check
+        .checker
+        .cycles
+        .holds_found(ended.not_ending, ended.asked);
     let mentions = match ended.mentions {
         Ok(mentions) => mentions,
         Err(wrong) => {
-            said(check, wrong, at_node(root));
+            said(&mut check.checker, wrong, at_node(root));
             Vec::new()
         }
     };
-    check.members.add_reasons(ended.reasons);
+    check.checker.members.add_reasons(ended.reasons);
     let written: Vec<Member> = bodies.iter().map(luminus_rules::Defined::member).collect();
     // Each cycle of calls that is whole now is closed.
-    luminus_checker_state::termination::bodies_written(check, &written, mentions);
+    luminus_checker_state::termination::bodies_written(&mut check.checker, &written, mentions);
     // A definition the rules know is checked by its body, which
     // unfolds once its cycle is closed.
     for (owed, member) in check.logs.known_owed.take() {
         if let Err(stop) = role_owed(check, owed, member) {
-            luminus_checker_report::blame::blame_ended(check, stop, at_node(root));
+            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
         }
     }
     walked
@@ -116,7 +132,7 @@ pub(crate) fn member_written(
     check: &mut Walking<'_>,
     defined: luminus_rules::Defined,
 ) -> Stopping<()> {
-    let end = check.rules.member_ends(defined)?;
+    let end = check.checker.rules.member_ends(defined)?;
     if let Some(owed) = ended(check, end) {
         check.logs.members_owed.push(owed);
     }
@@ -149,7 +165,7 @@ fn member_end(
     check: &mut Walking<'_>,
     owed: luminus_rules::MemberOwed,
 ) -> Stopping<Option<luminus_rules::MemberOwed>> {
-    let end = check.rules.member_ends_owed(owed)?;
+    let end = check.checker.rules.member_ends_owed(owed)?;
     Ok(ended(check, end))
 }
 
@@ -167,7 +183,14 @@ fn ended(
         luminus_rules::MemberEnd::Owed(owed) => return Some(owed),
         luminus_rules::MemberEnd::Ended(ended) => ended,
     };
-    check.cycles.holds_found(ended.not_ending, ended.asked);
-    luminus_checker_state::termination::bodies_written(check, &[ended.member], ended.mentions);
+    check
+        .checker
+        .cycles
+        .holds_found(ended.not_ending, ended.asked);
+    luminus_checker_state::termination::bodies_written(
+        &mut check.checker,
+        &[ended.member],
+        ended.mentions,
+    );
     None
 }

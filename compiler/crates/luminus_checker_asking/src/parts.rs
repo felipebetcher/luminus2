@@ -28,7 +28,7 @@ use luminus_checker_state::checker::Stopping;
 /// The rule driven from its first step to the part typed: `part` walks
 /// each part the rule asks, given which part and the type it asks the
 /// part at, where it asks one.
-pub fn driven<'s, L: crate::layer::ReachesAsking<'s>, P: Parts>(
+pub fn driven<'s, L: crate::view::HoldsAsking<'s>, P: Parts>(
     check: &mut L,
     mut step: PartStep<P>,
     mut part: impl FnMut(&mut L, P::Part, Option<Expected>) -> Stopping<Typed>,
@@ -39,9 +39,9 @@ pub fn driven<'s, L: crate::layer::ReachesAsking<'s>, P: Parts>(
                 let given = part(check, asking.part(), asking.expected())?;
                 asking.answer(&mut check.asking().typing(), given)?
             }
-            PartStep::Waits(waiting) => crate::unify::went_on(check.asking(), *waiting)?,
+            PartStep::Waits(waiting) => crate::unify::went_on(&mut check.asking(), *waiting)?,
             PartStep::Rests(rests) => {
-                if crate::heads::kept_where_read(check.asking(), rests.met())? {
+                if crate::heads::kept_where_read(&mut check.asking(), rests.met())? {
                     rests.again(&mut check.asking().typing())?
                 } else {
                     return Err(rests.refused(&mut check.asking().typing()).into());

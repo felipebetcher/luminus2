@@ -37,8 +37,10 @@
 //!
 //! Time: O(the entries of the write), each field one write.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Name, Node, Statement};
@@ -58,13 +60,13 @@ pub(super) fn started(
     at: &Typed,
     value: Node,
 ) -> Stopping<bool> {
-    if let Some(repeated) = empty_array(check.here.statement(), value) {
+    if let Some(repeated) = empty_array(check.checker.here.statement(), value) {
         return emptied(check, item, at, value, repeated);
     }
-    let Some((name, entries)) = constructor_entries(check.here.statement(), value) else {
+    let Some((name, entries)) = constructor_entries(check.checker.here.statement(), value) else {
         return Ok(false);
     };
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let mut given = Vec::with_capacity(entries.len());
     let mut empty = false;
     for entry in entries {
@@ -72,10 +74,10 @@ pub(super) fn started(
         let Some(field) = entry.name else {
             return Ok(false);
         };
-        let uninitialized = is_uninitialized(check.here.statement(), entry.value);
+        let uninitialized = is_uninitialized(check.checker.here.statement(), entry.value);
         // A field written a start is started in its own cell
         // (`place::write_cell`).
-        empty |= uninitialized || is_start(check.here.statement(), entry.value);
+        empty |= uninitialized || is_start(check.checker.here.statement(), entry.value);
         given.push((field, entry.value, uninitialized));
     }
     if !empty {
@@ -89,13 +91,18 @@ pub(super) fn started(
     };
     let address = check.typing().value(at)?;
     let held = whole_empty(check, item, of, address)?;
-    let (_, shell) = luminus_checker_tokens::pieces::cut_at(check, item, &held, Some(constructor))?;
+    let (_, shell) = luminus_checker_tokens::pieces::cut_at(
+        &mut check.tokens(),
+        item,
+        &held,
+        Some(constructor),
+    )?;
     let mut given_in_scope = Vec::new();
     for (field, value, uninitialized) in given {
         if uninitialized {
             continue;
         }
-        let at = check.rules.writing().written_typed(address)?;
+        let at = check.checker.rules.writing().written_typed(address)?;
         match crate::places::cells::field_of(check, item, at, field, Some(constructor))? {
             crate::places::cells::Field::Cell(field_at) => {
                 crate::places::place::write_cell(check, item, field_at, value, false)?;
@@ -112,7 +119,7 @@ pub(super) fn started(
         }
     }
     if !given_in_scope.is_empty() {
-        check.scope.started(shell, given_in_scope);
+        check.checker.scope.started(shell, given_in_scope);
     }
     Ok(true)
 }
@@ -134,7 +141,7 @@ fn emptied(
     let Some(of) = check.typing().pointed(at.type_())? else {
         return Ok(false);
     };
-    let Some(array) = luminus_checker_asking::library::array_type(check, of)? else {
+    let Some(array) = luminus_checker_asking::library::array_type(&mut check.asking(), of)? else {
         return Ok(false);
     };
     luminus_rules::Typing::aside(check, |check| {
@@ -185,7 +192,7 @@ pub(crate) fn binding(
     declared_type: Node,
     value: Node,
 ) -> Stopping<bool> {
-    if check.rules.count_kept().position_here().erased() {
+    if check.checker.rules.count_kept().position_here().erased() {
         return Ok(false);
     }
     let (mark, constant, type_node) =
@@ -198,7 +205,7 @@ pub(crate) fn binding(
     })?;
     let held = check.typing().value(&typed)?;
     check.typing().given_up(typed);
-    if check.rules.converting().class_of(held)?.in_program != luminus_rules::Answer::Yes {
+    if check.checker.rules.converting().class_of(held)?.in_program != luminus_rules::Answer::Yes {
         return Ok(false);
     }
     let at = crate::places::cells::bind_empty(check, item, name, held)?;
@@ -244,7 +251,7 @@ fn constructor_number(
     name: Option<Name>,
 ) -> Stopping<Option<ConstructorNumber>> {
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         of,
     )?
@@ -252,13 +259,14 @@ fn constructor_number(
         return Ok(None);
     };
     let Some(constructors) = check
+        .checker
         .members
         .constructors(mentioned.block, mentioned.member)
         .map(<[luminus_names::names::Constructor]>::to_vec)
     else {
         return Ok(None);
     };
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     Ok(match name {
         None => (constructors.len() == 1).then_some(ConstructorNumber::ONLY),
         Some(name) => Constructor::numbered(&constructors, Some(statement.text(name))),
@@ -276,14 +284,18 @@ fn whole_empty(
     of: Value,
     address: Value,
 ) -> Stopping<luminus_checker_asking::token_requests::Held> {
-    let empty = luminus_checker_tokens::pieces::content(check, item, of, None)?;
+    let empty = luminus_checker_tokens::pieces::content(&mut check.tokens(), item, of, None)?;
     let access = luminus_names::role_table::Role::Access;
-    let part = match luminus_checker_tokens::address::access_part_at(check, item, address)? {
+    let part = match luminus_checker_tokens::address::access_part_at(
+        &mut check.tokens(),
+        item,
+        address,
+    )? {
         // An access in scope is of the member that plays `Access`.
-        Some(part) => Some((part, check.members.proved(access, access)?)),
-        None if luminus_checker_tokens::contradicts(check, item)? => {
-            let part = luminus_checker_tokens::moves::whole_part(check, item)?;
-            let played = check.needed(
+        Some(part) => Some((part, check.checker.members.proved(access, access)?)),
+        None if luminus_checker_tokens::contradicts(&mut check.tokens(), item)? => {
+            let part = luminus_checker_tokens::moves::whole_part(&mut check.tokens(), item)?;
+            let played = check.checker.needed(
                 access,
                 at_node(item),
                 "the whole access a contradiction answers with",
@@ -293,26 +305,29 @@ fn whole_empty(
         None => None,
     };
     let Some((part, access)) = part else {
-        return Err(check.error_found_by(
+        return Err(check.checker.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(item),
             Message::new("no access to this cell is in scope"),
         ));
     };
-    let type_ =
-        luminus_checker_asking::library::applied(check, access, &[of, address, empty, part])?;
-    if !luminus_checker_asking::heads::is_whole(check, type_, part)? {
-        return Err(check.error_found_by(
+    let type_ = luminus_checker_asking::library::applied(
+        &mut check.asking(),
+        access,
+        &[of, address, empty, part],
+    )?;
+    if !luminus_checker_asking::heads::is_whole(&mut check.asking(), type_, part)? {
+        return Err(check.checker.error_found_by(
             Code::AccessNotWhole,
             "memory.md",
             at_node(item),
             Message::new("a write of the whole cell asks its whole access"),
         ));
     }
-    match luminus_checker_tokens::found(check, item, type_)? {
+    match luminus_checker_tokens::found(&mut check.tokens(), item, type_)? {
         Some(held) => Ok(held),
-        None => Err(check.error_found_by(
+        None => Err(check.checker.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(item),

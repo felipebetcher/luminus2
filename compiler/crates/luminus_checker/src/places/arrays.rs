@@ -27,10 +27,12 @@
 //! seen as an array.
 
 use crate::walk::entries::check_against;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::library::{ArrayType, array_type, natural_expected, natural_value};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping};
 use luminus_checker_tokens::checked::sized;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
@@ -43,16 +45,16 @@ use luminus_structures::natural;
 
 /// Whether nothing runs where the part in work stands.
 fn erased_here(check: &Walking<'_>) -> bool {
-    check.rules.count_kept().position_here().erased()
+    check.checker.rules.count_kept().position_here().erased()
 }
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
 fn cells_type(check: &mut Walking<'_>, node: Node, held: Value) -> Stopping<Value> {
     let at = luminus_checker_state::checker::node(node);
-    let content = check.needed(Role::Content, at, "an array")?;
-    let list = check.needed(Role::List, at, "an array")?;
-    let content = luminus_checker_asking::library::applied(check, content, &[held])?;
-    luminus_checker_asking::library::applied(check, list, &[content])
+    let content = check.checker.needed(Role::Content, at, "an array")?;
+    let list = check.checker.needed(Role::List, at, "an array")?;
+    let content = luminus_checker_asking::library::applied(&mut check.asking(), content, &[held])?;
+    luminus_checker_asking::library::applied(&mut check.asking(), list, &[content])
 }
 
 /// The array type of `held` and a closed length, at the former of
@@ -63,14 +65,14 @@ fn array_at(
     like: ArrayType,
     length: &[u32],
 ) -> Stopping<Value> {
-    let count = natural_value(check, node, length)?;
+    let count = natural_value(&mut check.asking(), node, length)?;
     array_of_length(check, like, count)
 }
 
 /// The array of the element of `like` at a length that is a value.
 fn array_of_length(check: &mut Walking<'_>, like: ArrayType, length: Value) -> Stopping<Value> {
     let Some((former, _)) = luminus_checker_asking::shapes::called(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         like.type_,
     )?
@@ -80,9 +82,9 @@ fn array_of_length(check: &mut Walking<'_>, like: ArrayType, length: Value) -> S
     let Some(block) = former.block else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let array = check.rules.import(block, former.member);
+    let array = check.checker.rules.import(block, former.member);
     Ok(luminus_checker_asking::unify::applied(
-        check,
+        &mut check.asking(),
         luminus_rules::Callee::Member(array),
         &[like.held, length],
     )?
@@ -91,7 +93,7 @@ fn array_of_length(check: &mut Walking<'_>, like: ArrayType, length: Value) -> S
 
 /// A type a rule may ask a part at, from its value.
 fn expected_of(check: &mut Walking<'_>, type_: Value) -> Stopping<Expected> {
-    let typed = check.rules.writing().written_typed(type_)?;
+    let typed = check.checker.rules.writing().written_typed(type_)?;
     Ok(check.typing().as_expected(&typed)?)
 }
 
@@ -102,13 +104,13 @@ pub(crate) fn list(
     items: Children<'_>,
     expected: Expected,
 ) -> Stopping<Option<Typed>> {
-    let Some(array) = array_type(check, expected.type_())? else {
+    let Some(array) = array_type(&mut check.asking(), expected.type_())? else {
         return Ok(None);
     };
     let items: Vec<Node> = items.collect();
     let count = natural::from_word(items.len() as u64);
     let walk = move |check: &mut Walking<'_>, position: usize, asked: Expected| {
-        let began = check.rules.counting().began();
+        let began = check.checker.rules.counting().began();
         let typed = check_against(check, items[position], asked)?;
         crate::front::bound_in_front::named(check, items[position], began, typed)
     };
@@ -123,20 +125,20 @@ pub(crate) fn repeated(
     count: Node,
     expected: Expected,
 ) -> Stopping<Option<Typed>> {
-    let Some(array) = array_type(check, expected.type_())? else {
+    let Some(array) = array_type(&mut check.asking(), expected.type_())? else {
         return Ok(None);
     };
     if erased_here(check) {
         return repeated_cells(check, node, item, count, array).map(Some);
     }
-    let natural = natural_expected(check, node)?;
+    let natural = natural_expected(&mut check.asking(), node)?;
     // The count is read for its value, which the type of the array
     // holds: its walk stands in no term that runs.
     let length = luminus_rules::Typing::aside(check, |check| {
         let length = check_against(check, count, natural)?;
         Ok::<_, Stop>(check.typing().value(&length)?)
     })?;
-    let Some(words) = check.rules.converting().closed_natural(length)? else {
+    let Some(words) = check.checker.rules.converting().closed_natural(length)? else {
         // A count not closed is the array at that count, which the rules
         // hold as a value nothing opens (`luminus_values`, `machine.rs`):
         // a key gives one closed in each copy, and where code runs any
@@ -146,7 +148,7 @@ pub(crate) fn repeated(
         let asked = expected_of(check, at_count)?;
         let cells = cells_type(check, node, array.held)?;
         let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
-            let began = check.rules.counting().began();
+            let began = check.checker.rules.counting().began();
             let typed = check_against(check, item, asked)?;
             crate::front::bound_in_front::named(check, item, began, typed)
         };
@@ -159,10 +161,16 @@ pub(crate) fn repeated(
                     luminus_checker_asking::parts::asked(expected)?,
                 )
             })?;
-        return luminus_checker_tokens::checked::checked(check, node, typed, expected).map(Some);
+        return luminus_checker_tokens::checked::checked(
+            &mut check.tokens(),
+            node,
+            typed,
+            expected,
+        )
+        .map(Some);
     };
     let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
-        let began = check.rules.counting().began();
+        let began = check.checker.rules.counting().began();
         let typed = check_against(check, item, asked)?;
         crate::front::bound_in_front::named(check, item, began, typed)
     };
@@ -184,9 +192,9 @@ pub(super) fn repeated_cells(
     let asked = expected_of(check, cells)?;
     let walked = luminus_rules::Typing::part_apart(check, |check| {
         let typed = crate::operators::literals::repeated(check, node, item, count)?;
-        luminus_checker_tokens::checked::checked(check, node, typed, asked)
+        luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, asked)
     })?;
-    sized(check, node, walked, array)
+    sized(&mut check.tokens(), node, walked, array)
 }
 
 /// The values of an array, at `count` items: where code runs the array
@@ -201,7 +209,12 @@ fn literal<'s>(
     repeated: bool,
     mut walk: impl FnMut(&mut Walking<'s>, usize, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let at_count = match check.rules.converting().closed_natural(array.length)? {
+    let at_count = match check
+        .checker
+        .rules
+        .converting()
+        .closed_natural(array.length)?
+    {
         Some(length) if length == count => None,
         _ => Some(array_at(check, node, array, count)?),
     };
@@ -229,8 +242,9 @@ fn literal<'s>(
                 )
             })
         })?;
-        let array = array_type(check, asked.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
-        sized(check, node, walked, array)?
+        let array = array_type(&mut check.asking(), asked.type_())?
+            .ok_or(luminus_rules::Wrong::malformed())?;
+        sized(&mut check.tokens(), node, walked, array)?
     } else if repeated {
         let step = check.typing().repeated_array(Fresh::NEW, asked, cells)?;
         luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
@@ -253,5 +267,5 @@ fn literal<'s>(
     if at_count.is_none() {
         return Ok(typed);
     }
-    luminus_checker_tokens::checked::checked(check, node, typed, expected)
+    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
 }

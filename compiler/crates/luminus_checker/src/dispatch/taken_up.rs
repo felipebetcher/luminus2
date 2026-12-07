@@ -11,10 +11,11 @@ use crate::construction::tuples::tuple_of_its_fields;
 use crate::patterns::matches::match_on;
 use crate::places::operand::project;
 use crate::walk::entries::check_against;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::walk::steps::{Choice, Step, Taken, drain};
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::waiting::TokensStep;
 use luminus_reduced::{FunctionWritten, LiteralKind, Node};
 use luminus_rules::{Expected, Typed};
@@ -58,7 +59,7 @@ impl<'s> Step<'s> {
     /// Walks what the step chose at an end (`Chosen`): the rule of its
     /// form, which does not wait on the type it waited on.
     fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
-        let statement = check.here.statement();
+        let statement = check.checker.here.statement();
         match (self, choice) {
             (Self::Check { node, expected }, Choice::OwnTuple) => {
                 let entries = statement
@@ -66,7 +67,7 @@ impl<'s> Step<'s> {
                     .tuple()
                     .ok_or(luminus_rules::Wrong::malformed())?;
                 let typed = tuple_of_its_fields(check, node, entries)?;
-                checked(check, node, typed, expected)
+                checked(&mut check.tokens(), node, typed, expected)
             }
             (Self::Check { node, expected }, Choice::Lambda) => {
                 let (parameters, body) = match statement.expression(node).function() {
@@ -104,7 +105,7 @@ impl<'s> Step<'s> {
                 let typed = crate::operators::waiting::taken_up(
                     check, node, spelling, operated, operands, true,
                 )?;
-                checked(check, node, typed, expected)
+                checked(&mut check.tokens(), node, typed, expected)
             }
             _ => Err(luminus_rules::Wrong::malformed().into()),
         }
@@ -119,7 +120,7 @@ impl<'s> Step<'s> {
                 node,
                 part,
                 expected,
-            } => checked(check, node, part, expected),
+            } => checked(&mut check.tokens(), node, part, expected),
             Self::Project {
                 value,
                 subject,
@@ -190,7 +191,7 @@ impl<'s> Step<'s> {
                 let typed = crate::operators::waiting::taken_up(
                     check, node, spelling, operated, operands, false,
                 )?;
-                checked(check, node, typed, expected)
+                checked(&mut check.tokens(), node, typed, expected)
             }
         }
     }
@@ -207,7 +208,7 @@ impl<'s> Taken<'s> {
     fn go_on(self, check: &mut Walking<'s>) -> Stopping<Typed> {
         match self {
             Self::Walk(step) => step.go_on(check),
-            Self::Tokens(step) => step.go_on(check),
+            Self::Tokens(step) => step.go_on(&mut check.tokens()),
         }
     }
 }

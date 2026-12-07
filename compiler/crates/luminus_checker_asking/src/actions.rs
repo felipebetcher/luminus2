@@ -35,7 +35,7 @@ use std::num::NonZeroU32;
 use luminus_rules::terms::{Acts, Declaration, Member, Read};
 use luminus_rules::{Reason, Wrong};
 
-use crate::layer::Asking;
+use crate::view::Asking;
 use luminus_checker_report::blame::said;
 use luminus_checker_state::checker::Stop;
 
@@ -44,8 +44,8 @@ use luminus_checker_state::checker::Stop;
 /// and asks again each comparison that waited on one.
 // tidy(waits stop_waits): a statement reserved in front whose part was never walked stands in a
 // statement that failed and said why: what it waits on says nothing more
-pub fn settle(check: &mut Asking<'_>) {
-    let (members, writer) = (&check.below.members, &check.below.rules);
+pub fn settle(check: &mut Asking<'_, '_>) {
+    let (members, writer) = (&check.checker.members, &check.checker.rules);
     let count = members.places().len();
     let mut rank: Vec<u32> = vec![0; count];
     let mut users: Vec<Vec<u32>> = vec![Vec::new(); count];
@@ -85,25 +85,25 @@ pub fn settle(check: &mut Asking<'_>) {
     let rank = rank;
     // A statement reserved in front whose part was never walked stands in
     // a statement that failed, which says why.
-    for late in check.logs.late.take() {
+    for late in check.asking.logs.late.take() {
         // What waited on the value in its statement was kept apart
         // (`late_comparisons`): its statement's list of waits is gone.
         let unknown = late.unknown();
-        luminus_checker_state::checker::unknowns(check).forget_waiting(unknown);
-        if let Err(refusal) = check.rules.writing().settle_late(late, &acts) {
-            let at = luminus_checker_state::checker::unknowns(check)
+        luminus_checker_state::checker::unknowns(check.checker).forget_waiting(unknown);
+        if let Err(refusal) = check.checker.rules.writing().settle_late(late, &acts) {
+            let at = luminus_checker_state::checker::unknowns(check.checker)
                 .entry(unknown)
                 .place;
             match Stop::from(refusal) {
                 // What its statement left open: the statement failed, and
                 // said why.
                 Stop::Waits(_) | Stop::Reported => {}
-                Stop::Refusal(refused) => said(check, refused, at),
+                Stop::Refusal(refused) => said(check.checker, refused, at),
             }
         }
     }
-    luminus_checker_state::unknowns::clear_ready(check);
-    for kept in check.logs.late_comparisons.take() {
+    luminus_checker_state::unknowns::clear_ready(check.checker);
+    for kept in check.asking.logs.late_comparisons.take() {
         let owed = kept.owed;
         let compared = luminus_rules::Typing::where_asked(check, &owed.comparison(), |check| {
             crate::unify::owed_at_last(check, owed)
@@ -114,13 +114,14 @@ pub fn settle(check: &mut Asking<'_>) {
             Ok(crate::unify::AtLast::Apart | crate::unify::AtLast::Waits(_)) => Wrong::Mismatch,
             Err(wrong) => wrong,
         };
-        said(check, wrong, kept.place);
+        said(check.checker, wrong, kept.place);
     }
 
     // Every definition is decided now: an action at its rank, or none.
-    let members: Vec<Member> = check.rules.writer().members().collect();
+    let members: Vec<Member> = check.checker.rules.writer().members().collect();
     for member in members {
         if check
+            .checker
             .rules
             .writer()
             .declaration(member)
@@ -129,7 +130,7 @@ pub fn settle(check: &mut Asking<'_>) {
         {
             let acts =
                 NonZeroU32::new(rank[member.index()]).map_or(Acts::No, |rank| Acts::Yes { rank });
-            check.rules.state_acts(member, acts);
+            check.checker.rules.state_acts(member, acts);
         }
     }
 }

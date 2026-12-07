@@ -67,11 +67,12 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use crate::dispatch::taken_up::in_its_place;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{Waiting, Waits};
-use luminus_checker_tokens::layer::ReachesTokens;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::waiting::TokensStep;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
@@ -188,7 +189,7 @@ pub(crate) fn postpone<'s>(
     // A step that ends its path has nothing after it: it writes in
     // front of itself where it is taken up (`in_its_place`). Any other
     // has a place kept in front of its statement, named as written.
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let in_front = match &step {
         Step::Call { node, .. }
         | Step::Match { node, .. }
@@ -203,11 +204,15 @@ pub(crate) fn postpone<'s>(
         Step::Project { name, .. } => Some((format!(".{}", statement.text(*name)), None)),
         Step::Meet { .. } | Step::Turn { .. } | Step::Jump { .. } | Step::End { .. } => None,
     };
-    let (typed, postponed) =
-        luminus_checker_tokens::waiting::postponed(check, (step, in_front), type_, at)?;
-    let place = check.here.place(at);
+    let (typed, postponed) = luminus_checker_tokens::waiting::postponed(
+        &mut check.tokens(),
+        (step, in_front),
+        type_,
+        at,
+    )?;
+    let place = check.checker.here.place(at);
     let index = check.keep_walk(postponed);
-    luminus_checker_state::checker::unknowns(check)
+    luminus_checker_state::checker::unknowns(&mut check.checker)
         .wait_walk(on, Waiting::new(Waits::Walk(index), place));
     Ok(typed)
 }
@@ -252,7 +257,7 @@ pub(crate) fn take_up_chosen(check: &mut Walking<'_>, chosen: Chosen) -> Stoppin
     drain(check)
 }
 
-/// Takes up what was woken, of every layer, until nothing is
+/// Takes up what was woken, of every crate, until nothing is
 /// (`drain_since`).
 pub(crate) fn drain(check: &mut Walking<'_>) -> Stopping<()> {
     drain_since(check, 0).map(|_| ())
@@ -267,7 +272,7 @@ pub(crate) fn drained(check: &mut Walking<'_>) -> Stopping<bool> {
 }
 
 /// Takes up what was woken since `mark` (`Unknowns::woken_so_far`), and
-/// what that wakes, of every layer: a walk here, the rest by the layer
+/// what that wakes, of every crate: a walk here, the rest by the crate
 /// below (`luminus_checker_tokens`, `stages.rs`, `taken_up`). Only the walk takes up a walk,
 /// at its own points: where a part is walked (`entries.rs`,
 /// `infer` and `check_against`) and where a statement, a block or a
@@ -279,14 +284,14 @@ pub(crate) fn drained(check: &mut Walking<'_>) -> Stopping<bool> {
 /// woken to the end of the statement, nothing is taken up here.
 /// O(the steps taken up) beside what each costs.
 fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
-    let woken = check.rules.limits().tuning.woken;
-    if luminus_checker_state::checker::unknowns(check).holds_woken(woken) {
+    let woken = check.checker.rules.limits().tuning.woken;
+    if luminus_checker_state::checker::unknowns(&mut check.checker).holds_woken(woken) {
         return Ok(false);
     }
     let mut taken = false;
     let mut mark = mark;
     while let Some(kept) = luminus_checker_state::unknowns::next_ready(
-        check,
+        &mut check.checker,
         mark,
         woken,
         luminus_checker_state::unknowns::TakenUpBy::Walk,
@@ -294,13 +299,14 @@ fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
         // A step that still waits on what it reads is kept on it, in its
         // place, and taken up once that is solved: taken up now, it would
         // wait again inside its place.
-        if let Waits::Tokens(index) = luminus_checker_state::checker::step(check, kept).what
-            && let Some(on) = check.tokens().waits_still(index)
+        if let Waits::Tokens(index) =
+            luminus_checker_state::checker::step(&check.checker, kept).what
+            && let Some(on) = check.tokens.waits_still(index, &check.checker.rules)
         {
-            luminus_checker_state::checker::unknowns(check).wait(on, kept);
+            luminus_checker_state::checker::unknowns(&mut check.checker).wait(on, kept);
             continue;
         }
-        match luminus_checker_state::checker::step(check, kept).what {
+        match luminus_checker_state::checker::step(&check.checker, kept).what {
             // A walk taken up may solve what wakes the next, which is
             // taken up after it, before anything woken earlier.
             Waits::Walk(_) | Waits::Tokens(_) => {
@@ -308,7 +314,7 @@ fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
                 mark = 0;
             }
             Waits::Owed(..) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => {
-                luminus_checker_tokens::stages::taken_up(check, kept)?
+                luminus_checker_tokens::stages::taken_up(&mut check.tokens(), kept)?
             }
         }
         taken = true;
@@ -329,7 +335,7 @@ pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
 /// an end is walked, and its term solves the unknown that stood for it.
 // tidy(decides typing_resumed): a step kept with the place it stood in, taken up there
 fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
-    let waiting = luminus_checker_state::checker::unknowns(check).step_mut(kept);
+    let waiting = luminus_checker_state::checker::unknowns(&mut check.checker).step_mut(kept);
     let at = waiting.place;
     let what = match waiting.what {
         Waits::Walk(index) => Waits::Walk(index),
@@ -341,6 +347,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
         Waits::Walk(index) => check.take_walk(index).map(|kept| kept.map(Taken::Walk)),
         Waits::Tokens(index) => check
             .tokens()
+            .tokens
             .take_step(index)
             .map(|kept| kept.map(Taken::Tokens)),
         Waits::Owed(..) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => None,
@@ -385,10 +392,10 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     });
     let (outcome, gave) = match resumed.and_then(|resumed| resumed) {
         Ok(resumed) => resumed,
-        Err(wrong) => return Err(blame(check, wrong.into(), at)),
+        Err(wrong) => return Err(blame(&mut check.checker, wrong.into(), at)),
     };
 
-    let typed = outcome.map_err(|stop| blame(check, stop, at))?;
+    let typed = outcome.map_err(|stop| blame(&mut check.checker, stop, at))?;
     // What a statement reserved in front binds is decided now: its
     // sequence, and the functions around it, leaned on it until then.
     let raised = gave.verdict();
@@ -396,6 +403,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
         Some(place) => crate::front::bound_in_front::settle(check, place.reservation, gave)?,
         // What a jump gives is the loop's, held where the loop gives it.
         None if jump => check
+            .checker
             .rules
             .counting()
             .given_nowhere(gave, luminus_rules::Nowhere::Jump)?,
@@ -404,12 +412,13 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
         None if raised != luminus_rules::Verdict::Term
             && walk.statement.is_some()
             && check
+                .tokens
                 .token_frames()
                 .last::<luminus_checker_tokens::in_front::OpenStatement>()
                 .map(|open| open.0)
                 != walk.statement =>
         {
-            return Err(check.error_found_by(
+            return Err(check.checker.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#application",
                 at,
@@ -418,10 +427,11 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
                 ),
             ));
         }
-        None if walk.statement.is_some() => check.rules.counting().walk_gives(gave)?,
+        None if walk.statement.is_some() => check.checker.rules.counting().walk_gives(gave)?,
         // No statement stood where the walk did: what it typed is a term,
         // or the rules refuse it.
         None => check
+            .checker
             .rules
             .counting()
             .given_nowhere(gave, luminus_rules::Nowhere::Term)?,
@@ -431,18 +441,27 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     // there (`luminus_rules`, `fill_unknown`), and its type is fitted to
     // the placeholder's, as the step that waited would have.
     let filled = luminus_rules::Typing::in_scope_of(check, walk.placeholder, |check| {
-        if check.rules.writer().solution(walk.placeholder).is_some() {
+        if check
+            .checker
+            .rules
+            .writer()
+            .solution(walk.placeholder)
+            .is_some()
+        {
             solved_meanwhile(check, walk.placeholder, typed, at)
         } else {
             check
+                .checker
                 .rules
                 .writing()
                 .fill_unknown(walk.placeholder, typed)
                 .map_err(Stop::from)
-                .and_then(|fitted| luminus_checker_asking::unify::fitted_at(check, fitted, at))
+                .and_then(|fitted| {
+                    luminus_checker_asking::unify::fitted_at(&mut check.asking(), fitted, at)
+                })
         }
     });
-    filled.map_err(|wrong| blame(check, wrong.into(), at))?
+    filled.map_err(|wrong| blame(&mut check.checker, wrong.into(), at))?
 }
 
 /// The part a walk gave, where a comparison solved the unknown that
@@ -458,16 +477,26 @@ fn solved_meanwhile(
     typed: Typed,
     at: Place,
 ) -> Stopping<()> {
-    let Some(type_) = check.rules.converting().entry_type(placeholder) else {
+    let Some(type_) = check.checker.rules.converting().entry_type(placeholder) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    luminus_checker_asking::woken::fits(check, typed.type_(), type_, at)?;
-    match check.rules.writing().given_for_solved(placeholder, typed) {
-        Ok(fitted) => luminus_checker_asking::unify::fitted_at(check, fitted, at),
-        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => Err(
-            luminus_checker_report::blame::mismatch(check, differ.found, differ.expected, at),
-        ),
-        Err(refusal) => Err(blame(check, refusal.into(), at)),
+    luminus_checker_asking::woken::fits(&mut check.asking(), typed.type_(), type_, at)?;
+    match check
+        .checker
+        .rules
+        .writing()
+        .given_for_solved(placeholder, typed)
+    {
+        Ok(fitted) => luminus_checker_asking::unify::fitted_at(&mut check.asking(), fitted, at),
+        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
+            Err(luminus_checker_report::blame::mismatch(
+                &mut check.checker,
+                differ.found,
+                differ.expected,
+                at,
+            ))
+        }
+        Err(refusal) => Err(blame(&mut check.checker, refusal.into(), at)),
     }
 }
 
@@ -492,7 +521,7 @@ impl<'s> Taken<'s> {
 /// takes its binders from it with what is left open (`function.rs`).
 /// Any other waits on.
 pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Chosen>> {
-    let Waits::Walk(index) = luminus_checker_state::checker::step(check, kept).what else {
+    let Waits::Walk(index) = luminus_checker_state::checker::step(&check.checker, kept).what else {
         return Ok(None);
     };
     let Some(&Step::Check { node, expected }) = check.walk_kept(index).map(|walk| &walk.step)
@@ -500,11 +529,12 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
         return Ok(None);
     };
     let waits = check
+        .checker
         .rules
         .converting()
         .waits_on(expected.type_())?
         .is_some();
-    let choice = match check.here.statement().type_source(node) {
+    let choice = match check.checker.here.statement().type_source(node) {
         TypeSource::Tuple if waits => Choice::OwnTuple,
         TypeSource::Lambda if !waits => Choice::Lambda,
         TypeSource::Named
@@ -527,11 +557,11 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
 /// operands whose type nothing gave, which are numbers
 /// (`language/values.md`, Literals).
 pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
-    let Waits::Walk(index) = luminus_checker_state::checker::step(check, kept).what else {
+    let Waits::Walk(index) = luminus_checker_state::checker::step(&check.checker, kept).what else {
         return None;
     };
     let choice = match &check.walk_kept(index)?.step {
-        Step::Check { node, .. } => match check.here.statement().type_source(*node) {
+        Step::Check { node, .. } => match check.checker.here.statement().type_source(*node) {
             TypeSource::Literal { kind, .. } => match kind {
                 LiteralKind::Number => Choice::Number,
                 LiteralKind::Float | LiteralKind::String => return None,

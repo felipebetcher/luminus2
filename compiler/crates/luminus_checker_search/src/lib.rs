@@ -3,7 +3,7 @@
 //! rules with a condition, the facts of tokens, and the decision the
 //! table gives for the head of a goal.
 //!
-//! tidy(costless): the modules of a layer of the checker
+//! tidy(costless): the modules of a crate of the checker
 //!
 //! tidy(scope ends): the checker, whose every walk ends
 
@@ -23,6 +23,6 @@ pub(crate) mod disjunction;
 pub(crate) mod equality;
 pub(crate) mod held;
 pub(crate) mod judgment;
-pub mod layer;
 pub(crate) mod token_facts;
 pub mod valid;
+pub mod view;

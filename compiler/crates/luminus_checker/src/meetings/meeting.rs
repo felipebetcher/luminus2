@@ -44,9 +44,11 @@
 use crate::meetings::crossing::{answered, entries_left, fixed};
 use crate::meetings::decision::{give, refuted};
 use crate::meetings::read_back::constructor_here;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::token_requests::Held;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping, Tried, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -320,9 +322,9 @@ pub(crate) fn begin<'s>(
     (value, begins): (Expected, Begins),
 ) -> Stopping<(usize, Expected)> {
     let result = crate::walk::entries::unknown_expected(check, node)?;
-    let depth = check.scope.entries().len();
-    let begun_unreached =
-        check.is_unreached() || luminus_checker_asking::unify::never_built_here(check)?.is_some();
+    let depth = check.checker.scope.entries().len();
+    let begun_unreached = check.tokens.is_unreached()
+        || luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some();
     check.meetings.push(Meeting {
         begun_unreached,
         starts: None,
@@ -356,9 +358,11 @@ pub(crate) fn paths_begin(check: &mut Walking<'_>, meeting: usize) -> Stopping<(
         return Ok(());
     }
     let mut starts = Vec::new();
-    for (_, held) in luminus_checker_asking::unify::live_held_of(check, |check, _, type_| {
-        Ok(!luminus_checker_asking::log_entries::log_positions(check, type_)?.is_empty())
-    })? {
+    for (_, held) in
+        luminus_checker_asking::unify::live_held_of(&mut check.asking(), |check, _, type_| {
+            Ok(!luminus_checker_asking::log_entries::log_positions(check, type_)?.is_empty())
+        })?
+    {
         starts.push(held);
     }
     check.meetings.change(meeting, |at| {
@@ -405,7 +409,12 @@ pub(crate) fn end<'s>(
             false => match closed.given() {
                 crate::paths::path_end::Given::Named(local) => {
                     let typed = check.typing().variable(Fresh::NEW, local)?;
-                    luminus_checker_tokens::checked::checked(check, node, typed, expected)
+                    luminus_checker_tokens::checked::checked(
+                        &mut check.tokens(),
+                        node,
+                        typed,
+                        expected,
+                    )
                 }
                 crate::paths::path_end::Given::Part(_) | crate::paths::path_end::Given::Nothing => {
                     crate::blocks::block::block_value(check, node, None, Some(expected))
@@ -460,7 +469,7 @@ fn value_asked(check: &mut Walking<'_>, ends: usize, meeting: usize) -> Stopping
     if here == outside.type_() {
         return Ok(outside);
     }
-    let typed = check.rules.writing().written_typed(here)?;
+    let typed = check.checker.rules.writing().written_typed(here)?;
     Ok(check.typing().as_expected(&typed)?)
 }
 
@@ -490,12 +499,16 @@ fn decided_asked(
     }
     let written = check.meetings[meeting].written.clone();
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let weak = check.rules.converting().weak_head(expected.type_())?;
+        let weak = check
+            .checker
+            .rules
+            .converting()
+            .weak_head(expected.type_())?;
         let mut telescope = check.typing().open(weak)?;
         for name in written {
             let local = crate::writes::current_local(check, name)?;
             if luminus_checker_asking::unify::give_fitted(
-                check,
+                &mut check.asking(),
                 &mut telescope,
                 Value::Local(local),
             )
@@ -528,7 +541,7 @@ fn tuple_asked(check: &mut Walking<'_>, reach: Reach, meeting: usize) -> Stoppin
     Ok(!at.written.is_empty()
         || !at.handed.is_empty()
         || asks
-        || (reached && !luminus_checker_asking::unify::live_held(check)?.is_empty()))
+        || (reached && !luminus_checker_asking::unify::live_held(&mut check.asking())?.is_empty()))
 }
 
 /// A `break` of a loop whose exits meet: its value, named where the path
@@ -578,16 +591,20 @@ pub(crate) fn broken<'s>(
 /// scope do not contradict (`language/tokens.md`, Where the hypotheses
 /// contradict).
 fn reached(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<Reach> {
-    if check.is_unreached() || luminus_checker_asking::unify::never_built_here(check)?.is_some() {
+    if check.tokens.is_unreached()
+        || luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some()
+    {
         return Ok(Reach::Ended);
     }
     let at_stake = check.meetings[meeting]
         .crossing
         .as_ref()
         .is_some_and(|crossing| !crossing.is_empty())
-        || !luminus_checker_asking::unify::live_held(check)?.is_empty();
+        || !luminus_checker_asking::unify::live_held(&mut check.asking())?.is_empty();
     Ok(
-        match at_stake && luminus_checker_tokens::contradicts_where_paths_meet(check, node)? {
+        match at_stake
+            && luminus_checker_tokens::contradicts_where_paths_meet(&mut check.tokens(), node)?
+        {
             true => Reach::Refuted,
             false => Reach::Reached,
         },
@@ -605,8 +622,8 @@ fn reached(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<Reac
 /// its end names the value.
 fn ended_since(check: &mut Walking<'_>, reach: Reach) -> Stopping<Reach> {
     if reach != Reach::Ended
-        && (check.is_unreached()
-            || luminus_checker_asking::unify::never_built_here(check)?.is_some())
+        && (check.tokens.is_unreached()
+            || luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some())
     {
         return Ok(Reach::Ended);
     }
@@ -630,7 +647,7 @@ pub(crate) fn pressed(check: &mut Walking<'_>) -> Stopping<()> {
     let at = luminus_checker_tokens::stages::Boundary::paths_meet();
     luminus_checker_tokens::stages::pressed(check, at, |check| {
         luminus_checker_asking::unify::at_an_end(check, crate::walk::steps::drain)?;
-        luminus_checker_tokens::waiting::claims_wait(check, true)
+        luminus_checker_tokens::waiting::claims_wait(&mut check.tokens(), true)
     })
 }
 
@@ -687,7 +704,9 @@ fn met<'s>(
     // where a statement can stand in front.
     let written = check.meetings[meeting].written.clone();
     for name in written {
-        if let Some((local, _)) = luminus_checker_asking::heads::local_of(check, name) {
+        if let Some((local, _)) =
+            luminus_checker_asking::heads::local_of(&check.checker.scope, name)
+        {
             crate::places::records::whole(check, node, name, local)?;
         }
     }
@@ -713,7 +732,12 @@ fn met<'s>(
     if check.meetings[meeting].decided.is_some() {
         return give(check, node, given, expected);
     }
-    let Some(on) = check.rules.converting().waits_on(expected.type_())? else {
+    let Some(on) = check
+        .checker
+        .rules
+        .converting()
+        .waits_on(expected.type_())?
+    else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let holds = match &given.value {

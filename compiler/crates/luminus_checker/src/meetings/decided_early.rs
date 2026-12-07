@@ -11,7 +11,7 @@
 
 use crate::meetings::decision::decide;
 use crate::meetings::meeting::Change;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -53,6 +53,7 @@ pub(crate) fn decided_unless_carried(
     // A join point whose class waits is read as one that carries nothing
     // used once: what a call of it gives is read where it stands.
     match check
+        .checker
         .rules
         .converting()
         .takes_or_gives_used_once(join)
@@ -133,6 +134,7 @@ pub(crate) fn decided_if_read(
     // `match` is read (`language/syntax.md`, Refinement): what is not
     // known yet holds no occurrence of it.
     match check
+        .checker
         .rules
         .writing()
         .occurs_in(value, scrutinee)

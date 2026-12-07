@@ -8,11 +8,13 @@
 use crate::calls::written::call_with;
 use crate::loops::entry::handed_operands;
 use crate::loops::in_work::InWork;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::heads::{Handed, standing};
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_state::here::CheckAsked;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
@@ -64,7 +66,7 @@ pub(super) fn call_join<'s>(
     // The loop asks that what each call hands its head be of the type
     // there (`language/values.md`, `loop`): a mismatch said at the call
     // names it, and so does the proof of a cast written for it.
-    let place = check.here.place(at_node(node));
+    let place = check.checker.here.place(at_node(node));
     let asked = CheckAsked(Some((place, "values.md#loop")));
     luminus_structures::setting::with(check, asked, |check| {
         join_called(
@@ -88,7 +90,7 @@ fn join_called<'s>(
     ),
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     let given = written.len() + usize::from(opened.is_some());
     // A turn of a server loop gives the `Effects` it carries through
     // `progressed` (`servers.rs`).
@@ -111,7 +113,7 @@ fn join_called<'s>(
     for entry in entries.into_iter().flatten() {
         let entry = statement.entry(entry);
         if entry.name.is_none() {
-            return Err(check.error(
+            return Err(check.checker.error(
                 Code::WrongNumberOfArguments,
                 at_node(entry.value),
                 Message::new(
@@ -120,7 +122,7 @@ fn join_called<'s>(
             ));
         }
     }
-    let subject = check.rules.counting().subject();
+    let subject = check.checker.rules.counting().subject();
     let function = check.typing().variable(Fresh::NEW, join)?;
     let written = entries.map(|entries| (entries, crate::calls::entries::Callee::Counted));
     let called = call_with(check, node, function, subject, operands, written)?;
@@ -152,17 +154,22 @@ pub(super) fn at_the_turn(
     argument: u32,
 ) -> Stopping<Option<Value>> {
     let (join, written) = {
-        let at = &check.heads()[head];
+        let at = &check.asking.heads()[head];
         (at.join, at.written.len())
     };
     let Some(depth) = loop_depth(check, join) else {
         return Ok(None);
     };
     // The written variables, then the opened parts, then what is carried.
-    let Some(entry) = check.scope.entries().get(depth + written + 1 + carried) else {
+    let Some(entry) = check
+        .checker
+        .scope
+        .entries()
+        .get(depth + written + 1 + carried)
+    else {
         return Ok(None);
     };
-    let type_ = check.rules.local_type(entry.local);
+    let type_ = check.checker.rules.local_type(entry.local);
     Ok(crate::meetings::opened::part_at(check, type_, &[argument])?.map(|(value, _)| value))
 }
 
@@ -196,16 +203,16 @@ fn waited_at<'s>(
         if !handed.token || handed.cell {
             continue;
         }
-        let local = standing(check, handed)?;
-        let type_ = check.rules.local_type(local);
-        let type_ = check.rules.converting().weak_head(type_)?;
+        let local = standing(&check.checker, handed)?;
+        let type_ = check.checker.rules.local_type(local);
+        let type_ = check.checker.rules.converting().weak_head(type_)?;
         let is_obligations = match luminus_checker_asking::shapes::called(
-            check,
+            &mut check.asking(),
             luminus_checker_asking::shapes::Stands::AsItStands,
             type_,
         )? {
             Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
-                check,
+                &mut check.checker,
                 mentioned.block,
                 mentioned.member,
                 luminus_names::role_table::Role::Obligations,
@@ -243,7 +250,7 @@ pub(super) fn opened_operand(
     path: Option<usize>,
 ) -> Operand {
     let values: Option<Vec<Value>> =
-        luminus_checker_asking::heads::opened_values(check, head, path)
+        luminus_checker_asking::heads::opened_values(&check.asking, head, path)
             .into_iter()
             .collect();
     match values {
@@ -262,7 +269,7 @@ pub(crate) fn turned<'s>(
     expected: Expected,
 ) -> Stopping<Typed> {
     let typed = call_on_path(check, node, (head, path, entries))?;
-    luminus_checker_tokens::checked::checked(check, node, typed, expected)
+    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
 }
 
 /// The call of a loop's join point on a path of its decided head: the
@@ -273,11 +280,11 @@ pub(super) fn call_on_path<'s>(
     (head, path, entries): (usize, usize, Option<Children<'s>>),
 ) -> Stopping<Typed> {
     let (join, written, carried) = {
-        let at = &check.heads()[head];
+        let at = &check.asking.heads()[head];
         (at.join, at.written.clone(), at.carried.clone())
     };
     let opened = opened_operand(check, node, head, Some(path));
-    let answered = luminus_checker_asking::heads::answers(check, head, path);
+    let answered = luminus_checker_asking::heads::answers(&check.asking, head, path);
     call_join(
         check,
         node,

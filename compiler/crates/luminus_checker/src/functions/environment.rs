@@ -50,7 +50,9 @@
 //! reached so far through the environment); the tuple once, O(the
 //! tokens). Space: one entry of the log for each use.
 
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_tokens::in_front::EnvironmentInWork;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -59,7 +61,7 @@ use luminus_rules::TypingReads;
 use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_tokens::in_front::{in_force, through};
 
@@ -76,13 +78,14 @@ pub(super) fn binder(
         return Ok(None);
     };
     let position = position - telescope.given() as usize;
-    let Some(sort) = check.rules.converting().entry_type(unknown) else {
+    let Some(sort) = check.checker.rules.converting().entry_type(unknown) else {
         return Ok(None);
     };
     // The sort the callee declares the type at (`Kept: tracked Type =
     // _`), as written: a sort not known is no such declaration.
     Ok(
         match check
+            .checker
             .rules
             .converting()
             .weak_head(sort)?
@@ -102,8 +105,8 @@ pub(super) fn within<'s, T>(
     (node, binder, kept): (luminus_reduced::Node, Local, Unknown),
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    let first = check.environments().len();
-    let lambdas = check.rules.count_kept().lambdas_open();
+    let first = check.tokens.environments().len();
+    let lambdas = check.checker.rules.count_kept().lambdas_open();
     let environment = EnvironmentInWork {
         node,
         binder,
@@ -113,7 +116,7 @@ pub(super) fn within<'s, T>(
         closed: false,
     };
     let (_, (walked, closed)) =
-        luminus_checker_tokens::layer::framed(check, environment, |check| {
+        luminus_checker_tokens::view::framed(check, environment, |check| {
             let walked = walk(check);
             (walked, closes(check))
         })?;
@@ -125,16 +128,19 @@ pub(super) fn within<'s, T>(
 /// A name of the scope around the innermost lambda, read where it is
 /// written: through the environment where it is a token.
 pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Typed>> {
-    if in_force(check).is_none() || !check.rules.count_kept().made_outside_lambda(local) {
+    if in_force(&check.tokens()).is_none()
+        || !check.checker.rules.count_kept().made_outside_lambda(local)
+    {
         return Ok(None);
     }
-    let type_ = check.rules.local_type(local);
+    let type_ = check.checker.rules.local_type(local);
     match check
+        .checker
         .rules
         .converting()
         .held(None, type_, Holding::Linear)?
     {
-        Holding::Tracked => through(check, local, &[], type_),
+        Holding::Tracked => through(&mut check.tokens(), local, &[], type_),
         Holding::Free | Holding::Linear | Holding::Ghost => Ok(None),
     }
 }
@@ -143,11 +149,15 @@ pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Ty
 /// end of that type gives the environment back, whole or as a field, and
 /// waits for it to close. O(the type), where an environment is in force.
 pub(crate) fn awaited(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<Unknown>> {
-    let Some(at) = in_force(check) else {
+    let Some(at) = in_force(&check.tokens()) else {
         return Ok(None);
     };
-    let kept = check.token_frames().get::<EnvironmentInWork>(at).kept;
-    let held = check.rules.converting().unknowns_left(type_)?;
+    let kept = check
+        .tokens
+        .token_frames()
+        .get::<EnvironmentInWork>(at)
+        .kept;
+    let held = check.checker.rules.converting().unknowns_left(type_)?;
     Ok(held.contains(&kept).then_some(kept))
 }
 
@@ -156,22 +166,24 @@ pub(crate) fn awaited(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<
 /// the tokens reached, in the order of their first use, each field found
 /// where it is left out. Nothing where it is closed already.
 fn closes(check: &mut Walking<'_>) -> Stopping<()> {
-    let Some(at) = in_force(check) else {
+    let Some(at) = in_force(&check.tokens()) else {
         return Ok(());
     };
     let (kept, first) = {
-        check.change_frame::<EnvironmentInWork, _>(at, |in_work| {
-            let before = std::mem::replace(&mut in_work.closed, true);
-            (
-                (in_work.kept, in_work.first),
-                Box::new(move |in_work| in_work.closed = before),
-            )
-        })
+        check
+            .tokens
+            .change_frame::<EnvironmentInWork, _>(at, |in_work| {
+                let before = std::mem::replace(&mut in_work.closed, true);
+                (
+                    (in_work.kept, in_work.first),
+                    Box::new(move |in_work| in_work.closed = before),
+                )
+            })
     };
     let mut fields: Vec<(Option<String>, Value)> = Vec::new();
     let mut seen: Vec<(Local, Vec<u32>)> = Vec::new();
-    for at in first..check.environments().len() {
-        let reached = check.environments()[at].clone();
+    for at in first..check.tokens.environments().len() {
+        let reached = check.tokens.environments()[at].clone();
         if reached.kept != kept
             || seen
                 .iter()
@@ -181,9 +193,11 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
         }
         // A field is named as its token is, where that name is free.
         let name = match reached.path.is_empty() {
-            true => Some(check.scope.named_local(reached.local).to_owned()).filter(|name| {
-                name != "_" && !fields.iter().any(|(other, _)| other.as_ref() == Some(name))
-            }),
+            true => {
+                Some(check.checker.scope.named_local(reached.local).to_owned()).filter(|name| {
+                    name != "_" && !fields.iter().any(|(other, _)| other.as_ref() == Some(name))
+                })
+            }
             false => None,
         };
         fields.push((name, reached.type_));
@@ -194,8 +208,8 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
         fields.len(),
         |check, position, _| {
             let (name, type_) = fields[position].clone();
-            let type_ = check.rules.writing().written_typed(type_)?;
-            let name = name.map(|name| check.rules.name(&name));
+            let type_ = check.checker.rules.writing().written_typed(type_)?;
+            let name = name.map(|name| check.checker.rules.name(&name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,
@@ -204,23 +218,26 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
             })
         },
         |_, _, _, _| Ok(DefaultPart::Found),
-        |check, _, local| check.scope.enter(None, local),
+        |check, _, local| check.checker.scope.enter(None, local),
     );
     let tuple = tuple?;
     let value = check.typing().value(&tuple)?;
     check.typing().given_up(tuple);
-    match check.rules.writer().solution(kept) {
+    match check.checker.rules.writer().solution(kept) {
         // What the body gave solved it first: the two are one.
         Some(solution) => {
             let environment = check
+                .checker
                 .rules
                 .entry_environment(kept)
                 .ok_or(luminus_rules::Wrong::malformed())?;
-            let solved = check.rules.evaluate(solution, environment)?;
-            luminus_checker_asking::unify::fits_or_waits(check, value, solved).map_err(Stop::from)
+            let solved = check.checker.rules.evaluate(solution, environment)?;
+            luminus_checker_asking::unify::fits_or_waits(&mut check.asking(), value, solved)
+                .map_err(Stop::from)
         }
         None => {
             check
+                .checker
                 .rules
                 .writing()
                 .solve_to(kept, value, None)?

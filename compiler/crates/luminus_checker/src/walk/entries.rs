@@ -37,11 +37,12 @@
 //! statements of a block follow one another.
 
 use crate::dispatch::forms::{check_form, infer_form};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Node, OperationForm};
 use luminus_rules::HoldsConverting;
@@ -56,7 +57,7 @@ pub(crate) fn not_built(
     what: &'static str,
     section: &'static str,
 ) -> Stop {
-    check.error(
+    check.checker.error(
         Code::NotBuiltYet,
         at_node(node),
         Message::new("the compiler does not build {what} yet ({section})")
@@ -67,7 +68,7 @@ pub(crate) fn not_built(
 
 /// A type left to be found, as the type a part is checked against.
 pub(crate) fn unknown_expected(check: &mut Walking<'_>, node: Node) -> Stopping<Expected> {
-    let typed = unknown_type(check, at_node(node))?;
+    let typed = unknown_type(&mut check.tokens(), at_node(node))?;
     Ok(check.typing().as_expected(&typed)?)
 }
 
@@ -83,16 +84,16 @@ pub(crate) fn infer_meeting<'s>(
     node: Node,
     result: Option<Expected>,
 ) -> Stopping<Typed> {
-    stand_at(check, at_node(node));
+    stand_at(&mut check.tokens(), at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
-            let mark = luminus_checker_state::unknowns::woken_so_far(check);
+            let mark = luminus_checker_state::unknowns::woken_so_far(&mut check.checker);
             let typed = infer_form(check, node, result)?;
             crate::walk::steps::part_ends(check, mark)?;
             Ok(typed)
         })
     })
-    .map_err(|stop| blame(check, stop, at_node(node)))
+    .map_err(|stop| blame(&mut check.checker, stop, at_node(node)))
 }
 
 /// An expression typed at the type expected.
@@ -101,16 +102,16 @@ pub(crate) fn check_against<'s>(
     node: Node,
     expected: Expected,
 ) -> Stopping<Typed> {
-    stand_at(check, at_node(node));
+    stand_at(&mut check.tokens(), at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
-            let mark = luminus_checker_state::unknowns::woken_so_far(check);
+            let mark = luminus_checker_state::unknowns::woken_so_far(&mut check.checker);
             let typed = check_form(check, node, expected)?;
             crate::walk::steps::part_ends(check, mark)?;
             Ok(typed)
         })
     })
-    .map_err(|stop| blame(check, stop, at_node(node)))
+    .map_err(|stop| blame(&mut check.checker, stop, at_node(node)))
 }
 
 /// The term of an expression that stands where a type is written, and the
@@ -118,9 +119,9 @@ pub(crate) fn check_against<'s>(
 /// type left to be found.
 // tidy(decides is_hole): a `_` where a type is written is a type to find
 pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    if check.here.statement().expression(node).is_hole() {
-        stand_at(check, at_node(node));
-        return unknown_type(check, at_node(node));
+    if check.checker.here.statement().expression(node).is_hole() {
+        stand_at(&mut check.tokens(), at_node(node));
+        return unknown_type(&mut check.tokens(), at_node(node));
     }
     // A `type` that leaves a value parameter out is the type of some
     // value of it.
@@ -132,10 +133,10 @@ pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Type
 
 /// An expression where a type is written, with the type of its term.
 pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     // A tuple of values is no type (`language/syntax.md`, Tuple types).
     if statement.expression(node).tuple().is_some() {
-        return Err(check.error_found_by(
+        return Err(check.checker.error_found_by(
             Code::TupleValueWhereTypeIsExpected,
             "syntax.md#tuple-types",
             at_node(node),
@@ -145,7 +146,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
     // A comparison where a type is written is its proposition.
     match statement.expression(node).operation() {
         Some(OperationForm::Comparison(operands)) => {
-            stand_at(check, at_node(node));
+            stand_at(&mut check.tokens(), at_node(node));
             check
                 .nested(|check| {
                     crate::operators::operation::operation(
@@ -156,7 +157,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
                         crate::operators::operation::Read::Type,
                     )
                 })
-                .map_err(|stop| blame(check, stop, at_node(node)))
+                .map_err(|stop| blame(&mut check.checker, stop, at_node(node)))
         }
         // A part with ends of its own, a block, a `match` or a loop, is
         // checked against some sort, of any class, so the sort reaches
@@ -182,7 +183,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
 /// walked, and an unknown of some sort stands for its term
 /// (`steps.rs`). Any other type is the part as walked. O(1).
 fn sort_waits(check: &mut Walking<'_>, node: Node, typed: Typed) -> Stopping<Typed> {
-    let Some(on) = check.rules.converting().waits_on(typed.type_())? else {
+    let Some(on) = check.checker.rules.converting().waits_on(typed.type_())? else {
         return Ok(typed);
     };
     let expected = check.typing().any_type()?;

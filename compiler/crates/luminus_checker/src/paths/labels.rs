@@ -24,11 +24,13 @@ use crate::loops::in_work::{InWork, calls_a_loop};
 use crate::loops::jumps::not_a_jump;
 use crate::loops::local_recursion::Recursive;
 use crate::walk::entries::check_against;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::writes::{Ends, begin_ends, end_ends, places_of, read_after, type_of, written_locals};
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, standing};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::Node;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -47,7 +49,7 @@ pub(crate) fn label_bound<'s>(
     let declaring = check.typing().label_begins(Fresh::NEW, sequence, None)?;
     let written = written(check)?;
     let typed = declaring.answer(&mut check.typing(), written)?;
-    let typed = luminus_checker_asking::unify::next(check, typed)?;
+    let typed = luminus_checker_asking::unify::next(&mut check.asking(), typed)?;
     Ok(typed.bound(&mut check.typing(), sequence)?)
 }
 
@@ -63,10 +65,10 @@ pub(crate) fn label_ended(
     names: &[Option<&str>],
 ) -> Stopping<Vec<luminus_rules::Local>> {
     let entry = binding.entry(&mut check.typing(), entry)?;
-    let entry = luminus_checker_asking::unify::next(check, entry)?;
+    let entry = luminus_checker_asking::unify::next(&mut check.asking(), entry)?;
     let interned: Vec<Option<luminus_rules::terms::Name>> = names
         .iter()
-        .map(|name| name.map(|name| check.rules.name(name)))
+        .map(|name| name.map(|name| check.checker.rules.name(name)))
         .collect();
     Ok(entry.ends(&mut check.typing(), sequence, &interned)?)
 }
@@ -75,7 +77,7 @@ pub(crate) fn label_ended(
 /// loop in work around it: a jump out of the part. O(the nodes of the
 /// part).
 pub(crate) fn jumps_out(check: &Walking<'_>, node: Node) -> bool {
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     statement.expression(node).part_with_ends().is_some() && calls_a_loop(check, node)
 }
 
@@ -92,7 +94,7 @@ fn handed_to_label<'s>(
 ) -> Stopping<(Vec<&'s str>, Vec<Handed<'s>>)> {
     let written = written_locals(check, node)?;
     let written = read_after(check, node, &written)?;
-    let run = &mut check.below;
+    let run = &mut check.checker;
     let statement = run.here.statement();
     // A call of the loop in work after the part passes all it writes
     // and carries.
@@ -151,7 +153,7 @@ pub(crate) fn label<'s>(
     let value = match declared {
         Some(declared) => declared,
         None => {
-            let typed = unknown_type(check, at_node(node))?;
+            let typed = unknown_type(&mut check.tokens(), at_node(node))?;
             check.typing().as_expected(&typed)?
         }
     };
@@ -166,10 +168,10 @@ pub(crate) fn label<'s>(
             };
             // The entry is checked against a type of its own, which the type of
             // the sequence solves, so that its ends are told from any other.
-            let own = unknown_type(check, at_node(node))?;
+            let own = unknown_type(&mut check.tokens(), at_node(node))?;
             let own = check.typing().as_expected(&own)?;
             let statement = writing.statement.clone();
-            let kind = check.rules.count_kept().position_here().kind();
+            let kind = check.checker.rules.count_kept().position_here().kind();
             let names: Vec<Option<&'s str>> = written
                 .iter()
                 .map(|name| Some(*name))
@@ -192,14 +194,14 @@ pub(crate) fn label<'s>(
                         )
                     })?;
                     // The label is a name of the sequence with no name of the source.
-                    check.scope.enter(None, binding.name());
+                    check.checker.scope.enter(None, binding.name());
                     luminus_checker_asking::woken::fits(
-                        check,
+                        &mut check.asking(),
                         own.type_(),
                         result.type_(),
                         at_node(node),
                     )?;
-                    let depth = check.scope.entries().len();
+                    let depth = check.checker.scope.entries().len();
                     let ends = begin_ends(
                         check,
                         node,
@@ -231,11 +233,14 @@ pub(crate) fn label<'s>(
             );
             for (field, (name, local)) in bound.iter().enumerate() {
                 match field.checked_sub(written.len() + 1) {
-                    Some(at) => {
-                        writing.entered_standing_for(check, *name, *local, carried[at].origin)
-                    }
+                    Some(at) => writing.entered_standing_for(
+                        &mut check.tokens(),
+                        *name,
+                        *local,
+                        carried[at].origin,
+                    ),
                     None => {
-                        writing.entered(check, *name, *local);
+                        writing.entered(&mut check.tokens(), *name, *local);
                     }
                 }
             }
@@ -246,12 +251,12 @@ pub(crate) fn label<'s>(
         return Err(not_a_jump(check, node));
     };
     let bound = bound?;
-    stand_at(check, at_node(node));
+    stand_at(&mut check.tokens(), at_node(node));
     let Some(value) = bound.get(written.len()).map(|&(_, value)| value) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let parameter = check.typing().variable(Fresh::NEW, value)?;
-    luminus_checker_tokens::checked::checked(check, node, parameter, declared_value)
+    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, parameter, declared_value)
 }
 
 /// The function type of a label: what its part writes and is used once
@@ -269,11 +274,11 @@ fn label_signature<'s>(
     }
     given.push((None, value));
     for &handed in carried {
-        let local = standing(check, handed)?;
-        given.push((handed.name, check.rules.local_type(local)));
+        let local = standing(&check.checker, handed)?;
+        given.push((handed.name, check.checker.rules.local_type(local)));
     }
-    let rebinding = Rebinding::of(check, written, true, carried)?;
-    let level = WriterLevel::now(check);
+    let rebinding = Rebinding::of(check.asking().checker, written, true, carried)?;
+    let level = WriterLevel::now(&check.asking());
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         given.len(),
@@ -281,8 +286,8 @@ fn label_signature<'s>(
         (None, None),
         |check, position, _| {
             let (name, type_) = given[position];
-            let type_ = rebinding.written(check, type_, level, position)?;
-            let name = name.map(|name| check.rules.name(name));
+            let type_ = rebinding.written(&mut check.checker, type_, level, position)?;
+            let name = name.map(|name| check.checker.rules.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,
@@ -291,15 +296,15 @@ fn label_signature<'s>(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, position, local| check.scope.enter(given[position].0, local),
-        |check, _| Ok(check.rules.writing().written_typed(result)?),
+        |check, position, local| check.checker.scope.enter(given[position].0, local),
+        |check, _| Ok(check.checker.rules.writing().written_typed(result)?),
     );
     Ok(typed?.0)
 }
 
 /// The join point a label names, where no local bound since hides it.
 pub(crate) fn label_join(check: &Walking<'_>, name: &str) -> Option<luminus_rules::Local> {
-    let run = &check.below;
+    let run = &check.checker;
     let (_, recursive) = check
         .frames
         .iter::<Recursive>()

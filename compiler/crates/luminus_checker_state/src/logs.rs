@@ -122,7 +122,7 @@ impl<T> Part for Appended<T> {
 
 /// Makes `Logs`, its `Mark`, and `mark`, `keep` and `truncate` over each
 /// field, from one list.
-/// The logs of a layer, each a field of `Logs` that its `Mark` marks:
+/// The logs of a crate, each a field of `Logs` that its `Mark` marks:
 /// `logs! { Logs, Mark; name: Type, ... }`.
 #[macro_export]
 macro_rules! logs {

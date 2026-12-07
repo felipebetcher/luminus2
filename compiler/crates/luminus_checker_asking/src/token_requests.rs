@@ -2,13 +2,13 @@
 //! the head of a type asked (`headed`, `read`), whether a request is
 //! still open (`is_open`), whether a token matches it
 //! (`matching`, `matched`, `matched_all`, `compared`), and the address a
-//! request names (`address_of`). The asking layer reads them, so they
+//! request names (`address_of`). The askers reads them, so they
 //! stand below the search.
 //!
 //! Time: O(the arguments of the head) for each reading, each compared as
 //! it stands.
 
-use crate::layer::Asking;
+use crate::view::Asking;
 use luminus_checker_state::checker::Stopping;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -29,12 +29,17 @@ use luminus_rules::{Local, Shape, Value};
 /// another head (`unify.rs`, `head_of`). O(the spine).
 // tidy(as_it_stands): the head of a token type: an unknown has none, which the request waits on
 // tidy(decides shape): the search reads the type a request asks by every head
-pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> {
+pub fn headed(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Headed>> {
     use luminus_rules::{EliminationShape, HeadShape};
     // An unknown has no head here, which the request waits on.
-    let read = check.rules.converting().weak_head(type_)?.as_it_stands();
+    let read = check
+        .checker
+        .rules
+        .converting()
+        .weak_head(type_)?
+        .as_it_stands();
     if matches!(
-        check.rules.converting().known_head_of(read),
+        check.checker.rules.converting().known_head_of(read),
         Some(
             luminus_rules::terms::Known::Equal { .. }
                 | luminus_rules::terms::Known::Unit
@@ -43,7 +48,7 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
     ) {
         return Ok(None);
     }
-    let weak = check.rules.converting().weak_head(type_)?;
+    let weak = check.checker.rules.converting().weak_head(type_)?;
     let (shape, forced) = check.typing().shape(weak)?;
     let neutral = match shape {
         Shape::Rigid(of, arguments) => {
@@ -161,8 +166,8 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
 /// discrimination trees: by the constant at its head under reducible
 /// unfolding, then `isDefEq`. None for a `match` written in the type
 /// itself. O(the steps of the head).
-fn definition_called(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> {
-    use luminus_checker_state::layer::CheckerLayer as _;
+fn definition_called(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Headed>> {
+    use luminus_checker_state::holder::HoldsChecker as _;
     let mut last = None;
     check.read_goal_head(
         type_,
@@ -184,7 +189,7 @@ fn definition_called(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<He
         head: Head::Former(of),
         function: None,
         arguments: Some(arguments),
-        forced: check.rules.converting().force(met)?,
+        forced: check.checker.rules.converting().force(met)?,
     }))
 }
 
@@ -194,15 +199,17 @@ fn definition_called(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<He
 // tidy(decides roles_called): the definition a token type that waits on a `match` is a call of as
 // it stands, the key of its request
 fn called(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     value: Value,
 ) -> Stopping<Option<(luminus_names::names::Key, luminus_rules::Arguments)>> {
     let Some(neutral) = crate::shapes::stuck(check, crate::shapes::Stands::AsItStands, value)?
     else {
         return Ok(None);
     };
-    Ok(luminus_checker_state::roles::called(&check.rules, neutral)
-        .map(|(block, member, arguments)| (member_key(block, member), arguments)))
+    Ok(
+        luminus_checker_state::roles::called(&check.checker.rules, neutral)
+            .map(|(block, member, arguments)| (member_key(block, member), arguments)),
+    )
 }
 
 /// A token type read by its head and its arguments, with the role of each
@@ -214,7 +221,7 @@ fn called(
 // binder of a type not known yet plays no role in the request (a finding: the request could wait on
 // it)
 // tidy(decides type_of_waiting): the type of a function called
-pub fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
+pub fn read(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Asked>> {
     let Some(Headed {
         head,
         function,
@@ -227,7 +234,13 @@ pub fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
     let mut values = Vec::new();
     if let Some(arguments) = arguments {
         for position in 0..arguments.count() {
-            values.push(check.rules.converting().argument_at(arguments, position)?);
+            values.push(
+                check
+                    .checker
+                    .rules
+                    .converting()
+                    .argument_at(arguments, position)?,
+            );
         }
     }
     let mut roles = Roles::default();
@@ -242,23 +255,28 @@ pub fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
         }));
     }
     let declared = match function {
-        None => check.rules.writing().head_type(forced)?,
-        Some(function) => check.rules.converting().type_of_waiting(function)?,
+        None => check.checker.rules.writing().head_type(forced)?,
+        Some(function) => check.checker.rules.converting().type_of_waiting(function)?,
     };
     let Some(declared) = declared else {
         return Ok(None);
     };
-    let mut telescope = check.rules.converting().telescope(declared)?;
+    let mut telescope = check.checker.rules.converting().telescope(declared)?;
     for (position, &value) in values.iter().enumerate() {
         if telescope.given() >= telescope.count() {
             return Ok(None);
         }
-        let binder = check.rules.converting().parameter(&telescope)?;
+        let binder = check.checker.rules.converting().parameter(&telescope)?;
         // Each read by what the rules know the binder's type to be.
         use luminus_rules::terms::{Known, Memory};
         // The roles of the search's request, read as the binder stands.
-        let read = check.rules.converting().weak_head(binder)?.as_it_stands();
-        match check.rules.converting().known_head_of(read) {
+        let read = check
+            .checker
+            .rules
+            .converting()
+            .weak_head(binder)?
+            .as_it_stands();
+        match check.checker.rules.converting().known_head_of(read) {
             Some(Known::Former {
                 memory: Some(Memory::Pointer),
                 ..
@@ -287,8 +305,14 @@ pub fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
 /// two values of such a type are one. The binders
 /// given last are those `given_last_in` finds. O(the unknowns held, and
 /// the nodes of the argument down to what stands for a binder).
-pub fn is_open(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
-    if check.rules.converting().unknown_read(value, &[])?.is_some() {
+pub fn is_open(check: &mut Asking<'_, '_>, value: Value) -> Stopping<bool> {
+    if check
+        .checker
+        .rules
+        .converting()
+        .unknown_read(value, &[])?
+        .is_some()
+    {
         return Ok(true);
     }
     let mut last = Vec::new();
@@ -319,7 +343,7 @@ pub fn is_open(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
 /// candidate is read there (`heads::where_it_stands`). O(the nodes of the
 /// argument).
 pub fn matching(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     asked: Value,
     theirs: Value,
     bound: &mut Bound,
@@ -334,12 +358,12 @@ pub fn matching(
 /// `matching`, read as it stands.
 // tidy(decides shape): the search compares a candidate with a request by every head
 fn matched(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     asked: Value,
     theirs: Value,
     bound: &mut Bound,
 ) -> Stopping<Matched> {
-    let asked = check.rules.converting().force(asked)?;
+    let asked = check.checker.rules.converting().force(asked)?;
     let variable = match check.typing().shape(asked)? {
         (Shape::Unknown { unknown, .. }, _) => Some(Variable::Unknown(unknown)),
         (Shape::Local(local), _) if crate::token_requests::stands_for_last(check, asked) => {
@@ -357,7 +381,7 @@ fn matched(
     if !is_open(check, asked)? {
         return compared(check, asked, theirs);
     }
-    let theirs = check.rules.converting().weak_head(theirs)?;
+    let theirs = check.checker.rules.converting().weak_head(theirs)?;
     let (asked_shape, _) = check.typing().shape(asked)?;
     let (theirs_shape, _) = check.typing().shape(theirs)?;
     let applied = (
@@ -372,6 +396,7 @@ fn matched(
                 // and neither is a call that nothing opens later.
                 let settled = other_data
                     || check
+                        .checker
                         .rules
                         .converting()
                         .unknown_read(theirs, &[])?
@@ -400,6 +425,7 @@ fn matched(
         ((Shape::TupleType, _), (_, Some((_, _, other_data))))
             if other_data
                 || check
+                    .checker
                     .rules
                     .converting()
                     .unknown_read(theirs, &[])?
@@ -417,7 +443,7 @@ fn matched(
 /// from a declared member by its declaration (`data_member`). None for
 /// any other shape.
 fn applied_data<'s>(
-    check: &mut Asking<'s>,
+    check: &mut Asking<'_, 's>,
     shape: Shape<'s>,
 ) -> Option<(
     luminus_rules::Mentioned<'s>,
@@ -450,7 +476,7 @@ fn applied_data<'s>(
 /// the counts differ or a field is no, else in doubt where one is. O(the
 /// fields, each matched).
 fn matched_tuple_types(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     asked: Value,
     theirs: Value,
     bound: &mut Bound,
@@ -462,15 +488,15 @@ fn matched_tuple_types(
     }
     let mut answer = Matched::Yes;
     while ones.given() < ones.count() {
-        let one = check.rules.converting().parameter(&ones)?;
-        let other = check.rules.converting().parameter(&others)?;
+        let one = check.checker.rules.converting().parameter(&ones)?;
+        let other = check.checker.rules.converting().parameter(&others)?;
         match check.nested(|check| matched(check, one, other, bound))? {
             Matched::No => return Ok(Matched::No),
             Matched::Doubt => answer = Matched::Doubt,
             Matched::Yes => {}
         }
-        check.rules.converting().bind(&mut ones)?;
-        check.rules.converting().bind(&mut others)?;
+        check.checker.rules.converting().bind(&mut ones)?;
+        check.checker.rules.converting().bind(&mut others)?;
     }
     Ok(answer)
 }
@@ -478,15 +504,23 @@ fn matched_tuple_types(
 /// The arguments of two calls of one member, or the fields of two tuples,
 /// matched in order: no where one is no, else in doubt where one is.
 fn matched_all(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     ones: luminus_rules::Arguments,
     others: luminus_rules::Arguments,
     bound: &mut Bound,
 ) -> Stopping<Matched> {
     let mut answer = Matched::Yes;
     for position in 0..ones.count() {
-        let one = check.rules.converting().argument_at(ones, position)?;
-        let other = check.rules.converting().argument_at(others, position)?;
+        let one = check
+            .checker
+            .rules
+            .converting()
+            .argument_at(ones, position)?;
+        let other = check
+            .checker
+            .rules
+            .converting()
+            .argument_at(others, position)?;
         match check.nested(|check| matched(check, one, other, bound))? {
             Matched::No => return Ok(Matched::No),
             Matched::Doubt => answer = Matched::Doubt,
@@ -498,7 +532,7 @@ fn matched_all(
 
 /// Two values a pattern compares, by conversion: two closed values that
 /// compute to a form and differ cannot be one.
-fn compared(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Matched> {
+fn compared(check: &mut Asking<'_, '_>, one: Value, other: Value) -> Stopping<Matched> {
     Ok(if check.converts_where_it_stands(one, other)? {
         Matched::Yes
     } else if computed(check, one)? && computed(check, other)? {
@@ -511,14 +545,14 @@ fn compared(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Matche
 /// Whether a member is a former or a constructor: two calls of two such
 /// are never one.
 fn data_member(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     member: luminus_rules::terms::Member,
 ) -> bool {
     use luminus_rules::terms::Read as _;
     let declaration = match block {
         Some(block) => block.declaration(member),
-        None => check.rules.writer().declaration(member),
+        None => check.checker.rules.writer().declaration(member),
     };
     match declaration.map(luminus_rules::terms::Declaration::giving) {
         Some(luminus_rules::terms::Giving::Data) => true,
@@ -532,7 +566,7 @@ fn data_member(
 }
 
 /// The address of a token type, where its former has one.
-pub fn address_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Value>> {
+pub fn address_of(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Value>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
@@ -540,9 +574,10 @@ pub fn address_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Value
 }
 
 /// Whether a value is closed and computes to a form at its head.
-pub fn computed(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
-    Ok(check.rules.converting().is_closed(value)?
+pub fn computed(check: &mut Asking<'_, '_>, value: Value) -> Stopping<bool> {
+    Ok(check.checker.rules.converting().is_closed(value)?
         && check
+            .checker
             .rules
             .converting()
             .settled_head(value)?
@@ -613,8 +648,9 @@ impl Rooted {
 /// Whether a value is a variable that stands for a binder given last of
 /// a call in work, while its other arguments are walked: what the search
 /// reads there is open. O(the calls in work and what they give last).
-fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
+fn stands_for_last(check: &Asking<'_, '_>, value: Value) -> bool {
     check
+        .asking
         .given_last_standing()
         .any(|standing| Value::from(standing) == value)
 }
@@ -631,21 +667,31 @@ fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
 /// statement what is bound after it begins (`luminus_checker_tokens`,
 /// `names_given_last`), so an argument the search compares never names
 /// one. O(the binders given last, each a walk of the value).
-pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local>) -> Stopping<()> {
-    let standing: Vec<Local> = check.given_last_standing().collect();
+pub fn given_last_in(
+    check: &mut Asking<'_, '_>,
+    value: Value,
+    found: &mut Vec<Local>,
+) -> Stopping<()> {
+    let standing: Vec<Local> = check.asking.given_last_standing().collect();
     if standing.iter().all(|local| found.contains(local)) {
         return Ok(());
     }
     // Named through a wait only where the value waits on an unknown a
     // reading reads; otherwise as written.
-    let waits = check.rules.converting().unknown_read(value, &[])?.is_some();
+    let waits = check
+        .checker
+        .rules
+        .converting()
+        .unknown_read(value, &[])?
+        .is_some();
     for local in standing {
         if found.contains(&local) {
             continue;
         }
         let named = match waits {
-            true => check.rules.converting().names_local(value, local)?,
+            true => check.checker.rules.converting().names_local(value, local)?,
             false => check
+                .checker
                 .rules
                 .converting()
                 .names_any_through(value, &[local], &[])?,
@@ -669,7 +715,7 @@ pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local
 /// waits so. O(the head, the binders given last, and the unknowns its
 /// arguments hold times `left_out`).
 pub fn waits_for_its_statement(
-    check: &mut Asking<'_>,
+    check: &mut Asking<'_, '_>,
     type_: Value,
     left_out: &[Unknown],
 ) -> Stopping<bool> {
@@ -684,8 +730,13 @@ pub fn waits_for_its_statement(
         return Ok(false);
     };
     for position in 0..arguments.count() {
-        let argument = check.rules.converting().argument_at(arguments, position)?;
+        let argument = check
+            .checker
+            .rules
+            .converting()
+            .argument_at(arguments, position)?;
         if check
+            .checker
             .rules
             .converting()
             .unknown_read(argument, left_out)?
@@ -702,7 +753,7 @@ pub fn waits_for_its_statement(
 /// same call: the type is not known where the search runs, and is a
 /// request only once the token that fixes the binder is written.
 /// O(the head, and the binders given last).
-fn head_given_last(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
+fn head_given_last(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<bool> {
     let Some(Head::Spine {
         root: Rooted::Local(root),
         ..
@@ -711,13 +762,14 @@ fn head_given_last(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
         return Ok(false);
     };
     Ok(check
+        .asking
         .innermost_given_last()
         .iter()
         .any(|&(_, standing)| standing == root))
 }
 
 /// The head of a token type, as the search reads it.
-pub fn token_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Head>> {
+pub fn token_head(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Head>> {
     Ok(headed(check, type_)?.map(|headed| headed.head))
 }
 

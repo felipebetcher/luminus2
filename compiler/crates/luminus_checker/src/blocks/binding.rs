@@ -21,12 +21,14 @@ use crate::blocks::block::statement_begins;
 use crate::construction::constructors::marked_type;
 use crate::statement_end::ends::ended;
 use crate::walk::entries::{check_against, infer, written_type};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::unify::unknown_at;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::checked::stand_at;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsCounting;
@@ -60,7 +62,7 @@ pub(crate) fn bind_unnamed(
     value: Node,
     type_: Option<Value>,
 ) -> Stopping<luminus_rules::Local> {
-    let begun = check.rules.counting().statement_depth();
+    let begun = check.checker.rules.counting().statement_depth();
     statement_begins(check, begun, true);
     let declared = type_.map(|type_| Declared::Of(type_, false));
     bind(check, None, declared, value).map(|(_, binding)| binding)
@@ -76,7 +78,7 @@ pub(crate) fn bind_written(
     (type_, constant): (Value, bool),
     value: Node,
 ) -> Stopping<luminus_rules::Local> {
-    let place = check.here.place(at_node(value));
+    let place = check.checker.here.place(at_node(value));
     let asked = luminus_checker_state::here::CheckAsked(Some((place, "syntax.md#blocks")));
     luminus_structures::setting::with(check, asked, |check| {
         bind(
@@ -136,7 +138,7 @@ pub(super) fn frame_array_bound<'s>(
     else {
         return Ok(false);
     };
-    let written = check.here.statement().text(name);
+    let written = check.checker.here.statement().text(name);
     let walk = crate::places::cells::frame_array_call(block, member, entries, value, None);
     crate::places::cells::frame_array(check, item, Some(written), walk)?;
     Ok(true)
@@ -153,16 +155,16 @@ pub(crate) fn opened_statement<'s>(
     let count = names.len();
     let interned: Vec<Option<luminus_rules::terms::Name>> = names
         .iter()
-        .map(|name| name.map(|name| check.rules.name(name)))
+        .map(|name| name.map(|name| check.checker.rules.name(name)))
         .collect();
     crate::patterns::rows::in_block(check, |check, writing| {
         writing.new_statement();
-        writing.reserve(check, count);
+        writing.reserve(&mut check.tokens(), count);
         let mut bindings = Vec::with_capacity(count);
         let opened = (|| {
-            let subject = check.rules.counting().subject();
+            let subject = check.checker.rules.counting().subject();
             let part = check.typing().variable(Fresh::NEW, whole)?;
-            let part = luminus_checker_tokens::checked::inferred_here(check, part)?;
+            let part = luminus_checker_tokens::checked::inferred_here(&mut check.tokens(), part)?;
             bindings =
                 check
                     .typing()
@@ -171,7 +173,7 @@ pub(crate) fn opened_statement<'s>(
         })();
         let mut locals = Vec::with_capacity(count);
         for (binding, name) in bindings.into_iter().zip(names) {
-            writing.entered(check, *name, binding);
+            writing.entered(&mut check.tokens(), *name, binding);
             locals.push(binding);
         }
         opened?;
@@ -209,7 +211,7 @@ pub(crate) fn bind_with<'s>(
     };
     // `name = constant e;` binds a constant as `name: constant T = e;`
     // does, where `e` is no type (`Typing::computes_no_type`).
-    let (constant, computed, value) = match marking(check.here.statement(), value) {
+    let (constant, computed, value) = match marking(check.checker.here.statement(), value) {
         Marking::Constant(operand) => (true, Some(value), operand),
         Marking::Plain
         | Marking::Sort(..)
@@ -218,14 +220,16 @@ pub(crate) fn bind_with<'s>(
         | Marking::Holding { .. } => (constant, None, value),
     };
     // Where nothing runs, `constant` changes nothing.
-    let constant = constant && check.rules.count_kept().position_here().in_code();
+    let constant = constant && check.checker.rules.count_kept().position_here().in_code();
     // The declared type is filled as at the end of a statement before
     // the value is read against it, as a signature is.
     let binding = ended(check, |check| {
         let declaring = check.typing().bind_type(Fresh::NEW, mark, constant);
         let written = match declared {
             Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
-            Some(Declared::Of(type_, _)) => Some(check.rules.writing().written_typed(type_)?),
+            Some(Declared::Of(type_, _)) => {
+                Some(check.checker.rules.writing().written_typed(type_)?)
+            }
             Some(Declared::Held(_)) | None => None,
         };
         Ok(declaring.answer(&mut check.typing(), written)?)
@@ -239,7 +243,7 @@ pub(crate) fn bind_with<'s>(
     let expected = binding.expected();
     let walked = luminus_checker_state::checker::failing(check, |check| {
         let (_, typed) =
-            luminus_checker_tokens::layer::framed(check, open, |check| match expected {
+            luminus_checker_tokens::view::framed(check, open, |check| match expected {
                 _ if let Some(walk) = walk => walk(check),
                 _ if crate::paths::labels::jumps_out(check, value) => {
                     crate::paths::labels::label(check, value, expected)
@@ -247,12 +251,12 @@ pub(crate) fn bind_with<'s>(
                 Some(expected) => check_against(check, value, expected),
                 None => infer(check, value),
             })?;
-        typed.map_err(|stop| blame(check, stop, at_node(value)))
+        typed.map_err(|stop| blame(&mut check.checker, stop, at_node(value)))
     })?;
     let typed = match walked {
         Ok(typed) => {
             if let Some(computed) = computed {
-                stand_at(check, at_node(computed));
+                stand_at(&mut check.tokens(), at_node(computed));
                 check.typing().computes_no_type(typed.type_())?;
             }
             typed
@@ -260,19 +264,24 @@ pub(crate) fn bind_with<'s>(
         Err(walk_failed) => failed(check, expected, value, walk_failed)?,
     };
     // The name is blamed where it is written.
-    stand_at(check, name.map_or(at_node(value), at_name));
+    stand_at(&mut check.tokens(), name.map_or(at_node(value), at_name));
     let (level, binding) = crate::patterns::rows::in_block(check, |check, writing| {
         writing.in_statement.clear();
-        writing.reserve(check, 1);
-        writing.written(check, name).and_then(|written| {
-            let name = written.map(|written| check.rules.name(written));
-            let valued = binding.answer(&mut check.typing(), typed)?;
-            let valued = luminus_checker_asking::unify::next(check, valued)?;
-            let binding = valued.bound(&mut check.typing(), &mut writing.sequence, name)?;
-            Ok((writing.entered(check, written, binding), binding))
-        })
+        writing.reserve(&mut check.tokens(), 1);
+        writing
+            .written(&mut check.tokens(), name)
+            .and_then(|written| {
+                let name = written.map(|written| check.checker.rules.name(written));
+                let valued = binding.answer(&mut check.typing(), typed)?;
+                let valued = luminus_checker_asking::unify::next(&mut check.asking(), valued)?;
+                let binding = valued.bound(&mut check.typing(), &mut writing.sequence, name)?;
+                Ok((
+                    writing.entered(&mut check.tokens(), written, binding),
+                    binding,
+                ))
+            })
     })?;
-    luminus_checker_tokens::in_front::decided_late(check, binding)?;
+    luminus_checker_tokens::in_front::decided_late(&mut check.tokens(), binding)?;
     Ok((level, binding))
 }
 
@@ -292,12 +301,18 @@ fn failed(
         Some(expected) => expected,
         None => {
             let (unknown, type_) = check.typing().type_hole()?;
-            let place = check.here.place(at_node(value));
-            let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
+            let place = check.checker.here.place(at_node(value));
+            let entry =
+                luminus_checker_state::checker::unknowns(&mut check.checker).entry_mut(unknown);
             (entry.role, entry.place) = (Purpose::Failed(failed), place);
             check.typing().as_expected(&type_)?
         }
     };
-    let (_, typed) = unknown_at(check, expected, at_node(value), Purpose::Failed(failed))?;
+    let (_, typed) = unknown_at(
+        &mut check.asking(),
+        expected,
+        at_node(value),
+        Purpose::Failed(failed),
+    )?;
     Ok(typed)
 }

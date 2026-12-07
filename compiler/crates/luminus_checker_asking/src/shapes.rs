@@ -52,7 +52,7 @@ use luminus_rules::HoldsTyping;
 use luminus_rules::TypingReads;
 use luminus_rules::{Arguments, Check, Mentioned, Neutral, Shape, Value, Wrong};
 
-use crate::layer::Asking;
+use crate::view::Asking;
 use luminus_checker_report::printer::called_as_it_stands;
 use luminus_checker_state::checker::Stopping;
 use luminus_rules::terms::Read as _;
@@ -80,23 +80,23 @@ pub enum Kind {
 
 /// `value` read by `reading`, where `stands` says.
 fn read<'s, T>(
-    check: &mut Asking<'s>,
+    check: &mut Asking<'_, 's>,
     stands: Stands,
     value: Value,
     reading: impl Fn(&mut Check<'s>, Value) -> Result<T, Wrong>,
 ) -> Stopping<T> {
     match stands {
-        Stands::AsItStands => Ok(reading(&mut check.rules, value)?),
-        Stands::WhereTheStepStands => {
-            crate::heads::where_it_stands(check, |check| Ok(reading(&mut check.rules, value)?))
-        }
+        Stands::AsItStands => Ok(reading(&mut check.checker.rules, value)?),
+        Stands::WhereTheStepStands => crate::heads::where_it_stands(check, |check| {
+            Ok(reading(&mut check.checker.rules, value)?)
+        }),
     }
 }
 
 /// The former, constructor or declared member `value` is at its weak
 /// head, with its arguments once it is called; none for any other value.
 pub fn called<'s>(
-    check: &mut Asking<'s>,
+    check: &mut Asking<'_, 's>,
     stands: Stands,
     value: Value,
 ) -> Stopping<Option<(Mentioned<'s>, Option<Arguments>)>> {
@@ -105,7 +105,7 @@ pub fn called<'s>(
 
 /// Whether `value` is a literal at its weak head, a number or a list.
 // tidy(decides shape): the one reader of whether a value is a literal
-pub fn literal(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping<bool> {
+pub fn literal(check: &mut Asking<'_, '_>, stands: Stands, value: Value) -> Stopping<bool> {
     read(check, stands, value, |check, value| {
         let weak = check.converting().weak_head(value)?;
         Ok(check.typing().shape(weak)?.0.literal().is_some())
@@ -114,7 +114,7 @@ pub fn literal(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping
 
 /// The kind of the type `type_` at its weak head.
 // tidy(decides shape): the one reader of the kind of a type
-pub fn kind(check: &mut Asking<'_>, stands: Stands, type_: Value) -> Stopping<Kind> {
+pub fn kind(check: &mut Asking<'_, '_>, stands: Stands, type_: Value) -> Stopping<Kind> {
     read(check, stands, type_, |check, type_| {
         let weak = check.converting().weak_head(type_)?;
         Ok(match check.typing().shape(weak)?.0 {
@@ -140,7 +140,11 @@ pub fn kind(check: &mut Asking<'_>, stands: Stands, type_: Value) -> Stopping<Ki
 /// call and not as what its definition says: a reader that wants the weak
 /// head gives it.
 // tidy(decides shape): the one reader of the neutral a value is
-pub fn stuck(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping<Option<Neutral>> {
+pub fn stuck(
+    check: &mut Asking<'_, '_>,
+    stands: Stands,
+    value: Value,
+) -> Stopping<Option<Neutral>> {
     read(check, stands, value, |check, value| {
         Ok(match check.typing().shape(value)?.0 {
             Shape::Neutral(neutral) => Some(neutral),
@@ -170,7 +174,7 @@ pub fn same_member(one: &Mentioned<'_>, other: &Mentioned<'_>) -> bool {
 
 /// The former at the weak head of a type, by the address of its block
 /// and its place there.
-pub fn former_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Former>> {
+pub fn former_of(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Former>> {
     Ok(
         match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
             Some((mentioned, _)) => Some((
@@ -185,8 +189,11 @@ pub fn former_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Former
 /// The constructor a value is written with at its weak head, a list
 /// literal read as its constructors; none for any other value.
 // tidy(decides shape): a list written as a literal read as its constructors, as the rules read it
-pub fn constructor_head(check: &mut Asking<'_>, value: Value) -> Stopping<Option<ConstructorHead>> {
-    let mut weak = check.rules.converting().weak_head(value)?;
+pub fn constructor_head(
+    check: &mut Asking<'_, '_>,
+    value: Value,
+) -> Stopping<Option<ConstructorHead>> {
+    let mut weak = check.checker.rules.converting().weak_head(value)?;
     if let Some(literal) = check.typing().shape(weak)?.0.literal()
         && let Some(_) = check.typing().literal(literal).list()
     {
@@ -199,7 +206,7 @@ pub fn constructor_head(check: &mut Asking<'_>, value: Value) -> Stopping<Option
     };
     let declaration = match mentioned.block {
         Some(block) => block.declaration(mentioned.member),
-        None => check.rules.writer().declaration(mentioned.member),
+        None => check.checker.rules.writer().declaration(mentioned.member),
     };
     let Some((_, former, number, _)) =
         declaration.and_then(luminus_rules::terms::Declaration::constructor)

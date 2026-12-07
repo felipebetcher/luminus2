@@ -21,9 +21,11 @@
 //! whole after writes, and for a read of a field, the writes and the
 //! locals used whole of the statement's scope.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
@@ -45,7 +47,7 @@ pub(crate) struct Written {
 
 /// The fields written of a local that still stand in scope.
 fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
-    let run = &check.below;
+    let run = &check.checker;
     check
         .logs
         .written_fields
@@ -80,11 +82,12 @@ pub(super) fn field_number(
     local: Local,
     name: Name,
 ) -> Stopping<Option<u32>> {
-    let type_ = check.rules.local_type(local);
-    let Some((_, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
+    let type_ = check.checker.rules.local_type(local);
+    let Some((_, signs)) = luminus_checker_report::printer::field_signs(&mut check.checker, type_)?
+    else {
         return Ok(None);
     };
-    let written = check.here.statement().text(name);
+    let written = check.checker.here.statement().text(name);
     Ok(signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -99,11 +102,13 @@ pub(super) fn any_written(check: &Walking<'_>, local: Local) -> bool {
 /// The number of a field of a record by its name, and the type the field
 /// has under the fields before it as they are now.
 fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Option<(u32, Value)>> {
-    let type_ = check.rules.local_type(local);
-    let Some((fields, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
+    let type_ = check.checker.rules.local_type(local);
+    let Some((fields, signs)) =
+        luminus_checker_report::printer::field_signs(&mut check.checker, type_)?
+    else {
         return Ok(None);
     };
-    let written = check.here.statement().text(name);
+    let written = check.checker.here.statement().text(name);
     let Some(number) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -118,11 +123,11 @@ fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Optio
             Some(held) => Value::Local(held),
             None => check.typing().field_of(Value::Local(local), field)?,
         };
-        luminus_checker_asking::unify::give_fitted(check, &mut telescope, current)?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, current)?;
     }
     Ok(Some((
         number as u32,
-        check.rules.converting().parameter(&telescope)?,
+        check.checker.rules.converting().parameter(&telescope)?,
     )))
 }
 
@@ -134,9 +139,9 @@ fn field_written(
     field: Name,
     value: Node,
 ) -> Stopping<()> {
-    let type_ = check.rules.local_type(local);
-    if luminus_checker_asking::unify::private_constructor(check, type_)? {
-        return Err(check.error_found_by(
+    let type_ = check.checker.rules.local_type(local);
+    if luminus_checker_asking::unify::private_constructor(&mut check.asking(), type_)? {
+        return Err(check.checker.error_found_by(
             Code::TokensOpenedOutsideModule,
             "memory.md#the-cut",
             at_name(field),
@@ -144,7 +149,7 @@ fn field_written(
         ));
     }
     let Some((number, type_)) = field_of(check, local, field)? else {
-        return Err(check.error_found_by(
+        return Err(check.checker.error_found_by(
             Code::NoSuchField,
             "memory.md",
             at_name(field),
@@ -152,7 +157,7 @@ fn field_written(
         ));
     };
     let held = crate::blocks::binding::bind_unnamed(check, value, Some(type_))?;
-    let at = check.scope.entries().len() - 1;
+    let at = check.checker.scope.entries().len() - 1;
     check.logs.written_fields.push(Written {
         of: local,
         field: number,
@@ -180,8 +185,8 @@ pub(super) fn path_written(
     if rest.is_empty() {
         return field_written(check, item, local, first, value);
     }
-    let type_ = check.rules.local_type(local);
-    if luminus_checker_asking::unify::private_constructor(check, type_)? {
+    let type_ = check.checker.rules.local_type(local);
+    if luminus_checker_asking::unify::private_constructor(&mut check.asking(), type_)? {
         return Err(private(check, first));
     }
     let Some((number, type_)) = field_of(check, local, first)? else {
@@ -197,7 +202,7 @@ pub(super) fn path_written(
     let mut walk =
         |check: &mut Walking<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
     let held = crate::blocks::binding::bind_walked_value(check, item, &mut walk)?;
-    let at = check.scope.entries().len() - 1;
+    let at = check.checker.scope.entries().len() - 1;
     check.logs.written_fields.push(Written {
         of: local,
         field: number,
@@ -221,13 +226,15 @@ fn rebuilt(
     let [first, ref rest @ ..] = fields[..] else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    if luminus_checker_asking::unify::private_constructor(check, type_)? {
+    if luminus_checker_asking::unify::private_constructor(&mut check.asking(), type_)? {
         return Err(private(check, first));
     }
-    let Some((record, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
+    let Some((record, signs)) =
+        luminus_checker_report::printer::field_signs(&mut check.checker, type_)?
+    else {
         return Err(no_field(check, first));
     };
-    let written = check.here.statement().text(first);
+    let written = check.checker.here.statement().text(first);
     let Some(position) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -241,7 +248,7 @@ fn rebuilt(
     let along = |check: &mut Walking<'_>, field: u32| -> Stopping<Typed> {
         let mut at = check.typing().variable(Fresh::NEW, base)?;
         for &step in path.iter().chain(std::iter::once(&field)) {
-            at = luminus_checker_tokens::checked::field_written(check, at, step)?;
+            at = luminus_checker_tokens::checked::field_written(&mut check.tokens(), at, step)?;
         }
         Ok(at)
     };
@@ -250,12 +257,12 @@ fn rebuilt(
     })?;
     let mut parts = Vec::with_capacity(record.count);
     for field in 0..record.count as u32 {
-        let field_type = check.rules.converting().parameter(&telescope)?;
+        let field_type = check.checker.rules.converting().parameter(&telescope)?;
         let part = if field as usize != position {
             luminus_rules::Typing::part_apart(check, |check| along(check, field))?
         } else if rest.is_empty() {
             luminus_rules::Typing::part_apart(check, |check| {
-                let type_ = check.rules.writing().written_typed(field_type)?;
+                let type_ = check.checker.rules.writing().written_typed(field_type)?;
                 let expected = check.typing().as_expected(&type_)?;
                 crate::walk::entries::check_against(check, value, expected)
             })?
@@ -269,13 +276,13 @@ fn rebuilt(
         };
         parts.push(Operand::Walked { node, part });
         let given = check.typing().field_of(whole, field)?;
-        luminus_checker_asking::unify::give_fitted(check, &mut telescope, given)?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, given)?;
     }
     crate::construction::constructors::record_of(check, node, type_, parts)
 }
 
 fn private(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::checker::Stop {
-    check.error_found_by(
+    check.checker.error_found_by(
         Code::TokensOpenedOutsideModule,
         "memory.md#the-cut",
         at_name(field),
@@ -284,7 +291,7 @@ fn private(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::check
 }
 
 fn no_field(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::checker::Stop {
-    check.error_found_by(
+    check.checker.error_found_by(
         Code::NoSuchField,
         "memory.md",
         at_name(field),
@@ -305,14 +312,18 @@ pub(crate) fn whole<'s>(
     if written.is_empty() {
         return Ok(None);
     }
-    let type_ = check.rules.local_type(local);
-    let Some((fields, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
+    let type_ = check.checker.rules.local_type(local);
+    let Some((fields, signs)) =
+        luminus_checker_report::printer::field_signs(&mut check.checker, type_)?
+    else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     // The type of each field at the fields as they are now, and as they
     // were when the local was bound: two telescopes, as a telescope given
     // a value writes its frame.
-    let Some((before, _)) = luminus_checker_report::printer::field_signs(check, type_)? else {
+    let Some((before, _)) =
+        luminus_checker_report::printer::field_signs(&mut check.checker, type_)?
+    else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let (mut now, mut was) = (fields.telescope, before.telescope);
@@ -321,8 +332,8 @@ pub(crate) fn whole<'s>(
         let (Some(now), Some(was)) = (&mut now, &mut was) else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let type_now = check.rules.converting().parameter(now)?;
-        let type_was = check.rules.converting().parameter(was)?;
+        let type_now = check.checker.rules.converting().parameter(now)?;
+        let type_was = check.checker.rules.converting().parameter(was)?;
         let as_it_was = check.typing().field_of(Value::Local(local), field)?;
         let (part, value) = match written.iter().rev().find(|&&(at, _)| at == field) {
             Some(&(_, held)) => (
@@ -334,7 +345,7 @@ pub(crate) fn whole<'s>(
             None => {
                 let mark = signs.get(field as usize).and_then(|sign| sign.mark);
                 match luminus_checker_tokens::pieces::unwritten(
-                    check,
+                    &mut check.tokens(),
                     mark,
                     type_now,
                     Some(type_was),
@@ -342,7 +353,11 @@ pub(crate) fn whole<'s>(
                     luminus_checker_tokens::pieces::Unwritten::AsItWas => (
                         luminus_rules::Typing::part_apart(check, |check| {
                             let whole = check.typing().variable(Fresh::NEW, local)?;
-                            luminus_checker_tokens::checked::field_written(check, whole, field)
+                            luminus_checker_tokens::checked::field_written(
+                                &mut check.tokens(),
+                                whole,
+                                field,
+                            )
                         })?,
                         as_it_was,
                     ),
@@ -350,11 +365,11 @@ pub(crate) fn whole<'s>(
                     // source writes, blamed at the whole use.
                     luminus_checker_tokens::pieces::Unwritten::Decided => {
                         let part = luminus_rules::Typing::part_apart(check, |check| {
-                            let typed = check.rules.writing().written_typed(type_now)?;
+                            let typed = check.checker.rules.writing().written_typed(type_now)?;
                             let expected = check.typing().as_expected(&typed)?;
                             let role = luminus_checker_state::unknowns::Purpose::Hole;
                             let (_, hole) = luminus_checker_asking::unify::unknown_at(
-                                check,
+                                &mut check.asking(),
                                 expected,
                                 at_node(node),
                                 role,
@@ -367,11 +382,11 @@ pub(crate) fn whole<'s>(
                 }
             }
         };
-        luminus_checker_asking::unify::give_fitted(check, now, value)?;
-        luminus_checker_asking::unify::give_fitted(check, was, as_it_was)?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), now, value)?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), was, as_it_was)?;
         parts.push(Operand::Walked { node, part });
     }
-    let began = check.rules.counting().began();
+    let began = check.checker.rules.counting().began();
     let built = crate::construction::constructors::record_of(check, node, type_, parts)?;
     let Some(bound) = crate::front::bound_in_front::bound_named(check, node, began, built, name)?
     else {

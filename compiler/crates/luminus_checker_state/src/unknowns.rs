@@ -40,21 +40,21 @@
 //! **A step that meets one.** A step that reads an unknown not solved
 //! yet gives `Stop::Waits` of it (`checker.rs`, `Stop`) and reads nothing
 //! past it; `?` passes it up to a place that keeps the work: it is kept
-//! here, on the list of that unknown, where its layer can hold its work,
+//! here, on the list of that unknown, where its crate can hold its work,
 //! or it is pressed at a boundary the text names
 //! (`luminus_checker_tokens`, `stages.rs`, `pressed`), LUS2002 for the
 //! unknown where pressing fixes nothing. No third answer exists: nothing
 //! says a step cannot wait.
 //!
-//! **Who takes a step up.** A step woken is taken up by the layer of the
+//! **Who takes a step up.** A step woken is taken up by the crate of the
 //! checker it is a step of (`TakenUpBy`): a comparison or a kind by the
 //! askers (`luminus_checker_asking`, `woken.rs`), the stages by their driver
 //! (`luminus_checker_tokens`, `stages.rs`), a walk by the walk (`luminus_checker`, `steps.rs`). Each
-//! layer drains its own and those below, never one above, as Lean's
+//! crate drains its own and those below, never one above, as Lean's
 //! `MetaM` processes its postponed constraints and only the elaborator
-//! resumes a postponed elaboration. `ready` is one queue for each layer,
-//! each step numbered by when it woke, so a layer takes its steps in the
-//! order they woke across its queues and skips none of a layer above.
+//! resumes a postponed elaboration. `ready` is one queue for each crate,
+//! each step numbered by when it woke, so a crate takes its steps in the
+//! order they woke across its queues and skips none of a crate above.
 //!
 //! **Giving up.** Inside an attempt each change to an entry, to a list or
 //! to a step is put on the trail with what it was, and giving up undoes
@@ -189,7 +189,7 @@ impl Waiting {
     }
 }
 
-/// The layers of the checker that take up a step woken, lowest first.
+/// The crates of the checker that take up a step woken, lowest first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TakenUpBy {
     /// A comparison the rules owe and a kind (`luminus_checker_asking`, `woken.rs`).
@@ -200,13 +200,13 @@ pub enum TakenUpBy {
     Walk,
 }
 
-/// How many layers take up steps.
-// tidy(constant): a mark: how many layers take up a step woken
-const LAYERS: usize = 3;
+/// How many crates take up steps.
+// tidy(constant): a mark: how many crates take up a step woken
+const CRATES_TAKING_UP: usize = 3;
 
 impl Waits {
-    /// The layer that takes the step up.
-    fn layer(&self) -> TakenUpBy {
+    /// The crate that takes the step up.
+    fn taken_up_by(&self) -> TakenUpBy {
         match self {
             Waits::Owed(..) | Waits::Kind(_) | Waits::Done => TakenUpBy::Asking,
             Waits::Stages { .. } => TakenUpBy::Tokens,
@@ -223,10 +223,10 @@ pub enum Waits {
     /// a mismatch at its place names when it is asked again.
     Owed(Owed, Option<&'static str>),
     /// A part of the source whose walk goes on once a type is known,
-    /// kept by the walk at this index (`luminus_checker`, `layer.rs`, `Walking::keep_walk`).
+    /// kept by the walk at this index (`luminus_checker`, `walk/root.rs`, `Walking::keep_walk`).
     Walk(u32),
     /// A step of the search for tokens that goes on once a type is known,
-    /// kept by that layer at this index (`luminus_checker_tokens`, `layer.rs`, `Tokens::keep_step`)
+    /// kept by that crate at this index (`luminus_checker_tokens`, `view.rs`, `Tokens::keep_step`)
     /// and taken up by the walk in turn with the walks.
     Tokens(u32),
     /// The kind of a function type, asked again once a class it reads
@@ -274,7 +274,7 @@ pub(crate) struct Mark {
 /// statement outside, which looks at it again.
 #[derive(Clone, Copy, Default)]
 struct Floor {
-    ready: [usize; LAYERS],
+    ready: [usize; CRATES_TAKING_UP],
     unsettled: usize,
     unsettled_walks: usize,
 }
@@ -283,9 +283,9 @@ struct Floor {
 pub struct Unknowns {
     entries: Vec<Entry>,
     steps: Vec<Waiting>,
-    /// The steps woken and not taken up yet, a queue for each layer that
+    /// The steps woken and not taken up yet, a queue for each crate that
     /// takes them up, each with when it woke (`woke`).
-    ready: [Vec<(u32, u32)>; LAYERS],
+    ready: [Vec<(u32, u32)>; CRATES_TAKING_UP],
     /// How many steps woke in the statement: the number of the next.
     woke: u32,
     /// The unknowns and the walks that wait which no end of a statement
@@ -463,10 +463,10 @@ impl Unknowns {
         self.steps[step as usize].next
     }
 
-    /// A step woken, in the queue of the layer that takes it up.
+    /// A step woken, in the queue of the crate that takes it up.
     fn ready_push(&mut self, step: u32) {
-        let layer = self.steps[step as usize].what.layer() as usize;
-        self.ready[layer].push((self.woke, step));
+        let by = self.steps[step as usize].what.taken_up_by() as usize;
+        self.ready[by].push((self.woke, step));
         self.woke += 1;
     }
 
@@ -476,15 +476,15 @@ impl Unknowns {
         self.woke as usize
     }
 
-    /// The next step woken since `mark` that `layer` takes up, of its
+    /// The next step woken since `mark` that `by` takes up, of its
     /// own queue or of one below, above the floor of the innermost
     /// attempt, in the order the run says (`Woken`): the last woken
     /// first, or, as a test of that order, the first, which costs the
-    /// steps woken after it. O(the layers), and the steps after it where
+    /// steps woken after it. O(the crates), and the steps after it where
     /// the first is taken.
-    fn next_ready(&mut self, mark: usize, woken: Woken, layer: TakenUpBy) -> Option<u32> {
+    fn next_ready(&mut self, mark: usize, woken: Woken, by: TakenUpBy) -> Option<u32> {
         let mut best: Option<(usize, usize, u32)> = None;
-        for queue in 0..=layer as usize {
+        for queue in 0..=by as usize {
             let ready = &self.ready[queue];
             let floor = self.floor.ready[queue];
             let at = match woken {
@@ -762,10 +762,10 @@ pub fn next_ready(
     check: &mut Checker<'_>,
     mark: usize,
     woken: Woken,
-    layer: TakenUpBy,
+    by: TakenUpBy,
 ) -> Option<u32> {
     told(check);
-    crate::checker::unknowns(check).next_ready(mark, woken, layer)
+    crate::checker::unknowns(check).next_ready(mark, woken, by)
 }
 
 /// Drops what is woken above the floor of the innermost attempt, what
@@ -780,6 +780,6 @@ luminus_structures::field_setting!(
     /// was held is taken up from there on, and is held again after where
     /// none was ending before (`luminus_checker_asking`, `unify.rs`,
     /// `at_an_end`).
-    pub StatementEnding(bool) for ['s, L: crate::layer::CheckerLayer<'s>] L,
+    pub StatementEnding(bool) for ['s, L: crate::holder::HoldsChecker<'s>] L,
     |check| &mut crate::checker::unknowns(check.checker()).ending
 );

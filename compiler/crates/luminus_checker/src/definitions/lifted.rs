@@ -6,9 +6,10 @@
 //! the function.
 
 use crate::functions::function::{Awaited, Before, expected_kind, function, kind_asked, lambda};
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -23,7 +24,7 @@ use luminus_rules::{AwaitedBody, AwaitedSignature, Expected, Fresh, Typed, Value
 /// (`language/theory.md`, rule 6 of Rules): the field holds the name of
 /// the member, which is an action or none by its own body.
 pub(crate) fn lifts(check: &Walking<'_>) -> bool {
-    check.scope.entries().is_empty() && check.rules.count_kept().given_whole()
+    check.checker.scope.entries().is_empty() && check.checker.rules.count_kept().given_whole()
 }
 
 /// Writes a function as a member of the block: `walk` answers the type of
@@ -47,7 +48,7 @@ fn lifted<'s>(
     let mention = check.typing().mention(Fresh::NEW, Target::Own(member))?;
     let asked = kind_asked(check, node, kind, expected)?;
     luminus_structures::setting::with(check, asked, |check| {
-        checked(check, node, mention, expected)
+        checked(&mut check.tokens(), node, mention, expected)
     })
 }
 
@@ -68,7 +69,7 @@ pub(super) fn lifted_member<'s>(
     let walked = luminus_structures::setting::with(check, unnamed, |check| {
         luminus_rules::Typing::member_inside(check, member, walk)
     });
-    let writer = &mut check.below.rules;
+    let writer = &mut check.checker.rules;
     match walked {
         Ok((signature, type_, function)) => {
             let defined = writer
@@ -133,6 +134,7 @@ fn lifted_lambda<'s>(
         expected,
         |check, awaited, signature| {
             let signature = check
+                .checker
                 .rules
                 .writing()
                 .written_signature(expected.type_(), signature)?;

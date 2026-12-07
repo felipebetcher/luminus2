@@ -22,14 +22,16 @@ use crate::loops::in_work::{InWork, calls_a_loop};
 use crate::loops::local_recursion::body;
 use crate::loops::signature::{Layout, Place, signature};
 use crate::paths::labels::label;
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use crate::writes::{
     Ends, end_ends, ends_at, hand_on, handed_out, opened, read_after, under_binders, written_locals,
 };
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node};
 use luminus_rules::HoldsConverting;
@@ -46,8 +48,8 @@ pub(crate) fn loop_<'s>(
     (name, invariants, unbounded, body): (Name, Option<Children<'s>>, bool, Node),
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
-    let subject = check.rules.counting().subject();
-    let statement = check.here.statement();
+    let subject = check.checker.rules.counting().subject();
+    let statement = check.checker.here.statement();
     let text = statement.text(name);
     // The written variables are the locals around it the body writes.
     let written = written_locals(check, node)?;
@@ -68,7 +70,7 @@ pub(crate) fn loop_<'s>(
     let entry = entry_invariants(check, node, &written, &invariants, found_owed.as_ref())?;
     // An invariant's name hides the local of that name around the loop.
     let mut bound = written.clone();
-    let statement = check.here.statement();
+    let statement = check.checker.here.statement();
     for item in &invariants {
         if let Some((name, _)) = statement.binder(item.node()).bound() {
             bound.push(statement.text(name));
@@ -79,7 +81,7 @@ pub(crate) fn loop_<'s>(
     // nor carried.
     let written_locals: Vec<luminus_rules::Local> = written
         .iter()
-        .filter_map(|name| local_of(check, name).map(|(local, _)| local))
+        .filter_map(|name| local_of(&check.checker.scope, name).map(|(local, _)| local))
         .collect();
     opened_at_entry(check, &named, &written_locals)?;
     let mut carried = handed_locals(check, named, &[], &bound, Some(&written_locals))?;
@@ -91,7 +93,13 @@ pub(crate) fn loop_<'s>(
     // What the loop hands out is what is read after it. Where nothing
     // runs a call of it may come back, after which every written
     // variable is read (`comes_back`).
-    let handed_written = match check.rules.count_kept().position_here().nothing_runs() {
+    let handed_written = match check
+        .checker
+        .rules
+        .count_kept()
+        .position_here()
+        .nothing_runs()
+    {
         true => written.clone(),
         false => read_after(check, node, &written)?,
     };
@@ -123,10 +131,10 @@ pub(crate) fn loop_<'s>(
             let value = match expected {
                 Some(expected) => expected,
                 None => {
-                    let typed = unknown_type(check, at_node(node))?;
+                    let typed = unknown_type(&mut check.tokens(), at_node(node))?;
                     let value = check.typing().value(&typed)?;
-                    if let Some(unknown) = check.rules.converting().waits_on(value)? {
-                        luminus_checker_state::checker::unknowns(check)
+                    if let Some(unknown) = check.checker.rules.converting().waits_on(value)? {
+                        luminus_checker_state::checker::unknowns(&mut check.checker)
                             .entry_mut(unknown)
                             .role =
                             luminus_checker_state::unknowns::Purpose::LoopValue { at_exit: false };
@@ -140,7 +148,7 @@ pub(crate) fn loop_<'s>(
                 (handed.0.clone(), named.clone()),
                 (value, crate::meetings::meeting::Begins::Here),
             )?;
-            let depth = check.scope.entries().len();
+            let depth = check.checker.scope.entries().len();
             let own_ends = crate::writes::ends_begun(
                 check,
                 Ends {
@@ -183,18 +191,20 @@ pub(crate) fn loop_<'s>(
     let Some((value, meeting)) = own else {
         // The call is the end itself.
         return match expected {
-            Some(expected) => luminus_checker_tokens::checked::checked(check, node, call, expected),
+            Some(expected) => {
+                luminus_checker_tokens::checked::checked(&mut check.tokens(), node, call, expected)
+            }
             None => Ok(call),
         };
     };
     if !tuple {
-        return luminus_checker_tokens::checked::checked(check, node, call, value);
+        return luminus_checker_tokens::checked::checked(&mut check.tokens(), node, call, value);
     }
     let after = crate::meetings::decision::opened_fields(check, meeting);
     let opened = opened(check, node, &subject, call, &handed.0, &after)?;
     // The value comes out at the type its field states, which fits the
     // one expected, waiting where an unknown does.
-    luminus_checker_tokens::checked::checked(check, node, opened, value)
+    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, opened, value)
 }
 
 /// The join point of a loop, bound in front of the statement in work.
@@ -258,11 +268,11 @@ fn join_in<'s>(
         .get::<Ends>(ends)
         .meeting
         .filter(|&meeting| !crate::meetings::decision::is_decided(check, meeting));
-    writing.reserve(check, 1);
-    let interned = check.rules.name(name);
+    writing.reserve(&mut check.tokens(), 1);
+    let interned = check.checker.rules.name(name);
     // A join point is code of the function around it, and of its kind
     // where it stands.
-    let kind = check.rules.count_kept().position_here().kind();
+    let kind = check.checker.rules.count_kept().position_here().kind();
     let mut made = None;
     let fuel = fueled.then_some(&mut made);
     let declaring = check.typing().join_begins(Fresh::NEW, Some(interned));
@@ -295,16 +305,16 @@ fn join_in<'s>(
     let head = opened.map(|opened| {
         let made = (binding.name(), written.to_vec(), carried.to_vec());
         let head = luminus_checker_asking::heads::Head::new(node, made, Some(opened), head_parts);
-        check.push_head(head)
+        check.asking.push_head(head)
     });
     // The join point is a name of the sequence with no name of the
     // source: the loop's name is in scope in its body alone.
-    check.scope.enter(None, binding.name());
+    check.checker.scope.enter(None, binding.name());
     let in_work = InWork {
         name,
         node,
         join: binding.name(),
-        depth: check.scope.entries().len(),
+        depth: check.checker.scope.entries().len(),
         ends,
         written: written.to_vec(),
         carried: carried.to_vec(),
@@ -315,20 +325,20 @@ fn join_in<'s>(
     let fuel = made.map(|made| {
         crate::termination::measure::begins(check, binding.name(), layout.fuel_at(), made)
     });
-    let (in_work, function) = crate::walk::layer::framed(check, in_work, |check, _| {
-        let inside = check.scope.entries().len();
-        let level = WriterLevel::now(check);
+    let (in_work, function) = crate::walk::root::framed(check, in_work, |check, _| {
+        let inside = check.checker.scope.entries().len();
+        let level = WriterLevel::now(&check.asking());
         let source = SourceBinders::new(check, invariants);
         let expected = binding.expected();
-        let rebinding = Rebinding::of(check, written, layout.opened, carried)?;
+        let rebinding = Rebinding::of(check.asking().checker, written, layout.opened, carried)?;
         luminus_checker_asking::function_drivers::function_driven(
             check,
             (expected, Some(awaited)),
             Some(kind),
             layout.count(),
             |check, position| match layout.place(position) {
-                Place::Written(at) => Some(check.rules.name(written[at])),
-                Place::Carried(at) => carried[at].name.map(|name| check.rules.name(name)),
+                Place::Written(at) => Some(check.checker.rules.name(written[at])),
+                Place::Carried(at) => carried[at].name.map(|name| check.checker.rules.name(name)),
                 Place::Opened | Place::Fuel => None,
                 Place::Invariant(at) => source.name(check, at),
             },
@@ -339,24 +349,36 @@ fn join_in<'s>(
                 // its own that a loop within could carry.
                 Place::Written(at) => match rebinding.stood_for(at) {
                     Some(outside) => {
-                        let origin = check.scope.origin_of(outside);
-                        check
-                            .scope
-                            .enter_standing_for(Some(written[at]), local, mark, origin);
+                        let origin = check.checker.scope.origin_of(outside);
+                        check.checker.scope.enter_standing_for(
+                            Some(written[at]),
+                            local,
+                            mark,
+                            origin,
+                        );
                     }
-                    None => check.scope.enter_marked(Some(written[at]), local, mark),
+                    None => check
+                        .checker
+                        .scope
+                        .enter_marked(Some(written[at]), local, mark),
                 },
                 Place::Carried(at) if !carried[at].cell => {
                     let origin = carried[at].origin;
                     check
+                        .checker
                         .scope
                         .enter_standing_for(carried[at].name, local, mark, origin);
                 }
-                Place::Carried(at) => check.scope.enter_marked(carried[at].name, local, mark),
-                Place::Opened => check.scope.enter_own(local, mark),
+                Place::Carried(at) => {
+                    check
+                        .checker
+                        .scope
+                        .enter_marked(carried[at].name, local, mark)
+                }
+                Place::Opened => check.checker.scope.enter_own(local, mark),
                 Place::Fuel => {
                     crate::termination::measure::binder_entered(check, local);
-                    check.scope.enter_own(local, mark);
+                    check.checker.scope.enter_own(local, mark);
                 }
                 // An invariant stands for what the entry found, which the
                 // search inside does not offer.
@@ -371,13 +393,18 @@ fn join_in<'s>(
             |check, _, asked| {
                 hand_on(check, body, ends);
                 if let Some(head) = head {
-                    let binders: Vec<luminus_rules::Local> = check.scope.entries()
+                    let binders: Vec<luminus_rules::Local> = check.checker.scope.entries()
                         [inside..=inside + layout.written]
                         .iter()
                         .map(|entry| entry.local)
                         .collect();
                     let reads = (rebinding.clone(), level, layout.given());
-                    luminus_checker_asking::heads::enters(check, head, reads, &binders);
+                    luminus_checker_asking::heads::enters(
+                        &mut check.asking(),
+                        head,
+                        reads,
+                        &binders,
+                    );
                 }
                 under_binders(check, (&rebinding, level), |check| {
                     luminus_checker_tokens::in_front::body(check, (asked, Some(ends)), |check| {
@@ -401,7 +428,7 @@ fn join_in<'s>(
         }
     };
     let calls = check.typing().join_calls()?;
-    let place = check.here.place(at_node(node));
+    let place = check.checker.here.place(at_node(node));
     let mut waits = false;
     let order = match (unbounded, fuel) {
         (_, Some(fuel)) => {
@@ -414,7 +441,7 @@ fn join_in<'s>(
         (true, None) => Ok(None),
         (false, None) => match luminus_checker_state::termination::join_order(&calls, place) {
             Some(order) => Ok(Some(order)),
-            None => Err(check.error_found_by(
+            None => Err(check.checker.error_found_by(
                 Code::CannotProveItEnds,
                 "values.md#loop",
                 at_node(node),
@@ -434,7 +461,7 @@ fn join_in<'s>(
         }
     };
     // What the statement says of how the loop ends stands at the loop.
-    stand_at(check, at_node(node));
+    stand_at(&mut check.tokens(), at_node(node));
     let ended = join_ended(
         check,
         &mut writing.sequence,
@@ -453,7 +480,7 @@ fn join_in<'s>(
                     luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Recursion)
                 ) =>
         {
-            return Err(check.error_found_by(
+            return Err(check.checker.error_found_by(
                 Code::CannotProveItEnds,
                 "values.md#loop",
                 at_node(node),
@@ -478,6 +505,6 @@ pub(crate) fn join_ended(
     order: Option<&[u32]>,
 ) -> Stopping<Value> {
     let walked = binding.function(&mut check.typing(), function)?;
-    let walked = luminus_checker_asking::unify::next(check, walked)?;
+    let walked = luminus_checker_asking::unify::next(&mut check.asking(), walked)?;
     Ok(walked.ends(&mut check.typing(), sequence, order)?)
 }

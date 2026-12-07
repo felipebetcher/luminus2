@@ -96,7 +96,7 @@
 //! }
 //! ```
 //!
-//! tidy(costless): the modules of a layer of the checker
+//! tidy(costless): the modules of a crate of the checker
 //!
 //! tidy(scope ends): the checker, whose every walk ends
 
@@ -111,8 +111,8 @@ pub mod checker;
 pub mod context;
 pub mod dependents;
 pub mod here;
+pub mod holder;
 pub mod kept;
-pub mod layer;
 pub mod logs;
 pub mod main_of_build;
 pub mod members;

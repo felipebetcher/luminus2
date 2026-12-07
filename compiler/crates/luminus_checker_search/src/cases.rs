@@ -88,7 +88,7 @@
 //! **The budget.** The stage is bounded as a whole: the goal the driver
 //! asks and every goal asked while it is, its branches, its bounds and
 //! the searches of the arithmetic in them, spend one budget
-//! (`layer.rs`, `QuestionBudget`): `Limits::splits` counts the questions
+//! (`view.rs`, `QuestionBudget`): `Limits::splits` counts the questions
 //! cases ask, and `Limits::operations` the operations of every search.
 //! Passed, the goal is LUS9002. Cases are asked of an answer only: a
 //! failure where the goal or a hypothesis reads an unknown not solved yet
@@ -101,6 +101,7 @@
 
 use luminus_checker_asking::shapes::ConstructorHead;
 use luminus_checker_asking::shapes::Former;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -115,7 +116,7 @@ use luminus_rules::{
 };
 
 use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
-use crate::layer::Searching;
+use crate::view::Searching;
 use luminus_checker_asking::shapes::{constructor_head, former_of};
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
@@ -139,7 +140,7 @@ pub enum Waited {
 /// proof, the answer of the first branch not proved, or none where
 /// nothing is split.
 pub(crate) fn split(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     when: When,
     read: &[Value],
@@ -162,12 +163,18 @@ pub(crate) fn split(
     for &split in named {
         match split {
             deciders::Split::Inverted(variable) => {
-                if check.rules.converting().local_value(variable).is_some() {
+                if check
+                    .checker
+                    .rules
+                    .converting()
+                    .local_value(variable)
+                    .is_some()
+                {
                     continue;
                 }
-                let type_ = check.rules.local_type(variable);
+                let type_ = check.checker.rules.local_type(variable);
                 let (Some(former), Some(count)) = (
-                    former_of(check, type_)?,
+                    former_of(&mut check.asking(), type_)?,
                     check.typing().constructors_split(type_)?,
                 ) else {
                     continue;
@@ -263,8 +270,11 @@ pub(crate) fn split(
         let deciders::Split::Equality { of, left, right } = named else {
             continue;
         };
-        let Some(equation) =
-            luminus_checker_asking::library::equation_goal(check, goal.at(), [of, left, right])?
+        let Some(equation) = luminus_checker_asking::library::equation_goal(
+            &mut check.asking(),
+            goal.at(),
+            [of, left, right],
+        )?
         else {
             continue;
         };
@@ -286,7 +296,7 @@ pub(crate) fn split(
 /// variable whose type has constructors, then a value taken over by a
 /// variable (`generalized`). None where none splits.
 fn split_found(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     when: When,
     found: &[Waited],
@@ -296,8 +306,8 @@ fn split_found(
         let &Waited::Variable(variable) = waits else {
             continue;
         };
-        let type_ = check.rules.local_type(variable);
-        let Some(former) = former_of(check, type_)? else {
+        let type_ = check.checker.rules.local_type(variable);
+        let Some(former) = former_of(&mut check.asking(), type_)? else {
             continue;
         };
         let ancestry: Rc<[Former]> = base
@@ -332,7 +342,7 @@ fn split_found(
                 through,
             } => (*value, Some((*root, through.as_slice()))),
             &Waited::Variable(variable) => {
-                let own = check.rules.local_type(variable);
+                let own = check.checker.rules.local_type(variable);
                 if check.typing().constructors_split(own)?.is_some() {
                     continue;
                 }
@@ -341,7 +351,7 @@ fn split_found(
         };
         let mut seen = false;
         for &before in &base.taken {
-            if check.converts_where_it_stands(before, scrutinee)? {
+            if check.asking().converts_where_it_stands(before, scrutinee)? {
                 seen = true;
                 break;
             }
@@ -349,10 +359,10 @@ fn split_found(
         if seen {
             continue;
         }
-        let Some(type_) = check.rules.converting().matched_type(scrutinee)? else {
+        let Some(type_) = check.checker.rules.converting().matched_type(scrutinee)? else {
             continue;
         };
-        let Some(former) = former_of(check, type_)? else {
+        let Some(former) = former_of(&mut check.asking(), type_)? else {
             continue;
         };
         let Some(count) = check.typing().constructors_split(type_)? else {
@@ -381,7 +391,7 @@ fn split_found(
 /// is not proved with them. So independent `match`es cost the sum of
 /// their cases, not the product, where their bounds are enough.
 fn by_bounds(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     read: &[Value],
 ) -> Stopping<Option<Answer>> {
@@ -392,13 +402,13 @@ fn by_bounds(
         };
         if let Some(least) = least {
             facts.extend(luminus_checker_asking::library::offered_applied(
-                check,
+                &mut check.asking(),
                 Role::NaturalLessOrEqual,
                 &[least, atom],
             )?);
         }
         facts.extend(luminus_checker_asking::library::offered_applied(
-            check,
+            &mut check.asking(),
             Role::NaturalLessOrEqual,
             &[atom, greatest],
         )?);
@@ -414,7 +424,7 @@ fn by_bounds(
         }
         if let Answer::Proved(proof) = goal.part_bounded(check, fact, &[], true)? {
             let value = proof.placed(&mut steps);
-            let named = check.rules.writing().proof_binder(fact);
+            let named = check.checker.rules.writing().proof_binder(fact);
             steps.push(ProofStep {
                 type_: ProofPart::Value(fact),
                 value,
@@ -443,18 +453,19 @@ type Bounds = (Option<Value>, Value);
 /// constructor that fits: each the value in its case, the least none
 /// where it is zero. None for any other atom. O(the constructors), a
 /// probe and a weak head each.
-fn bounds(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Bounds>> {
+fn bounds(check: &mut Searching<'_, '_>, atom: Value) -> Stopping<Option<Bounds>> {
     let Some((variable, type_, count)) = waited_variable(check, atom)? else {
         return Ok(None);
     };
-    let environment = check.rules.writer().environment_now();
+    let environment = check.checker.rules.writer().environment_now();
     let mut least: Option<(Vec<u32>, Value)> = None;
     let mut greatest: Option<(Vec<u32>, Value)> = None;
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (type_, Value::Local(variable), number, environment);
         let Some(words) = luminus_rules::Typing::probing(check, asked, |check, _| {
-            match check.rules.converting().weak_head(atom) {
+            match check.checker.rules.converting().weak_head(atom) {
                 Ok(value) => check
+                    .checker
                     .rules
                     .converting()
                     .closed_natural(value)
@@ -499,7 +510,7 @@ fn below(left: &[u32], right: &[u32]) -> bool {
 
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`deciders::budget`).
-fn spent(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<bool> {
+fn spent(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<bool> {
     Ok(crate::deciders::budget(check, goal)?.split())
 }
 
@@ -507,19 +518,19 @@ fn spent(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<bool> {
 /// head, its type, and how many constructors that type splits into;
 /// none for any other value. What `bounds` and `inverse` probe.
 fn waited_variable(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     value: Value,
 ) -> Stopping<Option<(Local, Value, usize)>> {
-    let weak = check.rules.converting().weak_head(value)?;
+    let weak = check.checker.rules.converting().weak_head(value)?;
     let Some(neutral) = luminus_checker_asking::shapes::stuck(
-        check,
+        &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         weak,
     )?
     else {
         return Ok(None);
     };
-    let shape = check.rules.neutral(neutral);
+    let shape = check.checker.rules.neutral(neutral);
     let (Some(_), None, Some(variable)) = (
         shape.elimination.and_then(EliminationShape::case),
         shape.of,
@@ -527,10 +538,16 @@ fn waited_variable(
     ) else {
         return Ok(None);
     };
-    if check.rules.converting().local_value(variable).is_some() {
+    if check
+        .checker
+        .rules
+        .converting()
+        .local_value(variable)
+        .is_some()
+    {
         return Ok(None);
     }
-    let type_ = check.rules.local_type(variable);
+    let type_ = check.checker.rules.local_type(variable);
     Ok(check
         .typing()
         .constructors_split(type_)?
@@ -546,7 +563,7 @@ fn waited_variable(
 /// read, and the depth of each scrutinee found).
 // tidy(decides shape): the walk for what a value waits on by a `match`, through every head
 // tidy(ends): each value once, by `seen`
-pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited>> {
+pub fn waited(check: &mut Searching<'_, '_>, roots: &[Value]) -> Stopping<Vec<Waited>> {
     let mut seen = Set::default();
     let mut found = Vec::new();
     // Each value read, its weak head, and the one read before it whose
@@ -558,7 +575,7 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
         if !seen.insert(value) {
             continue;
         }
-        let weak = check.rules.converting().weak_head(value)?;
+        let weak = check.checker.rules.converting().weak_head(value)?;
         if weak != value && !seen.insert(weak) {
             continue;
         }
@@ -584,11 +601,17 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
         let mut next = Vec::new();
         match check.typing().shape(weak)?.0 {
             Shape::Neutral(neutral) => {
-                let shape = check.rules.neutral(neutral);
+                let shape = check.checker.rules.neutral(neutral);
                 match shape.elimination {
                     Some(EliminationShape::Case(..)) => match (shape.of, shape.head) {
                         (None, HeadShape::Local(local)) => {
-                            if check.rules.converting().local_value(local).is_none() {
+                            if check
+                                .checker
+                                .rules
+                                .converting()
+                                .local_value(local)
+                                .is_none()
+                            {
                                 found.push(Waited::Variable(local));
                             }
                         }
@@ -615,11 +638,17 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                             {
                                 for position in 0..arguments.count() {
                                     let argument = check
+                                        .checker
                                         .rules
                                         .converting()
                                         .argument_at(arguments, position)?;
                                     if let Some(local) = check.typing().shape(argument)?.0.local()
-                                        && check.rules.converting().local_value(local).is_none()
+                                        && check
+                                            .checker
+                                            .rules
+                                            .converting()
+                                            .local_value(local)
+                                            .is_none()
                                     {
                                         found.push(Waited::Variable(local));
                                     }
@@ -630,7 +659,13 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                     },
                     Some(EliminationShape::Apply(arguments)) => {
                         for position in 0..arguments.count() {
-                            next.push(check.rules.converting().argument_at(arguments, position)?);
+                            next.push(
+                                check
+                                    .checker
+                                    .rules
+                                    .converting()
+                                    .argument_at(arguments, position)?,
+                            );
                         }
                     }
                     _ => {}
@@ -641,13 +676,25 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
             }
             Shape::Rigid(_, Some(arguments)) | Shape::Tuple(arguments) => {
                 for position in 0..arguments.count() {
-                    next.push(check.rules.converting().argument_at(arguments, position)?);
+                    next.push(
+                        check
+                            .checker
+                            .rules
+                            .converting()
+                            .argument_at(arguments, position)?,
+                    );
                 }
             }
             Shape::Constructed(_, node) => {
                 let arguments = node.arguments();
                 for position in 0..arguments.count() {
-                    next.push(check.rules.converting().argument_at(arguments, position)?);
+                    next.push(
+                        check
+                            .checker
+                            .rules
+                            .converting()
+                            .argument_at(arguments, position)?,
+                    );
                 }
             }
             Shape::Sort(..)
@@ -686,7 +733,7 @@ struct Split {
 // tidy(drops_error): the case a refuted branch fails in, read for the words of its message: the
 // answer itself is handed on whole
 fn split_variable(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     when: When,
     motive: Value,
@@ -705,7 +752,7 @@ fn split_variable(
         .copied()
         .chain(std::iter::once(former))
         .collect();
-    let environment = check.rules.writer().environment_now();
+    let environment = check.checker.rules.writer().environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         if !spent(check, goal)? {
@@ -719,11 +766,14 @@ fn split_variable(
             let mut hypotheses = base.hypotheses.clone();
             let mut made = base.made.clone();
             for &field in &bound.fields {
-                hypotheses.push((Value::Local(field), check.rules.local_type(field)));
+                hypotheses.push((Value::Local(field), check.checker.rules.local_type(field)));
                 made.push((field, below.clone()));
             }
             for &hypothesis in &bound.hypotheses {
-                hypotheses.push((Value::Local(hypothesis), check.rules.local_type(hypothesis)));
+                hypotheses.push((
+                    Value::Local(hypothesis),
+                    check.checker.rules.local_type(hypothesis),
+                ));
             }
             let within = Within {
                 hypotheses,
@@ -744,8 +794,15 @@ fn split_variable(
             // the branch refined it.
             let case = match &answer {
                 Ok(Answer::Fails(Failure::Refuted(_))) => {
-                    let refined = check.rules.converting().weak_head(Value::Local(variable))?;
-                    Some(luminus_checker_report::printer::printed(check, refined))
+                    let refined = check
+                        .checker
+                        .rules
+                        .converting()
+                        .weak_head(Value::Local(variable))?;
+                    Some(luminus_checker_report::printer::printed(
+                        check.checker,
+                        refined,
+                    ))
                 }
                 _ => None,
             };
@@ -766,8 +823,9 @@ fn split_variable(
                 result: proof.result,
             }),
             Answer::Fails(Failure::Refuted(refutation)) => {
-                let name = luminus_checker_report::printer::printed(check, Value::Local(variable));
-                let asked = luminus_checker_report::printer::printed(check, motive);
+                let name =
+                    luminus_checker_report::printer::printed(check.checker, Value::Local(variable));
+                let asked = luminus_checker_report::printer::printed(check.checker, motive);
                 return Ok(in_case(check, refutation, (name, case), asked));
             }
             other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => return Ok(other),
@@ -792,24 +850,24 @@ fn split_variable(
 /// variable, or a hypothesis is bound and no declaration plays `Equal`.
 /// O(the fields and the hypotheses).
 pub fn case_bound(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     probe: &luminus_rules::Probe,
 ) -> Stopping<Option<CaseBound>> {
     let fields = probe.fields.clone();
     let mut hypotheses = Vec::with_capacity(probe.hypotheses.len());
     for equation in &probe.hypotheses {
-        let Some(equal) = check.members.offered(Role::Equal) else {
+        let Some(equal) = check.checker.members.offered(Role::Equal) else {
             return Ok(None);
         };
-        let equal = luminus_checker_asking::library::value(check, equal)?;
+        let equal = luminus_checker_asking::library::value(&mut check.asking(), equal)?;
         let sides = [equation.left_type, equation.left, equation.right];
         let type_ = luminus_checker_asking::unify::applied(
-            check,
+            &mut check.asking(),
             luminus_rules::Callee::Value(equal),
             &sides,
         )?
         .0;
-        hypotheses.push(check.rules.writing().proof_binder(type_));
+        hypotheses.push(check.checker.rules.writing().proof_binder(type_));
     }
     Ok(Some(CaseBound { fields, hypotheses }))
 }
@@ -827,7 +885,7 @@ pub struct CaseBound {
 /// one inside another each add theirs, the outermost first. A
 /// refutation with no case as it is.
 fn in_case(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     refutation: deciders::Refutation,
     (name, case): (String, Option<String>),
     asked: String,
@@ -872,7 +930,7 @@ fn in_case(
 /// where the proposition was split on already on this path, or has no
 /// decision.
 fn split_decision(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,
@@ -880,7 +938,10 @@ fn split_decision(
     head: &mut Option<deciders::Refutation>,
 ) -> Stopping<Option<Answer>> {
     for &before in &base.decided {
-        if check.converts_where_it_stands(before, proposition)? {
+        if check
+            .asking()
+            .converts_where_it_stands(before, proposition)?
+        {
             return Ok(None);
         }
     }
@@ -889,8 +950,8 @@ fn split_decision(
     else {
         return Ok(None);
     };
-    let variable = check.rules.writing().proof_binder(decision_type);
-    let environment = check.rules.writer().environment_now();
+    let variable = check.checker.rules.writing().proof_binder(decision_type);
+    let environment = check.checker.rules.writer().environment_now();
     let mut branches = Vec::with_capacity(2);
     for form in DecisionForm::ALL {
         let number = form.number();
@@ -905,7 +966,7 @@ fn split_decision(
             };
             let field = bound.fields[0];
             let mut hypotheses = base.hypotheses.clone();
-            hypotheses.push((Value::Local(field), check.rules.local_type(field)));
+            hypotheses.push((Value::Local(field), check.checker.rules.local_type(field)));
             let mut decided = base.decided.clone();
             decided.push(proposition);
             let within = Within {
@@ -939,14 +1000,14 @@ fn split_decision(
         };
         let (answer, at_atoms) = answer?;
         // The case is whether the proposition holds.
-        let case = |check: &mut Searching<'_>| {
-            let name = luminus_checker_report::printer::printed(check, proposition);
+        let case = |check: &mut Searching<'_, '_>| {
+            let name = luminus_checker_report::printer::printed(check.checker, proposition);
             let case = match form {
                 DecisionForm::Yes => "holds",
                 DecisionForm::No => "does not hold",
             }
             .to_owned();
-            let asked = luminus_checker_report::printer::printed(check, goal.type_());
+            let asked = luminus_checker_report::printer::printed(check.checker, goal.type_());
             (name, case, asked)
         };
         match answer {
@@ -1020,18 +1081,19 @@ fn split_decision(
 /// reads the cases as the rules compute them. O(the constructors, a
 /// probe and a weak head each).
 pub(crate) fn inverse(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     call: Value,
 ) -> Stopping<Option<(Local, Vec<ConstructorHead>)>> {
     let Some((variable, type_, count)) = waited_variable(check, call)? else {
         return Ok(None);
     };
-    let environment = check.rules.writer().environment_now();
+    let environment = check.checker.rules.writer().environment_now();
     let mut heads: Vec<ConstructorHead> = Vec::with_capacity(count);
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (type_, Value::Local(variable), number, environment);
-        let Some(head) =
-            luminus_rules::Typing::probing(check, asked, |check, _| constructor_head(check, call))?
+        let Some(head) = luminus_rules::Typing::probing(check, asked, |check, _| {
+            constructor_head(&mut check.asking(), call)
+        })?
         else {
             continue;
         };
@@ -1049,24 +1111,24 @@ pub(crate) fn inverse(
 /// split. None where nothing reads `e` but `e`, which no split reduces.
 /// O(the hypotheses), and the split.
 fn generalized(
-    check: &mut Searching<'_>,
+    check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,
     (scrutinee, through, type_, count, former): (Value, Through<'_>, Value, usize, Former),
 ) -> Stopping<Option<Answer>> {
-    let Some(equal) = check.members.offered(Role::Equal) else {
+    let Some(equal) = check.checker.members.offered(Role::Equal) else {
         return Ok(None);
     };
-    let equal = equal.target(check);
-    let variable = check.rules.writing().proof_binder(type_);
+    let equal = equal.target(check.checker);
+    let variable = check.checker.rules.writing().proof_binder(type_);
     let equation_type = luminus_checker_asking::unify::applied(
-        check,
+        &mut check.asking(),
         luminus_rules::Callee::Member(equal),
         &[type_, scrutinee, Value::Local(variable)],
     )?
     .0;
-    let equation = check.rules.writing().proof_binder(equation_type);
+    let equation = check.checker.rules.writing().proof_binder(equation_type);
     let mut binders = Vec::new();
     let mut arguments = Vec::new();
     let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
@@ -1087,6 +1149,7 @@ fn generalized(
     let unnamed = goal.opened_variables();
     for &(proof, type_) in &base.hypotheses {
         match check
+            .checker
             .rules
             .writing()
             .over_variable(type_, scrutinee, variable, through_of(type_), &unnamed)
@@ -1094,7 +1157,7 @@ fn generalized(
             .flatten()
         {
             Some(over) => {
-                let binder = check.rules.writing().proof_binder(over);
+                let binder = check.checker.rules.writing().proof_binder(over);
                 binders.push((binder, ProofPart::Value(over), None));
                 arguments.push(ProofPart::Value(proof));
                 inside.push((Value::Local(binder), over));
@@ -1105,6 +1168,7 @@ fn generalized(
         }
     }
     let motive = check
+        .checker
         .rules
         .writing()
         .over_variable(goal.type_(), scrutinee, variable, &[], &unnamed)
@@ -1137,13 +1201,13 @@ fn generalized(
         other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => return Ok(Some(other)),
     };
     let reflexive = luminus_checker_asking::unify::applied(
-        check,
+        &mut check.asking(),
         luminus_rules::Callee::Member(equal),
         &[type_, scrutinee, scrutinee],
     )?
     .0;
     let reflexivity = luminus_checker_asking::unify::constructor_fields(
-        check,
+        &mut check.asking(),
         reflexive,
         ConstructorNumber::ONLY,
         &[],
@@ -1155,7 +1219,7 @@ fn generalized(
     // the proof is the function of the variable, its equation and the
     // hypotheses, called on the value, `.Reflexivity` and their proofs.
     let own_type = match check.typing().type_of_value(scrutinee)? {
-        Some(of) => check.converts_where_it_stands(of, type_)?,
+        Some(of) => check.asking().converts_where_it_stands(of, type_)?,
         None => true,
     };
     if !own_type {

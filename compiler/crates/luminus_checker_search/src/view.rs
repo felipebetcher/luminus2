@@ -1,0 +1,281 @@
+//! What the search for proofs keeps over the block (`SearchKept`): the
+//! budget of the question in work, the calls whose conditions are
+//! decided, whether the closure is asking the arithmetic, and the holes
+//! that wait with what decides them again or says their error. And the
+//! view a function of this crate is given (`Searching`): the checker,
+//! what the askers keep, and this part, one `&mut` each, which whoever
+//! holds them lends (`HoldsSearching`).
+//!
+//! **An attempt.** `SearchKept::mark` names each field and how it comes
+//! back: a value a question sets by what it was, a stack by its length, a
+//! table by its trail. O(the fields) to mark and O(what changed) to take
+//! back. The view marks this part with those below (`Driver`).
+
+use luminus_rules::Value;
+use luminus_rules::terms::Unknown;
+use luminus_structures::Part;
+use luminus_structures::TrailedMap;
+
+use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
+use luminus_checker_state::checker::{Checker, Parts};
+use luminus_checker_state::holder::HoldsChecker;
+
+/// What the search for proofs keeps over one block.
+pub struct SearchKept {
+    /// Whether the closure of decided equality is asking the arithmetic
+    /// of two numbers (`equality.rs`): that hole does not ask the
+    /// closure again. Set by `Closing` alone.
+    closing: bool,
+    /// What the outermost goal the driver asks may still spend, with
+    /// every goal asked while it is: one budget for the whole question
+    /// (`deciders.rs`); none where no goal is asked.
+    pub(crate) question_budget: Option<QuestionBudget>,
+    /// The goals and calls in work on the path of the search, the
+    /// outermost first, each with what is being decided of it
+    /// (`conditional.rs`, `InWork`): a condition asked again under
+    /// itself, through the hypotheses that read the same call, is not
+    /// taken up, and a goal asked again in the scope of one in work is
+    /// that question.
+    pub(crate) in_work: Vec<(Value, crate::conditional::InWork)>,
+    /// What this part appends over the block.
+    pub(crate) logs: Logs,
+}
+
+/// What a function of the search is given: the checker, what the
+/// askers keep, and what the search keeps.
+pub struct Searching<'c, 's> {
+    pub checker: &'c mut Checker<'s>,
+    pub asking: &'c mut AskingKept<'s>,
+    pub searching: &'c mut SearchKept,
+}
+
+/// Whoever holds what the search reads, which code of this crate is
+/// handed where it runs code of a crate above: it lends the view.
+pub trait HoldsSearching<'s>: HoldsAsking<'s> {
+    fn searching(&mut self) -> Searching<'_, 's>;
+}
+
+luminus_checker_state::logs! {
+    Logs, LogsMark;
+    /// Each decided hole that waits, with the hypotheses of its scope it
+    /// is decided again from (`deciders.rs`, `Kept`).
+    // tidy(table): no answer: the hypotheses of the scope a hole that waits is decided again from,
+    // kept when it waited
+    kept_decisions: TrailedMap<Unknown, crate::deciders::Kept>,
+    /// The holes a part left to the stages that say the part's own error
+    /// where they fail (`deciders.rs`, `Failing`).
+    // tidy(table): no answer: what a hole a part left to the stages says where it fails
+    hole_fails: TrailedMap<Unknown, crate::deciders::Failing>,
+}
+
+luminus_structures::field_setting!(
+    /// The closure of decided equality asks the arithmetic, for the
+    /// extent of a walk (`luminus_structures`, `setting.rs`).
+    pub(crate) Closing(bool) for ['c, 's] Searching<'c, 's>,
+    |check| &mut check.searching.closing
+);
+
+// tidy(decides question_budget): the setting of the budget, which only searching puts
+// (BudgetOfTheQuestion)
+luminus_structures::field_setting!(
+    /// The budget of the question in work, which the outermost goal
+    /// makes for the extent of its asking (`luminus_structures`,
+    /// `setting.rs`; `deciders.rs`, `searching`): a goal asked while it
+    /// is spends from it, and none stands after.
+    pub(crate) BudgetOfTheQuestion(Option<QuestionBudget>) for ['s, L: HoldsSearching<'s>] L,
+    |check| &mut check.searching().searching.question_budget
+);
+
+/// The budgets of one question of the driver of deciders, spent by the
+/// goal asked and by every goal asked while it is: the questions proof
+/// by cases asks (`Limits::splits`, `cases.rs`) and the operations of
+/// every search of the arithmetic (`Limits::operations`, `decided.rs`).
+#[derive(Clone, Copy)]
+pub(crate) struct QuestionBudget {
+    pub(crate) splits: u32,
+    pub(crate) operations: u64,
+}
+
+impl QuestionBudget {
+    /// One question of cases spent: whether one was left.
+    pub(crate) fn split(&mut self) -> bool {
+        let left = self.splits > 0;
+        self.splits = self.splits.saturating_sub(1);
+        left
+    }
+}
+
+/// Where this part stood as an attempt began, field by field
+/// (`SearchKept::mark`).
+pub struct Mark {
+    closing: bool,
+    question_budget: Option<QuestionBudget>,
+    in_work: usize,
+    logs: LogsMark,
+}
+
+impl SearchKept {
+    /// Whether the closure of decided equality is asking the arithmetic
+    /// (`Closing`).
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing
+    }
+
+    pub fn new() -> Self {
+        Self {
+            closing: false,
+            question_budget: None,
+            in_work: Vec::new(),
+            logs: Logs::default(),
+        }
+    }
+
+    /// A hole a part left to the stages says the part's own error where
+    /// it fails (`deciders.rs`, `Failing`).
+    pub fn fails_saying(&mut self, hole: Unknown, failing: crate::deciders::Failing) {
+        self.logs.hole_fails.insert(hole, failing);
+    }
+
+    /// Starts a statement: no hole of the one before waits.
+    pub fn statement_starts(&mut self) {
+        self.logs.kept_decisions.clear();
+    }
+}
+
+impl Default for SearchKept {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Every field is named in `mark`, with how it comes back.
+impl Part for SearchKept {
+    type Mark = Mark;
+
+    fn mark(&mut self) -> Mark {
+        let Self {
+            closing,
+            question_budget,
+            in_work,
+            logs,
+        } = self;
+        Mark {
+            closing: *closing,
+            question_budget: *question_budget,
+            in_work: in_work.len(),
+            logs: logs.mark(),
+        }
+    }
+
+    fn keep(&mut self, mark: Mark) {
+        self.logs.keep(mark.logs);
+    }
+
+    // tidy(decides question_budget): the budget as it stood where an attempt began, which an
+    // attempt given up comes back to
+    fn back(&mut self, mark: Mark) {
+        self.closing = mark.closing;
+        self.question_budget = mark.question_budget;
+        self.in_work.truncate(mark.in_work);
+        self.logs.back(mark.logs);
+    }
+}
+
+/// The view lends itself again, for as long as it is borrowed.
+impl<'s> HoldsSearching<'s> for Searching<'_, 's> {
+    fn searching(&mut self) -> Searching<'_, 's> {
+        Searching {
+            checker: self.checker,
+            asking: self.asking,
+            searching: self.searching,
+        }
+    }
+}
+
+/// The view lends the askers' view.
+impl<'s> HoldsAsking<'s> for Searching<'_, 's> {
+    fn asking(&mut self) -> Asking<'_, 's> {
+        Asking {
+            checker: self.checker,
+            asking: self.asking,
+        }
+    }
+}
+
+/// An attempt over the view marks each part it holds, and ends them in
+/// the same order.
+impl<'s> luminus_rules::Driver<'s> for Searching<'_, 's> {
+    type Mark = (
+        Mark,
+        luminus_checker_asking::view::Mark,
+        <Checker<'s> as luminus_rules::Driver<'s>>::Mark,
+    );
+
+    fn before_attempt(&mut self) {
+        self.checker.before_attempt();
+    }
+
+    fn attempt_marks(&mut self) -> Self::Mark {
+        (
+            self.searching.mark(),
+            self.asking.mark(),
+            self.checker.attempt_marks(),
+        )
+    }
+
+    fn attempt_ends(&mut self) {
+        self.checker.attempt_ends();
+    }
+
+    fn attempt_kept(&mut self, (searching, asking, checker): Self::Mark) {
+        self.searching.keep(searching);
+        self.asking.keep(asking);
+        self.checker.attempt_kept(checker);
+    }
+
+    fn attempt_given_up(&mut self, (searching, asking, checker): Self::Mark) {
+        self.searching.back(searching);
+        self.asking.back(asking);
+        self.checker.attempt_given_up(checker);
+    }
+
+    fn after_given_up(&mut self) {
+        self.checker.after_given_up();
+    }
+}
+
+/// The view lends the rules' stack of the check.
+impl<'s> luminus_rules::Layer<'s> for Searching<'_, 's> {
+    fn steps(&mut self) -> luminus_rules::Steps<'_, 's> {
+        luminus_rules::Layer::steps(&mut self.checker.rules)
+    }
+
+    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        luminus_rules::Layer::walk_stack(&mut self.checker.rules)
+    }
+}
+
+/// The view lends the view of typing of the check.
+impl<'s> luminus_rules::HoldsTyping<'s> for Searching<'_, 's> {
+    #[inline]
+    fn typing(&mut self) -> luminus_rules::Typing<'_, 's> {
+        self.checker.rules.typing()
+    }
+}
+
+/// The search keeps no part in work; those below are set aside.
+impl<'s> HoldsChecker<'s> for Searching<'_, 's> {
+    fn checker(&mut self) -> &mut Checker<'s> {
+        self.checker
+    }
+
+    type Aside = luminus_checker_asking::view::Aside<'s>;
+
+    fn set_aside(&mut self, parts: Parts) -> Self::Aside {
+        self.asking.set_aside(parts)
+    }
+
+    fn bring_back(&mut self, aside: Self::Aside) {
+        self.asking.bring_back(aside);
+    }
+}

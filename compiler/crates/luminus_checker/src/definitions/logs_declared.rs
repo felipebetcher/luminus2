@@ -5,8 +5,9 @@
 //!
 //! Time: one member written for each log declared.
 
-use crate::walk::layer::Walking;
+use crate::walk::root::Walking;
 use luminus_checker_asking::log_entries::monoid_type;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
@@ -27,17 +28,20 @@ pub(super) fn declared(
     (former, type_): (Member, Value),
     first: usize,
 ) -> Stopping<()> {
-    let telescope = check.rules.converting().telescope(type_)?;
-    let signs = check.rules.converting().signature(&telescope)?;
+    let telescope = check.checker.rules.converting().telescope(type_)?;
+    let signs = check.checker.rules.converting().signature(&telescope)?;
     let mut named: Vec<usize> = Vec::with_capacity(logs.len());
     for &(name, value) in logs {
-        let text = check.here.statement().text(name);
+        let text = check.checker.here.statement().text(name);
         let Some(binder) = signs
             .iter()
             .position(|sign| sign.name.as_deref() == Some(text))
             .filter(|binder| !named.contains(binder))
         else {
-            return Err(luminus_checker_state::attributes::does_not_fit(check, node));
+            return Err(luminus_checker_state::attributes::does_not_fit(
+                &mut check.checker,
+                node,
+            ));
         };
         named.push(binder);
         let monoid = monoid_member(check, value, type_, binder)?;
@@ -45,7 +49,7 @@ pub(super) fn declared(
             binder: binder as u32,
             monoid: Target::Own(monoid),
         };
-        check.rules.state_log(former, log);
+        check.checker.rules.state_log(former, log);
     }
     crate::statement_end::ends::finish(check, first)
 }
@@ -58,27 +62,28 @@ fn monoid_member(
     type_: Value,
     binder: usize,
 ) -> Stopping<Member> {
-    let depth = check.scope.entries().len();
-    let signature = monoid_type(check, value, type_, binder);
-    check.scope.leave(depth);
+    let depth = check.checker.scope.entries().len();
+    let signature = monoid_type(&mut check.asking(), value, type_, binder);
+    check.checker.scope.leave(depth);
     let signature = signature?;
     let asked = check.typing().as_expected(&signature)?;
     crate::definitions::lifted::lifted_member(check, value, |check, awaited, written| {
         let written = check
+            .checker
             .rules
             .writing()
             .written_signature(asked.type_(), written)?;
-        let depth = check.scope.entries().len();
+        let depth = check.checker.scope.entries().len();
         let function = luminus_checker_asking::function_drivers::function_driven(
             check,
             (asked, Some(awaited)),
             Some(Kind::Erased),
             binder + 1,
             |_, _| None,
-            |check, _, local, mark| check.scope.enter_marked(None, local, mark),
+            |check, _, local, mark| check.checker.scope.enter_marked(None, local, mark),
             |check, _, result| crate::walk::entries::check_against(check, value, result),
         );
-        check.scope.leave(depth);
+        check.checker.scope.leave(depth);
         Ok((written, asked.type_(), function?))
     })
 }
