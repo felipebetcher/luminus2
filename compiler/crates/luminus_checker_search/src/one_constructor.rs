@@ -97,6 +97,7 @@ pub(crate) fn one_constructor(check: &mut Searching<'_, '_>, goal: &Goal<'_>) ->
 /// of the goal, cast to the goal where the indices it fixes differ: the
 /// proof, or what a part answered.
 #[allow(clippy::type_complexity)]
+// tidy(waits carried): passes: a part that waits passes up
 fn one_constructor_built<'s>(
     check: &mut Searching<'_, 's>,
     goal: &Goal<'_>,

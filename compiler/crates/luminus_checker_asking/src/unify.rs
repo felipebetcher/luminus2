@@ -127,6 +127,7 @@ use luminus_structures::Map;
 /// again themselves, and owe what is still blocked (`luminus_rules`,
 /// `owed.rs`). O(the pairs, each solved or asked once for each unknown
 /// it waited on).
+// tidy(waits carried): keeps: a pair that waits is kept as owed, on the unknown it waits on
 pub fn undecided(check: &mut Asking<'_, '_>, blocked: Blocked) -> Result<Conversion, Wrong> {
     let mut pending = check.checker.rules.converting().blocked_pairs(blocked);
     let mut waiting: Vec<Undecided> = Vec::new();
@@ -493,6 +494,7 @@ enum Solving {
 /// conversion found it, a call written as the call, and with its weak
 /// head only where that is not written in the unknown's scope: a call
 /// whose arguments name what its body drops.
+// tidy(waits carried): passes: a pair that waits on another unknown passes up
 fn solved_pair(
     check: &mut Asking<'_, '_>,
     unknown: Unknown,
@@ -591,6 +593,8 @@ fn under_number(
 /// Solves `unknown` with `other`, or says why it waits.
 // tidy(decides answered_by_search): no comparison solves a request the search answers
 // tidy(decides shape): unification: the unknown and the environment it is read in
+// tidy(waits carried): passes: a solution that waits, or one the unknown cannot take yet, stays
+// owed on it
 fn solved_with(
     check: &mut Asking<'_, '_>,
     unknown: Unknown,
@@ -2432,6 +2436,7 @@ impl luminus_checker_state::checker::Leaves for AtLast {}
 /// # Errors
 ///
 /// At the bound of the check, and for a value no typed term has.
+// tidy(waits carried): passes: what a comparison asked at last waits on passes up as `AtLast`
 pub fn owed_at_last(check: &mut Asking<'_, '_>, owed: Owed) -> Result<AtLast, Wrong> {
     luminus_rules::Typing::at_last(check, |check| {
         let asked = check.typing().owed_asked(owed);

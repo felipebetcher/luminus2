@@ -21,7 +21,11 @@
 //!   its readers there, its maker, and the attempt and the blame that hand
 //!   it on (`waits`). A reader that answers now, where a later solution
 //!   could answer otherwise and nothing checks it later, says by its mark
-//!   which solution that is (`waits answered_now`).
+//!   which solution that is (`waits answered_now`). An enum that carries
+//!   a wait of its own (`waits.rs`, `keeps_wait`) is read the same way:
+//!   each reader of its wait variant says by its mark whether it keeps
+//!   the wait, passes it up, or answers past it, and why
+//!   (`waits carried`).
 //! - A boundary is the value forcing takes (`luminus_checker_tokens`,
 //!   `stages.rs`, `Boundary`): each maker says the place the text names it
 //!   for, so a step at none of them cannot force what it reads, and waits
@@ -362,6 +366,20 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // (`luminus_checker_state`, `waited.rs`): its mark names that
     // solution.
     Question { rule: "waits", name: "answered_now", texts: &[".answered_now(", "Waited::answered_now("], scope: &[Group::Checker] },
+    // The wait variant of an enum of the checker that carries one of its
+    // own (`waits.rs`, `keeps_wait`): each reader says by its mark
+    // whether it keeps the wait, passes it up, or answers past it, and
+    // why.
+    Question {
+        rule: "waits",
+        name: "carried",
+        texts: &[
+            "Answer::Waits", "Unproved::Waits", "Outcome::Waits", "Opened::Waits",
+            "Written::Waits", "Solving::Waits", "AtLast::Waits", "Down::Waits",
+            "NotBelow::Waits", "Taken::Waits", "Answer::Deferred", "Found::Deferred",
+        ],
+        scope: &[Group::Checker],
+    },
     Question { rule: "forces_wait", name: "statement_ends", texts: &["Boundary::statement_ends("], scope: &[Group::Checker] },
     Question { rule: "forces_wait", name: "definition_ends", texts: &["Boundary::definition_ends("], scope: &[Group::Checker] },
     Question { rule: "forces_wait", name: "paths_meet", texts: &["Boundary::paths_meet("], scope: &[Group::Checker] },

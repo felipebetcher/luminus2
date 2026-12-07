@@ -64,6 +64,7 @@ type Held = (Value, Value);
 /// certificate.
 // tidy(decides fact_read_owed): a premise the walk owes, searched as a part of the goal
 // (`Goal::named_part`)
+// tidy(waits carried): passes: a premise that waits makes the judgment wait on it
 pub fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let Some((judgment, part)) = check.checker.rules.converting().judgment_goal(type_)? else {
@@ -145,6 +146,8 @@ pub fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stopping<An
 /// What a refusal of the walk or of a premise answers: a wait on an
 /// unknown other than the goal's own, which is no goal of this decider
 /// yet, and otherwise what is blamed where the goal stands.
+// tidy(waits carried): answers for good: a wait on the goal's own hole is no goal of this decider;
+// any other passes
 fn refused(check: &mut Checker<'_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
     match Waited::keeping(stop) {
         Ok(AnswerOrWait::Waits(on)) if on != goal.hole() => Ok(Answer::Waits(on)),

@@ -307,6 +307,7 @@ pub(crate) fn joined(
 /// neither is proved and one decision waits on an unknown not solved
 /// yet, the request waits with the token, and nothing is written
 /// (`waiting.rs`). Two decided goals at most.
+// tidy(waits carried): passes: a part compared that waits passes up with what it holds
 pub(crate) fn part_taken(
     check: &mut Tokens<'_, '_>,
     node: Node,

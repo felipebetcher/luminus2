@@ -145,6 +145,7 @@ pub struct DriverAbove {
 
 /// The answer of a part, its proof a step of `steps` that names it: the
 /// local that names it, or what was answered where it is not proved.
+// tidy(waits carried): passes: a wait passes up with the answers that are no proof
 fn named(
     check: &mut luminus_rules::Check<'_>,
     type_: Value,
@@ -328,6 +329,7 @@ impl Goal<'_> {
     /// A part of function type: its binders opened as new variables, each
     /// a hypothesis, its result a part under them; the proof the function
     /// of the binders whose body is the result's proof.
+    // tidy(waits carried): passes: a wait passes up unchanged
     fn under_binders(
         &self,
         check: &mut Searching<'_, '_>,

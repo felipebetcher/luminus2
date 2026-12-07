@@ -468,6 +468,8 @@ pub(crate) fn mended_at(
 /// spent (`rebuilt`), for the record of the fields as they are
 /// (`pieces.rs`, `record_of`) and for a content asked. None where none
 /// answers. O(one search and a build).
+// tidy(waits carried): answers now: a request in a field that defers is no token there; its
+// solution could give one
 pub(crate) fn token_in_field(
     check: &mut Tokens<'_, '_>,
     node: Node,

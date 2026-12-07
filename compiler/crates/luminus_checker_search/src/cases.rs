@@ -398,6 +398,8 @@ fn split_found(
 /// is sought again under it. None where no atom has bounds or the goal
 /// is not proved with them. So independent `match`es cost the sum of
 /// their cases, not the product, where their bounds are enough.
+// tidy(waits carried): answers now: a goal by bounds that waits is no answer here; the solution of
+// what it waits on could
 fn by_bounds(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
@@ -700,6 +702,7 @@ struct Split {
 /// variable at `motive`.
 // tidy(drops_error): the case a refuted branch fails in, read for the words of its message: the
 // answer itself is handed on whole
+// tidy(waits carried): passes: a case that waits passes up
 fn split_variable(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
@@ -861,6 +864,7 @@ fn in_case(
 /// boolean search", Information and Computation 204(10), 2006). None
 /// where the proposition was split on already on this path, or has no
 /// decision.
+// tidy(waits carried): passes: a case that waits passes up
 fn split_decision(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
@@ -1017,6 +1021,7 @@ fn split_decision(
 /// and the goal that read it read over the variable, then the variable
 /// split. None where nothing reads `e` but `e`, which no split reduces.
 /// O(the hypotheses), and the split.
+// tidy(waits carried): passes: a generalized goal that waits passes up
 fn generalized(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,

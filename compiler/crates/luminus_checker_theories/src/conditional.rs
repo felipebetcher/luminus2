@@ -631,6 +631,8 @@ pub fn by_rules(
 // tidy(drops_error): a condition not proved, failing or waiting, is asked by its negation, and is
 // undecided where neither is proved: the rule is split on it (`Applied::Undecided`), and each case
 // asked again
+// tidy(waits carried): answers now: a negation that waits leaves the condition undecided; its
+// solution could decide it
 fn decided(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,

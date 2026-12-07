@@ -122,6 +122,8 @@ pub fn arithmetic(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<An
 /// one problem held for the question (`held.rs`), the goal asked of it,
 /// and of the closure what it proves of the atoms where that does not
 /// refute it.
+// tidy(waits carried): answers for good: a wait on the goal's own hole is no goal here; any other
+// passes up
 fn from_hypotheses(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
@@ -639,6 +641,8 @@ fn read_locals(
 /// than the hole, the goal waits on it; where it escapes otherwise, the
 /// goal is not this decider's, as a proof that cannot be written where
 /// the hole stands is not.
+// tidy(waits carried): answers for good: a wait on the goal's own hole is no goal here; any other
+// passes up
 pub fn closed_goal(
     check: &mut luminus_checker_state::checker::Checker<'_>,
     goal: &Goal<'_>,

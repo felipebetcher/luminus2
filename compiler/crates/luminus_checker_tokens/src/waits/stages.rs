@@ -644,6 +644,8 @@ pub(crate) fn answered_where_it_stands(
 /// definition asks every one, and a difference is refused there
 /// (`blames`); a binding by a pattern asks those its value's type waits
 /// on (`pattern_asks`) and leaves a difference to the end.
+// tidy(waits carried): answers at the block's end where the value is late; else the comparison
+// stays kept
 pub fn ask_at_last(check: &mut Tokens<'_, '_>, kept: Vec<usize>, blames: bool) -> Stopping<()> {
     for kept in kept {
         let waiting = luminus_checker_state::checker::step(check.checker, kept as u32);

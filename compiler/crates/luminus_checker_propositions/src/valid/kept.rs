@@ -30,6 +30,7 @@ pub fn kept(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> 
     kept_of(check, goal, [held, bytes, part])
 }
 
+// tidy(waits carried): passes: a part that waits passes up through `Unread`
 fn kept_of(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,

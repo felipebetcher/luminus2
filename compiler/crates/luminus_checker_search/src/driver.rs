@@ -127,6 +127,8 @@ pub enum Decision {
 /// made under, which standing there put in force (`in_own_scope`), of its
 /// type `goal`. A failure is reported where `when` says so. Asked by the
 /// driver of stages alone (`ByStages`).
+// tidy(waits carried): answers: a wait is open but at a statement, where it passes up; the decision
+// is asked again
 pub fn decide(
     check: &mut Searching<'_, '_>,
     _: &luminus_checker_asking::instances::ByStages,
@@ -185,6 +187,8 @@ impl<R: luminus_checker_state::checker::Leaves> luminus_checker_state::checker::
 // tidy(decides quietly): the two declared
 // tidy(decides question_budget): refuses where a question is in work
 // tidy(decides in_own_scope): a goal asked quietly, outside every decider (it refuses inside one)
+// tidy(waits carried): answers where a part failed: the hole rests on the failure said; else the
+// wait passes up
 pub fn hole_quietly(
     check: &mut Searching<'_, '_>,
     goal: Value,
@@ -237,6 +241,8 @@ pub fn hole_quietly(
 // tidy(decides question_budget): refuses where a question is in work and no hypotheses are given
 // tidy(decides stop_refusal): a goal asked quietly: the bound is handed on first, and any other
 // refusal is no answer
+// tidy(waits carried): answers for good on an unknown the attempt made, which it takes back; an
+// older wait passes up
 pub fn quietly<R: luminus_checker_state::checker::Leaves>(
     check: &mut Searching<'_, '_>,
     goal: Value,
@@ -382,6 +388,7 @@ fn searching<'s, L: luminus_checker_goals::view::HoldsSearching<'s>, T>(
 }
 
 /// `run`, within the budget of cases it set.
+// tidy(waits carried): keeps: a goal that waits is kept on the unknown it waits on (`waits`)
 fn asked_and_written(
     check: &mut Searching<'_, '_>,
     own: &Own,
@@ -460,6 +467,7 @@ pub(crate) struct Asked {
 /// its head; where that does not prove it, a contradiction in scope
 /// (`language/proofs.md`, Contradiction); and then cases (`cases.rs`).
 /// A branch of a proof by cases asks its goal here again.
+// tidy(waits carried): passes: a wait passes up unchanged
 pub(crate) fn proved(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
@@ -490,6 +498,8 @@ pub(crate) fn proved(
 /// `proved`, its reading begun at `start`: a refutation found where what
 /// was read since waits on an unknown not solved yet is no answer yet, so
 /// it is not split by cases, and `proved` makes it the wait.
+// tidy(waits carried): answers at the last: a goal no decider answers there is open; earlier a wait
+// passes up
 fn proved_from(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
@@ -640,6 +650,8 @@ enum Opened<'g> {
 /// its binders new variables, and its head read a step at a time until a
 /// role with a decider is met. Where none is, the goal is the result of
 /// the last function type opened, and no decider is named.
+// tidy(waits carried): answers for good: a head that waits on the goal's own hole opens nothing;
+// another passes
 fn opened<'g>(
     check: &mut Searching<'_, '_>,
     own: &'g Own,
@@ -702,6 +714,7 @@ fn opened<'g>(
 /// arithmetic, then of one constructor, then of a disjunction; where none
 /// takes the goal, of a hypothesis of its type; and where none proves
 /// it, of the rules of the head.
+// tidy(waits carried): passes: a wait passes up unchanged
 fn asked(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
@@ -784,6 +797,8 @@ enum Written {
 /// fixed yet, so it waits on it (`language/syntax.md`, Unification), but
 /// at the end of the definition, where nothing more is solved. O(the
 /// proof).
+// tidy(waits carried): answers at the last: an occurrence that may go is refused there; earlier the
+// wait passes up
 fn written(
     check: &mut Checker<'_>,
     goal: &Goal<'_>,
@@ -899,6 +914,7 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
 /// A hole that waits on an unknown where `when` waits, keeping the
 /// hypotheses of its scope where it waited first; the driver of stages
 /// keeps the wait (`luminus_checker_tokens`, `stages.rs`, `stages`).
+// tidy(waits carried): keeps: the maker of the search's wait, kept on the unknown
 fn waits(
     searching: &mut luminus_checker_goals::view::SearchKept,
     own: &Own,

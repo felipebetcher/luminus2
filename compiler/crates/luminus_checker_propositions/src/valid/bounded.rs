@@ -14,6 +14,7 @@ use super::*;
 /// The decider of `Bounded(value)` (`table.rs`): a fact; a value in
 /// hand by `held_bounded`; otherwise the goal it computes to, with the
 /// bound of each value in hand it reads a hypothesis.
+// tidy(waits carried): passes: a bound that waits makes the goal wait on it
 pub fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(call) = luminus_checker_asking::library::library_call(
         &mut check.asking(),
@@ -72,6 +73,7 @@ pub fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answe
 /// LUS3005 of `Bounded(value)`, naming the value and its type
 /// (`language/proofs.md`, The bound of an address), with what the part
 /// that was asked read; its wait, or a budget it passed, as it is.
+// tidy(waits carried): passes: a wait passes up unchanged
 fn not_bounded(
     check: &mut Checker<'_>,
     answer: Answer,

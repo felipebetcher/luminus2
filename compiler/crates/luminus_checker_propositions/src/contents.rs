@@ -81,6 +81,7 @@ use luminus_names::role_table::Role;
 /// `.Initialized(v)`, as it stands or as the closure brings it to one, is
 /// the constructor of `Full` at `v` with `Filled(v)` a part. Any other
 /// content is the rules' (`Gives`).
+// tidy(waits carried): passes: a content that waits makes the goal wait on it
 pub fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(call) = luminus_checker_asking::library::former_call(
         &mut check.asking(),
@@ -188,6 +189,7 @@ pub fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> 
 /// The decider of `Filled(value)` (`table.rs`): a fact, `Solid` of the
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand, a record field by field.
+// tidy(waits carried): passes: a part that waits makes the goal wait on it
 pub fn filled_goal(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(read) = luminus_checker_asking::library::library_call(
         &mut check.asking(),
@@ -430,6 +432,7 @@ fn side_of_choice(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<V
 /// The decider of `FilledCells(cells)` (`table.rs`): a fact, the cells
 /// of an array in hand, a list written out.
 // tidy(decides type_of_waiting): the array type of cells in hand, which `held` is at
+// tidy(waits carried): passes: a cell that waits makes the goal wait on it
 pub fn filled_cells(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(read) = luminus_checker_asking::library::library_call(
         &mut check.asking(),
@@ -550,6 +553,7 @@ fn proved(steps: Vec<ProofStep>, value: Value) -> Answer {
 /// What a part answered, as the goal's answer: a wait stays one, and any
 /// other failure is the content not shown full, with the splits the part
 /// named.
+// tidy(waits carried): passes: a wait passes up unchanged
 fn failed(answer: Answer) -> Answer {
     match answer {
         Answer::Waits(on) => Answer::Waits(on),

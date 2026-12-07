@@ -64,6 +64,7 @@ use luminus_checker_state::roles::{NotPlayed, Played};
 use luminus_names::role_table::Role;
 
 /// The decider of `Valid(T, bytes)` (`table.rs`).
+// tidy(waits carried): passes: a part that waits makes the goal wait on it
 pub fn valid(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some((constructor, held, bytes)) = asked(&mut check.asking(), goal.type_())? else {
         return Ok(Answer::NotMine);
@@ -121,6 +122,7 @@ enum Unread {
 }
 
 impl Unread {
+    // tidy(waits carried): passes: a wait passes up unchanged
     fn answer(self, asked: &str) -> Answer {
         match self {
             Self::Because(reason) => fails(asked, reason),

@@ -101,6 +101,7 @@ fn went(
 }
 
 /// The answer of a former with an address.
+// tidy(waits carried): passes: a move that waits passes up as a deferred request
 pub(crate) fn by_address(
     check: &mut Tokens<'_, '_>,
     node: Node,

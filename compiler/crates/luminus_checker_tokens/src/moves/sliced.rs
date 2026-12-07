@@ -812,6 +812,7 @@ fn as_array<'s>(
 /// None where the token is no array of a former with an instance of
 /// `Sliceable`, or its cells are not proved empty: then only forgetting
 /// empties it (`moves.rs`, `forgotten`).
+// tidy(waits carried): passes: a gathering that waits passes up with what it holds
 pub(crate) fn gathered_whole(
     check: &mut Tokens<'_, '_>,
     node: Node,

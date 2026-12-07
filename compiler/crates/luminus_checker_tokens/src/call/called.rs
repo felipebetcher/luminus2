@@ -561,6 +561,8 @@ pub(crate) fn contradiction_answers(
 /// The token for a binder of the call in work given last, asked again:
 /// the token the search found, or an unknown where it waits. None where
 /// the binder is no token the call asked, which its driver then answers.
+// tidy(waits carried): keeps: a request deferred at its call is kept as a step there
+// (`deferred_here`)
 fn answered_last(
     check: &mut Tokens<'_, '_>,
     node: Node,

@@ -232,6 +232,7 @@ pub(crate) struct Reader {
 
 /// The decider of `Equal` (`table.rs`): the arithmetic where it reads
 /// the goal, then the closure of the equations in scope.
+// tidy(waits carried): passes: arithmetic that waits answers for the goal, which waits
 pub fn equal(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> Stopping<Answer> {
     let arithmetic = crate::decided::arithmetic(check, goal)?;
     if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.searching.is_closing() {
@@ -255,6 +256,7 @@ pub fn empty_type(check: &mut Asking<'_, '_>) -> Stopping<Option<Value>> {
 /// A goal `Equal(a, b)` or `Empty` decided by the closure of the
 /// equations, the differences and the exclusions of the hypotheses
 /// (LUS3002 where it is not proved); not mine for any other goal.
+// tidy(waits carried): passes: a closure that waits makes the goal wait
 pub fn closure(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     if let Some(on) = check.checker.rules.converting().unknown_read(type_, &[])? {

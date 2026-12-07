@@ -88,6 +88,8 @@ pub(super) fn decide(
 /// column nor order goes down and a column read an unknown not solved
 /// yet, that unknown, which `decide` presses: the measure is searched
 /// where its part ends, and nothing holds the search until later.
+// tidy(waits carried): passes: the first wait passes up where no column goes down; one that goes
+// down answers for good
 fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -> Stopping<Value> {
     let (every, every_type) = measured(
         &mut check.asking(),
@@ -309,6 +311,7 @@ enum NotBelow {
 /// `maker` gives at it, and each call passes `fuel.below(m', smaller)`,
 /// `smaller` decided where the call stands, until one is not; a call
 /// that waits passes what `maker` gives at `m'` (`waits.rs`).
+// tidy(waits carried): passes: a measure that waits passes up as the order's wait
 fn goes_down(
     check: &mut Walking<'_>,
     part: &Fuel,
@@ -366,6 +369,7 @@ fn waited(check: &mut Walking<'_>, maker: Value, call: &Call) -> Stopping<()> {
 /// `fuel.below(m', smaller)`; the values the goal fails under otherwise,
 /// and none where the search spent its budget.
 // tidy(decides quietly): the measure going down at a call, where the call stands
+// tidy(waits carried): passes: a comparison of measures that waits passes up as `NotBelow`
 fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result<(), NotBelow>> {
     let Some(asked) = check.checker.rules.converting().entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -680,6 +684,8 @@ fn below_goal(
 /// decided. Each definition's measure is the tuple of its choices, made
 /// where its fuel's type is, so that its unknowns may be solved to it.
 /// Its maker where every call goes down by it.
+// tidy(waits carried): answers now: a nested fuel that waits gives no order here; the solution of
+// what it waits on could
 fn ordered(
     check: &mut Walking<'_>,
     part: &Fuel,

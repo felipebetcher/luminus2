@@ -376,6 +376,7 @@ impl luminus_checker_state::checker::Leaves for Unproved {}
 
 impl Answer {
     /// What of the answer leaves an attempt given up (`Unproved`).
+    // tidy(waits carried): passes: a wait passes up as `Unproved`
     pub fn unproved(self, check: &mut Checker<'_>) -> Unproved {
         match self {
             Answer::Proved(_) | Answer::NotMine => Unproved::NotMine,
@@ -387,6 +388,7 @@ impl Answer {
     /// The answer with the message of a refutation made where the walk
     /// stands: before a probe it was found under is taken back, where
     /// the values it names print otherwise (`Said`).
+    // tidy(waits carried): passes: a wait passes up unchanged
     pub fn said_here(self, check: &mut Checker<'_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) => {
@@ -407,6 +409,7 @@ impl Answer {
     /// again, which how a term unfolds may change: the driver says the
     /// head's failure, and the split answers nothing of its own, so
     /// nothing of what the branch says is made.
+    // tidy(waits carried): passes: a wait passes up unchanged
     pub fn of_branch(self, check: &mut Checker<'_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) if refutation.read.is_empty() => {
@@ -421,6 +424,7 @@ impl Answer {
 }
 
 impl From<Unproved> for Answer {
+    // tidy(waits carried): passes: a wait passes up as `Answer`
     fn from(unproved: Unproved) -> Self {
         match unproved {
             Unproved::NotMine => Answer::NotMine,

@@ -42,6 +42,8 @@ use luminus_checker_report::blame::said;
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
 /// and asks again each comparison that waited on one.
+// tidy(waits carried): answers at the block's end: a late comparison still waiting there is a
+// mismatch
 pub fn settle(check: &mut Asking<'_, '_>) {
     let (members, writer) = (&check.checker.members, &check.checker.rules);
     let count = members.places().len();

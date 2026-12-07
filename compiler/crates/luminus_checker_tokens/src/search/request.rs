@@ -213,6 +213,7 @@ pub(crate) fn sorted(
 /// token of the former went. O(the candidates times the arguments fixed)
 /// comparisons, each a decided goal only where conversion does not
 /// answer.
+// tidy(waits carried): passes: a move that waits passes up as a deferred request
 pub(crate) fn by_arguments(
     check: &mut Tokens<'_, '_>,
     node: Node,

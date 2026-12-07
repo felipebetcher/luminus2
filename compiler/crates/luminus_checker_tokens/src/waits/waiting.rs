@@ -203,6 +203,7 @@ pub(crate) fn deferred(
 /// As `deferred`, the first field of the place of its moves, the token,
 /// of the type `first` where it is given: the request as asked, where no
 /// binder of a call is asked again to give its type.
+// tidy(waits carried): keeps: the maker of a deferred answer, kept on its unknown
 pub(crate) fn deferred_typed(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -373,6 +374,7 @@ pub(crate) fn moved_token(
 /// place, where it stands. Answered as where it stands, it may be
 /// answered as there by a fact or by the contradiction in scope, which
 /// take no token (`called.rs`, `answered_last`).
+// tidy(waits carried): keeps: a deferred move is kept as a step where it stands (`deferred_here`)
 fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
     let Moves {
         node,
@@ -571,6 +573,7 @@ fn asked_at_binder(
 /// What a deferred request takes of its token once its part compares:
 /// the moves `part_taken` writes, then what it takes of the content; or,
 /// where the comparison waits again, its moves reserved again here.
+// tidy(waits carried): keeps: a move that waits is kept as a deferred request
 fn from_token(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -585,6 +588,7 @@ fn from_token(
 
 /// What a request takes of the token it chose: its part, then, at an
 /// address, its content; or the token and what a comparison waits on.
+// tidy(waits carried): passes: a move that waits passes up unchanged
 fn taken_from(check: &mut Tokens<'_, '_>, node: Node, type_: Value, held: Held) -> Stopping<Taken> {
     let asked = read(&mut check.asking(), type_)?.ok_or(luminus_rules::Wrong::malformed())?;
     let position = asked.roles.part.ok_or(luminus_rules::Wrong::malformed())?;

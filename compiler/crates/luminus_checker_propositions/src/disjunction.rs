@@ -59,6 +59,8 @@ struct Case {
 type Decision = (Value, Value);
 
 /// The decider of a disjunction.
+// tidy(waits carried): passes: the first wait passes up where no case decides; one that decides
+// answers for good
 pub fn disjunction(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let Some(cases) = cases(check, type_)? else {
@@ -186,6 +188,7 @@ fn cases(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<Option<Vec<Cas
 
 /// The constructor of a case at its fields, each a part of the goal
 /// under the hypotheses and `more`: the proof, or what a field answered.
+// tidy(waits carried): passes: a field that waits passes up with the answers that are no proof
 fn fields_proved(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,

@@ -270,6 +270,8 @@ pub fn part_fixed_at_address(
 /// struct's fraction to each field it opens and splits the fraction asked
 /// off after (`assertions.ml`, `match_coef`). O(the requests squared)
 /// beside the moves.
+// tidy(waits carried): answers for good: a share is taken where its group stands, and what waits is
+// not empty yet
 fn shared(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -382,6 +384,7 @@ fn source_of(
 /// What the search answers a request of a call, with the moves it takes
 /// written in front, no token taken whole by an earlier request of the
 /// call among its candidates.
+// tidy(waits carried): keeps: a request deferred is kept as a step on its unknown (`deferred`)
 pub(crate) fn answered(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -548,6 +551,7 @@ pub(crate) enum AnswerAtEnd {
 /// Answers a request that waited, at the end of its statement, where it
 /// stands, with no move, the tokens `aside` no candidate: what answers
 /// it, or none where it still waits.
+// tidy(waits carried): passes: a request deferred at its end passes up as the checker's wait
 pub(crate) fn answer_at_end(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -621,6 +625,8 @@ fn by_head(
 /// solved (`waiting.rs`, `deferred`), and the token is the first name of
 /// that place, of the type asked: the rest of the statement reads it as
 /// it would the token (`language/tokens.md`, A request that waits).
+// tidy(waits carried): keeps a deferred request as a step; in front of a statement where nothing
+// runs, no place
 pub fn found(check: &mut Tokens<'_, '_>, node: Node, type_: Value) -> Stopping<Option<Held>> {
     let typed = (type_, Some(type_));
     // The one keeper of a request of a statement that waits: its moves
@@ -692,6 +698,7 @@ pub(crate) fn owed_proof(
 /// reads it: the token, or none; or what it waits on, which for a request
 /// a claim keeps waiting is what the request that claimed waits on, the
 /// unknown pressing it can fix.
+// tidy(waits carried): passes: a request deferred passes up as the checker's wait
 fn now_or_waits(check: &mut Tokens<'_, '_>, found: Stopping<Found>) -> Stopping<Option<Held>> {
     match Waited::keeping(found)? {
         AnswerOrWait::Answer(Found::Token(held)) => Ok(Some(held)),
@@ -725,6 +732,7 @@ pub(crate) fn find(
 /// The search, with the tokens `taken` aside.
 // tidy(forces_wait claim_read): a later request reads what an earlier one that waits takes
 // (`language/tokens.md`, A request that waits)
+// tidy(waits carried): passes: a deferred request passes up unchanged
 pub(crate) fn find_among(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -797,6 +805,7 @@ pub(crate) fn find_among(
 /// The token the search chooses for a request no claim blocks, with the
 /// moves it takes written in front where `moves` allows them, no token in
 /// `taken` among its candidates.
+// tidy(waits carried): passes: a deferred request passes up unchanged
 fn chosen(
     check: &mut Tokens<'_, '_>,
     node: Node,
