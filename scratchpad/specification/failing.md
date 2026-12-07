@@ -1996,6 +1996,12 @@ answer read off a written form, a reader of the rules that says "no" of
 an unknown (106 marks of `as_it_stands`), or a walk that reads in
 another sequence than the text.
 
+A `_` whose class waits is read as a hole where it is walked
+(`calls/entries.rs`, `hole`; the order's row 3), where a later solution
+could make it a request. Kept as a step, the `_` that ends a branch of a
+`match` is read by the branch's block where it stands, a read that
+waits and that nothing keeps: 33 pairs of `memory/valid.lus` fault so.
+
 A join point whose class waits is decided before its body as one that
 carries nothing used once (`meetings/decided_early.rs`,
 `decided_unless_carried`; the order's row 12, met 65 times on the quick
@@ -2008,10 +2014,10 @@ its body fixes the class.
 
 `Value` is closed (`luminus_values`, `value.rs`): above values, a value's
 head is read through `Settled` or through `Value::as_it_stands`, and the
-tidy lists each reader of the second with its reason. These five read a
+tidy lists each reader of the second with its reason. These four read a
 value as it stands and had no entry before the door was closed; no
 reason was found that the value as it is now is the answer, and each
-looks as if it should wait. Four answer now, and their mark of
+looks as if it should wait. Three answer now, and their mark of
 `as_it_stands` names the solution that would answer otherwise, as a
 reader of a wait that answers now names it (`waits answered_now`);
 `waits_on_constant` keeps "unlisted before `Value` was closed". Read, not
@@ -2029,10 +2035,6 @@ probed: no program is known whose answer an unknown here changes.
   definition.
 - `luminus_checker_state`, `roles.rs`, `played_call`: a value that is an
   unknown is no call of a role's member.
-- `luminus_checker_tokens`, `moves/mend/pieces.rs`, `record_of_cell`: a
-  record type that is no tuple type after weak head, an unknown among
-  them, is read by `shapes::called` where the step stands, which gives
-  none for an unknown, and none is no mend.
 
 ## A step on a kind, not read where a definition ends
 

@@ -165,16 +165,19 @@ pub(crate) fn cut_by(
     // Decided arithmetic decides which piece the step falls in
     // (`language/tokens.md`, Cutting and mending): an edge of the step is
     // the token's own where the one reader of two edges says so, and
-    // there the token is not cut, so no piece of no cell is cut off.
+    // there the token is not cut, so no piece of no cell is cut off. The
+    // token was chosen for the step where a decision that waits keeps the
+    // request waiting (`relation.rs`); an edge not decided yet here waits
+    // on that decision as the request does.
     let zero = luminus_checker_asking::library::natural_value(&mut check.asking(), node, &[])?;
-    if !edge_of_token(check, node, from, zero)?.is_same() {
+    if !same_number(check, node, from, zero)?.is_same() {
         let [_, right] = cut(check, node, &instance, &held, from)?;
         held = right;
     }
     let Some(rest) = array(&mut check.asking(), &held)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    match edge_of_token(check, node, count, rest.count)? {
+    match same_number(check, node, count, rest.count)? {
         SameNumber::AsWritten => {}
         // The step ends where the token does, at a count that is the
         // cells left only by arithmetic: the count stands in the type of
@@ -197,23 +200,6 @@ pub(crate) fn cut_by(
     } else {
         held
     }))
-}
-
-/// Whether an edge of a step is the token's own, by the one reader of two
-/// edges. The token was chosen for the step before, where a decision that
-/// waits keeps the request waiting (`relation.rs`); here its moves are
-/// written, and an edge not decided yet is not proved the token's: the
-/// token is cut there, as at an edge proved apart. O(one decided goal).
-// tidy(waits answered_now): a solution under which the edge is the token's own: it was cut as not
-// proved the token's
-fn edge_of_token(
-    check: &mut Tokens<'_, '_>,
-    node: Node,
-    asked: Value,
-    held: Value,
-) -> Stopping<SameNumber> {
-    Ok(Waited::answered_now(same_number(check, node, asked, held))?
-        .unwrap_or(SameNumber::NotProved))
 }
 
 /// The operands every move of an array takes: the element, the count,

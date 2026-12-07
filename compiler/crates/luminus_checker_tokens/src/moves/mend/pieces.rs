@@ -815,8 +815,8 @@ fn record_in_cell(
 }
 
 /// The record of the fields given, in a cell of type `of` that is not
-/// packed.
-// tidy(as_it_stands): unlisted before `Value` was closed
+/// packed. A record type whose head waits waits for its solution, as the
+/// request that mends does.
 fn record_of_cell(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -1002,28 +1002,26 @@ fn record_of_cell(
         .checker
         .rules
         .converting()
-        .weak_head(record)?
-        .as_it_stands()
+        .settled_head(record)?
+        .head()
     {
         ValueForm::TupleType(_) => {
             luminus_checker_asking::unify::tuple_at(&mut check.asking(), record, &values)?
         }
-        weak @ (ValueForm::Sort(..)
+        ValueForm::Sort(..)
         | ValueForm::FunctionType(_)
         | ValueForm::Function(_)
         | ValueForm::Rigid(_)
         | ValueForm::Tuple(_)
         | ValueForm::Constructed(_)
         | ValueForm::Local(_)
-        | ValueForm::Unknown(_)
         | ValueForm::Neutral(_)
-        | ValueForm::Suspended(_)
         | ValueForm::Over(_)
-        | ValueForm::Literal(_)) => {
+        | ValueForm::Literal(_) => {
             let Some((mentioned, arguments)) = luminus_checker_asking::shapes::called(
                 &mut check.asking(),
                 luminus_checker_asking::shapes::Stands::WhereTheStepStands,
-                Value::from(weak),
+                record,
             )?
             else {
                 return Ok(None);

@@ -176,7 +176,7 @@ it reads when that value is an unknown.
 
 | # | Place | Answers now | Answers otherwise where | Wait on | Boundary where it may read as it stands | Kind | Run | Reached |
 |---|---|---|---|---|---|---|---|---|
-| 3 | `hole` | a `_` whose class waits is a `Hole` | the class comes out tracked: a request to the search (the shape of `207b952e2`) | the class of its type | the statement's end (`tokens.md`, Where the search runs) | R | not written | 2 / 8 |
+| 3 | `hole` | a `_` whose class waits is a `Hole` | the class comes out tracked: a request to the search (the shape of `207b952e2`) | the class of its type | none the code can take yet: kept as a step, the `_` that ends a branch of a `match` is read by the branch's block where it stands, which waits and nothing keeps (LUS9003 in 33 pairs of `memory/valid.lus`). It stays answered now (Order 2) | R | not written | 2 / 8 |
 | 7 | `state_instance` | a head that waits is "no trait", LUS1015 | a woken step fixes the head before the statement ends | the head of the declared type | the definition's end: open there is LUS2002, not LUS1015 | L: a wrong code, not a wrong verdict | `instance_head.lus`: `shown: _ = Shown(Fixed).(…)` passes under all 3 orders, since the value fixes `_` before the attribute is read | 0 / 0 |
 | 8 | `number_expected` | an unknown type expected is no number | the type comes out `Natural`: the word is read as a number | the head of the type expected | the statement's end | R | `number_expected.lus` and `number_entry.lus` pass in both text orders and all 3 orders: a write waits on the local's type, and an entry is not read against an open binder there | 979 / 5,267 |
 | 9 | `check_inferred` | an unknown type expected is no some-type; the form's type fixes it | the type comes out a some-type: the value is packed | the head of the type expected | the statement's end | R | as row 8 | 979 / 5,267 |
@@ -432,10 +432,9 @@ read.
      programs. No other program moved.
    - It leaves the order between wakes to the run, and the reading of a
      count as written (rows 55 and 60).
-2. **The places with a boundary read under `pressed`: rows 3, 7, 10,
-   21, 22, 20 and 41.** Done (Order 2), but row 12.
-   - The change: each keeps its wait. Row 3 postpones the `_` as a
-     `Step::Check`, so the statement's end presses it. Rows 7 and 10 are
+2. **The places with a boundary read under `pressed`: rows 7, 10, 21,
+   22, 20 and 41.** Done (Order 2), but rows 3 and 12.
+   - The change: each keeps its wait. Rows 7 and 10 are
      owed to the statement's end (`members_owed.rs`), read after the
      definition ended (`ends.rs`, `finish`): open there is LUS2002, said
      by the end. Rows 21 and 22 pass the wait up to the call of the loop,
@@ -446,19 +445,31 @@ read.
      code said otherwise: the probe decides what the call carries, so it
      is read where the call is walked, a call of a loop, which the text
      names among the places paths meet.
+   - Row 3 is not moved. Kept as a `Step::Check`, a `_` that ends a
+     branch of a `match` is read by the branch's block where it stands:
+     that read waits on the step's own unknown, and nothing keeps it.
+     The quick run passed; `pairs.sh memory` found 33 pairs of
+     `memory/valid.lus` that fault (LUS9003), and the move was taken
+     back.
    - Row 12 is not moved. Its call stands before the join point's body,
      whose calls read the meeting where they stand: leaving the meeting
      to its ends made 26 programs fault (LUS9003), and pressing there
      would force a default at a place the text does not name.
    - `Later::ColumnPressed` and `Later::DeciderOfHead` went with their
      readers.
-   - Size: 12 files, about 170 lines; no program changes its answer.
+   - Size: 10 files, about 130 lines; no program changes its answer.
      Rows 7, 20, 21, 22 and 41 are reached by no program, so no run tests
      them.
-   - It leaves rows 8 and 9, 12, 13 and 62, 55, and the readers.
-3. **Rows 55 and r4 wait on the decision, as row 65 does.**
-   - Size: `sliced.rs` and `pieces.rs`, about 30 lines, 1 signature.
-   - It moves 2 R to K.
+   - It leaves rows 3, 8 and 9, 12, 13 and 62, 55, and the readers.
+3. **Rows 55 and r4 wait on the decision, as row 65 does.** Done
+   (Order 3).
+   - Row 55: an edge reads `same_number` and passes its wait up, as the
+     request does; `edge_of_token` was only that call, and went.
+     Row r4: `record_of_cell` reads the record's head through
+     `settled_head`, so a head that waits passes up.
+   - Size: `sliced.rs` and `pieces.rs`, about 30 lines, no signature.
+   - It moves 2 R to K. Row r4 is reached by no program, so no run
+     tests it.
 4. **Rows 8 and 9 wait on the head of the type expected, where the form
    reads two ways.**
    - Lean postpones an anonymous constructor on an expected type that
