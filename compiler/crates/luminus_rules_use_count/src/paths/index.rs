@@ -292,6 +292,13 @@ pub(crate) fn account() -> (bool, bool) {
     })
 }
 
+/// Whether the account prints its lines: where it runs beside the
+/// index, and not where the driver's answers are used alone.
+pub(crate) fn prints() -> bool {
+    let (runs, alone) = account();
+    runs && !alone
+}
+
 /// Where a path was read to. A part walked later stands at the `Part`
 /// that marks it, before what the part holds (`Marked`); otherwise the
 /// path goes to where the log is written, the end of the record being
@@ -406,7 +413,7 @@ impl Index {
         }
         let start = self.undo.len();
         let length = check.count.log_length();
-        if account().0 && length > kept {
+        if prints() && length > kept {
             eprintln!("ACCOUNT44 I {}", length - kept);
         }
         for at in kept..length {
@@ -583,7 +590,7 @@ impl Index {
             while let Some(at) = event
                 && at < self.read
             {
-                if account().0 {
+                if prints() {
                     eprintln!("ACCOUNT44 I 1");
                 }
                 self.reach(check, at);
@@ -1239,6 +1246,9 @@ impl Counting<'_, '_> {
     /// index. The index is taken out of the count while it is asked, as
     /// what it reads is the count's.
     fn asked<T>(&mut self, question: impl FnOnce(&Index, &mut Self) -> T) -> T {
+        if account().1 {
+            eprintln!("ACCOUNT44 F");
+        }
         let mut index = std::mem::take(self.count.index_mut());
         index.read_log(self);
         let answer = question(&index, self);
@@ -1276,6 +1286,33 @@ impl Counting<'_, '_> {
         standing: Option<u32>,
         choice: bool,
     ) -> Rule<Option<Spot>> {
+        if account().1 {
+            let named = match before {
+                None => Some(None),
+                Some((_, at)) => match self.count.events().get(at as usize) {
+                    Some(&crate::log::Event::Bind { local, .. }) => Some(Some(local)),
+                    _ => None,
+                },
+            };
+            if let Some(before) = named {
+                let question = Question::Spent {
+                    local,
+                    path,
+                    whole,
+                    before,
+                };
+                let said = self.driver_says(question, standing);
+                if let Some(Asked::Spent { spent, .. }) = said.asked {
+                    let asked = Asked::Spent {
+                        whole,
+                        before,
+                        spent,
+                    };
+                    self.keep_answer((local, path), (asked, Some(said)), standing, choice, None);
+                    return Ok(spent);
+                }
+            }
+        }
         let spent =
             self.asked(|index, check| index.spent(check, local, path, whole, (before, standing)))?;
         if !account().0 {
@@ -1292,6 +1329,7 @@ impl Counting<'_, '_> {
                     ),
                     standing,
                     true,
+                    None,
                 );
             }
             return Ok(spent);
@@ -1317,7 +1355,7 @@ impl Counting<'_, '_> {
             before,
         };
         let said = self.compare(asked, question, standing);
-        self.keep_answer((local, path), (asked, Some(said)), standing, choice);
+        self.keep_answer((local, path), (asked, Some(said)), standing, choice, None);
         Ok(match (account().1, said.asked) {
             (true, Some(Asked::Spent { spent, .. })) => spent,
             _ => spent,
@@ -1328,6 +1366,9 @@ impl Counting<'_, '_> {
     /// whether the two agree (the account).
     fn compare(&mut self, asked: Asked, question: Question<'_>, standing: Option<u32>) -> Said {
         let said = self.driver_says(question, standing);
+        if !prints() {
+            return said;
+        }
         eprintln!(
             "ACCOUNT44 Q {} {} {} {} {}",
             asked.kind(),
@@ -1348,6 +1389,7 @@ impl Counting<'_, '_> {
         (asked, driver): (Asked, Option<Said>),
         standing: Option<u32>,
         choice: bool,
+        bound: Option<u32>,
     ) {
         let Some(last) = self.count.log_length().checked_sub(1) else {
             return;
@@ -1356,16 +1398,9 @@ impl Counting<'_, '_> {
             standing.map_or_else(|| Point::Ending(self.count.record_writing()), Point::Marked);
         let stamp = self.count.log_stamp(last);
         // The part walked apart that holds what the answer read: the
-        // binding, of whether a local is bound; else the last event.
-        let read = match asked {
-            Asked::Bound(true) => self
-                .count
-                .index()
-                .bound
-                .get(&local)
-                .map_or(last, |&(_, at)| at),
-            Asked::Spent { .. } | Asked::Opened(_) | Asked::Bound(false) => last,
-        };
+        // event that bound the local, of whether it is bound; else the
+        // last event.
+        let read = bound.unwrap_or(last);
         let walked_apart = match point {
             Point::Marked(_) => None,
             Point::Ending(writing) => self.count.walked_apart_holding(read, writing),
@@ -1439,18 +1474,33 @@ impl Counting<'_, '_> {
     /// it; none for one bound before the log of the definition in work
     /// began.
     pub fn path_bound_at(&mut self, local: Local) -> Option<Order> {
+        // Where the driver's answers are used, it says where it bound the
+        // local: the tick of the binding orders two, and its event names
+        // it.
+        if account().1
+            && let Some(bound) = self.driver_bound_at(local)
+        {
+            let said = Said {
+                asked: Some(Asked::Bound(bound.is_some())),
+                waited: false,
+                past_open: false,
+            };
+            let at = bound.map(|(_, at)| at);
+            self.keep_answer(
+                (local, &[]),
+                (Asked::Bound(bound.is_some()), Some(said)),
+                None,
+                false,
+                at,
+            );
+            return bound;
+        }
         let bound = self.asked(|index, _| index.bound.get(&local).copied());
         if account().0 {
             let asked = Asked::Bound(bound.is_some());
             let said = self.compare(asked, Question::Bound { local }, None);
-            self.keep_answer((local, &[]), (asked, Some(said)), None, false);
-            // Where the driver's answers are used, whether the local is
-            // bound is its; where it binds it, the index says where.
-            if account().1
-                && let Some(Asked::Bound(said)) = said.asked
-            {
-                return said.then(|| bound.unwrap_or((0, 0)));
-            }
+            let at = bound.map(|(_, at)| at);
+            self.keep_answer((local, &[]), (asked, Some(said)), None, false, at);
         }
         bound
     }
@@ -1466,17 +1516,20 @@ impl Counting<'_, '_> {
         path: &[u32],
         standing: Option<u32>,
     ) -> Option<usize> {
+        if account().1 {
+            let said = self.driver_says(Question::Opened { local, path }, standing);
+            if let Some(Asked::Opened(opened)) = said.asked {
+                let asked = Asked::Opened(opened);
+                self.keep_answer((local, path), (asked, Some(said)), standing, false, None);
+                return opened;
+            }
+        }
         let opened =
             self.asked(|index, check| index.opened_into_names(check, local, path, standing));
         if account().0 {
             let asked = Asked::Opened(opened);
             let said = self.compare(asked, Question::Opened { local, path }, standing);
-            self.keep_answer((local, path), (asked, Some(said)), standing, false);
-            if account().1
-                && let Some(Asked::Opened(said)) = said.asked
-            {
-                return said;
-            }
+            self.keep_answer((local, path), (asked, Some(said)), standing, false, None);
         }
         opened
     }
@@ -1486,6 +1539,11 @@ impl Counting<'_, '_> {
     /// earlier branch of a `match` whose branches are still walked. One
     /// of a part walked later stands where that part was marked.
     pub fn on_the_path(&mut self, at: u32, standing: Option<u32>) -> bool {
+        if account().1
+            && let Some(on) = self.driver_on_the_path(at, false, standing)
+        {
+            return on;
+        }
         self.asked(|index, check| {
             let stands = stands_for_later(check, at).unwrap_or(at);
             index.on_the_path(check, (at, stands), standing)
@@ -1495,12 +1553,21 @@ impl Counting<'_, '_> {
     /// Whether a claim on a token logged at `at` stands on the path to
     /// where the search stands: as `on_the_path`, at the event itself.
     pub fn claim_on_the_path(&mut self, at: u32, standing: Option<u32>) -> bool {
+        if account().1
+            && let Some(on) = self.driver_on_the_path(at, true, standing)
+        {
+            return on;
+        }
         self.asked(|index, check| index.on_the_path(check, (at, at), standing))
     }
 
     /// Keeps the `match`es open where a part walked later was marked, at
     /// the event that stands for it, for a search answered there.
     pub fn mark_later(&mut self, at: u32) {
+        // The driver stands before the `Part` itself.
+        if account().1 {
+            return;
+        }
         let mut index = std::mem::take(self.count.index_mut());
         index.read_log(self);
         index.open_at_later.insert(at, index.open.clone());

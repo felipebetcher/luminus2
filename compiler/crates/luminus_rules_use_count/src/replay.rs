@@ -199,6 +199,8 @@ struct Binder {
     /// How many functions stood around it.
     depth: u32,
     place: Spot,
+    /// The event that bound it.
+    event: u32,
 }
 
 /// A function around the point of the replay, as the paths read it;
@@ -1463,6 +1465,7 @@ impl<'s> Counting<'_, 's> {
                     ends,
                     depth: paths.functions.len() as u32,
                     place,
+                    event: index as u32,
                 };
                 paths.bind(binder, ends);
                 each_checked!(replay, self, bound(events, index))?;
@@ -2134,7 +2137,9 @@ impl CountKept {
                 }
                 Asked::Bound(_) => Asked::Bound(paths.of_local.contains_key(&answer.local)),
             };
-            if let Some(said) = answer.driver {
+            if let Some(said) = answer.driver
+                && crate::paths::index::prints()
+            {
                 eprintln!(
                     "ACCOUNT44 C {} {} {} {} {} {}",
                     answer.asked.kind(),

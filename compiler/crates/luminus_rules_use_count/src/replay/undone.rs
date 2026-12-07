@@ -51,6 +51,7 @@ fn binder(local: Local, ends: bool) -> Binder {
         ends,
         depth: 0,
         place: Spot(1),
+        event: 0,
     }
 }
 
