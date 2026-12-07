@@ -88,6 +88,38 @@ Left:
 The waits, the order of a statement's end, the repair of records, the 68
 failures of the combinations, and the costs recorded in `failing.md`.
 
+## The tasks left, each with its size
+
+A task ends at what its last column says. What it leaves wide is written
+in `failing.md` and is no new task of its own: a step closes with the
+tasks listed here. A task is sized before it starts, by what it moves and
+what it touches.
+
+| Task | Step | Size | Ends when |
+|---|---|---|---|
+| The walk's own state by owner | 3e | 12 fields of the root; 561 functions take the root | the fields are private to their parts; step 3 closes |
+| `Typed` is built in one module | 5 | 4 files of typing write the struct literal; 2 public makers | the literal is private to `typed.rs` |
+| The reading of paths goes to the count | 4 | about 570 of the 939 lines of `path_index.rs` | one version, and the file leaves the checker's state |
+| The search: its recursion through one door, in one crate still | 4 | 4 call edges; `deciders.rs` (2,372 lines) and `equality.rs` (4,788) split | the knot is 11 items (82 now) |
+| The search: four crates | 4 | 143 items become `pub` | no cycle of crates but the door |
+| The tokens: two edges of recursion cut, the modules by concept | 4 | 2 call edges; `lib.rs` (1,806 lines) emptied | the knot is 17 items (102 now) |
+| The layout leaves conversion | 4 | about 2,600 lines, two function pointers | conversion's knot loses the layout's items |
+| `Value` is closed | 5 | about 40 readers in 26 files above conversion; the views' code about 490 lines | rustc refuses a raw read above conversion |
+| The names of the crates | 4 | renames only | last |
+
+No task, because the verification of the designs refuted them: an order
+enforced between the folders of the walk, typing in four crates,
+conversion split by concept.
+
+### Open before the crates of step 4 are cut
+
+What only the rules may call is held by traits a driver cannot name
+(`*ForRules`): 64 traits of 216 methods now, 9 traits before step 3. They
+stand because the rules are six crates and Rust has no visibility for a
+set of crates. Each method is written twice, in the trait and in its
+`impl`. Each crate step 4 cuts adds to them. Whether that is the right
+way to hold it is decided before the search and the layout are cut.
+
 ## The numbers that say the organising worked
 
 | Measure | At the start | Now |
