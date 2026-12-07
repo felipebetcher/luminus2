@@ -1,0 +1,74 @@
+diff --git a/compiler/crates/luminus_rules_use_count/src/log/kept.rs b/compiler/crates/luminus_rules_use_count/src/log/kept.rs
+index 5a283919e..f759f77e4 100644
+--- a/compiler/crates/luminus_rules_use_count/src/log/kept.rs
++++ b/compiler/crates/luminus_rules_use_count/src/log/kept.rs
+@@ -295,6 +295,9 @@ impl CountKept {
+ 
+     /// Forgets the log: its events and its records. O(1).
+     pub(crate) fn clear_log(&mut self) {
++        if std::env::var_os("ONE_ACCOUNT_3").is_some() {
++            eprintln!("ACCOUNT3 CLEAR {:?} {}", std::thread::current().id(), self.events.len());
++        }
+         self.events.clear();
+         self.statics_at_value.clear();
+         self.stamps.clear();
+diff --git a/compiler/crates/luminus_rules_use_count/src/log/writes.rs b/compiler/crates/luminus_rules_use_count/src/log/writes.rs
+index a5b93d4cf..7ad8d7bba 100644
+--- a/compiler/crates/luminus_rules_use_count/src/log/writes.rs
++++ b/compiler/crates/luminus_rules_use_count/src/log/writes.rs
+@@ -203,6 +203,11 @@ impl CountKept {
+             let record = self.new_record(true);
+             (self.place(record, false), record)
+         });
++        if std::env::var_os("ONE_ACCOUNT_3").is_some()
++            && let Some((part, record)) = splice
++        {
++            eprintln!("ACCOUNT3 STOOD {:?} {record} {part}", std::thread::current().id());
++        }
+         CountStood {
+             splice,
+             walk: self.walk.stood(),
+@@ -274,7 +279,17 @@ impl CountKept {
+             walk: count.walk.resume(&stood.walk),
+             splice: stood.splice,
+         };
+-        if let Some((_, record)) = stood.splice {
++        if let Some((part, record)) = stood.splice {
++            if std::env::var_os("ONE_ACCOUNT_3").is_some() {
++                eprintln!(
++                    "ACCOUNT3 RESUMED {:?} {} {} {} {}",
++                    std::thread::current().id(),
++                    record,
++                    part,
++                    count.events.len(),
++                    count.records.len()
++                );
++            }
+             count.writing.push(record);
+         }
+         resumed
+diff --git a/compiler/crates/luminus_rules_use_count/src/paths/index.rs b/compiler/crates/luminus_rules_use_count/src/paths/index.rs
+index d53b5e32c..e9cc15670 100644
+--- a/compiler/crates/luminus_rules_use_count/src/paths/index.rs
++++ b/compiler/crates/luminus_rules_use_count/src/paths/index.rs
+@@ -347,6 +347,9 @@ impl Index {
+         }
+         let start = self.undo.len();
+         let length = check.count.log_length();
++        if std::env::var_os("ONE_ACCOUNT_3").is_some() {
++            eprintln!("ACCOUNT3 READ {} {} {}", self.read, kept, length);
++        }
+         for at in kept..length {
+             self.take(check, at);
+         }
+@@ -1174,6 +1177,10 @@ impl Counting<'_, '_> {
+     /// index. The index is taken out of the count while it is asked, as
+     /// what it reads is the count's.
+     fn asked<T>(&mut self, question: impl FnOnce(&Index, &mut Self) -> T) -> T {
++        if std::env::var_os("ONE_ACCOUNT_3").is_some() {
++            use crate::entries::EntriesForRules as _;
++            eprintln!("ACCOUNT3 ASKED {} {}", self.all_found(), self.work.attempts());
++        }
+         let mut index = std::mem::take(self.count.index_mut());
+         index.read_log(self);
+         let answer = question(&index, self);

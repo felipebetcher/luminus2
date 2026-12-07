@@ -349,8 +349,8 @@ the local and the records around each. With one engine:
   only where the part's end changed. The engine pays it at every part
   walked later, since each use in it changes the slots after it. This is
   bounded by the statement in work, since the final run takes the
-  statement off at its end. It is the one cost the move adds, and it is
-  not counted yet.
+  statement off at its end. It is the one cost the move adds; move 3
+  counts it (below).
 
 This keeps the rules of `CLAUDE.md`: the cost follows the events of the
 statement in work and the uses asked about; a part walked later is waited
@@ -362,7 +362,30 @@ The other way, a copy of the engine for each question, costs the state of
 the member at each copy. That is the size of the scope for an operation
 that touched one local. It is refused.
 
-### The moves
+### The cost of going back, counted (move 3)
+
+A count under `ONE_ACCOUNT_3=1` (`one_account/account3.patch`, read by
+`one_account/account3.py`), taken off after. A mark is a part walked
+later where something is counted (`count_stood`); a take-up is its walk
+taken up (`count_resumes`); the events after a mark are those logged
+after its `Part` when the walk is taken up.
+
+| Run | Marks | Take-ups | Take-ups of one mark | Events after the mark: in all, median, 90th, most | Events before the mark: in all, median |
+|---|---|---|---|---|---|
+| The quick run | 1,818 | 1,739 | 1 each | 83,182; 11; 118; 1,270 | 594,642; 89 |
+| `matching/` `pairs=all` | 37,021 | 36,716 | 1 each | 1,215,473; 13; 88; 989 | 3,165,828; 61 |
+| `memory/` `pairs=all` | 93,641 | 92,957 | 1 each | 5,586,242; 7; 185; 2,653 | 19,548,917; 148 |
+| `tokens/` `pairs=all` | 85,916 | 83,252 | 1 each | 4,468,131; 11; 136; 3,631 | 16,852,475; 121 |
+
+No mark is taken up twice: a `Later` is spent when its walk is taken
+up. A few marks are never taken up: their attempt was given up.
+
+On the quick run the search asks 214,823 questions. The index reads
+232,397 events to answer them, 14,479 of them again after a cut or an
+end found late. 197,123 questions (92%) are asked where the engine does
+not run today: 155,083 where an entry of the check is still open, so a
+class may wait (`all_found`), and 167,471 inside an attempt.
+
 
 | Move | What it changes | The number it moves | Size | Tests | What it leaves |
 |---|---|---|---|---|---|
@@ -406,11 +429,6 @@ run finds, not a wrong answer nobody sees.
   already keeps a trail per `match`, and `Skeleton` gives back an undo
   for each step. The rest of `Paths` (the positions of `here.rs`, the
   statements in front, the subjects held) I did not read for it.
-- The cost of going back to a mark (move 3) is not counted. If parts
-  walked later are many in a statement and each is followed by much of
-  it, move 4 reads more than the index does. Then the driver should keep
-  the engine's state at each mark, as the index keeps the `match`es open
-  there, and the cost is that state.
 - `unsure`: move 4 keeps the index's way, reading a binding whose class
   waits as one that does not end its path. Making the search wait there
   in its place may change what programs say. I did not try it.
