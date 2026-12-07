@@ -1,0 +1,15 @@
+3219 ORDER_PROBE reader played_call
+ 979 ORDER_PROBE now crates/luminus_checker/src/dispatch/forms.rs:633
+ 979 ORDER_PROBE now crates/luminus_checker/src/dispatch/forms.rs:614
+ 538 ORDER_PROBE reader occurs_as
+ 288 ORDER_PROBE owed crates/luminus_checker_tokens/src/call/called.rs:446
+ 283 ORDER_PROBE owed crates/luminus_checker_tokens/src/waits/stages.rs:1370
+ 102 ORDER_PROBE now crates/luminus_checker_tokens/src/search/motives.rs:92
+  65 ORDER_PROBE now crates/luminus_checker/src/meetings/decided_early.rs:62
+  51 ORDER_PROBE owed crates/luminus_checker_tokens/src/call/called.rs:426
+  21 ORDER_PROBE now crates/luminus_checker_asking/src/instances.rs:159
+  11 ORDER_PROBE now crates/luminus_checker/src/functions/function.rs:740
+   2 ORDER_PROBE now crates/luminus_checker/src/calls/entries.rs:461
+   1 programs: 876 programs, 0 failed, 0 owed
+   1 ORDER_PROBE owed crates/luminus_checker_tokens/src/call/called.rs:515
+   1 ORDER_PROBE now crates/luminus_checker/src/meetings/decided_early.rs:142

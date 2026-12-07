@@ -1,0 +1,97 @@
+diff --git a/compiler/crates/luminus_checker_state/src/roles.rs b/compiler/crates/luminus_checker_state/src/roles.rs
+index ca015ed51..0abc06f62 100644
+--- a/compiler/crates/luminus_checker_state/src/roles.rs
++++ b/compiler/crates/luminus_checker_state/src/roles.rs
+@@ -599,7 +599,12 @@ pub fn played_call(
+                 None => return Ok(None),
+             },
+         },
+-        _ => return Ok(None),
++        (form, _) => {
++            if matches!(form, ValueForm::Unknown(_)) {
++                eprintln!("ORDER_PROBE reader played_call");
++            }
++            return Ok(None);
++        }
+     };
+     if !roles
+         .iter()
+diff --git a/compiler/crates/luminus_checker_state/src/waited.rs b/compiler/crates/luminus_checker_state/src/waited.rs
+index b3c5e8f6c..51ee4f513 100644
+--- a/compiler/crates/luminus_checker_state/src/waited.rs
++++ b/compiler/crates/luminus_checker_state/src/waited.rs
+@@ -183,12 +183,24 @@ pub trait Waited: Sized {
+         none_where_waits(self.keeping())
+     }
+ 
++    #[track_caller]
+     fn owed(self, _later: Later) -> Result<Option<Self::Answer>, Self::Otherwise> {
+-        none_where_waits(self.keeping())
++        let at = std::panic::Location::caller();
++        let kept = self.keeping();
++        if matches!(kept, Ok(AnswerOrWait::Waits(_))) {
++            eprintln!("ORDER_PROBE owed {}:{}", at.file(), at.line());
++        }
++        none_where_waits(kept)
+     }
+ 
++    #[track_caller]
+     fn answered_now(self) -> Result<Option<Self::Answer>, Self::Otherwise> {
+-        none_where_waits(self.keeping())
++        let at = std::panic::Location::caller();
++        let kept = self.keeping();
++        if matches!(kept, Ok(AnswerOrWait::Waits(_))) {
++            eprintln!("ORDER_PROBE now {}:{}", at.file(), at.line());
++        }
++        none_where_waits(kept)
+     }
+ }
+ 
+diff --git a/compiler/crates/luminus_checker_tokens/src/moves/mend/pieces.rs b/compiler/crates/luminus_checker_tokens/src/moves/mend/pieces.rs
+index b752000a0..76ad52d8f 100644
+--- a/compiler/crates/luminus_checker_tokens/src/moves/mend/pieces.rs
++++ b/compiler/crates/luminus_checker_tokens/src/moves/mend/pieces.rs
+@@ -876,6 +876,15 @@ fn record_of_cell(
+         )?,
+     };
+     let Some((record_fields, signs)) = found else {
++        {
++            use luminus_rules::HoldsConverting as _;
++            if matches!(
++                check.checker.rules.converting().weak_head(record)?.as_it_stands(),
++                luminus_rules::ValueForm::Unknown(_)
++            ) {
++                eprintln!("ORDER_PROBE reader record_of_cell");
++            }
++        }
+         return Ok(None);
+     };
+     let Some(mut telescope) = record_fields.telescope else {
+diff --git a/compiler/crates/luminus_rules_conversion/src/comparison/questions.rs b/compiler/crates/luminus_rules_conversion/src/comparison/questions.rs
+index 7c8c132eb..4d7cffff0 100644
+--- a/compiler/crates/luminus_rules_conversion/src/comparison/questions.rs
++++ b/compiler/crates/luminus_rules_conversion/src/comparison/questions.rs
+@@ -322,6 +322,9 @@ impl<'s> QuestionsForRules<'s> for Converting<'_, 's> {
+     // tidy(as_it_stands): unlisted before `Value` was closed
+     fn occurs_as(&mut self, value: Value, of: Value) -> Result<bool, Wrong> {
+         let forced = self.force(value)?;
++        if matches!(forced.as_it_stands(), ValueForm::Unknown(_)) {
++            eprintln!("ORDER_PROBE reader occurs_as");
++        }
+         let waits = match forced.as_it_stands() {
+             ValueForm::Neutral(_) | ValueForm::Local(_) => true,
+             ValueForm::Rigid(rigid) => {
+diff --git a/compiler/crates/luminus_rules_conversion/src/types/constructors.rs b/compiler/crates/luminus_rules_conversion/src/types/constructors.rs
+index c490e840b..f0d11cf3a 100644
+--- a/compiler/crates/luminus_rules_conversion/src/types/constructors.rs
++++ b/compiler/crates/luminus_rules_conversion/src/types/constructors.rs
+@@ -362,6 +362,9 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
+             return Err(Wrong::FieldCount);
+         }
+         let declared = self.machine.declared_type(self.writer, constructor)?;
++        if parameters != 0 && matches!(self.weak_head(declared)?.as_it_stands(), ValueForm::Unknown(_)) {
++            eprintln!("ORDER_PROBE reader fields_of");
++        }
+         let telescope = match self.weak_head(declared)?.as_it_stands() {
+             ValueForm::FunctionType(closure) => {
+                 let mut telescope = self.telescope_of(closure)?;

@@ -1,0 +1,14 @@
+14659 ORDER_PROBE reader played_call
+5267 ORDER_PROBE now luminus_checker/src/dispatch/forms.rs:633
+5267 ORDER_PROBE now luminus_checker/src/dispatch/forms.rs:614
+2173 ORDER_PROBE reader occurs_as
+1261 ORDER_PROBE owed luminus_checker_tokens/src/call/called.rs:446
+ 446 ORDER_PROBE owed luminus_checker_tokens/src/waits/stages.rs:1370
+ 213 ORDER_PROBE owed luminus_checker_tokens/src/call/called.rs:426
+ 132 ORDER_PROBE now luminus_checker_tokens/src/search/motives.rs:92
+  32 ORDER_PROBE now luminus_checker/src/functions/function.rs:740
+   8 ORDER_PROBE owed luminus_checker_tokens/src/call/called.rs:515
+   8 ORDER_PROBE now luminus_checker_asking/src/instances.rs:159
+   8 ORDER_PROBE now luminus_checker/src/meetings/decided_early.rs:62
+   8 ORDER_PROBE now luminus_checker/src/calls/entries.rs:461
+   6 ORDER_PROBE now luminus_checker_tokens/src/moves/sliced.rs:215

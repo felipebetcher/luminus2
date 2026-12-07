@@ -167,34 +167,48 @@ The kinds:
 
 The boundaries are those of `designs/waits.md` §3. "Wait on" names the
 unknown the place should wait on. "Run" says what the programs here
-showed.
+showed. "Reached" is how many times the place met a wait, on the quick
+run, then on `tunings=all` of `library/` and `examples/` (Order 0, by
+the patch `scratchpad/structure/order/count.patch`, at `0ec660d61`; the
+two lists are `count_quick.txt` and `count_all.txt` beside it). It counts
+times, not programs. A reader of the rules (r1 to r4) counts the value
+it reads when that value is an unknown.
 
-| # | Place | Answers now | Answers otherwise where | Wait on | Boundary where it may read as it stands | Kind | Run |
-|---|---|---|---|---|---|---|---|
-| 3 | `hole` | a `_` whose class waits is a `Hole` | the class comes out tracked: a request to the search (the shape of `207b952e2`) | the class of its type | the statement's end (`tokens.md`, Where the search runs) | R | not written |
-| 7 | `state_instance` | a head that waits is "no trait", LUS1015 | a woken step fixes the head before the statement ends | the head of the declared type | the definition's end: open there is LUS2002, not LUS1015 | L: a wrong code, not a wrong verdict | `instance_head.lus`: `shown: _ = Shown(Fixed).(…)` passes under all 3 orders, since the value fixes `_` before the attribute is read |
-| 8 | `number_expected` | an unknown type expected is no number | the type comes out `Natural`: the word is read as a number | the head of the type expected | the statement's end | R | `number_expected.lus` and `number_entry.lus` pass in both text orders and all 3 orders: a write waits on the local's type, and an entry is not read against an open binder there |
-| 9 | `check_inferred` | an unknown type expected is no some-type; the form's type fixes it | the type comes out a some-type: the value is packed | the head of the type expected | the statement's end | R | as row 8 |
-| 10 | `warn_defaults` | LUS2053 is not said | no stage answers the binder | the stages of the binder | the definition's end | L for every verdict, R for the warning | not written |
-| 12 | `decided_unless_carried` | a join point whose class waits carries nothing used once, so the meeting is decided early | the class comes out tracked: the meeting waits for its ends | the class of the join point's result | where paths meet | R | not written |
-| 13 | `decided_if_read` | an unknown in the type expected holds no occurrence of the scrutinee | a solution puts the scrutinee there | the head of the type expected | the `match`, as written (§3) | R | not written |
-| 21 | `servers::decided` | a probe that waits is "no server turn", so the measure must go down | a solution makes it a turn | the probe's unknown | where the measure is decided (`order.rs`, `decide`, already under `pressed`) | R: it can only refuse | not written |
-| 22 | `waits::named` | a probe that waits is "not named" | the same, for a signal | the probe's unknown | as row 21 | R: it can only refuse | not written |
-| 26 | `from_table` | the table gives way where the slot waits | a hypothesis would answer what the table would have | the slot | the statement's end | L: a hypothesis whose fit waits does not fit (row 76), so the giving way answers nothing before the end | `table_slot.lus`: passes in both text orders and all 3 orders; the hypothesis `s: Shown(Fixed)` does not take the binder |
-| 55 | `edge_of_token` | an edge not decided is cut as not the token's | the edge is the token's | the decision of the edge | the request's answer, which already waits on the same decision (row 65) | R | the cut beside it is the 806 dependence (§4) |
-| 62 | `motive_read_off` | the motive is constant | a solution puts the scrutinee in the type expected | the head of the type expected | the `match`, as written | R | not written |
-| r1 | `roles.rs`, `played_call` | an unknown is no call of a role's member | a solution makes it one | the head | none named: it waits | R | not written |
-| r2 | `constructors.rs`, `fields_of` | an unknown declared type is `Wrong::FieldCount` | a solution gives a function type | the declared type | none named: it waits | R | not written |
-| r3 | `questions.rs`, `occurs_as` | an unknown is no occurrence | a solution makes it one | as row 13 | as row 13 | R | not written |
-| r4 | `pieces.rs`, `record_of_cell` | an unknown record type gives no mend | a solution gives a record | the type of the cell | the request's answer (statement's end) | R | not written |
-| 11 | `invariant_erased` | accepted now | — | — | the rules judge the class once it is known | L | — |
-| 20 | `step_at` | the unknown is dropped | a column that did not wait would have gone down under the solution | the column's unknown | where the measure is decided | R: pressed only where a column waited too | — |
-| 41 | `written` (`Stop::Waits`) | a proof refused for a wait is not written; the decider of the head is asked instead | the proof would have answered | the proof's unknown | the end of the search's statement | R: the decider may answer otherwise | — |
-| 48 | `left_out` | a binder whose class waits is left out | — | — | its type is read again where its statement ends (`ValueOpen`) | L | — |
-| 49 | `one_token` | not given last | — | — | the search asks it where its statement ends | L | — |
+| # | Place | Answers now | Answers otherwise where | Wait on | Boundary where it may read as it stands | Kind | Run | Reached |
+|---|---|---|---|---|---|---|---|---|
+| 3 | `hole` | a `_` whose class waits is a `Hole` | the class comes out tracked: a request to the search (the shape of `207b952e2`) | the class of its type | the statement's end (`tokens.md`, Where the search runs) | R | not written | 2 / 8 |
+| 7 | `state_instance` | a head that waits is "no trait", LUS1015 | a woken step fixes the head before the statement ends | the head of the declared type | the definition's end: open there is LUS2002, not LUS1015 | L: a wrong code, not a wrong verdict | `instance_head.lus`: `shown: _ = Shown(Fixed).(…)` passes under all 3 orders, since the value fixes `_` before the attribute is read | 0 / 0 |
+| 8 | `number_expected` | an unknown type expected is no number | the type comes out `Natural`: the word is read as a number | the head of the type expected | the statement's end | R | `number_expected.lus` and `number_entry.lus` pass in both text orders and all 3 orders: a write waits on the local's type, and an entry is not read against an open binder there | 979 / 5,267 |
+| 9 | `check_inferred` | an unknown type expected is no some-type; the form's type fixes it | the type comes out a some-type: the value is packed | the head of the type expected | the statement's end | R | as row 8 | 979 / 5,267 |
+| 10 | `warn_defaults` | LUS2053 is not said | no stage answers the binder | the stages of the binder | the definition's end | L for every verdict, R for the warning | not written | 11 / 32 |
+| 12 | `decided_unless_carried` | a join point whose class waits carries nothing used once, so the meeting is decided early | the class comes out tracked: the meeting waits for its ends | the class of the join point's result | where paths meet | R | not written | 65 / 8 |
+| 13 | `decided_if_read` | an unknown in the type expected holds no occurrence of the scrutinee | a solution puts the scrutinee there | the head of the type expected | the `match`, as written (§3) | R | not written | 1 / 0 |
+| 21 | `servers::decided` | a probe that waits is "no server turn", so the measure must go down | a solution makes it a turn | the probe's unknown | where the measure is decided (`order.rs`, `decide`, already under `pressed`) | R: it can only refuse | not written | 0 / 0 |
+| 22 | `waits::named` | a probe that waits is "not named" | the same, for a signal | the probe's unknown | as row 21 | R: it can only refuse | not written | 0 / 0 |
+| 26 | `from_table` | the table gives way where the slot waits | a hypothesis would answer what the table would have | the slot | the statement's end | L: a hypothesis whose fit waits does not fit (row 76), so the giving way answers nothing before the end | `table_slot.lus`: passes in both text orders and all 3 orders; the hypothesis `s: Shown(Fixed)` does not take the binder | 21 / 8 |
+| 55 | `edge_of_token` | an edge not decided is cut as not the token's | the edge is the token's | the decision of the edge | the request's answer, which already waits on the same decision (row 65) | R | the cut beside it is the 806 dependence (§4) | 0 / 6 |
+| 62 | `motive_read_off` | the motive is constant | a solution puts the scrutinee in the type expected | the head of the type expected | the `match`, as written | R | not written | 102 / 132 |
+| r1 | `roles.rs`, `played_call` | an unknown is no call of a role's member | a solution makes it one | the head | none named: it waits | R | not written | 3,219 / 14,659 |
+| r2 | `constructors.rs`, `fields_of` | an unknown declared type is `Wrong::FieldCount` | a solution gives a function type | the declared type | none named: it waits | R | not written | 0 / 0 |
+| r3 | `questions.rs`, `occurs_as` | an unknown is no occurrence | a solution makes it one | as row 13 | as row 13 | R | not written | 538 / 2,173 |
+| r4 | `pieces.rs`, `record_of_cell` | an unknown record type gives no mend | a solution gives a record | the type of the cell | the request's answer (statement's end) | R | not written | 0 / 0 |
+| 11 | `invariant_erased` | accepted now | — | — | the rules judge the class once it is known | L | — | 0 / 0 |
+| 20 | `step_at` | the unknown is dropped | a column that did not wait would have gone down under the solution | the column's unknown | where the measure is decided | R: pressed only where a column waited too | — | 0 / 0 |
+| 41 | `written` (`Stop::Waits`) | a proof refused for a wait is not written; the decider of the head is asked instead | the proof would have answered | the proof's unknown | the end of the search's statement | R: the decider may answer otherwise | — | 0 / 0 |
+| 48 | `left_out` | a binder whose class waits is left out | — | — | its type is read again where its statement ends (`ValueOpen`) | L | — | 339 / 1,474 |
+| 49 | `one_token` | not given last | — | — | the search asks it where its statement ends | L | — | 1 / 8 |
 
 **The count.** 15 R: 3, 8, 9, 12, 13, 21, 22, 55, 62, the 4 readers, 20
 and 41. 6 L: 7, 10, 26, 11, 48 and 49.
+
+**What the runs reach.** 8 places meet no wait in either run: 7, 21, 22,
+r2, r4, 11, 20 and 41. Row 13 meets one, once, on the quick run. Their
+moves change code no program runs with an unknown open, and say so.
+Rows 8 and 9 meet a wait at the same place every time, 979 and 5,267
+times: `check_inferred` asks `fields`, then `number_expected`. Row 55 is
+met only under the tunings, 6 times. Beside the 21, row 79 of
+`designs/waits.md` (`one_value`, later checked) meets a wait 283 and 446
+times.
 
 **What the programs show.** The 4 programs pass under all three orders
 and in both text orders. In the shapes I wrote, the walk did not reach
