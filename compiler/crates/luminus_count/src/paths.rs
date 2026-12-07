@@ -14,17 +14,30 @@
 //! that refinement where it reads the binding, and the index, which reads
 //! the binding later, puts it in force again (`binding_ends_logged`).
 //!
+//! **Spending.** A use fills the slot of what it read where it holds it
+//! once (`fills`): a part held `free`, as a pointer copied out of a
+//! record, fills none. How it holds it is how the whole it read is held,
+//! then each field read, by its type and its mark (`held_through`). A
+//! use spends a slot where the slot it fills and that one meet: they are
+//! one, or one holds the other (`spends`). The replay keeps the slots it
+//! filled as a tree, where a slot meets those above and below it
+//! (`replay/uses.rs`, `consume`); the index asks of each use on the path.
+//!
 //! Time: `binding_ends`, that of `built` (kept in the memo of the walk);
 //! `binding_ends_logged` adds, where the refinement in force is another,
-//! O(the refinements between the two) twice. Space: nothing.
+//! O(the refinements between the two) twice; `held_through`, the class
+//! of each field read; `spends`, O(the fields of the shorter path), and
+//! `held_through` where the two meet. Space: nothing.
 
 pub mod skeleton;
 
 use crate::layer::Counting;
 use crate::log::Event;
-use crate::value::Local;
+use crate::value::{Local, Value};
 use luminus_conversion::built::Built;
+use luminus_conversion::class::Held;
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_terms::Class;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::{Refusal, Rule};
 
@@ -63,4 +76,49 @@ impl<'s> Counting<'s> {
             ends => Some(matches!(ends, Ok(true))),
         }
     }
+
+    /// How a use holds what it read: the whole it read held `whole`, then
+    /// each field read, the first read first, by its type and its mark.
+    ///
+    /// # Errors
+    ///
+    /// What `held` refuses.
+    pub fn held_through(
+        &mut self,
+        whole: Held,
+        read: &[(u32, Value, Option<Class>)],
+    ) -> Rule<Held> {
+        let mut held = whole;
+        for &(_, type_, mark) in read {
+            held = self.held(mark, type_, held)?;
+        }
+        Ok(held)
+    }
+}
+
+/// Whether a use that holds what it read so fills its slot, which no
+/// other use on its path may fill: it holds it once.
+#[must_use]
+pub fn fills(held: Held) -> bool {
+    held.once()
+}
+
+/// Whether a use that read the fields `read` of a local, the first read
+/// first, spends the slot of the field path `path` of it: the two slots
+/// meet, one is the other or holds it, and the use fills its slot.
+/// `held` says how the use holds what it read, asked only where the two
+/// meet.
+///
+/// # Errors
+///
+/// What `held` refuses.
+pub fn spends(
+    read: &[(u32, Value, Option<Class>)],
+    path: &[u32],
+    held: impl FnOnce(&[(u32, Value, Option<Class>)]) -> Rule<Held>,
+) -> Rule<bool> {
+    if !read.iter().zip(path).all(|(one, other)| one.0 == *other) {
+        return Ok(false);
+    }
+    Ok(fills(held(read)?))
 }

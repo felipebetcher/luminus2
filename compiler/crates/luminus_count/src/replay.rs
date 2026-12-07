@@ -966,10 +966,8 @@ impl<'s> Counting<'s> {
                     if let Some(At::Taken { event } | At::Opened { event }) = using.base
                         && !replay.paths.before_constant(using.binder)
                     {
-                        let mut held = replay.paths.binders[using.binder as usize].held;
-                        for &(_, type_, mark) in &using.parts {
-                            held = self.held(mark, type_, held)?;
-                        }
+                        let whole = replay.paths.binders[using.binder as usize].held;
+                        let held = self.held_through(whole, &using.parts)?;
                         replay.paths.subjects.insert(event, (held, held));
                     }
                     each_checked!(replay, self, used(events, &using))?;

@@ -57,6 +57,7 @@
 use super::{Analysis, At, Entered, Paths, Rule, Using};
 use crate::layer::Counting;
 use crate::log::{Event, Fault, SubjectKind};
+use crate::paths::fills;
 use crate::value::{Local, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::for_rules::ConvertingForRules;
@@ -225,7 +226,10 @@ impl Uses {
     }
 
     /// Fills the slot of a binder at a path. The answer is the earlier
-    /// use that forbids it: of the slot, or of a whole it is a part of.
+    /// use that forbids it: of the slot, or of a whole it is a part of,
+    /// or, as the answer the caller keeps, of a part of it: the slots that
+    /// meet, as the count states spending (`paths.rs`, `spends`), are those
+    /// above and below in the tree.
     fn consume(&mut self, paths: &Paths, binder: u32, path: &[u32], place: Spot) -> Option<Spot> {
         let node = self.locate(binder, path);
         let mut whole = Some(node);
@@ -377,10 +381,7 @@ impl<'s> Analysis<'s> for Uses {
             let binder = &paths.binders[binder as usize];
             (binder.held, binder.depth)
         };
-        let mut held = whole;
-        for &(_, type_, mark) in &using.parts {
-            held = check.held(mark, type_, held)?;
-        }
+        let held = check.held_through(whole, &using.parts)?;
         let path: Vec<u32> = using.parts.iter().map(|part| part.0).collect();
         let fault = |check: &mut Counting<'s>, kind, other| {
             check.count.faults.push(Fault {
@@ -443,7 +444,7 @@ impl<'s> Analysis<'s> for Uses {
                 None
             }
             (At::Taken { event }, _) => {
-                if held.once() {
+                if fills(held) {
                     let node = self.locate(binder, &path);
                     self.taken.insert(event, node);
                 }
@@ -461,10 +462,10 @@ impl<'s> Analysis<'s> for Uses {
             fault(check, kind, None);
             // The use is refused once: it still fills the slot, so that
             // no path is then said to lack it.
-            if held.once() {
+            if fills(held) {
                 self.consume(paths, binder, &path, place);
             }
-        } else if held.once()
+        } else if fills(held)
             && let Some(first) = self.consume(paths, binder, &path, place)
         {
             fault(check, FaultKind::UsedTwice, Some(first));
@@ -504,10 +505,8 @@ impl<'s> Analysis<'s> for Uses {
                 continue;
             };
             let path: Vec<u32> = using.parts.iter().map(|part| part.0).collect();
-            let mut held = paths.binders[using.binder as usize].held;
-            for &(_, type_, mark) in &using.parts {
-                held = check.held(mark, type_, held)?;
-            }
+            let held =
+                check.held_through(paths.binders[using.binder as usize].held, &using.parts)?;
             if !held.once() {
                 fault(
                     check,

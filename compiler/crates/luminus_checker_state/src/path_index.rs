@@ -108,6 +108,7 @@
 //! outside every other such.
 
 use luminus_rules::paths::skeleton::{Skeleton, Step, Undone};
+use luminus_rules::paths::spends;
 use luminus_rules::{Later, Local, LoggedEvent, Spot};
 use luminus_structures::Map;
 
@@ -699,14 +700,10 @@ impl Index {
     /// `before` where it is given; of those that stand at or before
     /// `after`, where it is given, only one that read a field.
     ///
-    /// A use spends the path asked where the slot it fills and that of
-    /// the path are one or one holds the other, as the count reads it
-    /// (`luminus_count`, `replay/uses.rs`, `consume`): a use of the path
-    /// or of a whole above it, and a use of a part below it that is held
-    /// once. A part below held `free`, as a pointer copied out of a
-    /// record, fills no slot, and spends nothing. How a part is held is
-    /// the count's own reading: the class of the local where it is bound
-    /// (`held_local`), then each field read, by its type and its mark.
+    /// A use spends the path asked as the count states it (`luminus_count`,
+    /// `paths.rs`, `spends`), the use holding what it read as the local is
+    /// held where it is bound (`held_local`), then through each field
+    /// read.
     fn spent_after(
         &self,
         check: &mut Checker<'_>,
@@ -761,19 +758,13 @@ impl Index {
                 }
                 at = before;
             }
-            if !read.iter().zip(path).all(|(one, other)| one.0 == *other)
-                || (read.is_empty() && !(whole && !before_binding))
-            {
+            if read.is_empty() && !(whole && !before_binding) {
                 continue;
             }
-            if read.len() <= path.len() {
-                return Ok(Some(place));
-            }
-            let mut held = check.held_local(local)?;
-            for &(_, type_, mark) in &read {
-                held = check.held(mark, type_, held)?;
-            }
-            if held.once() {
+            if spends(&read, path, |read| {
+                let whole = check.held_local(local)?;
+                check.held_through(whole, read)
+            })? {
                 return Ok(Some(place));
             }
         }
