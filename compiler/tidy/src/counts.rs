@@ -16,7 +16,7 @@ use crate::workspace::Group;
 /// `tidy(`, after `//! ` for a mark of a module.
 #[rustfmt::skip]
 pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
-    ("//! as_it_stands", Group::Rules, 140),
+    ("//! as_it_stands", Group::Rules, 130),
     ("//! costless", Group::Base, 15),
     ("//! costless", Group::Syntax, 1),
     ("//! costless", Group::Source, 2),

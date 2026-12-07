@@ -13,7 +13,9 @@
 //! begins a path, as `Expression::` for every variant, and every variant of each enum
 //! marked where it is declared, `// tidy(asked_whole): <the question>`,
 //! read from the declaration, so a variant added is tested for as the
-//! others are; a module reads those by `tests_variant <enum>`. Of the
+//! others are; a module reads those by `tests_variant <enum>`. An alias
+//! of such an enum, `type Value = ValueForm<..>;`, is read whole under its
+//! own name, and a module reads its variants by `tests_variant <alias>`. Of the
 //! `Head` of values, `Shape`, `HeadShape` and `LiteralShape` only some
 //! variants are listed, and a test for another of their variants passes.
 //! The question of a type whose head may be an unknown has three answers
@@ -117,6 +119,33 @@ pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
             whole.push((file.name.clone(), name, mark.reason.clone(), variants));
         }
     }
+    // An alias of an enum asked whole, `type Alias = Enum<..>;`, is asked
+    // whole under its own name: its variants are the enum's, and the
+    // file of the alias is a home of them.
+    let mut aliases = Vec::new();
+    for (_, file) in workspace.files() {
+        for at in text::starts(&file.code, "type ") {
+            let alias = text::word_at(&file.code, at + 5);
+            let rest = file.code[at + 5 + alias.len()..].trim_start();
+            let Some(aliased) = rest.strip_prefix('=').map(str::trim_start) else {
+                continue;
+            };
+            let aliased = text::word_at(aliased, 0);
+            for (_, name, question, variants) in whole.iter().filter(|entry| entry.1 == aliased) {
+                let renamed = variants
+                    .iter()
+                    .map(|variant| format!("{alias}{}", &variant[name.len()..]))
+                    .collect();
+                aliases.push((
+                    file.name.clone(),
+                    alias.to_owned(),
+                    question.clone(),
+                    renamed,
+                ));
+            }
+        }
+    }
+    whole.extend(aliases);
     for (krate, file) in workspace.files() {
         for (at, pattern) in tested_patterns(&file.code) {
             let listed = VARIANTS

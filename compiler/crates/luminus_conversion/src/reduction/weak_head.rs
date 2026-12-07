@@ -10,8 +10,9 @@
 //! `settled_forced` of a callee as written, forced with its definitions
 //! not opened: past the wait the value is `Settled`, which only those two
 //! make, with what was opened in its type, and the questions of its head
-//! are asked of it; its head (`SettledHead`) has no variant for an unknown,
-//! so a `match` on it has no arm for a wait. A question conversion answers a rule
+//! are asked of it; its head (`SettledHead`) is the list of a value's
+//! forms (`ValueForm`) at types that hold no unknown and nothing not
+//! forced, so a `match` on it has no arm for a wait. A question conversion answers a rule
 //! of the head of a type waits so (`known_head`, `known_member`,
 //! `record`, `equality`, `opened_function`); its one implementation reads
 //! a head given as a type (`known_head_of`, `known_member_of`,
@@ -24,22 +25,15 @@
 //!
 //! Time: O(the steps taken) within the bounds of the check. Space: the
 //! values made.
-//!
-//! tidy(as_it_stands): the questions of a settled value, asked of its value once the wait was
-//! passed up
 
 use crate::layer::Converting;
 use crate::reduction::rules_of_computation::OnTheWay;
-use crate::value::{
-    AsItStands, Blocking, Closure, Constructed, Literal, Local, Neutral, Over, ReadingStart,
-    Region, Rigid, RigidNode, Tuple, Value,
-};
-use luminus_terms::Class;
-use luminus_terms::Unknown;
-use luminus_values::levels::Found;
+use crate::value::{AsItStands, Blocking, ReadingStart, Value, ValueForm};
+use luminus_terms::{Never, Unknown};
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Rule, Wrong};
 use std::marker::PhantomData;
+use std::ops::Deref;
 
 impl<'s> Converting<'_, 's> {
     /// The value with definitions opened until its head is none, and a
@@ -182,21 +176,10 @@ impl<'s> Converting<'_, 's> {
                 }
             }
         }
-        let head = match opened {
-            Value::Sort(class, level) => SettledHead::Sort(class, level),
-            Value::FunctionType(closure) => SettledHead::FunctionType(closure),
-            Value::Function(closure) => SettledHead::Function(closure),
-            Value::Rigid(rigid) => SettledHead::Rigid(rigid),
-            Value::TupleType(closure) => SettledHead::TupleType(closure),
-            Value::Tuple(tuple) => SettledHead::Tuple(tuple),
-            Value::Constructed(constructed) => SettledHead::Constructed(constructed),
-            Value::Local(local) => SettledHead::Local(local),
-            Value::Neutral(neutral) => SettledHead::Neutral(neutral),
-            Value::Over(over) => SettledHead::Over(over),
-            Value::Literal(literal) => SettledHead::Literal(literal),
-            // An unknown opened is read through its solution, and one with
-            // none is the wait above; a value opened is forced.
-            Value::Unknown(_) | Value::Suspended(_) => return Err(Wrong::malformed().into()),
+        // An unknown opened is read through its solution, and one with
+        // none is the wait above; a value opened is forced.
+        let Some(head) = opened.without_a_wait() else {
+            return Err(Wrong::malformed().into());
         };
         Ok(Settled {
             head,
@@ -228,120 +211,38 @@ pub struct Settled<O = WeakHead> {
     opened: PhantomData<O>,
 }
 
-/// The head of a settled value: every kind of value but an unknown and
-/// a value not forced, so a `match` on it has no arm for a wait. A
-/// neutral here waits on a variable, or, forced, is a definition not
-/// opened.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SettledHead {
-    Sort(Option<Class>, Found),
-    FunctionType(Closure),
-    Function(Closure),
-    Rigid(Rigid),
-    TupleType(Closure),
-    Tuple(Tuple),
-    Constructed(Constructed),
-    Local(Local),
-    Neutral(Neutral),
-    Over(Over),
-    Literal(Literal),
-}
+/// The head of a settled value: a form of a value at the types that hold
+/// no unknown and nothing not forced (`ValueForm`), so a `match` on it
+/// by value has no arm for a wait. A neutral here waits on a variable,
+/// or, forced, is a definition not opened.
+pub type SettledHead = ValueForm<Never, Never>;
 
 /// A settled value is read as it stands where a question takes either:
 /// its head is what it is, so the two readings agree.
 impl<O> From<Settled<O>> for AsItStands {
+    #[inline]
     fn from(settled: Settled<O>) -> Self {
-        settled.value().as_it_stands()
+        settled.value()
     }
 }
 
-/// A settled head is a value.
-impl From<SettledHead> for Value {
-    fn from(head: SettledHead) -> Self {
-        match head {
-            SettledHead::Sort(class, level) => Self::Sort(class, level),
-            SettledHead::FunctionType(closure) => Self::FunctionType(closure),
-            SettledHead::Function(closure) => Self::Function(closure),
-            SettledHead::Rigid(rigid) => Self::Rigid(rigid),
-            SettledHead::TupleType(closure) => Self::TupleType(closure),
-            SettledHead::Tuple(tuple) => Self::Tuple(tuple),
-            SettledHead::Constructed(constructed) => Self::Constructed(constructed),
-            SettledHead::Local(local) => Self::Local(local),
-            SettledHead::Neutral(neutral) => Self::Neutral(neutral),
-            SettledHead::Over(over) => Self::Over(over),
-            SettledHead::Literal(literal) => Self::Literal(literal),
-        }
+/// The questions of its head (`ValueForm`) are asked of a settled value
+/// itself. A `match` that leaves out the arms of a wait is on `head()`,
+/// by value: behind a reference a `match` lists them.
+impl<O> Deref for Settled<O> {
+    type Target = SettledHead;
+
+    #[inline]
+    fn deref(&self) -> &SettledHead {
+        &self.head
     }
 }
 
 impl<O> Settled<O> {
     /// Its head, to match.
+    #[inline]
     #[must_use]
     pub fn head(self) -> SettledHead {
         self.head
-    }
-
-    /// The value, to go on with.
-    #[must_use]
-    pub fn value(self) -> Value {
-        self.head.into()
-    }
-
-    /// The local it is (`AsItStands::local`).
-    #[must_use]
-    pub fn local(self) -> Option<Local> {
-        self.value().as_it_stands().local()
-    }
-
-    /// The neutral it is (`AsItStands::neutral`): stuck on a variable,
-    /// or, forced, a definition not opened.
-    #[must_use]
-    pub fn neutral(self) -> Option<Neutral> {
-        self.value().as_it_stands().neutral()
-    }
-
-    /// The class and the level of a sort (`AsItStands::sort_parts`).
-    #[must_use]
-    pub fn sort_parts(self) -> Option<(Option<Class>, Found)> {
-        self.value().as_it_stands().sort_parts()
-    }
-
-    /// The binders and the result of a function type
-    /// (`AsItStands::function_type`).
-    #[must_use]
-    pub fn function_type(self) -> Option<Closure> {
-        self.value().as_it_stands().function_type()
-    }
-
-    /// The closure of a function (`AsItStands::function`).
-    #[must_use]
-    pub fn function(self) -> Option<Closure> {
-        self.value().as_it_stands().function()
-    }
-
-    /// A member at its arguments that is no constructor applied
-    /// (`AsItStands::rigid`).
-    #[must_use]
-    pub fn rigid(self) -> Option<Rigid> {
-        self.value().as_it_stands().rigid()
-    }
-
-    /// The fields of a tuple type (`AsItStands::tuple_type`).
-    #[must_use]
-    pub fn tuple_type(self) -> Option<Closure> {
-        self.value().as_it_stands().tuple_type()
-    }
-
-    /// The member it applies that is no constructor applied
-    /// (`AsItStands::member_applied`).
-    #[must_use]
-    pub fn member_applied(self, region: &Region) -> Option<RigidNode> {
-        self.value().as_it_stands().member_applied(region)
-    }
-
-    /// The member it applies, of every kind (`AsItStands::application`).
-    #[must_use]
-    pub(crate) fn application(self, region: &Region) -> Option<RigidNode> {
-        self.value().as_it_stands().application(region)
     }
 }
