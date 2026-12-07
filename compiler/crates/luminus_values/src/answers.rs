@@ -155,6 +155,22 @@ pub struct Reads {
 }
 
 impl Reads {
+    /// Whether a waiting answer of it lasts the check: it read no
+    /// refinement, no member of the block in work, no unknown not solved
+    /// and no answer that is not final. It may have gone past a variable
+    /// with no value (`passed`), which a refinement entered after it
+    /// hides as it hides every waiting answer.
+    #[inline]
+    pub(crate) fn lasts_the_check(&self) -> bool {
+        self.under.is_none() && !self.positional && self.unknowns.is_empty() && !self.not_final
+    }
+
+    /// Whether it went past a variable with no value.
+    #[inline]
+    pub(crate) fn passed(&self) -> bool {
+        self.passed
+    }
+
     /// Adds an unknown the answer waits on beside those it met: the head
     /// of a value found to wait, which no read noted (`Region::met`).
     #[inline]

@@ -49,13 +49,18 @@
 //! way ended at a value of its own, a step taken again, it is whole where
 //! no rule is in force on its head (`Check::rules_on_head`).
 //!
-//! The mark is a waiting answer of the region (`Region::stuck`,
-//! `answers.rs`), kept with what its reading read. It hangs on each
-//! unknown the reading met, and solving one drops it. It is not read
-//! under a refinement that came in after it, which may give the head, or
-//! an argument a rule matches, a value. It is dropped where a refinement
-//! it read ends or the position moves where it read a member of the block
-//! in work. The rules in force do not change while a check runs: the
+//! The mark is a waiting answer, kept with what its reading read
+//! (`State::keep_waiting`). One whose reading read no refinement, no
+//! unknown not solved and no member of the block in work is the node's
+//! own, as its cell is (`Region::keep_waits`), under every tuning: a
+//! spine compared at each level, asked again of a node it marked, would
+//! walk the spine again each time. Any other is an answer of the region
+//! (`Region::stuck`, `answers.rs`), the shortcut: it hangs on each unknown
+//! the reading met, and solving one drops it; it is dropped where a
+//! refinement it read ends or the position moves where it read a member
+//! of the block in work. Neither is read under a refinement that came in
+//! after it, which may give the head, or an argument a rule matches, a
+//! value. The rules in force do not change while a check runs: the
 //! check is made with them (`Check::new`, `InForceForBlock`) and the region
 //! is cleared between checks, so no rule comes into force under a mark. A
 //! rule with a condition is read by the decided procedures alone, which
@@ -66,7 +71,8 @@
 //! whole is O(the levels marked), each level once while its mark holds,
 //! and a level marked is told so in O(1): two spines compared level by
 //! level cost their depth, with a rule in force on the head or none.
-//! Space: the nodes, and an answer for each level marked.
+//! Space: the nodes, and for each level marked a word on its node or an
+//! answer.
 
 use crate::layer::Converting;
 use crate::value::{Arguments, Elimination, Head, Mention, Neutral, ReadingStart, Since, Value};

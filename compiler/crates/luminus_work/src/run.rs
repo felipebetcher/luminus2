@@ -579,8 +579,11 @@ pub struct Shortcuts {
     /// before either is opened (`luminus_conversion`, `one_value.rs`, `single`). Off, they are
     /// compared by their parts, and by their type where the parts differ.
     pub single: bool,
-    /// A neutral found to open no further is not opened again while
-    /// nothing it read changed (`Region::stuck`).
+    /// A neutral found to open no further by a reading that read what may
+    /// change, an unknown, a refinement or a member of the block in work,
+    /// is not opened again while that holds (`Region::stuck`). One whose
+    /// reading read none of those keeps it on its node under every
+    /// tuning (`Region::keep_waits`), as its cell keeps what it opens to.
     pub stuck: bool,
     /// The head conversion compares a value that holds a case at, and
     /// whether it is a `match` that waits, is read again
