@@ -126,10 +126,10 @@ target/debug/luminus codes
 
 ## Tests
 
-`compiler/check.sh` is the check before a commit, cheapest first: the rows
-of the model, format, lints, then every test. A test is a program in
-`tests/` and what the compiler must say of it, written on its lines as
-marks: `tests/CLAUDE.md` says how.
+`compiler/check.sh` runs everything, cheapest first: the rows of the
+model, format, lints, then every test. A test is a program in `tests/`
+and what the compiler must say of it, written on its lines as marks:
+`tests/CLAUDE.md` says how, and which run to make when.
 
 ## License
 

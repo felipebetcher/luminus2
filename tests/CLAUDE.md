@@ -48,13 +48,27 @@ tuple and pattern in the order of the declaration
 cd compiler
 cargo test -p luminus_cli --test programs -- net=programs a_stray_brace
 cargo test -p luminus_cli --test programs -- matching/ rewrite=tuple
+cargo test -p luminus_cli --test programs -- tunings=none
 cargo test -p luminus_cli --test programs
+cargo test -p luminus_cli --test programs -- tunings=all pairs=all
 ```
 
-A filter is a part of a path. The first line is one program, a second or
-two, and is what to run while you work. The last is every program, about
-six minutes. At its end a run writes where its cost went: how many times
-each module of the library was checked, and its costliest pieces of work.
+A filter is a part of a path. What to run when:
+
+- While you work: the program or the folder you work on, the first two
+  lines, a second to a few.
+- Before a push that changes behaviour: the folders the change reaches,
+  or the quick run, the third line: every program once as written
+  against its marks and its fixes, and nothing else, under a minute.
+- Once, when the task is whole: the whole run, the fourth line, both
+  nets and the tunings of a commit, about two minutes.
+- Once, when a phase closes: the closing run, the last line.
+- A commit that changes no behaviour (a move, a visibility, a comment)
+  needs the build and the tidy, and no run of the programs.
+
+At its end a run writes where its cost went: how many times each module
+of the library was checked, the time of each kind of piece of work, and
+its costliest pieces.
 
 One run holds two nets. The first is the marks. It also checks each
 program again under each tuning of `Limits` at its extremes
@@ -62,6 +76,14 @@ program again under each tuning of `Limits` at its extremes
 check runs. A memo or a shortcut added to the rules gets its switch in
 `Shortcuts`. The second net is the test of meetings, below. `net=`
 names one.
+
+The whole run tunes what each program of `tests/` writes, over the
+library as written; the closing run alone tunes the library: each file
+of `library/` and of `examples/` under every tuning, each module of the
+library a program reaches checked again under each, and a collection at
+every turn on every program, not only those of `computation/` and
+`loops/`. Where a change reaches a shortcut or the library, run
+`tunings=all` on the folders it reaches, `library/` among them.
 
 ## Owed
 

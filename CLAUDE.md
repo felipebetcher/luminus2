@@ -12,16 +12,20 @@ is your call, and you will keep building on it.
   A change is kept where the code is better after it.
 - A test is a program and what the compiler must say of it
   (`tests/CLAUDE.md`).
-- You choose what to run. While you iterate, the program you work on
-  answers in seconds. Before you push, run what your change can have
-  broken, by your own reading of what it touched. `compiler/check.sh`
-  runs everything, format, lints and every test, in about eight
-  minutes: it is there for a change whose reach you cannot tell, and
-  nothing asks for it otherwise. `main` moves with the work: push when
-  a piece of work is whole, and whoever finds `main` broken fixes it.
-  The closing run,
+- You choose what to run, by your own reading of what a change touched
+  (`tests/CLAUDE.md`, Running). While you work, the program or the
+  folder you work on, in seconds. Before a push that changes
+  behaviour, the folders the change reaches, or the quick run of every
+  program as written, under a minute. The whole run of the programs
+  once, when the task is whole, about two minutes. The closing run,
   `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`,
-  is run once, when a phase closes.
+  once, when a phase closes. A commit that changes no behaviour (a
+  move, a visibility, a comment) needs the build and the tidy.
+  `compiler/check.sh` runs everything, format, lints and every test, in
+  about five minutes: it is there for a change whose reach you cannot
+  tell, and nothing asks for it otherwise. `main` moves with the work:
+  push when a piece of work is whole, and whoever finds `main` broken
+  fixes it.
 - Every test and lint runs in the one profile `cargo test` builds, with
   no `--release`: that profile rebuilds in seconds after a change.
 - Cost is read in counts the machine's load does not move: steps,
