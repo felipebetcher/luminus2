@@ -8,8 +8,13 @@ rust-version = "1.100"
 version = "0.0.0"
 publish = false
 
+# A `pub` item that no path from the root of its crate reaches is
+# refused: it is written `pub(crate)` or narrower. A reachable `pub` item
+# no other crate names, and a `pub(crate)` only its module names, it does
+# not see: `tools/structure/pins.py` holds those.
 [workspace.lints.rust]
 unsafe_code = "deny"
+unreachable_pub = "warn"
 
 # The methods `clippy.toml` refuses are those of `Result` that drop an
 # error, refused in the crates of the checker alone, each of which turns
