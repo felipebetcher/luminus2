@@ -1603,7 +1603,11 @@ The same run says `programs: 875 programs, 4 failed`, each failing
 under a tuning since before `3cb883762`: `library/array_list.lus` and
 `examples/lend.lus`, which rests on it, say LUS4008 at 806 where what a
 solution wakes is taken up the first woken first or held to the end of
-its statement; `examples/lanes.lus` and `examples/tagged.lus` pass the
+its statement (the two requests of the cell and of the rest after it, at
+one token, are answered in the order their steps are taken up, not the
+order written, and the second meets a count equal only by arithmetic:
+`moves/sliced.rs`, `cut_by`; `scratchpad/structure/designs/order.md`, 4);
+`examples/lanes.lus` and `examples/tagged.lus` pass the
 budget `steps` with no shortcut, no collection and the smallest stacks.
 
 ## The cost of a check with no shortcut

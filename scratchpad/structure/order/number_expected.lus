@@ -1,0 +1,16 @@
+// Row 8: a word written where the type expected is an unknown a later
+// statement fixes to `Natural`, and the same with the fixing first.
+external make: ghost function (T: Type = _) -> T;
+external word: function () -> u64;
+fixed_after = ghost function () -> Unit {
+    y = make();
+    mutable y = word();
+    z: Natural = y;
+    .()
+};
+fixed_before = ghost function () -> Unit {
+    y = make();
+    z: Natural = y;
+    mutable y = word();
+    .()
+};

@@ -1,0 +1,14 @@
+// Rows 8 and 9: a word given where the type expected is a binder a later
+// entry of the same call fixes to `Natural`, and the same in the other
+// order of the entries.
+external pick: function (T: Type = _, a: T, b: T) -> T;
+external word: function () -> u64;
+external count: function () -> Natural;
+word_first = function () -> Unit {
+    x = pick(a = word(), b = count());
+    .()
+};
+count_first = function () -> Unit {
+    x = pick(a = count(), b = word());
+    .()
+};

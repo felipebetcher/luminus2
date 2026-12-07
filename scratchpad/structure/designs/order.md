@@ -1,0 +1,485 @@
+# The order: no answer depends on how a check runs
+
+Read on `origin/main` at `0915bb080`, 7 December. No code of the compiler
+changed. The programs of this design are in `scratchpad/structure/order/`.
+A program there runs under every tuning once it is copied into `tests/`:
+`cargo test -p luminus_cli --test programs -- tunings=all NAME`. The three
+orders of `Woken` are the default `LastFirst`, `FirstFirst` and
+`AtStatementEnd` (`luminus_rules_block_in_work`, `run.rs`).
+
+## Bottom line
+
+- An answer follows the order in two ways. A reading stands before the
+  knowledge it needs: the 21 places, and 8 of the 17 fixes. Or the walk
+  reads in another sequence than the text: the other 9 fixes. No order
+  of `Woken` reaches the second kind.
+- Of the 21 places, 15 are a real dependence and 6 only look so. The one
+  dependence a run shows is in neither list. At `array_list.lus` 806, two
+  requests at one token are answered in the order their steps are taken
+  up. The second then compares a count by its written form.
+- The rule the five checkers read hold in common: a reader waits. Only
+  one loop reads a value as it stands, at a boundary the text names, when
+  nothing else can go on. Here that loop is `pressed`. Among what waits,
+  the order is the order of the text, never the order of waking.
+- A type can then refuse a wait read as an answer: with `answered_now`
+  gone, only `pressed` turns a wait into an answer, at a `Boundary` that
+  only the text's constructors make. No type refuses three things: a
+  rule's reader that says "no" of an unknown, an answer read off a term's
+  written form, and the walk's sequence.
+- The two orders of `Woken` are enough as a net. The first of the 6
+  moves takes up the requests of a statement in the order they were made.
+  It should close the two programs.
+
+## 0. What was read
+
+**The sources.** "Read" means I read the code or the text this time.
+"Recalled" means I did not.
+
+- **Lean 4** (read). `Elab/SyntheticMVars.lean`:
+  - `synthesizeSyntheticMVars` steps to a fixed point while progress is
+    made.
+  - When none is made, and postponing is not allowed, it runs the
+    postponed elaborators again with postponing off (`withoutPostponing`).
+    The comment says this gives up "the opportunity of learning `x`s
+    type". Then it gives the default instances. Then it runs again with
+    errors on, then the tactics. What is still stuck is reported.
+  - It takes the pending problems in the order they were made
+    (`filterRevM`), and says another order "would not be incorrect".
+  - It gives the default instances one at a time, by priority, in the
+    order of creation, and loops after each. In `Term/TermElabM.lean`,
+    `tryPostpone` throws only while `mayPostpone` holds, and
+    `withoutPostponing` clears it.
+  - In `Elab/Match.lean`, `waitExpectedType` postpones a `match` while
+    its expected type is an unknown, though not where the type only
+    holds one. `tryPostponeIfHasMVars` postpones on any unknown inside.
+- **GHC** (read).
+  - `Tc/Solver.hs`, `simplifyTopWanteds`, solves, then calls
+    `tryDefaulting`.
+  - `Tc/Solver/Default.hs`, Note [Top-level Defaulting Plan], took
+    defaulting out of the solver loop. Defaulting inside an implication
+    "plainly did not work", since the variable is untouchable there.
+    `tryDefaulting` runs the type-variable, constraint and class
+    defaulting once at the top. `solveAgainIf` solves again after a
+    default.
+  - `Tc/Solver/InertSet.hs`, Notes [WorkList priorities], [Extending the
+    inert equalities] and [KK3: completeness of solving]: a constraint is
+    kicked out of the inert set and worked again once a solution can
+    rewrite it. The note on (WF1) says it "guarantees confluence", and
+    then that the argument "isn't quite" precise.
+  - The note at line 2186 says that relying on the order of the work
+    list "is very fragile", and that a level check is used instead.
+- **rustc** (read).
+  - `hir_typeck/src/fallback.rs`, `type_inference_fallback`, runs once
+    per body (`lib.rs:244`). It selects what it can, then falls back:
+    an integer to `i32`, a float to `f64`. If a fallback happened, it
+    selects again.
+  - `structurally_resolve_type` (`fn_ctxt/_impl.rs:1605`) first resolves
+    with the pending obligations. Where the type is still a variable, it
+    reports E0282 ("type must be known at this point"). It never reads a
+    variable as some other type.
+  - The comment on `fallback_if_possible` I recall, not read.
+- **Agda** (read).
+  - `TypeChecking/Constraints.hs`: `noConstraints` fails where its
+    computation left a blocking constraint. `wakeupConstraints` wakes
+    those blocked on a meta and solves what is awake.
+  - `TypeChecking/InstanceArguments.hs`: `findInstance m Nothing`
+    postpones where the target of the instance is not known yet
+    ("Can't figure out target of instance goal").
+  - An instance whose head is not known where it is declared
+    (`OutputTypeNameNotYetKnown`) is kept as an unknown instance, and
+    `ResolveInstanceHead` waits on its blocker. `getInstanceDefs` blocks
+    any search while such an instance is pending.
+  - `TypeChecking/Abstract.hs`: an occurrence whose type would leave a
+    constraint (`noConstraints $ equalType`) is skipped, not abstracted.
+- **Idris 2** (read).
+  - `TTImp/Elab/Delayed.idr`: `delayOnFailure` turns a failure that
+    matches into a delayed hole. `retryDelayed` retries every delayed
+    elaborator while one makes progress, then once more with all errors.
+  - `TTImp/Elab.idr` sorts the delayed elaborators by `DelayReason`
+    before the final retry. `Core/UnifyState.idr` says that order is
+    "chosen to give the most likely useful error messages first".
+  - `TTImp/Elab/Case.idr` runs every delay of a scrutinee
+    (`runDelays (const True)`) before its `case` goes on.
+- **The papers** (`reference/papers`).
+  - The notes on OutsideIn(X) (`outsidein-x.md`) and on de Moura et al.
+    (`demoura-elaboration.md`). I read the notes, not the papers.
+  - The note on OutsideIn(X) records that the paper's principal-type
+    result leaves defaulting outside its guarantee.
+  - No paper here states confluence of an elaborator with defaults and
+    instances. GHC's own note says its argument is not precise.
+- **Not found.** I found no source that answers by the order of its work
+  list on purpose. Each one does three things. It wakes what a solution
+  unblocks. It moves every guess (a default, a fallback, a reading as it
+  stands) to one place, after nothing else can go on. And it orders those
+  guesses by something written: priority and creation in Lean,
+  `DelayReason` in Idris 2.
+
+**The code** (read whole):
+
+- the 12 places with no later check, the 4 readers, and the 5 with a
+  later check (their reasons and the lines around them);
+- `pressed`, `press`, `decided_for_the_block` and `Boundary` in
+  `waits/stages.rs`, and the 6 callers of `stages::pressed`:
+  - `termination/order.rs:82`, the measure;
+  - `loops/entry.rs:404`, the class of a join point;
+  - `meetings/meeting.rs:656`, where paths meet, called from
+    `loop_heads.rs:31` and `meeting.rs:676`;
+  - `stages.rs:792`, what a statement decides for its block;
+  - `search.rs:589`, a request where paths meet;
+  - `search.rs:773`, a claim read.
+- `unknowns::drain_since` and `next_ready`, and `Woken`;
+- the 17 diffs.
+
+## 1. The three drains, and what `Woken` changes
+
+The three drains are:
+
+- `asking/woken.rs`, the comparisons and kinds (`TakenUpBy::Asking`);
+- `tokens/waits/stages.rs`, the stages of an unknown (`Tokens`);
+- `checker/walk/steps.rs`, a walk (`Walk`).
+
+All three call `unknowns::drain_since(mark, by)`. That function takes
+`next_ready` until no step is left. Each crate has its own queue of woken
+steps. A drain by `by` takes from its own queue and the queues below it.
+
+- `LastFirst` takes the step woken last, across those queues. A step
+  taken up nests under the one that woke it.
+- `FirstFirst` takes the first woken since `mark`. It changes the order
+  between two steps woken in one drain.
+- `AtStatementEnd` takes nothing outside an attempt until the statement
+  ends (`holds_woken`), then takes the first woken first. It changes
+  when a step runs: a reader in the walk sees fewer solutions than under
+  `LastFirst`.
+
+So `FirstFirst` finds an answer that follows the order of two woken
+steps. `AtStatementEnd` finds a reading placed before a solution a woken
+step would bring. Neither moves the walk itself, so neither finds the 9
+fixes of the walk's sequence.
+
+## 2. The 21 places
+
+The kinds:
+
+- **R**: a real dependence. A solution that comes later in the same
+  reach changes the answer, and nothing reads it again.
+- **L**: it only looks so. Nothing later can change it, or it is read
+  again, or both answers are the same.
+
+The boundaries are those of `designs/waits.md` §3. "Wait on" names the
+unknown the place should wait on. "Run" says what the programs here
+showed.
+
+| # | Place | Answers now | Answers otherwise where | Wait on | Boundary where it may read as it stands | Kind | Run |
+|---|---|---|---|---|---|---|---|
+| 3 | `hole` | a `_` whose class waits is a `Hole` | the class comes out tracked: a request to the search (the shape of `207b952e2`) | the class of its type | the statement's end (`tokens.md`, Where the search runs) | R | not written |
+| 7 | `state_instance` | a head that waits is "no trait", LUS1015 | a woken step fixes the head before the statement ends | the head of the declared type | the definition's end: open there is LUS2002, not LUS1015 | L: a wrong code, not a wrong verdict | `instance_head.lus`: `shown: _ = Shown(Fixed).(…)` passes under all 3 orders, since the value fixes `_` before the attribute is read |
+| 8 | `number_expected` | an unknown type expected is no number | the type comes out `Natural`: the word is read as a number | the head of the type expected | the statement's end | R | `number_expected.lus` and `number_entry.lus` pass in both text orders and all 3 orders: a write waits on the local's type, and an entry is not read against an open binder there |
+| 9 | `check_inferred` | an unknown type expected is no some-type; the form's type fixes it | the type comes out a some-type: the value is packed | the head of the type expected | the statement's end | R | as row 8 |
+| 10 | `warn_defaults` | LUS2053 is not said | no stage answers the binder | the stages of the binder | the definition's end | L for every verdict, R for the warning | not written |
+| 12 | `decided_unless_carried` | a join point whose class waits carries nothing used once, so the meeting is decided early | the class comes out tracked: the meeting waits for its ends | the class of the join point's result | where paths meet | R | not written |
+| 13 | `decided_if_read` | an unknown in the type expected holds no occurrence of the scrutinee | a solution puts the scrutinee there | the head of the type expected | the `match`, as written (§3) | R | not written |
+| 21 | `servers::decided` | a probe that waits is "no server turn", so the measure must go down | a solution makes it a turn | the probe's unknown | where the measure is decided (`order.rs`, `decide`, already under `pressed`) | R: it can only refuse | not written |
+| 22 | `waits::named` | a probe that waits is "not named" | the same, for a signal | the probe's unknown | as row 21 | R: it can only refuse | not written |
+| 26 | `from_table` | the table gives way where the slot waits | a hypothesis would answer what the table would have | the slot | the statement's end | L: a hypothesis whose fit waits does not fit (row 76), so the giving way answers nothing before the end | `table_slot.lus`: passes in both text orders and all 3 orders; the hypothesis `s: Shown(Fixed)` does not take the binder |
+| 55 | `edge_of_token` | an edge not decided is cut as not the token's | the edge is the token's | the decision of the edge | the request's answer, which already waits on the same decision (row 65) | R | the cut beside it is the 806 dependence (§4) |
+| 62 | `motive_read_off` | the motive is constant | a solution puts the scrutinee in the type expected | the head of the type expected | the `match`, as written | R | not written |
+| r1 | `roles.rs`, `played_call` | an unknown is no call of a role's member | a solution makes it one | the head | none named: it waits | R | not written |
+| r2 | `constructors.rs`, `fields_of` | an unknown declared type is `Wrong::FieldCount` | a solution gives a function type | the declared type | none named: it waits | R | not written |
+| r3 | `questions.rs`, `occurs_as` | an unknown is no occurrence | a solution makes it one | as row 13 | as row 13 | R | not written |
+| r4 | `pieces.rs`, `record_of_cell` | an unknown record type gives no mend | a solution gives a record | the type of the cell | the request's answer (statement's end) | R | not written |
+| 11 | `invariant_erased` | accepted now | — | — | the rules judge the class once it is known | L | — |
+| 20 | `step_at` | the unknown is dropped | a column that did not wait would have gone down under the solution | the column's unknown | where the measure is decided | R: pressed only where a column waited too | — |
+| 41 | `written` (`Stop::Waits`) | a proof refused for a wait is not written; the decider of the head is asked instead | the proof would have answered | the proof's unknown | the end of the search's statement | R: the decider may answer otherwise | — |
+| 48 | `left_out` | a binder whose class waits is left out | — | — | its type is read again where its statement ends (`ValueOpen`) | L | — |
+| 49 | `one_token` | not given last | — | — | the search asks it where its statement ends | L | — |
+
+**The count.** 15 R: 3, 8, 9, 12, 13, 21, 22, 55, 62, the 4 readers, 20
+and 41. 6 L: 7, 10, 26, 11, 48 and 49.
+
+**What the programs show.** The 4 programs pass under all three orders
+and in both text orders. In the shapes I wrote, the walk did not reach
+the place with the unknown open: a write and an entry waited first. A
+real dependence on `Woken` needs the reader inside a step taken up from a
+queue, or a woken step that solves the unknown before the reader under
+one order and after it under another. Such a program needs two steps
+woken in one statement, and I did not write one. No program of `tests/`
+or the library shows one of the 21 under `Woken` either: the whole run
+fails under it only at 806.
+
+**The 17 fixes, read by their diffs.**
+
+- **The walk read in another sequence than the text (9).**
+  - `b669fbba9`: rows pressed the scrutinee's type where no row splits.
+  - `a5fae532d`: a label read the meeting before its ends.
+  - `4309497cf`: the scrutinee settles as a statement of its own.
+  - `befd8479c`: the scrutinee is walked before the meeting begins.
+  - `bd871d228`: a call meets its result before its entries.
+  - `b94fb364b`: the written names are in binding order, not
+    first-written.
+  - `cb028415d`: a call is announced before its instance is written.
+  - `f128cd92f`: a refutation is logged where its end stands.
+  - `18fe70873`: a role is checked where the body is given, not at the
+    declaration's end.
+  - Each puts the walk in the order a sentence of the text names. No
+    order of `Woken` changes these, and no type refuses them.
+- **A reading or a press placed before, or after, its boundary (8).**
+  - Answered now, where it now waits: `005ad2a72` (a move's proof),
+    `b040044db` (code read before the type was found), `2a90e07c9` and
+    `7fbaf7e1c` (an entry read in its turn before its type was known,
+    now given last).
+  - Pressed at a place the text does not name: `364cd50be` (a part's
+    end in place of the statement's end), `1e4de4959` (an unknown
+    pressed before the unknowns its type holds).
+  - Closed in the wrong place: `436770761` (an environment closed at
+    the body's end, before the result was met), `41fde6750` (a local
+    function closed only at the top-level statement's end).
+  - The rule of §5 refuses the first four by type, and the next two by
+    `Boundary`, which has no constructor for a part's end. The last two
+    are where a close is placed, which no type decides.
+
+## 3. The six places the text does not settle
+
+Each is decided by what the sources do. The rule is said in the text's
+terms, with where it would go. The text is not changed here.
+
+- **Row 7.** Agda keeps an instance whose head is not known as an
+  unknown instance, and a search waits while one is pending. Rule: "The
+  slot of an instance is read where its definition ends. A head not
+  known there is LUS2002 for the unknown, as any unknown left there."
+  It goes in `tokens.md`, The table of instances.
+- **Row 13.** Lean postpones a `match` whose expected type is an
+  unknown (`waitExpectedType`). Lean (`kabstract`) and Agda (`abstract`
+  with `noConstraints`) read no occurrence in an unknown inside it.
+  Rule: "Where the expected type of a `match` is an unknown, the `match`
+  waits for it. An unknown inside it holds no occurrence of the
+  scrutinee." It goes in `syntax.md`, `match`, Refinement.
+- **Row 62.** The same rule as row 13: the motive is read from that
+  same type. Same place.
+- **Row 26.** Lean leaves a class problem that is stuck on an unknown
+  pending, and gives a default only when nothing moves. Agda postpones a
+  search whose target is not known. Rule: "A stage that cannot read its
+  question yet waits, and no stage after it answers before it. Where the
+  statement ends, each stage reads its question as it stands, in order."
+  It goes in `syntax.md`, What is left out.
+- **Row 61.** rustc reports E0282 where a type must be known, and GHC
+  defaults only at the top. Neither reads an open question as "no".
+  Rule: "A decision that waits where paths meet is pressed there, as a
+  request is. Where its unknown stays open, it is LUS2002." It goes in
+  `syntax.md`, Where paths meet, beside the sentence of `tokens.md` that
+  presses a request there.
+- **Row 64.** The same rule as row 61. Same place.
+
+## 4. The two programs under `Woken`
+
+**The finding.** `library/array_list.lus`, in `lend`, at 806
+(`trade.make(…)`), is LUS4008 under `FirstFirst` and under
+`AtStatementEnd`:
+
+> the range asked ends where the one held does, at a count that is not
+> the one held as written: the two are not of one type
+
+**Where it is said.** `moves/sliced.rs`, `cut_by`. Its second
+`edge_of_token(count, rest.count)` answers `SameNumber::ByArithmetic`.
+
+**What a probe showed.** A temporary print beside that line, since
+removed, gave the following.
+
+- When the error is said, neither count holds an unknown. The counts
+  are `truncated_difference(truncated_difference(natural(held.self.1),
+  natural(index)), 1)` and `truncated_difference(natural(held.self.1),
+  .Successor(natural(index)))`. They are equal by arithmetic, not as
+  written.
+- **Under `LastFirst`**, the request of the cell (node #309, one cell at
+  `index`) is answered first. It cuts the block at `index`, then at 1.
+  The request of the rest after the cell (#276) then meets the piece
+  `at_offset(at_offset(buf, index), 1)`, whose count is written as it
+  asks: `AsWritten`.
+- **Under the other two orders**, #276 is answered first. It meets a
+  piece cut at `.Successor(natural(index))`, whose count is written the
+  other way: `ByArithmetic`, so LUS4008.
+
+**The cause.** The requests of one statement are answered in the order
+their steps are taken up from the queue. `tokens.md`, A request that
+waits, says: "the requests at one token are answered in the order they
+are written". The claims (`blocking`, `claims_wait`) keep that order only
+where an earlier request already claimed the token.
+
+**Its place.** It is neither one of the 21 nor a wait read now. It
+stands beside row 55, in the same function, and beside row 60
+(`compare`), where another token that answers first drops a wait. It is
+a third kind: an answer read off a term's written form, a form fixed by
+which request cut first.
+
+**`examples/lend.lus`.** It reaches `lend` of `array_list.lus`, and says
+the same error at the same line. It is the same cause.
+
+## 5. What a type or the tidy can refuse
+
+**The structure.**
+
+- A reader waits: it returns the wait, and a keeper holds its step.
+- `pressed` is the only function that reads a value as it stands. It
+  runs only at a `Boundary`, whose field is private and whose
+  constructors are the boundaries the text names.
+- The ready steps of a statement are taken in the order they were made,
+  as Lean takes its pending problems.
+
+**What a type refuses.**
+
+- Delete `Waited::answered_now`. A wait can then become an answer only
+  inside `pressed`. The 12 places and the 2 O+ that answer in part must
+  wait or move under a boundary to compile.
+- `Boundary` already has no public constructor. A press at a part's end
+  (`364cd50be`) cannot be written.
+
+**What the tidy refuses.** A hand match of `Stop::Waits(_)`, or
+`refused_as_none` on a wait. Rust cannot hide an enum variant's field,
+so no type can. The tidy's `waits` and `waits carried` rules already
+count each such item. With `answered_now` gone, the count of the question
+`answered_now` goes to 0 and the question refuses any new one.
+
+**What nothing refuses.**
+
+- A reader in the rules that answers "no" on an unknown (`as_it_stands`,
+  106 marks). Rows r1 to r3 are three of them. Only a review against
+  the mark's reason finds the next.
+- An answer read off a term's written form (806): a comparison as
+  written, where another order of the same work writes the same value
+  another way.
+- The walk's sequence against the text's (9 of the 17).
+
+## 6. The net
+
+**What finds an answer that follows the order.**
+
+- The runner already checks each program under the three orders and
+  compares each report with the marks.
+- `FirstFirst` finds a dependence between two woken steps.
+  `AtStatementEnd` finds a reading placed before a solution.
+- Together they found the one dependence the run holds (806).
+- `woken_left` (Waits 5) finds a step left woken where its statement
+  ends.
+
+**Whether more orders are needed.** No, for the dependences known.
+`LastFirst` against `FirstFirst` covers the order of two steps.
+`AtStatementEnd` covers the time of a reading. A seeded shuffle of the
+ready queue would also reach a chain of three steps or more. It costs one
+check of every program per seed. I found no dependence that the two
+miss, so I would not add one until one escapes them.
+
+**What it misses.** The walk's sequence. Only the test of meetings
+reaches that: its rewrites move a statement behind a name, through a
+tuple or under a `match`.
+
+**A count to add.** Each of the 21 places counts the times it reads a
+wait, and the run writes the counts at its end, beside its costs. A
+place that no program reaches with an unknown open is then known, and a
+change that makes one reach it shows. This is counts, not time, so the
+load of the machine does not move it.
+
+**The cost, in the tiers of `tests/CLAUDE.md`.**
+
+- The quick run checks as written: no change.
+- The whole run already holds the two orders, in the two tunings that
+  join fields. No change.
+- The closing run checks each order alone: no change.
+- One seed of a shuffle, if one is ever added, is one more check of
+  every program in the closing run. Under `Woken` a check costs 1 to 1.4
+  times one as written (`array_list.lus`: 10.7 s against 7.6 s, in a run
+  beside another session's).
+
+## 7. The moves
+
+Each move stands whole by itself. The sizes are estimates from the code
+read.
+
+1. **The requests of a statement answered in the order they were made.**
+   - The change: in `next_ready`, the ready steps of the tokens' queue
+     are taken by the number of their step, the order of the text in the
+     walk, not by when they woke. Lean takes its pending problems in the
+     order they were made.
+   - Size: `unknowns.rs`, about 30 lines; one queue becomes a heap; no
+     public signature.
+   - It moves `array_list.lus` and `lend.lus` under both orders: 2
+     programs, 4 failing checks of the closing run. That is a prediction,
+     not run.
+   - It leaves `FirstFirst` with nothing to change in that queue, and
+     the reading of a count as written (rows 55 and 60).
+   - The risk: it changes the default order, so other programs may move.
+     The whole run says which.
+2. **The places with a boundary read under `pressed`: rows 3, 7, 10, 12,
+   21, 22, 20 and 41.**
+   - The change: each returns its wait (`keeping`). The boundary's step
+     reads it under `pressed`: the statement's end for 3, the
+     definition's end for 7 and 10, where paths meet for 12, and where
+     the measure is decided for 20, 21 and 22. Row 41 waits as the hole
+     of row 40 does.
+   - Size: 8 files, about 150 lines, 2 signatures (`decided` and `named`
+     return the wait).
+   - It moves 8 of the 15 R to K or B, and 2 of the 6 L to B.
+   - It leaves rows 8 and 9, 13 and 62, 55, and the readers.
+3. **Rows 55 and r4 wait on the decision, as row 65 does.**
+   - Size: `sliced.rs` and `pieces.rs`, about 30 lines, 1 signature.
+   - It moves 2 R to K.
+4. **Rows 8 and 9 wait on the head of the type expected, where the form
+   reads two ways.**
+   - Lean postpones an anonymous constructor on an expected type that
+     is an unknown. Where the statement ends, the form takes its own
+     type.
+   - Size: `forms.rs` and `steps.rs`, about 60 lines, a new `Step`
+     variant.
+   - It moves 2 R to K. No program known moves.
+5. **After the text decides §3: rows 13, 62, r3 (one rule), 26, 61 and
+   64, and the readers r1 and r2.**
+   - Size: `decided_early.rs`, `motives.rs`, `questions.rs`,
+     `stages.rs`, `contradiction.rs`, `request.rs`, `roles.rs` and
+     `constructors.rs`: 8 files, about 120 lines.
+   - Each reader returns `Refusal::Stuck` in place of "no".
+   - It moves the last 5 R, and the 3 B rows of `waits.md` that the text
+     did not settle.
+6. **`answered_now` deleted.**
+   - Size: `waited.rs` loses about 20 lines; the tidy's count of
+     `answered_now` goes to 0.
+   - It moves nothing by itself. From then on, a wait read as an answer
+     outside `pressed` does not compile.
+   - It leaves the hand matches the tidy counts, the `as_it_stands`
+     readers of the rules, and the form of a term.
+
+## 8. What I did not read, and what could make this wrong
+
+**Not read.**
+
+- The papers themselves (OutsideIn(X), de Moura et al., Norell and
+  Coquand). I read their notes in `reference/papers`.
+- GHC beyond the solver's top level, the inert set's notes and
+  defaulting.
+- rustc's `fallback_if_possible` comment, recalled only.
+- Agda's instance search past `findInstance` and the table.
+- Each O+ check followed to the stage that reads again. I read their
+  reasons and the lines around them.
+- Which step holds node #276 and which #309 in the source of 806. I
+  read them off what each request asks: one cell at `index`, and the
+  range after it.
+
+**Not run.**
+
+- A program for rows 3, 12, 13, 21, 22, 55, 62 and the readers. Each
+  needs a type whose class, or whose head, a later step of the same
+  statement fixes. I did not get one in a few lines.
+- No move here was tried.
+
+**What could make it wrong.**
+
+- **The kinds are readings.** An L whose later check does not read the
+  same unknown is an R. Rows 48 and 49 rest on the stages reading the
+  type again where the statement ends.
+- **Move 1 rests on one thing.** It assumes the step numbers follow the
+  order the requests are written in. If a request is made out of that
+  order (given last, or bound in front), the order made is not the
+  order written, and move 1 needs the place in the text as its key.
+- **Move 4 adds a step to the walk of a form.** A form that waits holds
+  its part. If a rule read past it as a probe does, that is the shape of
+  the 8 waits nothing kept.
+- **The six decisions follow the sources, not the text.** If the text
+  takes another rule for row 26, a hypothesis that fits once its slot is
+  read, the giving way is right, and row 26 moves to B.

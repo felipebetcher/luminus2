@@ -1,0 +1,7 @@
+// Row 7: an instance whose type's head is fixed by its value.
+Shown = type (T: Type) { public (show: function (item: T) -> u64) };
+Fixed = free type { (value: u64) };
+display = function (T: Type = _, shown: constant Shown(T) = _, item: T) -> u64 { shown.show(item) };
+#[instance]
+shown_of_fixed: _ = Shown(Fixed).(show = function (item) { item.value });
+used = function (f: Fixed) -> u64 { display(item = f) };

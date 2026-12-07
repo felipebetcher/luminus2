@@ -1,0 +1,21 @@
+// Row 26: the slot of a binder the table fills waits on an unknown a later
+// statement fixes; a hypothesis in scope unifies with it.
+external make: ghost function (T: Type = _) -> T;
+Shown = type (T: Type) { public (show: function (item: T) -> u64) };
+Fixed = free type { (value: u64) };
+Other = free type { (count: u64) };
+display = function (T: Type = _, shown: constant Shown(T) = _, item: T) -> u64 { shown.show(item) };
+#[instance]
+shown_of_other: Shown(Other) = Shown(Other).(show = function (item) { item.count });
+fixed_after = ghost function (s: Shown(Fixed)) -> u64 {
+    y = make();
+    n = display(item = y);
+    z: Other = y;
+    n
+};
+fixed_before = ghost function (s: Shown(Fixed)) -> u64 {
+    y = make();
+    z: Other = y;
+    n = display(item = y);
+    n
+};
