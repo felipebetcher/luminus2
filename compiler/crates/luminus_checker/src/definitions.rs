@@ -19,4 +19,4 @@ mod logs_declared;
 pub(crate) mod roles;
 pub(crate) mod root_module;
 pub(crate) mod statement;
-mod types;
+pub(crate) mod types;

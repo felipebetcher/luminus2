@@ -140,7 +140,7 @@ fn block_in<'s>(
         luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
             let names = (
                 luminus_checker_state::checker::NamesOfBlock,
-                starts.then_some(crate::walk::root::MainBody(Some(depth))),
+                starts.then_some(crate::walk::statement::MainBody(Some(depth))),
             );
             luminus_structures::setting::with(check, names, |check| {
                 statements_and_value(check, (node, depth), (items, owed), value)

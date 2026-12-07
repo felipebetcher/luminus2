@@ -412,7 +412,7 @@ pub(crate) fn hole(
     // A `_` of a signature is the binder made for it.
     let of_signature = check
         .statement_walk
-        .signature_holes
+        .signature_holes()
         .iter()
         .rev()
         .find(|(hole, _, _)| *hole == node)

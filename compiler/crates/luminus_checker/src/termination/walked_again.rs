@@ -217,7 +217,7 @@ fn walk_part<'s>(
                 .rules
                 .typing()
                 .body_at_declared(again.fueled, function)?;
-            check.logs.bodies.push(defined);
+            check.statement_owed.body(defined);
         }
         Ok::<_, luminus_checker_state::checker::Stop>(())
     })?;
@@ -250,9 +250,7 @@ fn in_statement<'s>(
 ) -> luminus_reduced::Statement<'s> {
     let statement = statements[index as usize];
     if check.checker.here.statement_index() != index {
-        check.statement_walk.uses = None;
-        check.statement_walk.name_places = None;
-        check.statement_walk.ends_at.clear();
+        check.statement_walk.stand_in_another();
     }
     check.checker.here.stand_in_statement(statement, index);
     statement
@@ -368,7 +366,7 @@ fn walk_fueled<'s>(
     };
     let names = (
         luminus_checker_state::checker::SelfValue(Some(again.member)),
-        crate::walk::root::SelfLabel(label),
+        crate::walk::statement::SelfLabel(label),
     );
     luminus_structures::setting::with(check, names, walk)
 }
@@ -388,7 +386,7 @@ fn rewritten<'s>(
     check.checker.rules.within(limits);
     let diagnostics = check.checker.said.said().len();
     let declared = check.checker.members.places().len();
-    check.statement_walk.defining = Some(again.member);
+    check.statement_walk.define(again.member);
     let first_unknown = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let names = &again.names;
     let count = again.position;
@@ -478,7 +476,7 @@ fn rewritten<'s>(
         .and_then(|body| crate::statement_end::ends::finish(check, first_unknown).map(|()| body))
     });
     // The rules write the new body where the statement ends.
-    let outcome = body.map(|body| check.logs.bodies.push(body));
+    let outcome = body.map(|body| check.statement_owed.body(body));
     let walked =
         crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(&mut check.checker, diagnostics);

@@ -1192,8 +1192,7 @@ fn cell_read(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool
         let statement = check.checker.here.statement();
         let uses = check
             .statement_walk
-            .uses
-            .get_or_insert_with(|| luminus_names::blocks::uses(statement));
+            .uses(|| luminus_names::blocks::uses(statement));
         match uses.addressed.get(&name) {
             Some(paths) => paths.clone(),
             None => return Ok(false),
@@ -1281,8 +1280,7 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
     };
     let uses = check
         .statement_walk
-        .uses
-        .get_or_insert_with(|| luminus_names::blocks::uses(statement));
+        .uses(|| luminus_names::blocks::uses(statement));
     names
         .into_iter()
         .filter(|name| uses.addressed.contains_key(name))

@@ -149,7 +149,7 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
         .main_of_build()
         .is_some_and(|main| main.value().is_some());
     if !defines_main
-        || check.statement_walk.defining != Some(member)
+        || check.statement_walk.defining() != Some(member)
         || check.checker.rules.count_kept().position_here().erased()
     {
         return;
@@ -179,7 +179,7 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
         )
         | None => return Ok(false),
     }
-    let Some(member) = check.statement_walk.defining else {
+    let Some(member) = check.statement_walk.defining() else {
         return Ok(false);
     };
     let type_ = match check.checker.rules.writer().declaration(member) {

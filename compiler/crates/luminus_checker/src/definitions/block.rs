@@ -47,6 +47,36 @@ use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Block, FreezeError, Member, Site};
 use luminus_rules::{Admissions, Check, Limits, NotFrozen, Refused, Region, RuleRefused, Wrong};
 use luminus_structures::{Map, Set};
+
+luminus_structures::parts! {
+    /// What the block owes its end, a part of the walk's root: the
+    /// definitions that failed and gave no type, and each `type` of the
+    /// block with the statement and the place of its name, which the
+    /// rules ask again where the block ends where what its class reads
+    /// was not final, and whose refusal is said at its name there.
+    #[derive(Default)]
+    pub(crate) struct BlockOwed, pub(crate) BlockOwedMark {
+        not_checked: luminus_checker_state::logs::Appended<luminus_names::names::NotChecked>,
+        formers_owed: luminus_checker_state::logs::Appended<(Member, u32, luminus_names::names::At)>,
+    }
+}
+
+impl BlockOwed {
+    /// A definition that failed and gave no type.
+    pub(crate) fn not_checked(&mut self, failed: luminus_names::names::NotChecked) {
+        self.not_checked.push(failed);
+    }
+
+    /// A `type` of the block, with the statement and the place of its name.
+    pub(crate) fn former(
+        &mut self,
+        former: Member,
+        statement: u32,
+        name: luminus_names::names::At,
+    ) {
+        self.formers_owed.push((former, statement, name));
+    }
+}
 use std::sync::Arc;
 
 /// Checks one block of a file, given the statements of the file, the
@@ -125,7 +155,7 @@ pub fn check_block<'s>(
     // no type, what the admission refuses was said already: the rules
     // refuse it, and nothing more is said of it.
     let reported =
-        !walked.logs.not_checked.is_empty()
+        !walked.block_owed.not_checked.is_empty()
             || ended.said.said().iter().any(|diagnostic| {
                 diagnostic.code.severity() == luminus_diagnostics::Severity::Error
             });
@@ -284,7 +314,7 @@ pub fn check_block<'s>(
         shapes: set_apart.into_iter().map(|(block, _)| block).collect(),
         places: run.places,
         diagnostics,
-        not_checked: walked.logs.not_checked.into_vec(),
+        not_checked: walked.block_owed.not_checked.into_vec(),
         symbols: run
             .symbols
             .into_iter()
@@ -480,7 +510,7 @@ fn block_end_said<'s>(
     luminus_checker_report::usage::said(check, end.owed.clone(), at_node(root));
     for (former, refusal) in &end.formers {
         let written = walked
-            .logs
+            .block_owed
             .formers_owed
             .iter()
             .find(|(owed, _, _)| owed == former)
@@ -512,7 +542,7 @@ fn block_end_said<'s>(
                 Some(_) => "the type being defined stands here where it is not strictly positive",
                 None => "the type being defined stands in an index",
             };
-            let place = field_place(check, &walked.fields, *constructor, *field);
+            let place = field_place(check, &walked.constructors_written, *constructor, *field);
             check.said.say(Diagnostic::new(
                 Code::NotStrictlyPositive,
                 place,
@@ -524,7 +554,12 @@ fn block_end_said<'s>(
     match &end.of_its_thread {
         Err(refusal) => stuck(check, refusal),
         Ok(Some((constructor, field))) => {
-            let place = field_place(check, &walked.fields, *constructor, Some(*field));
+            let place = field_place(
+                check,
+                &walked.constructors_written,
+                *constructor,
+                Some(*field),
+            );
             check.said.say(Diagnostic::new(
                 Code::OfItsThreadStored,
                 place,

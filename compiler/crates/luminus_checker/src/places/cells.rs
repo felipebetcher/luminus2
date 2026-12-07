@@ -73,6 +73,16 @@ use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
 
+luminus_structures::parts! {
+    /// The cells of the locals with an address in scope, by their
+    /// address, which their name stands for: a part of the walk's root.
+    #[derive(Default)]
+    pub(crate) struct Cells, pub(crate) CellsMark {
+        // tidy(table): no answer: the cell of each local with an address in scope
+        cells: luminus_structures::TrailedMap<Local, Cell>,
+    }
+}
+
 /// The cell of a local with an address, kept beside its address.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Cell {
@@ -290,7 +300,7 @@ fn made_by<'s>(
                 .ok_or(luminus_rules::Wrong::malformed())?
         }
     };
-    check.logs.cells.insert(
+    check.cells.cells.insert(
         at,
         Cell {
             mark,
@@ -408,7 +418,7 @@ fn in_front(
 
 /// The cell a local is the address of; none for any other.
 pub(crate) fn cell_of(check: &Walking<'_>, local: Local) -> Option<Cell> {
-    check.logs.cells.get(&local).copied()
+    check.cells.cells.get(&local).copied()
 }
 
 /// A read by name of a local with an address: where code runs, `read` or
@@ -512,7 +522,7 @@ pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell
 /// The cell at `at` is ended on every path from here: it is no cell
 /// after.
 pub(crate) fn ended(check: &mut Walking<'_>, at: Local) {
-    check.logs.cells.remove(&at);
+    check.cells.cells.remove(&at);
 }
 
 /// A write of a cell as a statement, `walk` its call, and the statement

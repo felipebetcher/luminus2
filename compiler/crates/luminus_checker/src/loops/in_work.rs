@@ -42,10 +42,7 @@ impl InWork<'_> {
 /// root. O(1), beside the parents of the statement, read once.
 pub(crate) fn parent_of(check: &mut Walking<'_>, node: Node) -> Option<Node> {
     let statement = check.checker.here.statement();
-    let (_, parents) = check
-        .statement_walk
-        .name_places
-        .get_or_insert_with(|| places_of(statement));
+    let (_, parents) = check.statement_walk.name_places(|| places_of(statement));
     parents[node.index()]
 }
 

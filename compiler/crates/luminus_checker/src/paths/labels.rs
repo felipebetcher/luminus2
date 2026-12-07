@@ -112,10 +112,7 @@ fn handed_to_label<'s>(
     }) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let (places, _) = check
-        .statement_walk
-        .name_places
-        .get_or_insert_with(|| places_of(statement));
+    let (places, _) = check.statement_walk.name_places(|| places_of(statement));
     let end = |node: Node| crate::writes::end(statement, node);
     let (from, to) = (end(node), end(until));
     let mut after: Vec<&'s str> = places

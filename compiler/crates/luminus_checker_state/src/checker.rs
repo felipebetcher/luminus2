@@ -758,15 +758,6 @@ pub struct LateComparison {
     pub place: Place,
 }
 
-/// Where a constructor of the block was written.
-pub struct Written {
-    pub statement: u32,
-    /// How many of its binders are the parameters of its type.
-    pub parameters: u32,
-    pub fields: Vec<Node>,
-    pub result: Option<Node>,
-}
-
 /// What is said at a place of the statement in work, which two parts
 /// make: the place, of the statement in work, and the saying.
 impl<C> Checker<'_, C> {

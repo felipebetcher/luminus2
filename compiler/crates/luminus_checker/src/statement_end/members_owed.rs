@@ -16,6 +16,39 @@ use luminus_checker_report::blame::said;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_rules::terms::Member;
 
+luminus_structures::parts! {
+    /// What the statement in work owes its end, a part of the walk's
+    /// root: the body of each definition it wrote as its own, which the
+    /// rules write where it ends (`Check::statement_ends`), each as a rule
+    /// took it (`Defined`); the body of each function it wrote as a member
+    /// of its own inside its value that has not ended yet, each ending at
+    /// the end of the next statement of a block where it can
+    /// (`members_end`) and the rest where the statement ends; and the
+    /// definitions that may be names the rules know, each stated once its
+    /// cycle of calls is closed (`roles.rs`, `state_role`). Logs that only
+    /// grow, as every log an attempt may be open over.
+    #[derive(Default)]
+    pub(crate) struct StatementOwed, pub(crate) StatementOwedMark {
+        bodies: luminus_checker_state::logs::Appended<luminus_rules::Defined>,
+        members_owed: luminus_checker_state::logs::Appended<luminus_rules::MemberOwed>,
+        known_owed: luminus_checker_state::logs::Appended<(crate::definitions::roles::RoleOwed, Member)>,
+    }
+}
+
+impl StatementOwed {
+    /// The body of a definition the statement wrote as its own, as a rule
+    /// took it.
+    pub(crate) fn body(&mut self, defined: luminus_rules::Defined) {
+        self.bodies.push(defined);
+    }
+
+    /// A definition of the statement that may be a name the rules know,
+    /// stated once its cycle of calls is closed.
+    pub(crate) fn role(&mut self, owed: crate::definitions::roles::RoleOwed, member: Member) {
+        self.known_owed.push((owed, member));
+    }
+}
+
 /// The end of a statement of the block: the rules end it with the bodies
 /// it wrote (`Check::statement_ends`), or as failed; what the count of
 /// uses refuses is said, the cycles the bodies close are closed, and the
@@ -32,8 +65,8 @@ pub(crate) fn statement_ends(
     // What rests on an error said before it in the statement goes.
     check.checker.said.withdraw_resting();
     state_budget(check, declared);
-    let owed = check.logs.members_owed.take();
-    let own = check.logs.bodies.take();
+    let owed = check.statement_owed.members_owed.take();
+    let own = check.statement_owed.bodies.take();
     let mut bodies = Vec::new();
     let (walked, ended) = match outcome {
         Ok(()) => {
@@ -63,7 +96,7 @@ pub(crate) fn statement_ends(
     let ended = match ended {
         Ok(ended) => ended,
         Err(stop) => {
-            check.logs.known_owed.clear();
+            check.statement_owed.known_owed.clear();
             let root = check.checker.here.statement().root();
             // What the walk of the statement logged is said before what
             // rests on it.
@@ -116,7 +149,7 @@ pub(crate) fn statement_ends(
     luminus_checker_state::termination::bodies_written(&mut check.checker, &written, mentions);
     // A definition the rules know is checked by its body, which
     // unfolds once its cycle is closed.
-    for (owed, member) in check.logs.known_owed.take() {
+    for (owed, member) in check.statement_owed.known_owed.take() {
         if let Err(stop) = role_owed(check, owed, member) {
             luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
         }
@@ -135,7 +168,7 @@ pub(crate) fn member_written(
 ) -> Stopping<()> {
     let end = check.checker.rules.member_ends(defined)?;
     if let Some(owed) = ended(check, end) {
-        check.logs.members_owed.push(owed);
+        check.statement_owed.members_owed.push(owed);
     }
     Ok(())
 }
@@ -149,12 +182,12 @@ pub(crate) fn member_written(
 /// (`Check::member_ends`). O(1) for each member whose open entry is still
 /// open, else what `member_end` costs.
 pub(crate) fn members_end(check: &mut Walking<'_>) -> Stopping<()> {
-    if check.logs.members_owed.is_empty() {
+    if check.statement_owed.members_owed.is_empty() {
         return Ok(());
     }
-    for owed in check.logs.members_owed.take_since_mark() {
+    for owed in check.statement_owed.members_owed.take_since_mark() {
         if let Some(owed) = member_end(check, owed)? {
-            check.logs.members_owed.push(owed);
+            check.statement_owed.members_owed.push(owed);
         }
     }
     Ok(())

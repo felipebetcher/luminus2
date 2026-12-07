@@ -144,9 +144,9 @@ fn part_fits(
     // What the comparison does is never kept: it only reads whether the
     // two fit.
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let apart = crate::walk::root::statement_apart(statement);
+        let apart = crate::walk::statement::statement_apart(statement);
         let (fits, missing) = luminus_structures::setting::with(check, apart, |check| {
-            check.reading_role = Some(Reading {
+            check.role_read.reading = Some(Reading {
                 role,
                 member,
                 missing: None,
@@ -154,7 +154,8 @@ fn part_fits(
             let first = luminus_checker_state::checker::unknowns(&mut check.checker).made();
             let fits = compared(check, node, declared, first, part.is_some());
             let missing = check
-                .reading_role
+                .role_read
+                .reading
                 .take()
                 .and_then(|reading| reading.missing);
             (fits, missing)
@@ -318,6 +319,35 @@ fn by_binders(check: &mut Walking<'_>, expected: Value, declared: Value) -> Stop
     Ok(check.checker.rules.converting().and(answer, next))
 }
 
+/// The role whose expected type the walk reads, where it reads one
+/// (`fits_expected`), a part of the walk's root: its names are roles
+/// (`mention_in_text`). Marked by what it was.
+#[derive(Default)]
+pub(crate) struct RoleRead {
+    reading: Option<Reading>,
+}
+
+impl RoleRead {
+    /// Whether the walk reads the expected type of a role.
+    pub(crate) fn is_read(&self) -> bool {
+        self.reading.is_some()
+    }
+}
+
+impl luminus_structures::Part for RoleRead {
+    type Mark = Option<Reading>;
+
+    fn mark(&mut self) -> Option<Reading> {
+        self.reading
+    }
+
+    fn keep(&mut self, _: Option<Reading>) {}
+
+    fn back(&mut self, mark: Option<Reading>) {
+        self.reading = mark;
+    }
+}
+
 /// The role whose expected type the walk reads, and the member that
 /// plays it, which its own name in the text stands for.
 #[derive(Clone, Copy, Debug)]
@@ -332,7 +362,7 @@ pub(crate) struct Reading {
 /// binds it: the member that plays the role it names, which is the member
 /// checked for the role read.
 pub(crate) fn mention_in_text(check: &mut Walking<'_>, written: &str) -> Stopping<Typed> {
-    let reading = check.reading_role.expect("a text of a role is read");
+    let reading = check.role_read.reading.expect("a text of a role is read");
     // Every name of a text no binder binds is a role (`luminus_names`,
     // `role_table.rs`, `every_name_of_a_text_is_a_role`).
     let role = Role::of_name(written).ok_or(Wrong::malformed())?;
@@ -342,7 +372,7 @@ pub(crate) fn mention_in_text(check: &mut Walking<'_>, written: &str) -> Stoppin
     match check.checker.members.offered(role) {
         Some(played) => luminus_checker_state::roles::role_mention(&mut check.checker, played),
         None => {
-            if let Some(reading) = &mut check.reading_role {
+            if let Some(reading) = &mut check.role_read.reading {
                 reading.missing.get_or_insert(role);
             }
             Err(Wrong::malformed().into())

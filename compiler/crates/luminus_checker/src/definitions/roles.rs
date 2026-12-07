@@ -43,9 +43,8 @@ pub(super) fn defined_ahead(
 ) {
     if let Some((role, at)) = ahead.role {
         check
-            .logs
-            .known_owed
-            .push((RoleOwed::Defined(role, at), member));
+            .statement_owed
+            .role(RoleOwed::Defined(role, at), member);
     }
 }
 

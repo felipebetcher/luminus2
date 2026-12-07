@@ -245,8 +245,7 @@ fn tests_of(
     let statement = check.checker.here.statement();
     let stands_for = &check
         .statement_walk
-        .uses
-        .get_or_insert_with(|| luminus_names::blocks::uses(statement))
+        .uses(|| luminus_names::blocks::uses(statement))
         .stands_for;
     let taken_apart =
         |value: luminus_reduced::Node| stands_for.get(&value).copied().unwrap_or(value);

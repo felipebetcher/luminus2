@@ -38,6 +38,23 @@ use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
+/// How many statements of a block whose value is walked were opened, a
+/// part of the walk's root. A numbering no answer reads as made by an
+/// attempt, so it is not marked: an attempt given up leaves a number
+/// unused, and none is used twice.
+#[derive(Default)]
+pub(crate) struct StatementsOpened {
+    opened: u32,
+}
+
+impl StatementsOpened {
+    /// Opens a statement: its number.
+    fn open(&mut self) -> u32 {
+        self.opened += 1;
+        self.opened
+    }
+}
+
 /// The type a statement that binds one name declares.
 #[derive(Clone, Copy)]
 pub(crate) enum Declared {
@@ -239,8 +256,7 @@ pub(crate) fn bind_with<'s>(
         };
         Ok(declaring.answer(&mut check.typing(), written)?)
     })?;
-    check.statements_made += 1;
-    let open = luminus_checker_tokens::in_front::OpenStatement(check.statements_made);
+    let open = luminus_checker_tokens::in_front::OpenStatement(check.statements_opened.open());
     // A part that jumps out of itself, with the rest of its sequence
     // after it, is the entry of a label in front of the statement.
     // A value that fails is taken back but what it said, and stands as

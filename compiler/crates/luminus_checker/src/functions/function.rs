@@ -201,7 +201,7 @@ impl SettledSignature {
             let Item::Closed(index, _) = *item else {
                 return Err(luminus_rules::Wrong::malformed().into());
             };
-            let local = check.closed[index as usize];
+            let local = check.local_members.closed(index);
             let (mark, constant) = local.binder();
             binders.push(luminus_rules::ClosedBinder {
                 local: local.local,
@@ -481,7 +481,7 @@ pub(crate) fn function_read<'s>(
                 .bound()
                 .map(|(name, _)| statement.text(name)),
             Item::Hole(_) | Item::Stated(..) => None,
-            Item::Closed(index, _) => Some(check.closed[*index as usize].name),
+            Item::Closed(index, _) => Some(check.local_members.closed(*index).name),
         })
         .collect();
     // The function is of the kind of the type its signature writes.
@@ -502,7 +502,7 @@ pub(crate) fn function_read<'s>(
                         let level = luminus_checker_state::checker::next_level(
                             check.checker.scope.entries(),
                         );
-                        check.closed_at(index as usize, level);
+                        check.local_members.closed_at(index as usize, level);
                     }
                     check
                         .checker

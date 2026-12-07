@@ -32,7 +32,7 @@ use luminus_rules::{
 /// typed. Where it is the result of a function, a `_` in the place of an
 /// argument is a field with no name. The scope is left as it was found.
 pub(crate) fn tuple_type(check: &mut Walking<'_>, binders: &[Node]) -> Stopping<Typed> {
-    let holes = check.statement_walk.signature_holes.len();
+    let holes = check.statement_walk.signature_holes().len();
     let binders = &if check.statement_walk.result_parameters().is_some() {
         of_signature(&check.checker, binders)
     } else {
@@ -46,7 +46,7 @@ pub(crate) fn tuple_type(check: &mut Walking<'_>, binders: &[Node]) -> Stopping<
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
     );
-    check.statement_walk.signature_holes.truncate(holes);
+    check.statement_walk.drop_signature_holes(holes);
     typed
 }
 

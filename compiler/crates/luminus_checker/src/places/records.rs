@@ -39,22 +39,34 @@ use luminus_rules::{Fresh, Local, Nesting, Typed, Value};
 /// A field of a local written since it was bound: the local, the field
 /// by its number, and the local that holds what was written with its
 /// place in the scope, where it still stands.
-pub(crate) struct Written {
+struct Written {
     of: Local,
     field: u32,
     held: Local,
     at: usize,
 }
 
+luminus_structures::parts! {
+    /// The fields written of the locals with no address, a part of the
+    /// walk's root: each write, and the locals used whole after fields of
+    /// theirs were written, whose writes stand no more. Logs that only
+    /// grow, as every log an attempt may be open over.
+    #[derive(Default)]
+    pub(crate) struct FieldsWritten, pub(crate) FieldsWrittenMark {
+        written: luminus_checker_state::logs::Appended<Written>,
+        used_whole: luminus_checker_state::logs::Appended<Local>,
+    }
+}
+
 /// The fields written of a local that still stand in scope.
 fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
     check
-        .logs
-        .written_fields
+        .fields_written
+        .written
         .iter()
         .filter(|written| {
             written.of == local
-                && !check.logs.used_whole.contains(&local)
+                && !check.fields_written.used_whole.contains(&local)
                 && check
                     .checker
                     .scope
@@ -158,7 +170,7 @@ fn field_written(
     };
     let held = crate::blocks::binding::bind_unnamed(check, value, Some(type_))?;
     let at = check.checker.scope.entries().len() - 1;
-    check.logs.written_fields.push(Written {
+    check.fields_written.written.push(Written {
         of: local,
         field: number,
         held,
@@ -203,7 +215,7 @@ pub(super) fn path_written(
         |check: &mut Walking<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
     let held = crate::blocks::binding::bind_walked_value(check, item, &mut walk)?;
     let at = check.checker.scope.entries().len() - 1;
-    check.logs.written_fields.push(Written {
+    check.fields_written.written.push(Written {
         of: local,
         field: number,
         held,
@@ -397,7 +409,7 @@ pub(crate) fn whole<'s>(
             "memory.md#records",
         ));
     };
-    check.logs.used_whole.push(local);
+    check.fields_written.used_whole.push(local);
     Ok(Some(bound))
 }
 

@@ -249,7 +249,7 @@ pub(crate) fn unapplied<'s>(
 pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> Stopping<Typed> {
     let written = check.checker.here.statement().text(name);
     // A name of the expected type of a role is a role (`luminus_checker_state`, `roles.rs`).
-    if check.reading_role.is_some() && check.checker.scope.find(written).is_none() {
+    if check.role_read.is_read() && check.checker.scope.find(written).is_none() {
         return crate::definitions::expected_types::mention_in_text(check, written);
     }
     if crate::loops::in_work::loop_named(check, written).is_some() {

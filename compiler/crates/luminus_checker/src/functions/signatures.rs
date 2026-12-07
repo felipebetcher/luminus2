@@ -74,7 +74,7 @@ impl<'a> SourceBinders<'a> {
         let statement = check.checker.here.statement();
         match self.binders[position] {
             Item::Hole(_) | Item::Stated(..) => None,
-            Item::Closed(index, _) => Some(check.closed[index as usize].name),
+            Item::Closed(index, _) => Some(check.local_members.closed(index).name),
             Item::Binder(binder) => statement
                 .binder(binder)
                 .name()
@@ -106,9 +106,10 @@ impl<'a> SourceBinders<'a> {
             // binders before it that stand for locals, a key a key and
             // any other erased; a call fills it, so it has no name.
             Item::Closed(index, _) => {
-                let closed = check.closed[index as usize];
+                let closed = check.local_members.closed(index);
                 let naming: Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> = check
-                    .closed[..index as usize]
+                    .local_members
+                    .closed_before(index)
                     .iter()
                     .filter_map(|before| before.level.map(|level| (before.local, level)))
                     .collect();
@@ -253,10 +254,10 @@ impl<'a> SourceBinders<'a> {
         // A local a member closes over is found at its level from here.
         if let Item::Closed(index, _) = self.binders[position] {
             let level = luminus_checker_state::checker::next_level(check.checker.scope.entries());
-            check.closed_at(index as usize, level);
+            check.local_members.closed_at(index as usize, level);
         }
         if let Item::Hole(hole) = self.binders[position] {
-            check.statement_walk.signature_holes.push((
+            check.statement_walk.signature_hole((
                 hole,
                 check.checker.scope.entries().len() as u32,
                 local,
@@ -289,7 +290,7 @@ impl<'a> SourceBinders<'a> {
             }
             Item::Hole(_) => Some(Class::Ghost),
             Item::Stated(..) => None,
-            Item::Closed(index, _) => check.closed[index as usize].binder().0,
+            Item::Closed(index, _) => check.local_members.closed(index).binder().0,
         }
     }
 }
@@ -308,7 +309,7 @@ pub(crate) fn binders_to<'s>(
     result: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
 ) -> Stopping<(Typed, Kinded<Unknown>)> {
     let depth = check.checker.scope.entries().len();
-    let holes = check.statement_walk.signature_holes.len();
+    let holes = check.statement_walk.signature_holes().len();
     let source = SourceBinders::new(check, binders);
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
@@ -321,12 +322,12 @@ pub(crate) fn binders_to<'s>(
         |check, _| {
             // A fact the result leaves out is found among the binders,
             // while they are in scope.
-            let parameters = crate::walk::root::ResultParameters(Some(depth));
+            let parameters = crate::walk::statement::ResultParameters(Some(depth));
             settled_in_scope(check, |check| {
                 luminus_structures::setting::with(check, parameters, result)
             })
         },
     );
-    check.statement_walk.signature_holes.truncate(holes);
+    check.statement_walk.drop_signature_holes(holes);
     typed
 }

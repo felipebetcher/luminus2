@@ -251,9 +251,8 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
             // the definition gives them.
             if let (Some(member), Some((role, node))) = (member, role) {
                 check
-                    .logs
-                    .known_owed
-                    .push((RoleOwed::Declared(role, node), member));
+                    .statement_owed
+                    .role(RoleOwed::Declared(role, node), member);
             }
             let ahead = ahead
                 .with_role(role.map(|(role, node)| (role, check.checker.here.place(at_node(node)))))
@@ -603,9 +602,8 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
             if let (Ok(()), Some(member), Some((role, node))) = (&outcome, member, attributes.role)
             {
                 check
-                    .logs
-                    .known_owed
-                    .push((RoleOwed::Whole(role, node), member));
+                    .statement_owed
+                    .role(RoleOwed::Whole(role, node), member);
             }
             let outcome = match (outcome, member) {
                 (Err(stop), Some(failed)) => {
@@ -737,7 +735,7 @@ pub(crate) fn state_budget(check: &mut Walking<'_>, declared: usize) {
         .skip(declared)
         .take(check.checker.members.places().len() - declared)
         .collect();
-    for member in members.into_iter().chain(check.statement_walk.defining) {
+    for member in members.into_iter().chain(check.statement_walk.defining()) {
         writer.state_budget(member, budget);
     }
 }
@@ -930,7 +928,7 @@ fn untyped(check: &mut Walking<'_>, name: &str, outcome: Stopping<()>) -> Stoppi
         check.checker.here.statement_facts().mentions_untyped(),
     ) {
         (Err(stop), Some((mentions, failure))) => {
-            check.logs.not_checked.push(NotChecked {
+            check.block_owed.not_checked(NotChecked {
                 name: name.to_owned(),
                 mentions: (*mentions).to_owned(),
                 statement: check.checker.here.statement_index(),

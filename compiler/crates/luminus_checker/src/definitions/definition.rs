@@ -233,7 +233,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
         .and_then(|body| finish(check, first).map(|()| body))
     })?;
     // The rules write the body where the statement ends.
-    check.logs.bodies.push(body);
+    check.statement_owed.body(body);
     if let Some(source) = crate::termination::walked_again::source_of(
         check.checker.here.statement(),
         check.checker.here.statement_index(),
@@ -251,7 +251,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
 /// walked: the one place the attribute reaches the member it stands
 /// before (`luminus_checker_state`, `attributes.rs`).
 fn defining(check: &mut Walking<'_>, member: Member) {
-    check.statement_walk.defining = Some(member);
+    check.statement_walk.define(member);
     if check.checker.here.statement_facts().only_when_closed() {
         check.checker.rules.state_only_when_closed(member);
     }
@@ -385,7 +385,7 @@ fn definition_of<'s>(
             .rules
             .typing()
             .body_at_declared(reserved, written.typed)?;
-        check.logs.bodies.push(defined);
+        check.statement_owed.body(defined);
         if let Some(source) = crate::termination::walked_again::source_of(
             check.checker.here.statement(),
             check.checker.here.statement_index(),
@@ -444,7 +444,7 @@ fn definition_of<'s>(
     writer.declare(reserved, &signature)?;
     // The rules write the body where the statement ends.
     let defined = writer.typing().body_at_declared(reserved, typed)?;
-    check.logs.bodies.push(defined);
+    check.statement_owed.body(defined);
     defining(check, reserved);
     *member = Some(reserved);
     top_level_class(check, found, false, None, value)

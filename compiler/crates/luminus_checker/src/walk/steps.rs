@@ -73,7 +73,7 @@ use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{Waiting, Waits};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_tokens::waiting::TokensStep;
+use luminus_checker_tokens::waiting::{Postponed, TokensStep};
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_reduced::{Children, LiteralKind, Name, Node, TypeSource};
@@ -175,7 +175,49 @@ pub(crate) enum Step<'s> {
     },
 }
 
-/// A walk that waits on an unknown, kept by the walk (`Walking::keep`)
+/// The walks that wait, a part of the walk's root: each at the index its
+/// step in the unknowns names (`Waits::Walk`), none once taken up. A walk
+/// kept inside an attempt given up goes with it; one taken up stays
+/// taken (`Unknowns::mark_answered`). Marked by its length.
+#[derive(Default)]
+pub(crate) struct WalksKept<'s> {
+    kept: Vec<Option<Postponed<Step<'s>>>>,
+}
+
+impl<'s> WalksKept<'s> {
+    /// Keeps a walk that waits; its index. O(1).
+    fn keep_walk(&mut self, postponed: Postponed<Step<'s>>) -> u32 {
+        self.kept.push(Some(postponed));
+        (self.kept.len() - 1) as u32
+    }
+
+    /// The walk kept at an index, until it is taken up.
+    fn walk_kept(&self, index: u32) -> Option<&Postponed<Step<'s>>> {
+        self.kept.get(index as usize).and_then(Option::as_ref)
+    }
+
+    /// Takes a walk kept, to take it up: a walk is taken up once, and an
+    /// attempt given up does not give it back (`Unknowns::mark_answered`).
+    fn take_walk(&mut self, index: u32) -> Option<Postponed<Step<'s>>> {
+        self.kept.get_mut(index as usize).and_then(Option::take)
+    }
+}
+
+impl luminus_structures::Part for WalksKept<'_> {
+    type Mark = usize;
+
+    fn mark(&mut self) -> usize {
+        self.kept.len()
+    }
+
+    fn keep(&mut self, _: usize) {}
+
+    fn back(&mut self, mark: usize) {
+        self.kept.truncate(mark);
+    }
+}
+
+/// A walk that waits on an unknown, kept by the walk (`WalksKept`)
 /// and taken up where its placeholder was made: its step, a call or a
 /// `match` the name of a statement reserved in front of the one in work,
 /// since it may give a new value. O(1).
@@ -211,7 +253,7 @@ pub(crate) fn postpone<'s>(
         at,
     )?;
     let place = check.checker.here.place(at);
-    let index = check.keep_walk(postponed);
+    let index = check.kept.keep_walk(postponed);
     luminus_checker_state::checker::unknowns(&mut check.checker)
         .wait_walk(on, Waiting::new(Waits::Walk(index), place));
     Ok(typed)
@@ -344,7 +386,10 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     };
     waiting.what = Waits::Done;
     let walk = match what {
-        Waits::Walk(index) => check.take_walk(index).map(|kept| kept.map(Taken::Walk)),
+        Waits::Walk(index) => check
+            .kept
+            .take_walk(index)
+            .map(|kept| kept.map(Taken::Walk)),
         Waits::Tokens(index) => check
             .tokens()
             .tokens
@@ -524,7 +569,7 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
     let Waits::Walk(index) = luminus_checker_state::checker::step(&check.checker, kept).what else {
         return Ok(None);
     };
-    let Some(&Step::Check { node, expected }) = check.walk_kept(index).map(|walk| &walk.step)
+    let Some(&Step::Check { node, expected }) = check.kept.walk_kept(index).map(|walk| &walk.step)
     else {
         return Ok(None);
     };
@@ -560,7 +605,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
     let Waits::Walk(index) = luminus_checker_state::checker::step(&check.checker, kept).what else {
         return None;
     };
-    let choice = match &check.walk_kept(index)?.step {
+    let choice = match &check.kept.walk_kept(index)?.step {
         Step::Check { node, .. } => match check.checker.here.statement().type_source(*node) {
             TypeSource::Literal { kind, .. } => match kind {
                 LiteralKind::Number => Choice::Number,

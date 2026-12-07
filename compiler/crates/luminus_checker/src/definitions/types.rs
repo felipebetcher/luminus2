@@ -23,9 +23,7 @@ use crate::walk::entries::{infer, not_built};
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
-use luminus_checker_state::checker::{
-    Checker, Stop, Stopping, Written, name as at_name, node as at_node,
-};
+use luminus_checker_state::checker::{Checker, Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::roles::own;
 use luminus_checker_tokens::view::HoldsTokens;
@@ -333,7 +331,7 @@ fn type_labelled<'s>(
             .checker
             .members
             .declare_constructor(former, written.clone());
-        check.fields.insert(
+        check.constructors_written.written.insert(
             member,
             Written {
                 statement: check.checker.here.statement_index(),
@@ -352,10 +350,8 @@ fn type_labelled<'s>(
     crate::walk::steps::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
     // where the block ends, and the refusal is said at its name.
-    check
-        .logs
-        .formers_owed
-        .push((former, check.checker.here.statement_index(), name));
+    let statement = check.checker.here.statement_index();
+    check.block_owed.former(former, statement, name);
     formed
         .judged(&mut check.checker.rules.typing())
         .map_err(|refusal| blame(&mut check.checker, refusal.into(), name))
@@ -458,16 +454,50 @@ fn stated_parameters(
     stated
 }
 
+/// Where each constructor of the block was written, a part of the walk's
+/// root, which the end of the block reads to place what it says of a
+/// field (`field_place`). Marked by its trail.
+#[derive(Default)]
+pub(crate) struct ConstructorsWritten {
+    // tidy(table): no answer: where each constructor of the block was written
+    written: TrailedMap<Member, Written>,
+}
+
+/// Where a constructor of the block was written.
+struct Written {
+    statement: u32,
+    /// How many of its binders are the parameters of its type.
+    parameters: u32,
+    fields: Vec<Node>,
+    result: Option<Node>,
+}
+
+impl luminus_structures::Part for ConstructorsWritten {
+    type Mark = luminus_structures::TrailMark;
+
+    fn mark(&mut self) -> Self::Mark {
+        self.written.mark()
+    }
+
+    fn keep(&mut self, mark: Self::Mark) {
+        self.written.keep(mark);
+    }
+
+    fn back(&mut self, mark: Self::Mark) {
+        self.written.back(mark);
+    }
+}
+
 /// Where a field of a constructor is written, or its result where no
 /// field is named.
 pub(super) fn field_place<C>(
     check: &mut Checker<'_, C>,
-    fields: &TrailedMap<Member, Written>,
+    fields: &ConstructorsWritten,
     constructor: Member,
     field: Option<u32>,
 ) -> Place {
     let reserved = check.members.places()[constructor.index()];
-    let Some(written) = fields.get(&constructor) else {
+    let Some(written) = fields.written.get(&constructor) else {
         return reserved;
     };
     let node = match field {

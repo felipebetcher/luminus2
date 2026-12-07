@@ -151,10 +151,7 @@ pub(crate) fn read_after<'s>(
         .statement_walk
         .body()
         .unwrap_or_else(|| statement.root());
-    let (places, parents) = check
-        .statement_walk
-        .name_places
-        .get_or_insert_with(|| places_of(statement));
+    let (places, parents) = check.statement_walk.name_places(|| places_of(statement));
     let end = |node: Node| end(statement, node);
     // The ranges of tokens that follow the part on its way out.
     let mut after = Vec::new();
@@ -372,8 +369,7 @@ pub(crate) fn written_by<'s>(
     let statement = check.checker.here.statement();
     check
         .statement_walk
-        .uses
-        .get_or_insert_with(|| luminus_names::blocks::uses(statement))
+        .uses(|| luminus_names::blocks::uses(statement))
         .written
         .get(&node)
         .cloned()
@@ -516,7 +512,7 @@ fn result_type<'s>(
 /// The part in work whose end the block, `match` or loop at `node` is.
 /// O(1).
 pub(crate) fn ends_at(check: &Walking<'_>, node: Node) -> Option<usize> {
-    check.statement_walk.ends_at.get(&node).copied()
+    check.statement_walk.ends_at(node)
 }
 
 /// The part at `node` ends the part in work `ends`: a block there is an
@@ -525,7 +521,7 @@ pub(crate) fn ends_at(check: &Walking<'_>, node: Node) -> Option<usize> {
 /// part a path ends is read from the walk, and never from the type it
 /// is checked against. O(1).
 pub(crate) fn hand_on(check: &mut Walking<'_>, node: Node, ends: usize) {
-    let before = check.statement_walk.ends_at.replace(node, ends);
+    let before = check.statement_walk.hand_ends(node, Some(ends));
     check.frames.change::<Ends, ()>(ends, |frame| {
         frame.tails.push((node, before));
         (
@@ -619,10 +615,7 @@ fn give_ends(check: &mut Walking<'_>, values: Vec<(usize, Value)>) -> Vec<(usize
 pub(crate) fn end_ends<'s>(check: &mut Walking<'s>, kept: PushedFrame<Ends<'s>>) -> Stopping<()> {
     let ends = check.frames.pop_kept(kept)?;
     for (node, before) in ends.tails.into_iter().rev() {
-        match before {
-            Some(before) => check.statement_walk.ends_at.replace(node, before),
-            None => check.statement_walk.ends_at.remove(&node),
-        };
+        check.statement_walk.hand_ends(node, before);
     }
     Ok(())
 }

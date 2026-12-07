@@ -278,10 +278,7 @@ pub(crate) fn used_once_in_rest<'s>(
     bound: &[&'s str],
 ) -> Stopping<Vec<Handed<'s>>> {
     let statement = check.checker.here.statement();
-    let (places, parents) = check
-        .statement_walk
-        .name_places
-        .get_or_insert_with(|| places_of(statement));
+    let (places, parents) = check.statement_walk.name_places(|| places_of(statement));
     let mut at = node;
     let block = loop {
         match parents[at.index()] {

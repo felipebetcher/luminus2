@@ -124,6 +124,121 @@ pub(crate) struct LocalMember<'s> {
     pub(crate) former: bool,
 }
 
+/// What the walk holds of the members the blocks bind by name, a part
+/// of the walk's root: the locals the member being written closes over,
+/// which its first binders stand for (`Closed`), and the members the
+/// blocks bound by name (`LocalMember`). Marked by their lengths, and
+/// the level a binder was found at by what undoes it.
+#[derive(Default)]
+pub(crate) struct LocalMembers<'s> {
+    closed: Vec<Closed<'s>>,
+    members: Vec<LocalMember<'s>>,
+    levels: luminus_structures::Trail<FoundLevel>,
+}
+
+/// A level found for the binder of a local a member closes over, as what
+/// undoes it.
+struct FoundLevel {
+    index: usize,
+    before: Option<luminus_rules::terms::BinderLevel>,
+}
+
+/// Where the members bound by name stood at a mark.
+pub(crate) struct LocalMembersMark {
+    closed: usize,
+    members: usize,
+    levels: luminus_structures::TrailMark,
+}
+
+impl<'s> LocalMembers<'s> {
+    /// The local the binder at `index` of the member being written stands
+    /// for. O(1).
+    pub(crate) fn closed(&self, index: u32) -> Closed<'s> {
+        self.closed[index as usize]
+    }
+
+    /// The locals the member being written closes over before `index`.
+    pub(crate) fn closed_before(&self, index: u32) -> &[Closed<'s>] {
+        &self.closed[..index as usize]
+    }
+
+    /// A local a member closes over is found at `level` from here.
+    pub(crate) fn closed_at(&mut self, index: usize, level: luminus_rules::terms::BinderLevel) {
+        let before = self.closed[index].level.replace(level);
+        self.levels.record(|| FoundLevel { index, before });
+    }
+
+    /// The member a name stands for among those bound by name, the
+    /// innermost first, of those bound at `depth` of the scope or above.
+    fn find(&self, name: &str, depth: usize) -> Option<&LocalMember<'s>> {
+        self.members
+            .iter()
+            .rev()
+            .find(|local| local.name == name && local.depth <= depth)
+    }
+}
+
+impl luminus_structures::Part for LocalMembers<'_> {
+    type Mark = LocalMembersMark;
+
+    fn mark(&mut self) -> LocalMembersMark {
+        LocalMembersMark {
+            closed: self.closed.len(),
+            members: self.members.len(),
+            levels: self.levels.mark(),
+        }
+    }
+
+    fn keep(&mut self, mark: LocalMembersMark) {
+        self.levels.commit(mark.levels);
+    }
+
+    fn back(&mut self, mark: LocalMembersMark) {
+        let closed = &mut self.closed;
+        self.levels
+            .back(mark.levels, |FoundLevel { index, before }| {
+                if let Some(closed) = closed.get_mut(index) {
+                    closed.level = before;
+                }
+            });
+        self.closed.truncate(mark.closed);
+        self.members.truncate(mark.members);
+    }
+}
+
+/// Each `type` that nothing binds and mentions no other member of the
+/// block, its former and then its constructors, with the block of its
+/// shape the rules admitted when it had its last constructor, a part of
+/// the walk's root: it is set apart in that block when the block freezes
+/// (`unbound_type`). Marked by its length.
+#[derive(Default)]
+pub(crate) struct ShapesApart {
+    shapes: Vec<(Vec<Member>, std::sync::Arc<luminus_rules::terms::Block>)>,
+}
+
+impl ShapesApart {
+    /// What the block sets apart, where the walk is done.
+    pub(crate) fn into_list(
+        self,
+    ) -> Vec<(Vec<Member>, std::sync::Arc<luminus_rules::terms::Block>)> {
+        self.shapes
+    }
+}
+
+impl luminus_structures::Part for ShapesApart {
+    type Mark = usize;
+
+    fn mark(&mut self) -> usize {
+        self.shapes.len()
+    }
+
+    fn keep(&mut self, _: usize) {}
+
+    fn back(&mut self, mark: usize) {
+        self.shapes.truncate(mark);
+    }
+}
+
 /// A function a block binds by name, its signature read once where it
 /// is written (`function::signature`): a member of its own, or a
 /// function in the body.
@@ -284,7 +399,7 @@ fn standing_for<'s>(
         let luminus_checker_asking::function_drivers::Item::Closed(index, _) = *item else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let closed = &check.closed[index as usize];
+        let closed = check.local_members.closed(index);
         let level = closed.level.ok_or(luminus_rules::Wrong::malformed())?;
         let level =
             luminus_checker_state::checker::position_of(check.checker.scope.entries(), level)
@@ -356,9 +471,9 @@ pub(crate) fn function(
         let closed = prefix.clone();
         let names = (
             luminus_checker_state::checker::SelfValue(Some(member)),
-            crate::walk::root::SelfFunction(Some(node)),
-            crate::walk::root::SelfLabel(label.map(|label| (label, member))),
-            crate::walk::root::SelfValueClosed(Some(closed)),
+            crate::walk::statement::SelfFunction(Some(node)),
+            crate::walk::statement::SelfLabel(label.map(|label| (label, member))),
+            crate::walk::statement::SelfValueClosed(Some(closed)),
         );
         luminus_structures::setting::with(check, names, |check| {
             function_member(check, member, node, prefix, signature)
@@ -497,6 +612,7 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
         .collect();
     let before: Vec<(&[Member], &std::sync::Arc<luminus_rules::terms::Block>)> = check
         .shapes
+        .shapes
         .iter()
         .map(|(members, block)| (members.as_slice(), block))
         .collect();
@@ -528,10 +644,14 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
     let block = shown.block;
     let earlier = check
         .shapes
+        .shapes
         .iter()
         .find(|(_, held)| std::sync::Arc::ptr_eq(held, &block))
         .map(|(members, _)| members[0]);
-    check.shapes.push((group, std::sync::Arc::clone(&block)));
+    check
+        .shapes
+        .shapes
+        .push((group, std::sync::Arc::clone(&block)));
     if let Some((held, member)) = held(check, &block) {
         return luminus_checker_state::resolve::member(&mut check.checker, held, member);
     }
@@ -559,7 +679,7 @@ fn former_over_locals(
     // What `Self` names inside is put back with the rest of where the
     // walk stood, as the member is written elsewhere (`over_locals`).
     over_locals(check, (name, node, true), |check, prefix| {
-        let closed = crate::walk::root::SelfClosed(Some(prefix.clone()));
+        let closed = crate::walk::statement::SelfClosed(Some(prefix.clone()));
         luminus_structures::setting::with(check, closed, |check| {
             crate::definitions::types::type_in_block(
                 check,
@@ -586,9 +706,9 @@ fn over_locals<'s>(
         closed.of_former = former;
     }
     let locals: Vec<Local> = closed.iter().map(|closed| closed.local).collect();
-    let first = check.closed.len();
-    check.closed.extend(closed);
-    let count = check.closed.len() - first;
+    let first = check.local_members.closed.len();
+    check.local_members.closed.extend(closed);
+    let count = check.local_members.closed.len() - first;
     let prefix: Vec<luminus_checker_asking::function_drivers::Item> = (first..first + count)
         .map(|index| luminus_checker_asking::function_drivers::Item::Closed(index as u32, node))
         .collect();
@@ -623,7 +743,7 @@ fn over_locals<'s>(
                 .into_iter()
                 .map(|(_, _, local)| {
                     (first..first + count)
-                        .find(|&index| check.closed[index].local == local)
+                        .find(|&index| check.local_members.closed[index].local == local)
                         .map(|index| {
                             luminus_checker_asking::function_drivers::Item::Closed(
                                 index as u32,
@@ -655,12 +775,12 @@ fn over_locals<'s>(
             written
         })
     });
-    check.closed.truncate(first);
+    check.local_members.closed.truncate(first);
     let member = written?;
     if let Some(name) = name {
         let depth = check.checker.scope.entries().len();
         let text = check.checker.here.statement().text(name);
-        check.local_members.push(LocalMember {
+        check.local_members.members.push(LocalMember {
             name: text,
             depth,
             member,
@@ -674,10 +794,9 @@ fn over_locals<'s>(
 /// The member a name stands for, where a block bound it so and no local
 /// bound since hides it.
 pub(crate) fn find<'r, 's>(check: &'r Walking<'s>, name: &str) -> Option<&'r LocalMember<'s>> {
-    let found =
-        check.local_members.iter().rev().find(|local| {
-            local.name == name && local.depth <= check.checker.scope.entries().len()
-        })?;
+    let found = check
+        .local_members
+        .find(name, check.checker.scope.entries().len())?;
     match check.checker.scope.find_depth(name) {
         Some(depth) if depth >= found.depth => None,
         _ => Some(found),
@@ -804,7 +923,9 @@ pub(crate) fn member_at<'s>(
         let luminus_checker_asking::function_drivers::Item::Closed(index, _) = *item else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let level = check.closed[index as usize]
+        let level = check
+            .local_members
+            .closed(index)
             .level
             .and_then(|level| {
                 luminus_checker_state::checker::position_of(check.checker.scope.entries(), level)
