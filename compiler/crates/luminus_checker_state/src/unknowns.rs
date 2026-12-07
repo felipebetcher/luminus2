@@ -55,6 +55,8 @@
 //! resumes a postponed elaboration. `ready` is one queue for each crate,
 //! each step numbered by when it woke, so a crate takes its steps in the
 //! order they woke across its queues and skips none of a crate above.
+//! The policy of a drain is one function for the three (`drain_since`),
+//! each crate given the steps of its own and below to take up.
 //!
 //! **Giving up.** Inside an attempt each change to an entry, to a list or
 //! to a step is put on the trail with what it was, and giving up undoes
@@ -319,7 +321,7 @@ impl Unknowns {
     /// Whether what is woken waits for the end of the statement around
     /// it: where the run holds it so (`Woken::AtStatementEnd`), outside
     /// every attempt, which keeps or gives up what it woke.
-    pub fn holds_woken(&self, woken: Woken) -> bool {
+    fn holds_woken(&self, woken: Woken) -> bool {
         woken == Woken::AtStatementEnd && !self.ending && self.attempts == 0
     }
 
@@ -758,14 +760,64 @@ pub fn woken_so_far(check: &mut Checker<'_>) -> usize {
 
 /// The next step woken since `mark` to take up (`Unknowns::next_ready`),
 /// what the rules gave since woken first.
-pub fn next_ready(
-    check: &mut Checker<'_>,
-    mark: usize,
-    woken: Woken,
-    by: TakenUpBy,
-) -> Option<u32> {
+fn next_ready(check: &mut Checker<'_>, mark: usize, woken: Woken, by: TakenUpBy) -> Option<u32> {
     told(check);
     crate::checker::unknowns(check).next_ready(mark, woken, by)
+}
+
+/// What taking up one step woken did, as the crate that took it says
+/// (`drain_since`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TakenUp {
+    /// The step was taken up.
+    Step,
+    /// A walk was taken up: it may have solved what wakes another, and it
+    /// drained all that is woken once it was done, so the drain reads on
+    /// from the first woken.
+    Walk,
+    /// The step still waits on what it reads, and is kept on that, in its
+    /// place: taken up now, it would wait again inside it.
+    Kept,
+}
+
+/// Takes up the steps woken since `mark` (`woken_so_far`) that the crate
+/// `by` takes up, its own and those below, each by `take_up`, and what
+/// they wake: what was woken before `mark` is left to whoever is taking
+/// it up further out, so a step taken up comes after the one that woke it
+/// and never after one that only stood beside it. Where the run holds
+/// what is woken to the end of the statement, nothing is taken up. A walk
+/// taken up sends the mark back to the first woken (`TakenUp::Walk`):
+/// one loop, and no level of the stack for each walk taken up. The one
+/// policy of a drain, for each crate that takes up steps (`TakenUpBy`).
+/// Answers whether a step was taken up. O(the steps taken up) beside
+/// what each costs.
+///
+/// # Errors
+///
+/// What taking up a step stops at.
+pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>>(
+    holder: &mut H,
+    mark: usize,
+    by: TakenUpBy,
+    mut take_up: impl FnMut(&mut H, u32) -> crate::checker::Stopping<TakenUp>,
+) -> crate::checker::Stopping<bool> {
+    let woken = holder.checker().rules.limits().tuning.woken;
+    if crate::checker::unknowns(holder.checker()).holds_woken(woken) {
+        return Ok(false);
+    }
+    let mut taken = false;
+    let mut mark = mark;
+    while let Some(kept) = next_ready(holder.checker(), mark, woken, by) {
+        match take_up(holder, kept)? {
+            TakenUp::Step => taken = true,
+            TakenUp::Walk => {
+                taken = true;
+                mark = 0;
+            }
+            TakenUp::Kept => {}
+        }
+    }
+    Ok(taken)
 }
 
 /// Drops what is woken above the floor of the innermost attempt, what

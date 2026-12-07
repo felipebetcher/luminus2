@@ -12,7 +12,7 @@ use crate::view::Asking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::unknowns::{TakenUpBy, Waits};
+use luminus_checker_state::unknowns::{self, TakenUp, TakenUpBy, Waits};
 use luminus_rules::HoldsCounting;
 use luminus_rules::Value;
 
@@ -58,24 +58,14 @@ pub fn taken_up(check: &mut Asking<'_, '_>, kept: u32) -> Stopping<()> {
     }
 }
 
-/// Takes up the steps of this crate woken since `mark`
-/// (`Unknowns::woken_so_far`), and what that wakes of this crate: what
-/// was woken before is left to whoever is taking it up further out, so
-/// a step taken up comes after the one that woke it and never after one
-/// that only stood beside it. Where the run holds what is woken to the
-/// end of the statement, nothing is taken up here.
-/// O(the steps taken up) beside what each costs.
+/// Takes up the steps of this crate woken since `mark`, and what that
+/// wakes of this crate (`unknowns::drain_since`). O(the steps taken up)
+/// beside what each costs.
 fn drain_since(check: &mut Asking<'_, '_>, mark: usize) -> Stopping<()> {
-    let woken = check.checker.rules.limits().tuning.woken;
-    if luminus_checker_state::checker::unknowns(check.checker).holds_woken(woken) {
-        return Ok(());
-    }
-    while let Some(kept) =
-        luminus_checker_state::unknowns::next_ready(check.checker, mark, woken, TakenUpBy::Asking)
-    {
-        taken_up(check, kept)?;
-    }
-    Ok(())
+    unknowns::drain_since(check, mark, TakenUpBy::Asking, |check, kept| {
+        taken_up(check, kept).map(|()| TakenUp::Step)
+    })
+    .map(|_| ())
 }
 
 /// A reading that cannot wait kept a part (`heads.rs`): what that

@@ -30,7 +30,7 @@ use luminus_checker_search::driver::{Decision, When};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried};
-use luminus_checker_state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
+use luminus_checker_state::unknowns::{self, Purpose, TakenUp, TakenUpBy, Waiting, Waits};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_rules::HoldsConverting;
@@ -63,20 +63,13 @@ fn drain(check: &mut Tokens<'_, '_>) -> Stopping<()> {
 }
 
 /// Takes up what woke of this crate and below since `mark`, and what
-/// that wakes, as `luminus_checker_asking`, `woken.rs` does its own (`drain_since`): a walk
-/// woken is left to the walk. O(the steps taken up) beside what each
-/// costs.
+/// that wakes (`unknowns::drain_since`): a walk woken is left to the
+/// walk. O(the steps taken up) beside what each costs.
 fn drain_since(check: &mut Tokens<'_, '_>, mark: usize) -> Stopping<()> {
-    let woken = check.checker.rules.limits().tuning.woken;
-    if luminus_checker_state::checker::unknowns(check.checker).holds_woken(woken) {
-        return Ok(());
-    }
-    while let Some(kept) =
-        luminus_checker_state::unknowns::next_ready(check.checker, mark, woken, TakenUpBy::Tokens)
-    {
-        taken_up(check, kept)?;
-    }
-    Ok(())
+    unknowns::drain_since(check, mark, TakenUpBy::Tokens, |check, kept| {
+        taken_up(check, kept).map(|()| TakenUp::Step)
+    })
+    .map(|_| ())
 }
 
 /// A part ends where it meets its type (`checked.rs`, `checked`):

@@ -71,7 +71,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::unknowns::{Waiting, Waits};
+use luminus_checker_state::unknowns::{TakenUp, Waiting, Waits};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::waits::waiting::{Postponed, TokensStep};
 use luminus_diagnostics::{Code, Message};
@@ -313,55 +313,43 @@ pub(crate) fn drained(check: &mut Walking<'_>) -> Stopping<bool> {
     drain_since(check, 0)
 }
 
-/// Takes up what was woken since `mark` (`Unknowns::woken_so_far`), and
-/// what that wakes, of every crate: a walk here, the rest by the crate
-/// below (`luminus_checker_tokens`, `stages.rs`, `taken_up`). Only the walk takes up a walk,
-/// at its own points: where a part is walked (`entries.rs`,
-/// `infer` and `check_against`) and where a statement, a block or a
-/// definition ends. What was woken before `mark` is left to whoever is
-/// taking it up further out. A walk taken up drains all that is woken
-/// once it is done (the mark goes back to the first woken), so from the
-/// first one on, the loop reads from the first woken: one loop, and no
-/// level of the stack for each walk taken up. Where the run holds what is
-/// woken to the end of the statement, nothing is taken up here.
-/// O(the steps taken up) beside what each costs.
+/// Takes up what was woken since `mark`, and what that wakes, of every
+/// crate (`unknowns::drain_since`): a walk here, the rest by the crate
+/// below (`luminus_checker_tokens`, `stages.rs`, `taken_up`). Only the
+/// walk takes up a walk, at its own points: where a part is walked
+/// (`entries.rs`, `infer` and `check_against`) and where a statement, a
+/// block or a definition ends. O(the steps taken up) beside what each
+/// costs.
 fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
-    let woken = check.checker.rules.limits().tuning.woken;
-    if luminus_checker_state::checker::unknowns(&mut check.checker).holds_woken(woken) {
-        return Ok(false);
-    }
-    let mut taken = false;
-    let mut mark = mark;
-    while let Some(kept) = luminus_checker_state::unknowns::next_ready(
-        &mut check.checker,
+    luminus_checker_state::unknowns::drain_since(
+        check,
         mark,
-        woken,
         luminus_checker_state::unknowns::TakenUpBy::Walk,
-    ) {
-        // A step that still waits on what it reads is kept on it, in its
-        // place, and taken up once that is solved: taken up now, it would
-        // wait again inside its place.
-        if let Waits::Tokens(index) =
-            luminus_checker_state::checker::step(&check.checker, kept).what
-            && let Some(on) = check.tokens.waits_still(index, &check.checker.rules)
-        {
-            luminus_checker_state::checker::unknowns(&mut check.checker).wait(on, kept);
-            continue;
-        }
-        match luminus_checker_state::checker::step(&check.checker, kept).what {
-            // A walk taken up may solve what wakes the next, which is
-            // taken up after it, before anything woken earlier.
-            Waits::Walk(_) | Waits::Tokens(_) => {
-                check.nested(|check| take_up_alone(check, kept, None))?;
-                mark = 0;
+        |check, kept| {
+            // A step that still waits on what it reads is kept on it, in
+            // its place, and taken up once that is solved: taken up now,
+            // it would wait again inside its place.
+            if let Waits::Tokens(index) =
+                luminus_checker_state::checker::step(&check.checker, kept).what
+                && let Some(on) = check.tokens.waits_still(index, &check.checker.rules)
+            {
+                luminus_checker_state::checker::unknowns(&mut check.checker).wait(on, kept);
+                return Ok(TakenUp::Kept);
             }
-            Waits::Owed(..) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => {
-                luminus_checker_tokens::waits::stages::taken_up(&mut check.tokens(), kept)?
+            match luminus_checker_state::checker::step(&check.checker, kept).what {
+                // A walk taken up may solve what wakes the next, which is
+                // taken up after it, before anything woken earlier.
+                Waits::Walk(_) | Waits::Tokens(_) => {
+                    check.nested(|check| take_up_alone(check, kept, None))?;
+                    Ok(TakenUp::Walk)
+                }
+                Waits::Owed(..) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => {
+                    luminus_checker_tokens::waits::stages::taken_up(&mut check.tokens(), kept)?;
+                    Ok(TakenUp::Step)
+                }
             }
-        }
-        taken = true;
-    }
-    Ok(taken)
+        },
+    )
 }
 
 /// A part walked ends: what its walk woke since `mark` is taken up, held
