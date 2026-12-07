@@ -735,7 +735,9 @@ pub(crate) fn planned_along(
 /// none: where a pair asked again comes out apart or stays blocked, what
 /// was solved is given up, so what an unknown is solved with does not
 /// follow which pair came first. An unknown that stands alike on both
-/// sides blocks nothing, and where the two differ is read by the caller.
+/// sides blocks nothing, nor does one no comparison reads
+/// (`Check::unknown_read`), and where the two differ is read by the
+/// caller.
 /// O(the comparison, and the pairs each solved or asked once for each
 /// unknown it waited on).
 pub(crate) fn solved_beside(
@@ -743,7 +745,7 @@ pub(crate) fn solved_beside(
     found: Value,
     expected: Value,
 ) -> Stopping<bool> {
-    if check.unknown_left(found)?.is_none() && check.unknown_left(expected)?.is_none() {
+    if check.unknown_read(found, &[])?.is_none() && check.unknown_read(expected, &[])?.is_none() {
         return Ok(true);
     }
     let tried = attempt(check, |check| {

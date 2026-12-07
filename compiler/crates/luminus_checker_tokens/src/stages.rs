@@ -221,12 +221,12 @@ fn staged(check: &mut Tokens<'_>, stage: Stage, open: &Open, ending: Ending) -> 
             let waits = luminus_checker_state::checker::waits;
             match check.waits_on(open.type_)? {
                 Some(on) => return Err(waits(on)),
-                None if unknown_class => match check.unknown_left(open.type_)? {
+                None if unknown_class => match check.unknown_read(open.type_, &[])? {
                     Some(on) if on != open.unknown => return Err(waits(on)),
                     _ => Staged::NotMine,
                 },
                 None => match token(check, open, ending)? {
-                    Staged::NotMine => match check.unknown_left(open.type_)? {
+                    Staged::NotMine => match check.unknown_read(open.type_, &[])? {
                         Some(on) if on != open.unknown => return Err(waits(on)),
                         _ => Staged::NotMine,
                     },
