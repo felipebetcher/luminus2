@@ -1186,6 +1186,9 @@ pub struct Count {
     pub next: Vec<u32>,
     pub before: Vec<u32>,
     pub owner: Vec<u32>,
+    /// The search's index of the log (`paths/index.rs`), which it reads
+    /// against the stamps and so cuts with the log itself.
+    pub(crate) paths: crate::paths::index::Index,
     /// The records of the log: the first is that of the member, and each
     /// other that of a part walked apart or later, which a `Part` event
     /// places.
@@ -1407,6 +1410,7 @@ impl Count {
             next: Vec::new(),
             before: Vec::new(),
             owner: Vec::new(),
+            paths: crate::paths::index::Index::default(),
             records: vec![Record::MEMBER],
             writing: Vec::new(),
             nowhere: Vec::new(),
@@ -1609,6 +1613,8 @@ impl Count {
             next: _,
             before: _,
             owner: _,
+            // Read against the stamps, it takes back what a cut took itself.
+            paths: _,
             records,
             writing,
             nowhere,

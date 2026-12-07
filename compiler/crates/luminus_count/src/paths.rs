@@ -29,6 +29,7 @@
 //! of each field read; `spends`, O(the fields of the shorter path), and
 //! `held_through` where the two meet. Space: nothing.
 
+pub mod index;
 pub mod skeleton;
 
 use crate::layer::Counting;

@@ -1,0 +1,1009 @@
+//! What the path to where the search stands used: the search's index of
+//! the log of the count (`logged.rs`), the count's reading of a
+//! statement in work.
+//!
+//! The rules' count judges a statement once it is finished; the search
+//! asks inside the statement in work, where parts are walked whose place
+//! a rule says only when it takes them. So the search keeps its own
+//! account, and it is derived data: a function of the part of the log it
+//! read, built from the view and from nothing else. What it holds:
+//!
+//! - each use of a local, with the event it stands at: its own, or for
+//!   a part walked later (`Check::resumed`), the `Part` that stands for
+//!   that part where it was marked;
+//! - the binding of each local, with where it stands, and each local a
+//!   pattern bound as a field of another: a use of the other through that
+//!   field is a use of it, as the count sends it there, and one before
+//!   the binding took what the pattern then bound;
+//! - the `match`es whose branches are open where the log ends, with the
+//!   event of each branch, and as they were where each part walked later
+//!   was marked (`mark_later`), for a search answered there;
+//! - where control gets in each record, read by the fold the replay
+//!   reads it by (`skeleton.rs`), run over each record with a trail. A
+//!   branch of a `match` that ended whose path never returned is a range of the events of its record, and a use
+//!   inside it, or in a record placed inside it, is no use on the path
+//!   after that `match` (`in_dead_branch`), as the count joins no such
+//!   branch. The log holds a part walked apart or later in a record of
+//!   its own, which the replay reads where the record is placed, so a
+//!   range is of one record and a use is read where its record stands in
+//!   it. What ends a path is said here, by what the event is: the end of
+//!   a path no value reaches; a binding, where the count says it ends its
+//!   path (`paths.rs`, `binding_ends`), under the refinement in force
+//!   where it was bound, one whose type waits on an unknown read as one
+//!   that does not and the log read again from it once the unknown is
+//!   found (`unsure`); a call of a join point no path of whose function
+//!   ends, that stands after that end; and a record placed whose path
+//!   never got to its end, as the body of a branch that ends in a
+//!   refutation (`luminus_checker`, `meetings.rs`, `met`). A record of a
+//!   part walked later is placed before its events are logged, so where
+//!   it is placed is read again, with what follows it in its record, once
+//!   its walk is done and its end is other than was read (`settle`).
+//!
+//! A use stands where the count reads it: one of a part walked later, as
+//! the moves of a request that waited (`luminus_checker_tokens`,
+//! `waiting.rs`), stands where that
+//! part was marked, before where a later search stands though it was
+//! logged after; and so does a claim on a token, at the mark of the moves
+//! it waits for (`on_the_path`), and a binding. Two events are ordered by
+//! where they stand, then by when they were logged (`Order`): a token a
+//! request's moves took in their place was used before a token bound
+//! after the request's statement, so the two were never in hand together.
+//!
+//! **It is valid for a part of the log, and knows which.** It keeps how
+//! many events it read and the stamp of the last (`read`, `stamp`). The
+//! only way to a question is `asked`, which reads the log first: the
+//! stamps say how much of what was read still stands
+//! (`logged.rs`, `log_kept_through`), what the index took from the events past
+//! that is undone, in the order it was taken (`Undo`), and the events
+//! logged since are read. So a question asked after a checkpoint was taken
+//! back answers from the log as it is, by construction: no caller resets
+//! anything. Where a record stands, and the kind of a subject, change
+//! after they are logged, and are read where a question asks.
+//!
+//! **Where it comes from.** The searcher keeps its own account, and the
+//! account is a function of what was done, so a branch given up leaves
+//! nothing to undo by hand (Cervesato, Hodas and Pfenning, "Efficient
+//! Resource Management for Linear Logic Proof Search",
+//! <https://www.cs.cmu.edu/~fp/papers/elp96.pdf>). Of the two accounts a
+//! checker of linear types can keep, what is left or what was used, this
+//! is the second: the log says what was used (Granule's synthesis,
+//! <https://granule-project.github.io/papers/LOPSTR_2020_paper_post_proceedings.pdf>).
+//! A structure derived from a state outlives an undo of that state only
+//! where the state says so, as Lean 4 checks a cache by a stamp
+//! (`Meta/Basic.lean`); here the stamps of the log say it. What it is
+//! not: GHC's type checker keeps its use of linear binders in a cell of
+//! its monad that a backtrack does not restore, so the account can hold
+//! uses of a branch given up; this index cannot, since it is read
+//! against the log at every question. What none of those has: a kernel
+//! that counts the finished statement again and refuses what the search
+//! wrote, below.
+//!
+//! Each question is given where the search stands: none for where the
+//! walk stands, or the mark of a part walked later, for the one search
+//! answered there, which the checker keeps (`luminus_checker_state`,
+//! `path_index.rs`, `StandingAt`). The index sits beside the log in the
+//! count, and is taken out of it while it reads the log (`asked`).
+//!
+//! **The count judges.** An answer here is a proposal: what the search
+//! takes on the strength of it is logged as any part, and the replay of
+//! the count of the finished statement refuses a token used twice or one
+//! left (`replay.rs`). A wrong answer of the
+//! index is then an error of the compiler in a program that is right, never
+//! a wrong program accepted.
+//!
+//! Time: reading the log, O(1) for each event read, and where a `match`
+//! ends O(the ranges of branches that never returned read inside it); a
+//! cut, O(log of the events) to find it and O(1) for each event undone;
+//! a record placed whose end changed, its record's events after the
+//! place read again, once for each such change.
+//! A question, O(the uses of the local, each the fields read on the way,
+//! the `match`es open, and for each record around it the log of its
+//! ranges), and of a use of a part below the path asked, the class of
+//! each field it read. Space: an entry for each use and each field bound, the
+//! `match`es open where each part walked later was marked, and a range
+//! for each branch that never returned, of the `match`es that ended
+//! outside every other such.
+
+use crate::layer::Counting;
+use crate::logged::LoggedEvent;
+use crate::paths::skeleton::{Skeleton, Step, Undone};
+use crate::paths::spends;
+use crate::value::Local;
+use luminus_structures::Map;
+use luminus_work::run::{Rule, Spot};
+
+/// A `match` whose branches are open: the event that began it, and that
+/// of each of its branches.
+type Open = (u32, Vec<u32>);
+
+/// Where an event stands in the order the count reads the log: the event
+/// it stands at, the mark of the part walked later it is of, then its own
+/// among the events of that part. A use or a binding of a part walked
+/// later, as the moves of a request that waited, stands before what
+/// follows that part's mark, though it was logged after.
+pub type Order = (u32, u32);
+
+/// The search's index of the log (the top of the module).
+#[derive(Default)]
+pub struct Index {
+    /// How many events it read, and the stamp of the last.
+    read: u32,
+    stamp: u32,
+    // tidy(table): an answer read again: the uses of each local, read off the rules' log; it stands
+    // for the part of the log read (`read`, `stamp`), and what the events past what the rules keep
+    // added is undone before any question (`asked`, `Undo`)
+    uses: Map<Local, Vec<(u32, u32)>>,
+    /// Where the binding of each local the log binds stands
+    /// (`Order`).
+    // tidy(table): an answer read again, as `uses`: where the binding of each local stands
+    bound: Map<Local, Order>,
+    // tidy(table): an answer read again, as `uses`: the local each local a pattern bound is a field
+    // of
+    fields_out_of: Map<Local, (Local, u32, Order)>,
+    open: Vec<Open>,
+    /// The `match`es open where each part walked later was marked, by
+    /// the event that stands for it.
+    // tidy(table): an answer read again, as `uses`: the `match`es open where each part walked later
+    // was marked
+    open_at_later: Map<u32, Vec<Open>>,
+    /// Where control gets in each record, read by the count's fold
+    /// (`skeleton.rs`), and the branches of the
+    /// `match`es that ended whose path never returned.
+    // tidy(table): an answer read again, as `uses`: where control gets in each record
+    reach: Map<u32, RecordReach>,
+    /// The join points no path of whose function gets to its end, each
+    /// with the record and the event of that end.
+    // tidy(table): an answer read again, as `uses`: the join points no path of whose function gets
+    // to its end
+    never_ending: Map<Local, (u32, u32)>,
+    /// Each record placed in another, read where it is placed.
+    // tidy(table): an answer read again, as `uses`: where each record read is placed, and what its
+    // end was read as there
+    placements: Map<u32, Placement>,
+    /// The records placed whose end may have changed since their
+    /// placement was read: their walk was in work, or an event of theirs
+    /// was read or taken back since.
+    unsettled: Vec<u32>,
+    /// What each event read added, in the order read.
+    undo: Vec<(u32, Undo)>,
+    /// The first binding read whose type waited on an unknown, read as
+    /// one that does not end its path: the log is read again from it
+    /// once the unknown is found.
+    unsure: Option<u32>,
+}
+
+/// Where control gets in one record: the count's fold, the branches of
+/// the `match`es read, and what each event read changed, in the order
+/// read, to take it back.
+#[derive(Default)]
+struct RecordReach {
+    skeleton: Skeleton,
+    open: Vec<BranchesRead>,
+    /// The branches of the `match`es that ended whose path never
+    /// returned, each from the event that began it to the one that ended
+    /// it, in order and apart: a use inside one, or in a record placed
+    /// inside one, is no use on the path after its `match`.
+    dead: Vec<(u32, u32)>,
+    trail: Vec<(u32, Taken)>,
+}
+
+/// A `match` whose branches are read: the event that began its
+/// branches, the branch in work, and the branches so far whose path
+/// never returned.
+struct BranchesRead {
+    first: u32,
+    branch: u32,
+    dead: Vec<(u32, u32)>,
+}
+
+/// Where a record is placed: the `Placed` event, the record it is in,
+/// and whether its path was read as never getting to its end there.
+struct Placement {
+    at: u32,
+    record: u32,
+    ended: bool,
+    unsettled: bool,
+}
+
+/// What reading an event added to the index.
+enum Undo {
+    Use(Local),
+    Bound(Local),
+    Field(Local),
+    Began,
+    Branched,
+    Ended(Open),
+    Later(u32),
+    /// An event of a record read for where control gets, whose changes
+    /// the record's trail holds.
+    Reach(u32),
+}
+
+/// What reading an event of a record changed of where control gets.
+enum Taken {
+    Skeleton(Undone),
+    Began,
+    Branched(u32),
+    Dead,
+    Ended {
+        ended: BranchesRead,
+        /// How many ranges of the record stood before its first branch,
+        /// and those after them as they were.
+        kept: usize,
+        inside: Vec<(u32, u32)>,
+    },
+    NeverEnding(Local),
+    Placed(u32),
+}
+
+impl Index {
+    /// Reads the log from where the last reading stopped, after it undid
+    /// what it took from events a checkpoint took back, and reads again
+    /// where a record placed has ended since its placement was read.
+    fn read_log(&mut self, check: &mut Counting<'_>) {
+        let mut kept = check.log_kept_through(self.stamp).min(self.read);
+        if let Some(unsure) = self.unsure
+            && (unsure >= kept || check.binding_ends_logged(unsure).is_some())
+        {
+            kept = kept.min(unsure);
+            self.unsure = None;
+        }
+        while let Some((event, _)) = self.undo.last()
+            && *event >= kept
+        {
+            let Some((_, undo)) = self.undo.pop() else {
+                break;
+            };
+            self.undo_one(undo, kept);
+        }
+        let length = check.log_length();
+        for at in kept..length {
+            self.take(check, at);
+        }
+        self.read = length;
+        self.stamp = length
+            .checked_sub(1)
+            .map_or(0, |last| check.log_stamp(last));
+        self.settle(check);
+    }
+
+    fn undo_one(&mut self, undo: Undo, kept: u32) {
+        match undo {
+            Undo::Use(local) => {
+                if let Some(uses) = self.uses.get_mut(&local) {
+                    uses.pop();
+                    if uses.is_empty() {
+                        self.uses.remove(&local);
+                    }
+                }
+            }
+            Undo::Bound(local) => {
+                self.bound.remove(&local);
+            }
+            Undo::Field(local) => {
+                self.fields_out_of.remove(&local);
+                self.bound.remove(&local);
+            }
+            Undo::Began => {
+                self.open.pop();
+            }
+            Undo::Branched => {
+                if let Some((_, branches)) = self.open.last_mut() {
+                    branches.pop();
+                }
+            }
+            Undo::Ended(open) => self.open.push(open),
+            Undo::Later(at) => {
+                self.open_at_later.remove(&at);
+            }
+            Undo::Reach(record) => self.reach_cut(record, kept),
+        }
+    }
+
+    /// Takes back what the events of a record from `from` on changed of
+    /// where control gets, the last first. O(1) for each change.
+    fn reach_cut(&mut self, record: u32, from: u32) {
+        let Some(reach) = self.reach.get_mut(&record) else {
+            return;
+        };
+        let mut placed = Vec::new();
+        while let Some(&(at, _)) = reach.trail.last()
+            && at >= from
+        {
+            let Some((_, taken)) = reach.trail.pop() else {
+                break;
+            };
+            match taken {
+                Taken::Skeleton(undone) => reach.skeleton.undo(undone),
+                Taken::Began => {
+                    reach.open.pop();
+                }
+                Taken::Branched(branch) => {
+                    if let Some(open) = reach.open.last_mut() {
+                        open.branch = branch;
+                    }
+                }
+                Taken::Dead => {
+                    if let Some(open) = reach.open.last_mut() {
+                        open.dead.pop();
+                    }
+                }
+                Taken::Ended {
+                    ended,
+                    kept,
+                    inside,
+                } => {
+                    reach.dead.truncate(kept);
+                    reach.dead.extend(inside);
+                    reach.open.push(ended);
+                }
+                Taken::NeverEnding(local) => {
+                    self.never_ending.remove(&local);
+                }
+                Taken::Placed(placed_record) => placed.push(placed_record),
+            }
+        }
+        for placed_record in placed {
+            self.placements.remove(&placed_record);
+        }
+        self.changed(record);
+    }
+
+    /// Notes that where control gets in a record may have changed: where
+    /// the record is placed is read again once it is settled.
+    fn changed(&mut self, record: u32) {
+        if let Some(placement) = self.placements.get_mut(&record)
+            && !placement.unsettled
+        {
+            placement.unsettled = true;
+            self.unsettled.push(record);
+        }
+    }
+
+    /// Reads again, from where it is placed, each record in which a record
+    /// placed ended otherwise than its placement was read: the replay
+    /// reads a record where it is placed, once its walk is done, and the
+    /// log holds a part walked later after the record it is placed in.
+    /// A record whose walk is in work is read as one whose path goes on,
+    /// as the replay reads no such record yet, and is settled at a later
+    /// question. O(the events of the records read again).
+    fn settle(&mut self, check: &mut Counting<'_>) {
+        let mut open = Vec::new();
+        while let Some(record) = self.unsettled.pop() {
+            let Some(placement) = self.placements.get_mut(&record) else {
+                continue;
+            };
+            if check.record_open(record) {
+                open.push(record);
+                continue;
+            }
+            placement.unsettled = false;
+            let (at, inside, read_as) = (placement.at, placement.record, placement.ended);
+            if self.ended(check, record) == read_as {
+                continue;
+            }
+            self.reach_cut(inside, at);
+            let mut event = Some(at);
+            while let Some(at) = event
+                && at < self.read
+            {
+                self.reach(check, at);
+                event = check.logged_after(at);
+            }
+        }
+        self.unsettled = open;
+    }
+
+    /// Whether control never got to the end of a record, as where it is
+    /// placed reads it: none of a record whose walk is in work.
+    fn ended(&self, check: &Counting<'_>, record: u32) -> bool {
+        !check.record_open(record)
+            && self
+                .reach
+                .get(&record)
+                .is_some_and(|reach| reach.skeleton.never())
+    }
+
+    /// Reads where control gets at one event of its record, by the count's
+    /// fold, and notes how to take it back. The driver says what ends a
+    /// path: a binding (rule 5), a call of a join point whose function
+    /// never got to its end and that stands after that end, and a record
+    /// placed whose path never got to its end.
+    fn reach(&mut self, check: &mut Counting<'_>, at: u32) {
+        let record = check.logged_in(at);
+        let event = check.logged(at);
+        let step = match event {
+            LoggedEvent::Unreached => Some(Step::Ended),
+            LoggedEvent::Bound { .. } => {
+                let ends = check.binding_ends_logged(at);
+                if ends.is_none() && self.unsure.is_none_or(|unsure| at < unsure) {
+                    self.unsure = Some(at);
+                }
+                (ends == Some(true)).then_some(Step::Ended)
+            }
+            LoggedEvent::JoinCalled { local } => self
+                .never_ending
+                .get(&local)
+                .is_some_and(|&(ended_in, ended_at)| {
+                    position_in(check, at, ended_in).is_some_and(|called| called > ended_at)
+                })
+                .then_some(Step::Ended),
+            LoggedEvent::Function => Some(Step::Function),
+            LoggedEvent::FunctionEnd => Some(Step::FunctionEnd),
+            LoggedEvent::Branches => Some(Step::Branches),
+            LoggedEvent::Branch => Some(Step::Branch),
+            LoggedEvent::BranchEnd => Some(Step::BranchEnd),
+            LoggedEvent::BranchesEnd => Some(Step::BranchesEnd),
+            LoggedEvent::Placed {
+                record: placed,
+                erased: false,
+            } => {
+                let ended = self.ended(check, placed);
+                let unsettled = check.record_open(placed);
+                self.placements.insert(
+                    placed,
+                    Placement {
+                        at,
+                        record,
+                        ended,
+                        unsettled,
+                    },
+                );
+                if unsettled {
+                    self.unsettled.push(placed);
+                }
+                self.reach
+                    .entry(record)
+                    .or_default()
+                    .trail
+                    .push((at, Taken::Placed(placed)));
+                ended.then_some(Step::Ended)
+            }
+            LoggedEvent::JoinEnds { local } => {
+                let reach = self.reach.entry(record).or_default();
+                if reach.skeleton.join_never_ends() && !self.never_ending.contains_key(&local) {
+                    self.never_ending.insert(local, (record, at));
+                    reach.trail.push((at, Taken::NeverEnding(local)));
+                }
+                None
+            }
+            LoggedEvent::Use { .. }
+            | LoggedEvent::Front { .. }
+            | LoggedEvent::FrontEnd
+            | LoggedEvent::Projected { .. }
+            | LoggedEvent::Opened
+            | LoggedEvent::Placed { erased: true, .. }
+            | LoggedEvent::Other => None,
+        };
+        let Some(step) = step else {
+            return;
+        };
+        let reach = self.reach.entry(record).or_default();
+        let never = reach.skeleton.never();
+        // The ranges of the branches that never returned, beside the fold.
+        match step {
+            Step::Branches => {
+                reach.open.push(BranchesRead {
+                    first: at,
+                    branch: at,
+                    dead: Vec::new(),
+                });
+                reach.trail.push((at, Taken::Began));
+            }
+            Step::Branch => {
+                if let Some(open) = reach.open.last_mut() {
+                    let branch = std::mem::replace(&mut open.branch, at);
+                    reach.trail.push((at, Taken::Branched(branch)));
+                }
+            }
+            Step::BranchEnd => {
+                if never && let Some(open) = reach.open.last_mut() {
+                    open.dead.push((open.branch, at));
+                    reach.trail.push((at, Taken::Dead));
+                }
+            }
+            Step::BranchesEnd => {
+                if let Some(ended) = reach.open.pop() {
+                    let (kept, inside) = merge_dead(&mut reach.dead, &ended);
+                    reach.trail.push((
+                        at,
+                        Taken::Ended {
+                            ended,
+                            kept,
+                            inside,
+                        },
+                    ));
+                }
+            }
+            Step::Ended | Step::Function | Step::FunctionEnd => {}
+        }
+        if let Some(undone) = reach.skeleton.step(step) {
+            reach.trail.push((at, Taken::Skeleton(undone)));
+        }
+        if reach.skeleton.never() != never {
+            self.changed(record);
+        }
+    }
+
+    /// Takes in one event.
+    fn take(&mut self, check: &mut Counting<'_>, at: u32) {
+        let event = check.logged(at);
+        if reads_reach(event) {
+            self.reach(check, at);
+            self.undo.push((at, Undo::Reach(check.logged_in(at))));
+        }
+        let undo = match event {
+            LoggedEvent::Use { local, .. } => {
+                let stands = stands_for_later(check, at).unwrap_or(at);
+                self.uses.entry(local).or_default().push((at, stands));
+                Undo::Use(local)
+            }
+            LoggedEvent::Bound {
+                local,
+                field,
+                of: Some(of),
+            } => {
+                let order = (stands_for_later(check, at).unwrap_or(at), at);
+                self.fields_out_of.insert(local, (of, field, order));
+                self.bound.insert(local, order);
+                Undo::Field(local)
+            }
+            LoggedEvent::Bound {
+                local, of: None, ..
+            } => {
+                let order = (stands_for_later(check, at).unwrap_or(at), at);
+                self.bound.insert(local, order);
+                Undo::Bound(local)
+            }
+            LoggedEvent::Branches => {
+                self.open.push((at, Vec::new()));
+                Undo::Began
+            }
+            LoggedEvent::Branch => match self.open.last_mut() {
+                Some((_, branches)) => {
+                    branches.push(at);
+                    Undo::Branched
+                }
+                None => return,
+            },
+            LoggedEvent::BranchesEnd => match self.open.pop() {
+                Some(open) => Undo::Ended(open),
+                None => return,
+            },
+            LoggedEvent::Front { .. }
+            | LoggedEvent::FrontEnd
+            | LoggedEvent::Projected { .. }
+            | LoggedEvent::Opened
+            | LoggedEvent::BranchEnd
+            | LoggedEvent::Unreached
+            | LoggedEvent::JoinEnds { .. }
+            | LoggedEvent::JoinCalled { .. }
+            | LoggedEvent::Function
+            | LoggedEvent::FunctionEnd
+            | LoggedEvent::Placed { .. }
+            | LoggedEvent::Other => return,
+        };
+        self.undo.push((at, undo));
+    }
+
+    /// The `match`es open on the path being read, and the event before
+    /// which it ends.
+    fn path_read(&self, standing: Option<u32>) -> (Option<u32>, &[Open]) {
+        match standing {
+            Some(at) => (
+                Some(at),
+                self.open_at_later.get(&at).map_or(&[][..], Vec::as_slice),
+            ),
+            None => (None, &self.open),
+        }
+    }
+
+    /// Whether a use stands on the path being read: before where it ends,
+    /// and in no earlier branch of a `match` whose branches are still
+    /// walked. A use of a part walked later stands where that part was
+    /// marked, which may be before where the path ends though the use
+    /// was logged after it, as the moves of a request that waited.
+    fn on_the_path(
+        &self,
+        check: &Counting<'_>,
+        (event, stands): (u32, u32),
+        standing: Option<u32>,
+    ) -> bool {
+        let (until, open) = self.path_read(standing);
+        if until.is_some_and(|until| stands >= until) {
+            return false;
+        }
+        if self.in_dead_branch(check, event, until) {
+            return false;
+        }
+        !open.iter().any(|(_, branches)| {
+            branches.last().is_some_and(|&current| {
+                branches.first().is_some_and(|&first| first <= stands) && stands < current
+            })
+        })
+    }
+
+    /// Whether an event stands in a branch whose path never returned, of
+    /// a `match` that ended, and the path being read does not stand in
+    /// that branch: the count reads what such a branch used nowhere after
+    /// it. The path stands where it ends (`until`) or, with none, where
+    /// the log is written now, which a part walked later and placed in
+    /// the branch, as a step taken up after the branch ended, stands in.
+    /// The event is read in its record, then where that record is
+    /// placed, outward. O(the records around it, each the log of its
+    /// ranges).
+    fn in_dead_branch(&self, check: &Counting<'_>, event: u32, until: Option<u32>) -> bool {
+        let mut at = Some((check.logged_in(event), event));
+        while let Some((record, position)) = at {
+            if let Some(&(start, end)) = self.reach.get(&record).and_then(|reach| {
+                let dead = &reach.dead;
+                let after = dead.partition_point(|&(start, _)| start <= position);
+                after.checked_sub(1).and_then(|at| dead.get(at))
+            }) && position <= end
+            {
+                let path_inside = match until {
+                    Some(until) => position_in(check, until, record),
+                    None => writing_in(check, record),
+                }
+                .is_some_and(|until| start <= until && until <= end);
+                return !path_inside;
+            }
+            at = check
+                .record_placed(record)
+                .map(|placed| (check.logged_in(placed), placed));
+        }
+        false
+    }
+
+    fn opened_into_names(&self, check: &Counting<'_>, local: Local, standing: Option<u32>) -> bool {
+        let Some(uses) = self.uses.get(&local) else {
+            return false;
+        };
+        uses.iter().rev().any(|&used| {
+            self.on_the_path(check, used, standing)
+                && counted(check, used.0, standing)
+                && stands_after(check, used.0)
+                    .is_some_and(|before| matches!(check.logged(before), LoggedEvent::Opened))
+        })
+    }
+
+    /// Where the path used `local`, or a part of it that holds `path`; a
+    /// field a pattern bound out of a local is used too by a use of that
+    /// local through the field since, as the count sends it there
+    /// (`luminus_rules`, `replay.rs`, `through_refined`), and by one before
+    /// the binding that read that field, which the pattern then bound
+    /// taken: a use of the local whole before it is what took it apart.
+    /// `whole` says whether a use of the local itself counts, or only one
+    /// that read a field of it on the way.
+    fn spent(
+        &self,
+        check: &mut Counting<'_>,
+        local: Local,
+        path: &[u32],
+        whole: bool,
+        (before, standing): (Option<Order>, Option<u32>),
+    ) -> Rule<Option<Spot>> {
+        let (mut local, mut path, mut after) = (local, path.to_vec(), None);
+        loop {
+            if let Some(place) =
+                self.spent_after(check, local, &path, whole, (after, before, standing))?
+            {
+                return Ok(Some(place));
+            }
+            let Some(&(of, field, bound)) = self.fields_out_of.get(&local) else {
+                return Ok(None);
+            };
+            path.insert(0, field);
+            (local, after) = (of, Some(bound));
+        }
+    }
+
+    /// As `spent`, of the uses of the local itself that stand before
+    /// `before` where it is given; of those that stand at or before
+    /// `after`, where it is given, only one that read a field.
+    ///
+    /// A use spends the path asked as the count states it (`paths.rs`,
+    /// `spends`), the use holding what it read as the local is held where
+    /// it is bound (`held_local`), then through each field read.
+    fn spent_after(
+        &self,
+        check: &mut Counting<'_>,
+        local: Local,
+        path: &[u32],
+        whole: bool,
+        (after, before, standing): (Option<Order>, Option<Order>, Option<u32>),
+    ) -> Rule<Option<Spot>> {
+        let Some(uses) = self.uses.get(&local) else {
+            return Ok(None);
+        };
+        'uses: for &used in uses.iter().rev() {
+            let event = used.0;
+            let order = (used.1, event);
+            let before_binding = after.is_some_and(|after| order <= after);
+            if before.is_some_and(|before| order >= before)
+                || !self.on_the_path(check, used, standing)
+                || !counted(check, event, standing)
+            {
+                continue;
+            }
+            let LoggedEvent::Use { place, .. } = check.logged(event) else {
+                continue;
+            };
+            // The fields read of it, the first read first, each with its
+            // type and its mark: the subjects around the use, innermost
+            // first.
+            let mut read = Vec::new();
+            let mut at = event;
+            while let Some(before) = stands_after(check, at) {
+                match check.logged(before) {
+                    LoggedEvent::Projected { field, type_, mark } => {
+                        read.push((field, type_, mark));
+                    }
+                    // A record a pattern opens is not used: its names are.
+                    LoggedEvent::Opened => continue 'uses,
+                    LoggedEvent::Use { .. }
+                    | LoggedEvent::Bound { .. }
+                    | LoggedEvent::Branches
+                    | LoggedEvent::Branch
+                    | LoggedEvent::BranchEnd
+                    | LoggedEvent::BranchesEnd
+                    | LoggedEvent::Unreached
+                    | LoggedEvent::JoinEnds { .. }
+                    | LoggedEvent::JoinCalled { .. }
+                    | LoggedEvent::Function
+                    | LoggedEvent::FunctionEnd
+                    | LoggedEvent::Front { .. }
+                    | LoggedEvent::FrontEnd
+                    | LoggedEvent::Placed { .. }
+                    | LoggedEvent::Other => break,
+                }
+                at = before;
+            }
+            if read.is_empty() && !(whole && !before_binding) {
+                continue;
+            }
+            if spends(&read, path, |read| {
+                let whole = check.held_local(local)?;
+                check.held_through(whole, read)
+            })? {
+                return Ok(Some(place));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Whether where control gets reads an event.
+fn reads_reach(event: LoggedEvent) -> bool {
+    !matches!(
+        event,
+        LoggedEvent::Use { .. }
+            | LoggedEvent::Front { .. }
+            | LoggedEvent::FrontEnd
+            | LoggedEvent::Projected { .. }
+            | LoggedEvent::Opened
+            | LoggedEvent::Placed { erased: true, .. }
+            | LoggedEvent::Other
+    )
+}
+
+/// Puts the branches of a `match` that ended whose path never returned
+/// among the ranges of its record: the ranges read inside its branches
+/// stand after its first branch, and those inside a branch that never
+/// returned are in that branch's range, and go. Gives how many ranges
+/// stood before its first branch, and those after them as they were.
+/// O(the ranges read inside it).
+fn merge_dead(dead: &mut Vec<(u32, u32)>, ended: &BranchesRead) -> (usize, Vec<(u32, u32)>) {
+    let kept = dead.partition_point(|&(start, _)| start < ended.first);
+    let inside = dead.split_off(kept);
+    let mut new = ended.dead.iter().copied().peekable();
+    for &range in &inside {
+        // The new ranges that end before it begins come first.
+        while let Some(&branch) = new.peek()
+            && branch.1 < range.0
+        {
+            dead.push(branch);
+            new.next();
+        }
+        if !new
+            .peek()
+            .is_some_and(|&branch| branch.0 <= range.0 && range.1 <= branch.1)
+        {
+            dead.push(range);
+        }
+    }
+    dead.extend(new);
+    (kept, inside)
+}
+
+/// The event that stands for the part walked later whose walk logged the
+/// event at `at`, the innermost: a record placed before its first event
+/// is one, placed where it was marked (`Check::later`). None where the
+/// event stands where it was logged. O(the records around it).
+fn stands_for_later(check: &Counting<'_>, at: u32) -> Option<u32> {
+    let mut record = check.logged_in(at);
+    loop {
+        if let Some(part) = check.record_placed(record)
+            && check.record_first(record).is_some_and(|first| part < first)
+        {
+            return Some(part);
+        }
+        record = check.record_within(record)?;
+    }
+}
+
+/// Where an event stands in a record: itself, where it is of that
+/// record, or the event that places the record it is in, outward. None
+/// where it stands in no part of that record. O(the records around it).
+fn position_in(check: &Counting<'_>, event: u32, record: u32) -> Option<u32> {
+    let mut at = event;
+    loop {
+        let inside = check.logged_in(at);
+        if inside == record {
+            return Some(at);
+        }
+        at = check.record_placed(inside)?;
+    }
+}
+
+/// Where the log is written now stands in a record: the event that
+/// places the record written, or one it is placed in, outward. None where
+/// the record written is that record, where it is after every event
+/// logged, or stands in no part of it. O(the records around it).
+fn writing_in(check: &Counting<'_>, record: u32) -> Option<u32> {
+    let writing = check.record_writing();
+    if writing == record {
+        return None;
+    }
+    position_in(check, check.record_placed(writing)?, record)
+}
+
+/// Whether the event at `at` is counted on the path to where the search
+/// stands, at `standing` or, with none, where the log is written now: no
+/// record around it was placed nowhere, or where nothing is counted, but
+/// those around where the search stands too. A part placed where nothing
+/// is counted, as the body of a `tracked` lambda an argument of a call,
+/// counts what it holds on a path inside it: a step taken up in it after
+/// it was placed reads its uses as the walk of the part did. O(the
+/// records around the event and around where the search stands).
+fn counted(check: &Counting<'_>, at: u32, standing: Option<u32>) -> bool {
+    let mut around = Vec::new();
+    let mut record =
+        Some(standing.map_or_else(|| check.record_writing(), |at| check.logged_in(at)));
+    while let Some(inside) = record {
+        around.push(inside);
+        record = check.record_within(inside);
+    }
+    let mut record = Some(check.logged_in(at));
+    while let Some(inside) = record {
+        if around.contains(&inside) {
+            return true;
+        }
+        if !check.record_counted(inside) {
+            return false;
+        }
+        record = check.record_within(inside);
+    }
+    true
+}
+
+/// The event an event stands right after where the count reads it: the
+/// one before it in its record, or, for the first event of a part walked
+/// apart or later, the one before the `Part` event that places the part.
+/// None at the start of the log, and for a part not placed yet or placed
+/// nowhere. O(the walks apart the event begins).
+fn stands_after(check: &Counting<'_>, mut at: u32) -> Option<u32> {
+    loop {
+        match check.logged_before(at) {
+            Some(before) => return Some(before),
+            None => at = check.record_placed(check.logged_in(at))?,
+        }
+    }
+}
+
+impl Counting<'_> {
+    /// Reads the log as far as it is, and answers a question of the
+    /// index. The index is taken out of the count while it is asked, as
+    /// what it reads is the count's.
+    fn asked<T>(&mut self, question: impl FnOnce(&Index, &mut Self) -> T) -> T {
+        let mut index = std::mem::take(&mut self.count.paths);
+        index.read_log(self);
+        let answer = question(&index, self);
+        self.count.paths = index;
+        answer
+    }
+
+    /// Where the path to where the search stands used `local`, or a part
+    /// of it that holds the field path `path`: a use of the local, or of
+    /// a field read of it on the way to the path, that stands on the path
+    /// and not in an earlier branch of a `match` whose branches are still
+    /// being walked. The search stands at `standing`, the mark of a part
+    /// walked later it fills, or, with none, where the walk stands.
+    ///
+    /// # Errors
+    ///
+    /// What the class of a field read refuses.
+    pub fn path_spent(
+        &mut self,
+        local: Local,
+        path: &[u32],
+        standing: Option<u32>,
+    ) -> Rule<Option<Spot>> {
+        self.asked(|index, check| index.spent(check, local, path, true, (None, standing)))
+    }
+
+    /// As `path_spent`, of a use that stands before `before`: tokens a
+    /// look takes together are in hand together where none was used
+    /// before the last of them was bound.
+    ///
+    /// # Errors
+    ///
+    /// What the class of a field read refuses.
+    pub fn path_spent_before(
+        &mut self,
+        local: Local,
+        path: &[u32],
+        before: Order,
+        standing: Option<u32>,
+    ) -> Rule<Option<Spot>> {
+        self.asked(|index, check| index.spent(check, local, path, true, (Some(before), standing)))
+    }
+
+    /// As `path_spent`, of a use that read a field of the local on the
+    /// way: the field at `path` of a record a statement opened is the
+    /// name it gave the field, and a use of the record whole is the
+    /// opening's.
+    ///
+    /// # Errors
+    ///
+    /// What the class of a field read refuses.
+    pub fn path_spent_through_field(
+        &mut self,
+        local: Local,
+        path: &[u32],
+        standing: Option<u32>,
+    ) -> Rule<Option<Spot>> {
+        self.asked(|index, check| index.spent(check, local, path, false, (None, standing)))
+    }
+
+    /// Where the binding of a local stands (`Order`), where the log binds
+    /// it; none for one bound before the log of the definition in work
+    /// began.
+    pub fn path_bound_at(&mut self, local: Local) -> Option<Order> {
+        self.asked(|index, _| index.bound.get(&local).copied())
+    }
+
+    /// Whether a statement on the path to where the search stands opened
+    /// `local` into names, one for each field: its fields are those
+    /// names, and a search reads them and not the local.
+    pub fn path_opened_into_names(&mut self, local: Local, standing: Option<u32>) -> bool {
+        self.asked(|index, check| index.opened_into_names(check, local, standing))
+    }
+
+    /// Whether the event at `at` stands on the path to where the search
+    /// stands, as a use there would: before where the path ends, and in no
+    /// earlier branch of a `match` whose branches are still walked. One
+    /// of a part walked later stands where that part was marked.
+    pub fn on_the_path(&mut self, at: u32, standing: Option<u32>) -> bool {
+        self.asked(|index, check| {
+            let stands = stands_for_later(check, at).unwrap_or(at);
+            index.on_the_path(check, (at, stands), standing)
+        })
+    }
+
+    /// Whether a claim on a token logged at `at` stands on the path to
+    /// where the search stands: as `on_the_path`, at the event itself.
+    pub fn claim_on_the_path(&mut self, at: u32, standing: Option<u32>) -> bool {
+        self.asked(|index, check| index.on_the_path(check, (at, at), standing))
+    }
+
+    /// Keeps the `match`es open where a part walked later was marked, at
+    /// the event that stands for it, for a search answered there.
+    pub fn mark_later(&mut self, at: u32) {
+        let mut index = std::mem::take(&mut self.count.paths);
+        index.read_log(self);
+        index.open_at_later.insert(at, index.open.clone());
+        index.undo.push((at, Undo::Later(at)));
+        self.count.paths = index;
+    }
+}

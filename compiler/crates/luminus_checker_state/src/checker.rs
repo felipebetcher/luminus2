@@ -877,8 +877,9 @@ pub struct CheckerState<'s> {
 
     /// Where each member of the block was reserved, by its number.
     pub(crate) places: Vec<Place>,
-    /// The search's index of the log of the count (`path_index.rs`).
-    pub(crate) index: crate::path_index::Index,
+    /// Where the search stands on the paths (`path_index.rs`,
+    /// `StandingAt`).
+    pub(crate) standing_at: Option<u32>,
     /// The locals of the scope by the locals their types name
     /// (`luminus_checker`, `loops.rs`, `Dependents`).
     pub(crate) dependents: crate::dependents::Dependents,
@@ -958,7 +959,7 @@ impl<'s> CheckerState<'s> {
             check_asked: None,
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
-            index: crate::path_index::Index::default(),
+            standing_at: None,
             dependents: crate::dependents::Dependents::default(),
         }
     }
@@ -1419,12 +1420,12 @@ impl<'s> CheckerState<'s> {
             places: _,
             // What was read stays read, for the answer that leaves it.
             roles_read: _,
-            // Memos of what is frozen, and indices checked against what
-            // they index at every question.
+            // Memos of what is frozen.
             held: _,
             // Read as the block begins, before any attempt.
             numbers: _,
-            index: _,
+            // A setting, put back by whoever set it.
+            standing_at: _,
             dependents: _,
             // Written where the statements of the block end, which no
             // attempt spans, and where a member written inside a part
