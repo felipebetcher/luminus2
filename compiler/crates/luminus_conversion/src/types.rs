@@ -13,6 +13,7 @@ pub mod class;
 pub mod constructors;
 pub(crate) mod equality;
 pub mod goals;
+pub mod holds;
 pub mod judgment;
 mod kinds;
 pub mod known;

@@ -30,6 +30,8 @@ pub use arithmetic::numbers;
 pub use comparison::{level, undecided, unify, values_of};
 pub use reduction::rules_of_computation as computation;
 pub use reduction::{addresses, checked, weak_head};
-pub use types::{built, class, constructors, goals, judgment, known, mentions, telescope, walk};
+pub use types::{
+    built, class, constructors, goals, holds, judgment, known, mentions, telescope, walk,
+};
 
 pub(crate) use luminus_values::{answers, enumerations, evaluate, reads, value};

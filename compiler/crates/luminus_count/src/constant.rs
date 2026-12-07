@@ -578,9 +578,9 @@ impl<'s> Counting<'s> {
 impl<'s> Counting<'s> {
     /// Whether a value of a type holds a function type with what is
     /// chosen at compile time: the property of the walk of a type
-    /// (`walk.rs`, `HoldsChosen`).
+    /// (`holds.rs`, `HoldsChosen`).
     pub(crate) fn holds_chosen(&mut self, type_: Value) -> Rule<bool> {
-        self.walk(&mut luminus_conversion::walk::HoldsChosen, type_)
+        self.walk(&mut luminus_conversion::holds::HoldsChosen, type_)
     }
 
     /// The variables a value names, as written, each once, in the order

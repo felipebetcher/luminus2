@@ -397,8 +397,8 @@ impl<'s> Counting<'s> {
     }
 
     /// Whether a value of a type may hold a code address: the property of
-    /// the walk of a type (`walk.rs`, `HoldsCode`).
+    /// the walk of a type (`holds.rs`, `HoldsCode`).
     pub(crate) fn holds_code(&mut self, type_: Value) -> Rule<bool> {
-        self.walk(&mut luminus_conversion::walk::HoldsCode, type_)
+        self.walk(&mut luminus_conversion::holds::HoldsCode, type_)
     }
 }

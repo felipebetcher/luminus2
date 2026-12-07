@@ -10,19 +10,19 @@ use luminus_work::run::Rule;
 
 impl<'s> Counting<'s> {
     /// Whether a type holds the mark of a cell in the frame: the property
-    /// of the walk of a type (`walk.rs`, `Holds`).
+    /// of the walk of a type (`holds.rs`, `Holds`).
     pub(crate) fn holds_frame(&mut self, type_: Value) -> Rule<bool> {
         self.walk(
-            &mut luminus_conversion::walk::Holds(luminus_conversion::walk::Sought::Frame),
+            &mut luminus_conversion::holds::Holds(luminus_conversion::walk::Sought::Frame),
             type_,
         )
     }
 
     /// Whether a type holds the token of an invariant that is open, which
-    /// only tracked functions pass on (`walk.rs`, `Holds`).
+    /// only tracked functions pass on (`holds.rs`, `Holds`).
     pub(crate) fn holds_opened(&mut self, type_: Value) -> Rule<bool> {
         self.walk(
-            &mut luminus_conversion::walk::Holds(luminus_conversion::walk::Sought::Opened),
+            &mut luminus_conversion::holds::Holds(luminus_conversion::walk::Sought::Opened),
             type_,
         )
     }
