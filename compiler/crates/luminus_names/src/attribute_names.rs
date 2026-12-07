@@ -68,7 +68,7 @@ impl AttributeName {
     /// instance counts). Such a declaration ahead opens a stretch that
     /// its definition closes (`blocks.rs`).
     #[must_use]
-    pub const fn read_through_a_table(self) -> bool {
+    pub(crate) const fn read_through_a_table(self) -> bool {
         match self {
             Self::Instance | Self::Role => true,
             Self::Inline
@@ -86,7 +86,7 @@ impl AttributeName {
 
 /// The attributes written before a statement of the top level that are
 /// attributes of the language, each with its node.
-pub fn written(
+pub(crate) fn written(
     statement: Statement<'_>,
 ) -> impl Iterator<Item = (AttributeName, luminus_reduced::Node)> {
     statement

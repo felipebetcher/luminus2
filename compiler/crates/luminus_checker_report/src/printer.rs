@@ -108,26 +108,26 @@ impl<T, E> Worded<T> for Result<T, E> {
 }
 
 /// How a mention is written where the error stands.
-pub(crate) struct Mentioned {
+struct Mentioned {
     /// The name as it resolves: `x`, `memory.Access`,
     /// `std.memory.Access`. A constructor's own name, with no dot.
-    pub(crate) name: String,
+    name: String,
     /// Where it is a constructor: its type as it resolves. A constructor
     /// with no name has an empty `name`.
-    pub(crate) constructor_of: Option<String>,
+    constructor_of: Option<String>,
     /// Where it is a constructor, how many of its first binders are the
     /// parameters of its type: a message leaves them out, as the term
     /// around gives them, and the core writes them after the type.
-    pub(crate) parameters: usize,
+    parameters: usize,
     /// For each binder of its type, whether a call leaves it out, and its
     /// name.
-    pub(crate) binders: Vec<(bool, Option<String>)>,
+    binders: Vec<(bool, Option<String>)>,
     /// The operator that stands for a call of it on two operands.
-    pub(crate) operator: Option<&'static str>,
+    operator: Option<&'static str>,
 }
 
 /// What the walk asks of whoever holds the names.
-pub(crate) trait Naming {
+trait Naming {
     fn mention(&self, target: Target) -> Mentioned;
     /// The name of the binder at a level of the scope the term is read in.
     fn local(&self, level: BinderLevel) -> Option<String>;
@@ -148,7 +148,7 @@ enum TypeAtHand {
 
 /// Where the type of a record whose field is read is found.
 #[derive(Clone, Copy)]
-pub(crate) enum FieldsOf {
+enum FieldsOf {
     /// A binder of the scope around the term.
     Local(BinderLevel),
     /// The record the `Pointer` a binder of the scope holds points to,
@@ -162,7 +162,7 @@ pub(crate) enum FieldsOf {
 
 /// How much the printer writes.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Mode {
+enum Mode {
     /// As a message writes a term: operators, constructors bare where
     /// the term around gives their type, binders left out.
     Message,
@@ -209,7 +209,7 @@ enum Around {
 
 /// The term written as text. `outside` is the binders of the scope that
 /// stand around it; `solution` gives the solution of an unknown.
-pub(crate) fn print<R: Read>(
+fn print<R: Read>(
     terms: &R,
     naming: &dyn Naming,
     outside: Depth,
@@ -1019,7 +1019,7 @@ fn kind_word<U>(kind: Kinded<U>) -> &'static str {
 
 /// The names where the walk stands: the file's, the modules it reaches,
 /// the members of the block in work and the binders open.
-pub(crate) struct Spelling<'r, 's> {
+struct Spelling<'r, 's> {
     run: &'r luminus_checker_state::checker::CheckerState<'s>,
     writer: &'r luminus_rules::Writer<'s>,
     /// The name of each binder open, by its level.
@@ -1055,7 +1055,7 @@ impl NamesRead {
 /// field of it or takes it apart: none where it has no fields, or no
 /// constructors.
 #[derive(Clone, Default)]
-pub struct LocalNames {
+struct LocalNames {
     fields: Option<Vec<Option<String>>>,
     constructors: Option<Vec<Option<String>>>,
     /// The fields of the record its `Pointer` points to.
@@ -1616,7 +1616,7 @@ pub fn printed_in<'s, C: Says<'s>>(
 
 /// The solution of an unknown written where the walk stands, where it
 /// has one. O(the solution as a term).
-pub fn printed_solution<'s, C: Says<'s>>(
+pub(crate) fn printed_solution<'s, C: Says<'s>>(
     check: &mut Checker<'s, C>,
     unknown: Unknown,
 ) -> Option<String> {
@@ -1943,7 +1943,7 @@ impl Naming for Dumped<'_> {
 /// The operator a member is written as, where a call of it is one
 /// (`printer.rs`): the operation of numbers the run holds it as
 /// (`CheckerState::operation_of`). O(1) expected.
-pub(crate) fn operator_of_member(
+fn operator_of_member(
     run: &luminus_checker_state::checker::CheckerState<'_>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
@@ -1986,7 +1986,7 @@ pub fn constructor_field_signs_at(
 }
 
 // tidy(decides shape): waits on an unknown head where the fields of a type are asked
-pub(crate) fn signs_of(
+fn signs_of(
     check: &mut Checker<'_>,
     type_: Value,
     fields: Option<luminus_rules::Fields>,

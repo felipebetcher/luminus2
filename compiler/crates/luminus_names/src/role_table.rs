@@ -708,7 +708,7 @@ impl Roles {
 
     /// The rows the roles declared answer alone (`rows`). O(1).
     #[must_use]
-    pub fn rows(&self) -> &luminus_structures::Set<luminus_rules::StatedRow> {
+    pub(crate) fn rows(&self) -> &luminus_structures::Set<luminus_rules::StatedRow> {
         &self.rows
     }
 
@@ -797,7 +797,7 @@ impl Role {
     /// `Content`, `List` and the types the body of `main` is entered
     /// under and leaves.
     #[must_use]
-    pub fn known_alone(self) -> Option<Known> {
+    fn known_alone(self) -> Option<Known> {
         self.known_of_itself()
             .filter(|known| crate::names::row_alone(*known).is_some())
     }

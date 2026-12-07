@@ -22,9 +22,9 @@ pub mod operations;
 pub mod outside;
 pub mod role_table;
 
-pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches, written};
+pub use blocks::{BlockSource, blocks, exported, reaches, written};
 pub use names::{
-    At, Below, CheckedBlock, Constructor, Export, ExternalSymbol, Failure, Found, Gives, Header,
-    Module, Names, NotChecked, NumberOperation, Place, Program, Reached, Stands,
+    At, Below, CheckedBlock, Failure, Gives, Header, Module, Names, NumberOperation, Place,
+    Program, Reached, Stands,
 };
 pub use role_table::{Role, Roles, declared as roles_declared};

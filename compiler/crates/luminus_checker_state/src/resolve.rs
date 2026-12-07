@@ -137,7 +137,11 @@ pub fn untyped<'s>(
 
 /// The name of the file a definition failed in is mentioned, where the
 /// walk goes on past it (`untyped`).
-pub fn mentioned<'s>(run: &mut CheckerState<'s>, written: &'s str, failure: Option<&Failure>) {
+pub(crate) fn mentioned<'s>(
+    run: &mut CheckerState<'s>,
+    written: &'s str,
+    failure: Option<&Failure>,
+) {
     run.statement_facts
         .mentions_untyped
         .get_or_insert_with(|| (written, failure.cloned()));
@@ -329,11 +333,7 @@ pub fn stands_for<'s>(check: &mut Checker<'s>, value: Node) -> Stopping<Option<&
 /// first: within a third of its length in edits, and one edit at least
 /// allowed. O(the names times the length of the name), paid where an
 /// error is written and nowhere else.
-pub(crate) fn close<'a>(
-    written: &str,
-    names: impl Iterator<Item = &'a str>,
-    most: usize,
-) -> Vec<&'a str> {
+fn close<'a>(written: &str, names: impl Iterator<Item = &'a str>, most: usize) -> Vec<&'a str> {
     let allowed = (written.len() / 3).max(1);
     let mut found: Vec<(usize, &str)> = names
         .filter(|name| name.len().abs_diff(written.len()) <= allowed)
@@ -398,7 +398,7 @@ pub fn close_in_scope(run: &CheckerState<'_>, written: &str) -> Vec<String> {
 
 /// An instance the table holds: a member of a block admitted, or of the
 /// block in work where the block is none.
-pub(crate) type Instanced<'s> = (
+type Instanced<'s> = (
     Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
     luminus_rules::terms::Member,
 );

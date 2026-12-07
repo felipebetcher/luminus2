@@ -475,7 +475,7 @@ impl<'s> CheckerState<'s> {
     /// The members of the file, of the module of each block of another
     /// file and of the modules of roles below by the row a rule asks them
     /// by, as the check is given them.
-    pub(crate) fn rows_in_force(&self) -> luminus_rules::RowsInForce<'s> {
+    fn rows_in_force(&self) -> luminus_rules::RowsInForce<'s> {
         let names: &'s luminus_names::names::Names = self.names;
         names.rows_in_force(self.program)
     }

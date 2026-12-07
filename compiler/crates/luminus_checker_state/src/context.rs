@@ -306,7 +306,7 @@ impl<'s, F: Frame<'s>> Context<'s, F> {
     }
 
     /// The places of the frames of the kind `T`, innermost first.
-    pub(crate) fn places<T: Framed<'s, F>>(&self) -> impl Iterator<Item = usize> + '_ {
+    fn places<T: Framed<'s, F>>(&self) -> impl Iterator<Item = usize> + '_ {
         std::iter::successors(self.innermost[T::KIND], |&at| self.frames[at].hidden)
     }
 

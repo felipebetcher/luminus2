@@ -272,7 +272,7 @@ pub type Slot = (Key, Key);
 
 /// What a module holds at a slot: the instance, and the names of its
 /// instances whose type failed.
-pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
+type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
 
 /// What checker a block gives. Its block is read through whether
 /// it stood (`Standing`), which no caller writes: a block that stood is
@@ -370,7 +370,7 @@ pub struct ExternalSymbol {
 
 pub struct Named {
     pub statement: u32,
-    pub(crate) public: bool,
+    public: bool,
     pub stands: Stands,
 }
 
@@ -504,7 +504,7 @@ impl Below {
 
     /// A module below that writes the shape of this block. O(log32 of
     /// the shapes below).
-    pub fn shape(&self, block: usize) -> Option<&Arc<Module>> {
+    pub(crate) fn shape(&self, block: usize) -> Option<&Arc<Module>> {
         self.shapes.get(&block)
     }
 
@@ -523,7 +523,7 @@ impl Below {
 
     /// The members of each module of roles below by the row a rule asks
     /// them by.
-    pub(crate) fn rows(&self) -> &[Arc<StatedRows>] {
+    fn rows(&self) -> &[Arc<StatedRows>] {
         &self.rows
     }
 }
@@ -559,7 +559,7 @@ pub struct Names {
     /// names of exactly the blocks before it. A rule is stated in the
     /// file of the head of its left side, so these are every rule on a
     /// head of the file, and no rule on any other.
-    pub(crate) rules: Rules,
+    rules: Rules,
     /// The roles the blocks added play, each with its block and member.
     // tidy(table): no answer: the roles the blocks added play
     pub(crate) roles: Map<Role, (Arc<Block>, Member)>,
@@ -571,15 +571,15 @@ pub struct Names {
     /// (`NumberOperation`), and the operation each member is, by the
     /// address of its block.
     // tidy(table): no answer: the operations of numbers the blocks added read
-    pub(crate) numbers: Map<(Role, crate::operations::Operation), Option<(usize, Member)>>,
+    numbers: Map<(Role, crate::operations::Operation), Option<(usize, Member)>>,
     // tidy(table): no answer: the operation each member of the blocks added is
-    pub(crate) operations: Map<(usize, Member), crate::operations::Operation>,
+    operations: Map<(usize, Member), crate::operations::Operation>,
     /// The members of the blocks added by the row a rule asks them by
     /// (`luminus_rules`, `stated.rs`): each that plays a role a rule
     /// asks by the member it names (`Known::stating`), or that is stated
     /// `Content` or `List`, and each instance the rules read.
     // tidy(table): no answer: the members of the blocks added by the row a rule asks them by
-    pub(crate) rows: Arc<StatedRows>,
+    rows: Arc<StatedRows>,
     /// The symbol of each declared function of the blocks added, by the
     /// address of its block and its member, for a copy that calls it
     /// (`luminus_checker_report`, `copies.rs`).
@@ -595,9 +595,9 @@ pub struct Names {
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
     // tidy(table): no answer: the place of each block added among them
-    pub(crate) order: Map<usize, u32>,
+    order: Map<usize, u32>,
     /// The blocks added, which keeps each address one block's.
-    pub(crate) blocks: Vec<Arc<Block>>,
+    blocks: Vec<Arc<Block>>,
     /// The blocks of the shapes of the `type`s that nothing binds the file
     /// writes, which belong to no module: their constructors are read
     /// through any module below that writes them (`Below`).
@@ -977,7 +977,7 @@ impl Names {
     }
 
     /// Whether a module below the file states a rule of computation.
-    pub(crate) fn rules_below(&self) -> bool {
+    fn rules_below(&self) -> bool {
         self.header.below.rules
     }
 
@@ -1239,7 +1239,7 @@ impl Program {
     /// The instance a module of the run declares at a slot, and the names
     /// of its instances whose type failed: the module of a block, by its
     /// address. O(1) expected.
-    pub fn instance(&self, address: usize, slot: Slot) -> Option<InModule<'_>> {
+    pub(crate) fn instance(&self, address: usize, slot: Slot) -> Option<InModule<'_>> {
         let module = self.home(address)?;
         Some((
             module.names.instances.get(&slot),
@@ -1249,7 +1249,7 @@ impl Program {
 
     /// The members of the module of each block of another file by the row
     /// a rule asks them by, by the address of the block.
-    pub(crate) fn rows(&self) -> &RowsByBlock {
+    fn rows(&self) -> &RowsByBlock {
         &self.rows
     }
 

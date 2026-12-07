@@ -369,7 +369,7 @@ impl<'s> Writes<'s> {
 /// is written, and what follows the name where it is the head of an
 /// operand. It stops, and answers so, when `found` does. O(the nodes of
 /// the statement), with a stack of its own.
-pub(crate) fn walk<'s>(
+fn walk<'s>(
     statement: Statement<'s>,
     followed: &dyn Fn(&str) -> bool,
     found: &mut dyn FnMut(&'s str, At, Option<Children<'s>>) -> bool,

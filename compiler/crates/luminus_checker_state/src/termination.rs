@@ -621,7 +621,7 @@ fn minimal(mut places: Vec<Holds>) -> Box<[Holds]> {
 /// Whether a part whose calls go down by no list is walked again with a
 /// fuel: each of its definitions was written by its statement as a
 /// function and was not walked again, and the library gives a fuel.
-pub(crate) fn walks_again(
+fn walks_again(
     run: &mut CheckerState<'_>,
     writer: &luminus_rules::Writer<'_>,
     members: &[Member],
@@ -639,11 +639,7 @@ pub(crate) fn walks_again(
 /// through the solutions of the unknowns it holds: a type is no body,
 /// and a name of the cycle there is not walked again, so such a cycle
 /// goes down by its lists or not at all. O(the nodes of the type).
-pub(crate) fn type_names_any(
-    writer: &luminus_rules::Writer<'_>,
-    member: Member,
-    members: &[Member],
-) -> bool {
+fn type_names_any(writer: &luminus_rules::Writer<'_>, member: Member, members: &[Member]) -> bool {
     use luminus_rules::terms::{Declaration, Form, Read, Target};
     let type_ = match writer.declaration(member) {
         Some(Declaration::Definition { type_, .. } | Declaration::Declared { type_ }) => type_,

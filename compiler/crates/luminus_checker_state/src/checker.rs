@@ -294,7 +294,7 @@ pub struct Standing {
 
 impl Standing {
     /// Where it stood in its statement, its scope aside.
-    pub(crate) fn in_statement(self) -> InStatement {
+    fn in_statement(self) -> InStatement {
         InStatement {
             surrounding: self.surrounding,
         }
@@ -305,7 +305,7 @@ impl Standing {
 /// of what the walk stood under (`Surrounding`).
 #[derive(Clone, Copy)]
 pub(crate) struct InStatement {
-    pub(crate) surrounding: u32,
+    surrounding: u32,
 }
 
 /// What the walk stands under in its statement, besides its scope: the
@@ -497,7 +497,7 @@ impl Refused {
 /// among its `Wrong`s), a `Wrong`, and an `Escape` of a solution
 /// (`Escape::Waits`; one out of scope, or one that holds its own unknown,
 /// is refused).
-pub trait Stops {
+trait Stops {
     fn stop(self) -> Stop;
 }
 
@@ -582,7 +582,7 @@ impl<T, E: Stops> Reading<T> for Result<T, E> {
 /// type, a part a rule handed back, the words of why a reader did not
 /// read, a report said. A result of one is read past by
 /// `Answered::answer`.
-pub trait NeverWaits {}
+pub(crate) trait NeverWaits {}
 
 impl NeverWaits for std::num::TryFromIntError {}
 impl NeverWaits for std::num::ParseFloatError {}
@@ -696,7 +696,7 @@ pub struct BinderRecord<'s> {
     /// The mark its binder writes, where it is a binder of a function.
     pub mark: Option<Class>,
     /// The binder outside it.
-    pub(crate) parent: Option<u32>,
+    parent: Option<u32>,
     pub local: Local,
     /// The local it stands for (`CheckerState::origin_of`).
     origin: Option<Local>,
@@ -789,7 +789,7 @@ pub struct Written {
 
 /// What the field of an instance holds, once read: the member, and
 /// whether it gives a tuple, an operation of the machine.
-pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
+type Held<'s> = (&'s Arc<Block>, Member, bool);
 
 /// The checker's own state over one block (the module's header, Lifetimes).
 pub struct CheckerState<'s> {
@@ -797,7 +797,7 @@ pub struct CheckerState<'s> {
     /// askers read (`luminus_checker_asking`, `unify.rs`, `answers`): data the search
     /// registers (`luminus_checker_search`, `deciders.rs`, `DECIDED`), given where the
     /// checker is made.
-    pub(crate) decided: &'static [luminus_names::role_table::Role],
+    decided: &'static [luminus_names::role_table::Role],
     /// The statements of the file, in which a place is read (`written`).
     statements: &'s [Statement<'s>],
     pub(crate) statement: Statement<'s>,
@@ -829,14 +829,13 @@ pub struct CheckerState<'s> {
     /// changes no answer.
     // tidy(table): an answer read again, off with `Shortcuts::kept`: the member a field of an
     // instance holds, read off the table of instances, which no refinement gives
-    pub(crate) held:
-        Map<(luminus_names::names::Key, luminus_names::operations::Held), Option<Held<'s>>>,
+    held: Map<(luminus_names::names::Key, luminus_names::operations::Held), Option<Held<'s>>>,
     // tidy(table): no answer: the members the block binds by name
     pub(crate) own: TrailedMap<&'s str, Own>,
     /// Read anywhere; written through `declare_former` and
     /// `declare_constructor` alone.
     // tidy(table): no answer: the constructors of each `type` of the block
-    pub(crate) own_types: Map<Member, Vec<Constructor>>,
+    own_types: Map<Member, Vec<Constructor>>,
     /// The rules of the run, which admits the block of each shape as the
     /// `type` that is it is written (`luminus_checker`, `local.rs`, `unbound_type`).
     pub(crate) admissions: &'s mut luminus_rules::Admissions,
@@ -851,9 +850,9 @@ pub struct CheckerState<'s> {
     /// The innermost entry of each origin in scope.
     // tidy(table): no answer: the innermost entry of the scope of each origin
     innermost_of: Map<Local, usize>,
-    pub(crate) binders: Vec<BinderRecord<'s>>,
+    binders: Vec<BinderRecord<'s>>,
     // tidy(table): no answer: the place of each local in scope
-    pub(crate) locals: TrailedMap<Local, u32>,
+    locals: TrailedMap<Local, u32>,
     /// What undoes each change the state made in place to its own tables
     /// while an attempt is open (`Change`).
     changes: Trail<Change>,
@@ -861,7 +860,7 @@ pub struct CheckerState<'s> {
     /// Read through `unknowns`, the one door to it.
     unknowns: Unknowns,
     /// What the block appends as it goes (`logs.rs`).
-    pub(crate) logs: Logs,
+    logs: Logs,
     /// What the state read of the statement in work.
     pub(crate) statement_facts: StatementFacts<'s>,
     /// The definition in work ends (`luminus_checker`, `ends.rs`, `finish`): what is still
@@ -1244,7 +1243,7 @@ impl<'s> CheckerState<'s> {
     }
 
     /// The scope as it is now, by its innermost binder.
-    pub(crate) fn here(&self) -> Option<u32> {
+    fn here(&self) -> Option<u32> {
         self.scope.last().map(|entry| entry.binder)
     }
 
@@ -1260,7 +1259,7 @@ impl<'s> CheckerState<'s> {
     /// Makes the scope the one whose innermost binder is `top`: the
     /// binders down to the first the two scopes share are left, and those
     /// of the other entered again. O(the binders between the two).
-    pub(crate) fn move_to(&mut self, top: Option<u32>) {
+    fn move_to(&mut self, top: Option<u32>) {
         let mut entered = Vec::new();
         let mut at = top;
         let shared = loop {
@@ -1790,7 +1789,7 @@ impl<'s> CheckerState<'s> {
     /// an error stopped its statement, or was said where the walk went
     /// on past it, at no point kept. O(the parts that failed in the
     /// block in work since its last statement ended).
-    pub fn failed_at(&self, said: usize) -> Option<crate::path_index::Point> {
+    pub(crate) fn failed_at(&self, said: usize) -> Option<crate::path_index::Point> {
         self.logs
             .failed
             .iter()

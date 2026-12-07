@@ -86,7 +86,7 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
 /// asked the comparison of the part there (`CheckAsked`), and
 /// Conversion and equality, whose comparison refused, where no rule of
 /// its own asked it. O(1).
-pub fn mismatch_section<'s, C: crate::printer::Says<'s>>(
+fn mismatch_section<'s, C: crate::printer::Says<'s>>(
     check: &Checker<'s, C>,
     at: impl Where,
 ) -> &'static str {

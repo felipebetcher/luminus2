@@ -107,12 +107,12 @@ impl<T> Appended<T> {
     }
 
     /// Takes the items after the first `since`.
-    pub fn split_off(&mut self, since: usize) -> Vec<T> {
+    pub(crate) fn split_off(&mut self, since: usize) -> Vec<T> {
         self.shrinks();
         self.items.split_off(since)
     }
 
-    pub fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
+    pub(crate) fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
         self.shrinks();
         self.items.retain(keep);
     }
