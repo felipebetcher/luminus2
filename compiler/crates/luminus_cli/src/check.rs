@@ -274,14 +274,22 @@ pub fn check_with(sources: &Sources, admissions: &Admissions, base: &Base) -> Re
 /// once is imported (Lean's `.olean`). A run that asks for a module
 /// another run is checking waits for it, and checks none twice. Only
 /// what a run reaches is kept: the base grows with what is asked of it.
+///
+/// A base within other limits over one (`within`) stands on the same
+/// modules of its own run, and takes from the other each module of the
+/// roots given that it has checked: the runs over it check the rest
+/// within its limits, and none of those modules again.
 pub struct Base {
     limits: Limits,
     admitted: AdmittedBlocks,
     /// Each module of the base's own run, by its name.
-    modules: Map<String, Kept>,
+    modules: Arc<Map<String, Kept>>,
     /// Each module the runs over the base checked and no path of theirs
     /// named, by its name: one for each text and modules below it.
     reached: Mutex<Map<String, Vec<Arc<Kept>>>>,
+    /// The base it takes the modules of some roots from, with those
+    /// roots, where it is within other limits over it (`within`).
+    over: Option<(Arc<Base>, Vec<String>)>,
 }
 
 /// A module of a base and what it was checked from, once it is checked.
@@ -376,8 +384,29 @@ impl Base {
         Self {
             limits,
             admitted: AdmittedBlocks::default(),
-            modules: Map::default(),
+            modules: Arc::default(),
             reached: Mutex::default(),
+            over: None,
+        }
+    }
+
+    /// A base over another, whose runs check within these bounds: it
+    /// stands on the modules of the other's own run, and takes from the
+    /// other each module under one of the roots given that a run over
+    /// the other checked, as that run checked it. A module of those
+    /// roots the other has not checked is checked within these bounds,
+    /// as any other. O(1).
+    #[must_use]
+    pub fn within(over: &Arc<Self>, limits: Limits, roots: &[&str]) -> Self {
+        Self {
+            limits,
+            admitted: over.admitted.clone(),
+            modules: Arc::clone(&over.modules),
+            reached: Mutex::default(),
+            over: Some((
+                Arc::clone(over),
+                roots.iter().map(|root| (*root).to_owned()).collect(),
+            )),
         }
     }
 
@@ -419,8 +448,9 @@ impl Base {
         let base = Self {
             limits,
             admitted: admissions.finish(),
-            modules,
+            modules: Arc::new(modules),
             reached: Mutex::default(),
+            over: None,
         };
         (base, run.report(sources))
     }
@@ -458,6 +488,9 @@ impl Base {
         {
             let made = kept.made.get().expect("a module of the base is checked");
             return (made.found_at(file), Arc::clone(&made.module), true);
+        }
+        if let Some(given) = self.taken_over(sources, file, reached, admissions) {
+            return given;
         }
         let kept = {
             let mut kept = self.reached.lock().expect("no check panics under the lock");
@@ -505,6 +538,44 @@ impl Base {
                 (found, module, false)
             }
         }
+    }
+}
+
+impl Base {
+    /// The module a file of a run is in the base this one is over, where
+    /// the file is under one of the roots it takes and a run over that
+    /// base checked the module: the same text and each path reaching the
+    /// same module. O(its text and its paths, and the variants of its
+    /// name).
+    fn taken_over(
+        &self,
+        sources: &Sources,
+        file: File,
+        reached: &[Arc<Module>],
+        admissions: &Admissions,
+    ) -> Option<Given> {
+        let (over, roots) = self.over.as_ref()?;
+        let name = sources.module(file);
+        let under = |root: &String| {
+            name.strip_prefix(root.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        };
+        if !roots.iter().any(under) {
+            return None;
+        }
+        let variant = {
+            let kept = over.reached.lock().expect("no check panics under the lock");
+            let variants = kept.get(name)?;
+            Arc::clone(
+                variants
+                    .iter()
+                    .find(|variant| variant.is(sources, file, reached))?,
+            )
+        };
+        let made = variant.made.get()?;
+        admissions
+            .stand_on(&made.own)
+            .then(|| (made.found_at(file), Arc::clone(&made.module), true))
     }
 }
 

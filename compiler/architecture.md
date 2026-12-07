@@ -1695,6 +1695,9 @@ in its own process for every program of `tests/`, and `check_syntax` for
 those of `tests/syntax/`, on every thread, and
 compares the report with the marks of the program. No process is started
 and no output is read back, so what is checked once, as the library
-is, can be shared by every program. Every program is given the root
+is, can be shared by every program. A base within other limits over
+another (`Base::within`) takes from it the modules of the roots given,
+so a program checked again under a tuning can take the library as its
+check as written left it. Every program is given the root
 `std` at `library/`, and a program of several files is a folder
 (`tests/CLAUDE.md`).
