@@ -323,6 +323,8 @@ enum Waited {
         type_: Value,
         inside: Held,
     },
+    /// A class that waited on this unknown: found once it has its value.
+    Unknown(Unknown),
 }
 
 /// The answer of a class question, or, read by the search's driver where

@@ -983,6 +983,9 @@ pub(crate) struct Record {
     erased: bool,
     /// Whether the engine placed it before its rule took it.
     early: bool,
+    /// Its stamp, from the stamps of the events: a record taken back and
+    /// made again in its place has another (`search.rs`).
+    made: u32,
 }
 
 /// Where the replay reads a record.
@@ -998,7 +1001,7 @@ enum Stands {
 
 impl Record {
     /// A record of no event, opened inside `within`.
-    fn opened(within: u32, where_asked: bool, erased: bool) -> Self {
+    fn opened(within: u32, where_asked: bool, erased: bool, made: u32) -> Self {
         Self {
             first: NONE,
             last: NONE,
@@ -1008,6 +1011,7 @@ impl Record {
             where_asked,
             erased,
             early: false,
+            made,
         }
     }
 
@@ -1021,6 +1025,7 @@ impl Record {
         where_asked: true,
         erased: false,
         early: false,
+        made: 0,
     };
 }
 

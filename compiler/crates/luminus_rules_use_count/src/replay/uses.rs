@@ -156,6 +156,10 @@ pub(super) struct Uses {
     /// What undoes each change made since a mark, where a driver marked
     /// one; nothing is kept where none did (`UsesUndo`).
     changes: Trail<UsesUndo>,
+    /// The first unknown a class waited on where the search's driver
+    /// read a choice in place of its answer (`search.rs`), which it takes
+    /// after each event.
+    pub(super) waited: Option<luminus_terms::Unknown>,
 }
 
 /// What undoes one change of `Uses`, the last first, to the state it
@@ -196,6 +200,7 @@ impl Uses {
             taken: Map::default(),
             opened: Map::default(),
             opened_on_path: Vec::new(),
+            waited: None,
             branches: Vec::new(),
             functions: Vec::new(),
             clock: 0,
@@ -1184,10 +1189,17 @@ impl Uses {
             let binder = &paths.binders[self.nodes[root].binder as usize];
             let (local, held) = (binder.local, binder.held);
             let type_ = check.machine.region()[local].type_();
-            if self
-                .unused(check, root, type_, Value::local(local), held)?
-                .is_none()
-            {
+            // Where the class waits, the search's driver reads the local
+            // as not used whole, and reads again once the unknown has
+            // its value.
+            let unused = match self.unused(check, root, type_, Value::local(local), held) {
+                Err(Refusal::Stuck(unknown)) if paths.search => {
+                    self.waited.get_or_insert(unknown);
+                    Some(Vec::new())
+                }
+                unused => unused?,
+            };
+            if unused.is_none() {
                 whole.push(root);
             }
         }
@@ -1241,7 +1253,13 @@ impl Uses {
             }
             let node = self.slots[binder as usize];
             let type_ = check.machine.region()[local].type_();
-            if let Some(path) = self.unused(check, node, type_, Value::local(local), held)? {
+            // What is never used is a fault alone, which the search's
+            // driver does not keep: a class that waits there is passed.
+            let unused = match self.unused(check, node, type_, Value::local(local), held) {
+                Err(Refusal::Stuck(_)) if paths.search => continue,
+                unused => unused?,
+            };
+            if let Some(path) = unused {
                 check.count.faults_mut().push(Fault {
                     kind: FaultKind::NeverUsed,
                     local: Some(local),

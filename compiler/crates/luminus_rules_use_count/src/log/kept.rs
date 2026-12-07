@@ -245,8 +245,9 @@ impl CountKept {
     pub(super) fn new_record(&mut self, where_asked: bool) -> u32 {
         let within = self.writing.last().copied().unwrap_or(0);
         let erased = !self.walk.positions().counted();
+        self.stamped += 1;
         self.records
-            .push(Record::opened(within, where_asked, erased));
+            .push(Record::opened(within, where_asked, erased, self.stamped));
         self.records.len() as u32 - 1
     }
 
@@ -309,6 +310,32 @@ impl CountKept {
                 return false;
             }
             record = at.within;
+        }
+    }
+
+    /// The stamp of a record, none where there is no such record: one
+    /// taken back and made again in its place has another. O(1).
+    pub(crate) fn record_made(&self, record: u32) -> Option<u32> {
+        self.records.get(record as usize).map(|record| record.made)
+    }
+
+    /// The state of a record, a letter for the account (`search.rs`):
+    /// `w` open and walked where asked, `a` open and walked apart, `n`
+    /// nowhere, `e` placed early, `p` placed; capital where its walk is
+    /// in work or waits to be taken up.
+    pub(crate) fn record_letter(&self, record: u32) -> char {
+        let at = &self.records[record as usize];
+        let letter = match at.stands {
+            Stands::Open if at.where_asked => 'w',
+            Stands::Open => 'a',
+            Stands::Nowhere => 'n',
+            Stands::At(_) if at.early => 'e',
+            Stands::At(_) => 'p',
+        };
+        if at.open {
+            letter.to_ascii_uppercase()
+        } else {
+            letter
         }
     }
 

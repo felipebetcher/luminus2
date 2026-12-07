@@ -71,11 +71,14 @@ pub(crate) struct SearchDriver {
     unplaced: Vec<(u32, u32, bool)>,
     candidates: Vec<(u32, u32, bool)>,
     seen: u32,
+    /// The stamp of the last record seen (`CountKept::record_made`).
+    seen_made: u32,
     /// The records being written it placed early (`Position::early`),
     /// and the step before each was entered: a cut may take the record
     /// away, or a rule place it.
     early: Vec<u32>,
-    entered_early: Vec<(u32, u32)>,
+    entered_early: Vec<(u32, u32, u32)>,
+    stop_said: String,
     /// What it read, for the account: the events, read again or not.
     pub(crate) events: u64,
 }
@@ -158,9 +161,11 @@ impl SearchDriver {
             stopped: None,
             early: Vec::new(),
             entered_early: Vec::new(),
+            stop_said: String::new(),
             unplaced: Vec::new(),
             candidates: Vec::new(),
             seen: 0,
+            seen_made: 0,
             events: 0,
         }
     }
@@ -210,7 +215,7 @@ impl SearchDriver {
         self.early = at.early;
         engine.replay.paths.waited = None;
         self.ends.retain(|&(at, _, _, _)| at < step);
-        self.entered_early.retain(|&(at, _)| at < step);
+        self.entered_early.retain(|&(at, _, _)| at < step);
         self.pending.retain(|&(at, _)| at < step);
         self.waited = self.waited.filter(|&(at, _)| at < step);
         self.stopped = self.stopped.filter(|&at| at < step);
@@ -230,11 +235,16 @@ impl SearchDriver {
 impl<'s> Counting<'_, 's> {
     /// Brings the list of the records placed nowhere yet up to the log:
     /// the records added since, and those of the list placed since; all
-    /// of them again after a cut, which may take a placement back.
+    /// of them again after a cut, which may take a placement back, and
+    /// where a record was taken back and made again in its place.
     /// O(the records added, and the list), O(the records) after a cut.
     fn unplaced_now(&self, driver: &mut SearchDriver, cut: bool) {
         let records = self.count.records().len() as u32;
-        if cut || records < driver.seen {
+        // A record taken back since takes the last one seen with it, and
+        // one made again in its place has another stamp.
+        let remade =
+            driver.seen > 1 && self.count.record_made(driver.seen - 1) != Some(driver.seen_made);
+        if cut || records < driver.seen || remade {
             driver.candidates.clear();
             driver.seen = 1;
         }
@@ -253,6 +263,7 @@ impl<'s> Counting<'_, 's> {
             }
         }
         driver.seen = records;
+        driver.seen_made = self.count.record_made(records - 1).unwrap_or(0);
         // An empty record matters only where it is being written.
         driver.unplaced.clear();
         driver
@@ -278,6 +289,68 @@ impl<'s> Counting<'_, 's> {
         };
         let read_before = driver.events;
         let reached = self.stand(&mut driver, target);
+        if !reached {
+            // Where it did not stand: each record from the one asked out
+            // to the member's, by its letter, and whether the driver read
+            // the `Part` that places it.
+            let (mut record, mut shape) = match target {
+                Target::Before(at) => (Some(self.count.logged_in(at)), String::from("before:")),
+                Target::EndOf(record) => (Some(record), String::from("end:")),
+            };
+            while let Some(inside) = record {
+                shape.push(self.count.record_letter(inside));
+                if let Some(part) = self.count.record_placed(inside) {
+                    let read = driver
+                        .step_of
+                        .get(part as usize)
+                        .is_some_and(|&step| step != NONE);
+                    shape.push(if read { '+' } else { '-' });
+                    if self
+                        .count
+                        .record_first(inside)
+                        .is_some_and(|first| part < first)
+                    {
+                        shape.push('L');
+                    }
+                }
+                if self.count.being_written(inside) {
+                    shape.push('*');
+                }
+                record = self.count.record_within(inside);
+            }
+            if std::env::var_os("ONE_ACCOUNT_44_TRACE").is_some() {
+                let mut chain = Vec::new();
+                let mut record = match target {
+                    Target::Before(at) => Some(self.count.logged_in(at)),
+                    Target::EndOf(record) => Some(record),
+                };
+                while let Some(inside) = record {
+                    chain.push((
+                        inside,
+                        self.count.record_placed(inside),
+                        self.count.records()[inside as usize].first,
+                    ));
+                    record = self.count.record_within(inside);
+                }
+                eprintln!(
+                    "ACCOUNT44T chain {chain:?} unplaced {:?} early {:?} ends {:?} at {} {} returns {:?}",
+                    driver.unplaced,
+                    driver.early,
+                    driver.ends,
+                    driver.engine.record,
+                    driver.engine.last,
+                    driver.engine.returns
+                );
+            }
+            eprintln!(
+                "ACCOUNT44 U {shape} {}",
+                if driver.stopped.is_some() {
+                    driver.stop_said.as_str()
+                } else {
+                    "-"
+                }
+            );
+        }
         eprintln!(
             "ACCOUNT44 D {} {} {} {}",
             driver.events - read_before,
@@ -370,8 +443,10 @@ impl<'s> Counting<'_, 's> {
                 earliest(step, "subject");
             }
         }
-        for &(step, record) in &driver.entered_early {
-            if !driver.unplaced.iter().any(|unplaced| unplaced.0 == record) {
+        for &(step, record, made) in &driver.entered_early {
+            if !driver.unplaced.iter().any(|unplaced| unplaced.0 == record)
+                || self.count.record_made(record) != Some(made)
+            {
                 earliest(step, "placed");
             }
         }
@@ -431,6 +506,12 @@ impl<'s> Counting<'_, 's> {
         if let Waited::Bound { event } = waited {
             return self.binding_ends_logged(event).is_some();
         }
+        if let Waited::Unknown(unknown) = waited {
+            return match self.entries.row(unknown) {
+                luminus_rules_block_in_work::entries::Entry::Kind { last } => last,
+                _ => !self.writer.is_unsolved(unknown),
+            };
+        }
         let met = self.machine.region().met_mark();
         let answered = self.levels_asked(|check| {
             check.answered(|check| match waited {
@@ -453,7 +534,7 @@ impl<'s> Counting<'_, 's> {
                     type_,
                     inside,
                 } => check.converting().held(mark, type_, inside).map(|_| ()),
-                Waited::Bound { .. } => Ok(()),
+                Waited::Bound { .. } | Waited::Unknown(_) => Ok(()),
             })
         });
         self.machine.values().unmet(met);
@@ -514,7 +595,11 @@ impl<'s> Counting<'_, 's> {
                 }
                 if let Some((early, erased)) = early {
                     let step = driver.step(NONE);
-                    driver.entered_early.push((step, early));
+                    driver.entered_early.push((
+                        step,
+                        early,
+                        self.count.record_made(early).unwrap_or(0),
+                    ));
                     driver.early.push(early);
                     let engine = &mut driver.engine;
                     engine.returns.push((record, last, engine.owed_only));
@@ -586,13 +671,21 @@ impl<'s> Counting<'_, 's> {
                         engine.counted.pop();
                         engine.owed_only = true;
                     }
-                    if let Some(waited) = engine.replay.paths.waited.take()
+                    let waited = engine.replay.paths.waited.take();
+                    let unknown = engine.replay.uses.waited.take().map(Waited::Unknown);
+                    if let Some(waited) = waited.or(unknown)
                         && driver.waited.is_none()
                     {
                         driver.waited = Some((step, waited));
                     }
                 }
-                Err(_) => {
+                Err(refusal) => {
+                    let what = match &refusal {
+                        Refusal::Stuck(_) => "stuck",
+                        Refusal::Wrong(_) => "wrong",
+                        Refusal::Differs(..) => "differs",
+                    };
+                    driver.stop_said = format!("{what}@{}", event_name(&events[index]));
                     // Taken back, and read again at the next question.
                     driver.go_back(step);
                     driver.stopped = Some(step);
@@ -601,4 +694,12 @@ impl<'s> Counting<'_, 's> {
             }
         }
     }
+}
+
+fn event_name(event: &Event) -> String {
+    let text = format!("{event:?}");
+    text.split(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or("")
+        .to_string()
 }
