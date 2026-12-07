@@ -1,10 +1,10 @@
-# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on 86213af2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
+# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on 683b20a7e. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
 struct	field	package_or_hint	state_md	exact	exact_set	exact_lend	exact_within_only	reading
 Asking	heads	luminus_checker_asking	2/1	7/2	0	7	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Asking	premises	luminus_checker_asking	2/2	4/2	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Check	ended	luminus_rules	3/2	2/1	0	2	5	scan higher: it counts writes of a field inside this one (`within` here)
-Checker	rules	luminus_checker_state	11/4	103/53	0	103	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Checker	state	luminus_checker_state	64/28	286/100	0	286	11	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+Checker	rules	luminus_checker_state	11/4	85/48	0	85	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+Checker	state	luminus_checker_state	64/28	336/107	0	336	11	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 CheckerState	admissions	luminus_checker_state	0/0	0/0	0	0	0	same
 CheckerState	binders	luminus_checker_state	3/1	4/1	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 CheckerState	changes	luminus_checker_state	1/1	7/1	0	7	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
@@ -45,7 +45,7 @@ Converting	keeping	luminus_conversion	1/1	6/1	0	6	0	exact higher, in borrows: `&
 Converting	levels_refused	luminus_conversion	2/2	3/2	2	1	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Converting	walking	luminus_conversion	3/2 (7 writes)	2/1	1	1	14	not a count
 Count	place	luminus_count	28 sets in 7 files	18/8	15	3	0	not a count
-Counting	count	luminus_count	27/3	25/3	0	25	77	scan higher: it counts writes of a field inside this one (`within` here)
+Counting	count	luminus_count	27/3	25/3	0	25	79	scan higher: it counts writes of a field inside this one (`within` here)
 Counting	count_memos	luminus_count	1/1	5/1	0	5	1	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Counting	leans_at	luminus_count	3/1	4/1	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Counting	replaced	luminus_count	2/2	2/2	2	0	0	same

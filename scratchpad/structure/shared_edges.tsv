@@ -1,4 +1,4 @@
-# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 86213af2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
+# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 683b20a7e. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
 unit	component	cover_cycles	from	to	cycles_through	pairs	one_type	through_a_type	separate	in_cut
 luminus_checker	1	390	walk::entries	dispatch::forms	66	2	0	0	2	yes
 luminus_checker	1	390	walk::steps	dispatch::taken_up	32	1	0	0	1	yes
@@ -15,21 +15,21 @@ luminus_checker	1	390	walk::steps	patterns::matches	14	1	0	1	0	yes
 luminus_checker	1	390	walk::layer	writes	14	3	0	2	1	yes
 luminus_checker	1	390	places::cells	places::place	14	8	0	0	8	yes
 luminus_checker	1	390	calls::written	walk::layer	13	5	0	0	5	
-luminus_checker_asking	1	36	layer	heads	9	6	0	6	0	yes
-luminus_checker_asking	1	36	heads	log_entries	8	10	0	0	10	
-luminus_checker_asking	1	36	shapes	heads	7	1	0	0	1	yes
-luminus_checker_asking	1	36	heads	views	7	3	0	0	3	
-luminus_checker_asking	1	36	unify	heads	6	3	0	0	3	yes
-luminus_checker_asking	1	36	unify	addresses	6	13	0	0	13	
-luminus_checker_asking	1	36	heads	unify	4	5	0	0	5	
-luminus_checker_asking	1	36	heads	library	3	1	0	0	1	
-luminus_checker_asking	1	36	library	heads	3	2	0	1	1	yes
-luminus_checker_asking	1	36	views	instances	3	2	0	0	2	
-luminus_checker_asking	1	36	heads	token_requests	3	12	0	0	12	
-luminus_checker_asking	1	36	heads	woken	2	1	0	0	1	
-luminus_checker_asking	1	36	log_entries	function_drivers	2	1	0	0	1	
-luminus_checker_asking	1	36	token_requests	unify	2	1	0	0	1	yes
-luminus_checker_asking	1	36	layer	unify	2	2	0	0	2	yes
+luminus_checker_asking	1	35	layer	heads	9	6	0	6	0	yes
+luminus_checker_asking	1	35	heads	log_entries	8	10	0	0	10	
+luminus_checker_asking	1	35	shapes	heads	7	1	0	0	1	yes
+luminus_checker_asking	1	35	heads	views	6	3	0	0	3	
+luminus_checker_asking	1	35	unify	heads	6	3	0	0	3	yes
+luminus_checker_asking	1	35	unify	addresses	6	13	0	0	13	
+luminus_checker_asking	1	35	heads	unify	4	5	0	0	5	
+luminus_checker_asking	1	35	heads	library	3	1	0	0	1	
+luminus_checker_asking	1	35	heads	token_requests	3	12	0	0	12	
+luminus_checker_asking	1	35	heads	woken	2	1	0	0	1	
+luminus_checker_asking	1	35	log_entries	function_drivers	2	1	0	0	1	
+luminus_checker_asking	1	35	token_requests	unify	2	1	0	0	1	yes
+luminus_checker_asking	1	35	layer	unify	2	2	0	0	2	yes
+luminus_checker_asking	1	35	library	heads	2	2	0	1	1	yes
+luminus_checker_asking	1	35	token_requests	heads	2	2	0	1	1	yes
 luminus_checker_report	1	3	blame	copies	2	1	0	0	1	
 luminus_checker_report	1	3	usage	blame	2	1	0	0	1	yes
 luminus_checker_report	1	3	copies	blame	1	1	0	0	1	yes
@@ -55,7 +55,7 @@ luminus_checker_state	1	13	layer	checker	3	6	0	0	6	yes
 luminus_checker_state	1	13	checker	termination	3	12	0	12	0	yes
 luminus_checker_state	1	13	checker	unknowns	3	26	0	6	20	yes
 luminus_checker_state	1	13	checker	path_index	2	3	0	1	2	yes
-luminus_checker_state	1	13	path_index	checker	2	30	0	11	19	
+luminus_checker_state	1	13	path_index	checker	2	34	0	12	22	
 luminus_checker_state	1	13	checker	attributes	1	1	0	0	1	yes
 luminus_checker_state	1	13	roles	termination	1	1	0	0	1	
 luminus_checker_state	1	13	checker	dependents	1	2	0	2	0	yes
@@ -63,7 +63,7 @@ luminus_checker_state	1	13	logs	checker	1	2	0	0	2	yes
 luminus_checker_state	1	13	path_index	layer	1	3	0	0	3	
 luminus_checker_state	1	13	unknowns	layer	1	3	0	0	3	
 luminus_checker_state	1	13	unknowns	path_index	1	3	0	0	3	
-luminus_checker_state	1	13	roles	resolve	1	5	0	1	4	
+luminus_checker_state	1	13	roles	resolve	1	4	0	1	3	
 luminus_checker_state	1	13	dependents	checker	1	18	0	4	14	
 luminus_checker_tokens	1	132	layer	(root)	30	2	0	0	2	yes
 luminus_checker_tokens	1	132	(root)	address	24	2	0	0	2	yes
@@ -71,19 +71,19 @@ luminus_checker_tokens	1	132	errors	layer	14	9	0	0	9
 luminus_checker_tokens	1	132	request	address	12	2	0	0	2	yes
 luminus_checker_tokens	1	132	(root)	sliced	10	1	0	0	1	yes
 luminus_checker_tokens	1	132	address	reinterpreted	10	2	0	0	2	
-luminus_checker_tokens	1	132	in_front	checked	10	8	0	0	8	
 luminus_checker_tokens	1	132	checked	address	9	1	0	0	1	yes
 luminus_checker_tokens	1	132	moves	address	9	3	0	0	3	yes
 luminus_checker_tokens	1	132	address	cases	9	5	0	0	5	
+luminus_checker_tokens	1	132	in_front	checked	9	8	0	0	8	
 luminus_checker_tokens	1	132	address	mend	8	2	0	0	2	
 luminus_checker_tokens	1	132	address	viewed	7	2	0	0	2	
 luminus_checker_tokens	1	132	address	divided	7	3	0	0	3	
-luminus_checker_tokens	1	132	moves	called	6	3	0	0	3	yes
 luminus_checker_tokens	1	132	relation	request	6	5	0	0	5	
+luminus_checker_tokens	1	132	pieces	(root)	5	1	0	0	1	
 luminus_cli	1	2	sources	check	2	1	0	0	1	yes
 luminus_cli	1	2	order	sources	1	7	0	0	7	
 luminus_cli	1	2	check	order	1	15	0	0	15	
-luminus_cli	1	2	check	sources	1	65	0	0	65	
+luminus_cli	1	2	check	sources	1	67	0	0	67	
 luminus_conversion	1	345	reduction::weak_head	reduction::equation	55	1	1	0	0	yes
 luminus_conversion	1	345	layer	comparison::machine	53	5	0	4	1	yes
 luminus_conversion	1	345	comparison::readings	comparison::machine	32	5	0	5	0	yes
@@ -99,21 +99,21 @@ luminus_conversion	1	345	reduction::equation	arithmetic::held_reading	13	2	2	0	0
 luminus_conversion	1	345	comparison::machine	comparison::one_value	13	3	3	0	0	yes
 luminus_conversion	1	345	comparison::undecided	comparison::readings	13	5	1	4	0	yes
 luminus_conversion	1	345	comparison::opened	reduction::equation	12	1	1	0	0	yes
-luminus_count	1	53	log	replay	25	1	0	0	1	yes
-luminus_count	1	53	layer	log	19	59	2	54	3	yes
-luminus_count	1	53	log	paths::index	6	2	0	0	2	yes
-luminus_count	1	53	replay	replay::runs	6	3	0	0	3	yes
-luminus_count	1	53	replay	replay::uses	5	3	0	0	3	yes
-luminus_count	1	53	here	log	5	15	7	8	0	yes
-luminus_count	1	53	replay	replay::closed	4	4	0	1	3	yes
-luminus_count	1	53	constant	log	4	16	0	15	1	
-luminus_count	1	53	entries	layer	3	1	0	1	0	
-luminus_count	1	53	layer	replay::compiled	3	1	0	1	0	yes
-luminus_count	1	53	replay	looks	3	1	1	0	0	
-luminus_count	1	53	replay	replay::captured	3	1	1	0	0	
-luminus_count	1	53	replay	replay::region	3	3	0	0	3	yes
-luminus_count	1	53	action	layer	3	4	3	1	0	
-luminus_count	1	53	paths	log	3	5	0	5	0	
+luminus_count	1	54	log	replay	26	1	0	0	1	yes
+luminus_count	1	54	layer	log	19	59	2	54	3	yes
+luminus_count	1	54	log	paths::index	6	2	0	0	2	yes
+luminus_count	1	54	replay	replay::runs	6	3	0	0	3	yes
+luminus_count	1	54	replay	replay::uses	5	4	0	1	3	yes
+luminus_count	1	54	here	log	5	15	7	8	0	yes
+luminus_count	1	54	replay	replay::closed	4	4	0	1	3	yes
+luminus_count	1	54	constant	log	4	16	0	15	1	
+luminus_count	1	54	entries	layer	3	1	0	1	0	
+luminus_count	1	54	layer	replay::compiled	3	1	0	1	0	yes
+luminus_count	1	54	replay	looks	3	1	1	0	0	
+luminus_count	1	54	replay	replay::captured	3	1	1	0	0	
+luminus_count	1	54	replay	replay::region	3	3	0	0	3	yes
+luminus_count	1	54	action	layer	3	4	3	1	0	
+luminus_count	1	54	paths	log	3	5	0	5	0	
 luminus_names	1	3	role_table	names	2	3	0	0	3	yes
 luminus_names	1	3	operations	role_table	2	26	0	0	26	
 luminus_names	1	3	role_table	operations	1	2	0	0	2	yes

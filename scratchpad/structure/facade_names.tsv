@@ -1,8 +1,7 @@
-# Each name a facade re-exports, and the packages that name it. Measured on 86213af2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on 683b20a7e. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
-luminus_checker_state	path_index::Order	luminus_count::paths::index::Order	type_alias	luminus_count	0		
 luminus_conversion	types::judgment::Judgment	luminus_terms::known::Judgment	enum	luminus_terms	3	luminus_count,luminus_rules,luminus_typing	
 luminus_conversion	comparison::level::Found	luminus_values::levels::Found	struct	luminus_values	1	luminus_typing	
 luminus_count	records::Told	luminus_conversion::types::telescope::Told	enum	luminus_conversion	1	luminus_typing	
@@ -255,8 +254,8 @@ luminus_rules	terms::SequenceStatement	luminus_terms::statements::SequenceStatem
 luminus_rules	terms::Site	luminus_terms::handles::Site	struct	luminus_terms	1	luminus_checker	
 luminus_rules	terms::Stating	luminus_terms::known::Stating	enum	luminus_terms	1	luminus_checker_state	
 luminus_rules	waits	luminus_typing::kernel::termination::arguments::waits	function	luminus_typing	1	luminus_checker_state	
+luminus_rules	Certified	luminus_work::run::Certified	enum	luminus_work	0		luminus_cli
 luminus_rules	Collection	luminus_work::run::Collection	struct	luminus_work	0		luminus_checker,luminus_cli
-luminus_rules	LoggedEvent	luminus_count::logged::LoggedEvent	enum	luminus_count	0		
 luminus_rules	Shortcuts	luminus_work::run::Shortcuts	struct	luminus_work	0		luminus_cli
 luminus_rules	Stacks	luminus_structures::stack::Stacks	struct	luminus_structures	0		luminus_cli
 luminus_rules	Tuning	luminus_work::run::Tuning	struct	luminus_work	0		luminus_checker,luminus_cli

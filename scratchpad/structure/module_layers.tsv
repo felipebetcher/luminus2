@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 86213af2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 683b20a7e. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_cache	store	2	0	0
 luminus_cache	worth	1	0	0
@@ -48,7 +48,6 @@ luminus_checker	construction::some	9	0	1
 luminus_checker	definitions::local	19	1	9
 luminus_checker	definitions::block	18	1	0
 luminus_checker	termination::walked_again	17	0	2
-luminus_checker	termination::order	6	0	4
 luminus_checker	operators::called	8	1	1
 luminus_checker	statement_end::members_owed	16	0	0
 luminus_checker	definitions::statement	15	2	2
@@ -61,9 +60,10 @@ luminus_checker	functions::environment	6	0	0
 luminus_checker	loops::local_recursion	10	1	4
 luminus_checker	termination::fuel	9	0	0
 luminus_checker	definitions::root_module	3	0	0
-luminus_checker	loops::calls	5	2	0
+luminus_checker	loops::calls	8	2	0
 luminus_checker	termination::servers	4	0	0
-luminus_checker	termination::measure	1	4	0
+luminus_checker	termination::measure	7	0	4
+luminus_checker	termination::order	6	4	0
 luminus_checker	termination::waits	3	0	0
 luminus_checker	loops::in_work	1	1	2
 luminus_checker	blocks::binding	11	8	0
@@ -79,14 +79,14 @@ luminus_checker	front::refreezing	3	0	0
 luminus_checker	calls::written	2	0	0
 luminus_checker	calls::entries	1	2	0
 luminus_checker	walk::layer	0	29	0
-luminus_checker_asking	parts	9	0	0
+luminus_checker_asking	parts	8	0	0
 luminus_checker_asking	crossing	6	0	0
 luminus_checker_asking	actions	5	0	0
-luminus_checker_asking	heads	8	0	26
+luminus_checker_asking	heads	7	0	26
 luminus_checker_asking	log_entries	6	9	0
 luminus_checker_asking	function_drivers	5	0	0
-luminus_checker_asking	views	7	1	0
-luminus_checker_asking	instances	6	0	0
+luminus_checker_asking	views	6	1	0
+luminus_checker_asking	instances	5	0	0
 luminus_checker_asking	library	5	2	1
 luminus_checker_asking	woken	5	0	0
 luminus_checker_asking	unify	4	3	6
@@ -143,14 +143,14 @@ luminus_checker_tokens	proof_casts	3	0	3
 luminus_checker_tokens	pieces	6	3	2
 luminus_checker_tokens	(root)	5	18	17
 luminus_checker_tokens	frozen	5	1	3
-luminus_checker_tokens	moves	4	8	6
+luminus_checker_tokens	moves	4	8	5
 luminus_checker_tokens	relation	4	0	0
 luminus_checker_tokens	request	3	19	0
 luminus_checker_tokens	in_front	2	6	9
 luminus_checker_tokens	motives	1	0	0
 luminus_checker_tokens	errors	1	0	0
 luminus_checker_tokens	fuel	2	0	4
-luminus_checker_tokens	checked	1	18	0
+luminus_checker_tokens	checked	1	17	0
 luminus_checker_tokens	layer	0	29	0
 luminus_cli	command	5	0	0
 luminus_cli	fix	4	0	0
@@ -217,14 +217,14 @@ luminus_conversion	comparison::readings	3	5	7
 luminus_conversion	comparison::undecided	2	7	1
 luminus_conversion	layer	1	21	0
 luminus_conversion	memos	0	3	0
-luminus_count	for_rules	8	0	0
-luminus_count	replay::compiled	7	0	5
-luminus_count	replay::uses	7	0	3
-luminus_count	replay::runs	7	0	3
+luminus_count	for_rules	9	0	0
+luminus_count	replay::compiled	8	0	5
+luminus_count	replay::uses	8	0	4
+luminus_count	replay::runs	8	0	3
 luminus_count	matching	2	0	0
-luminus_count	replay::closed	7	0	4
-luminus_count	replay::region	7	0	3
-luminus_count	replay	6	16	1
+luminus_count	replay::closed	8	0	4
+luminus_count	replay::region	8	0	3
+luminus_count	replay	7	17	1
 luminus_count	replay::captured	5	0	0
 luminus_count	looks	3	0	0
 luminus_count	records	2	0	0
