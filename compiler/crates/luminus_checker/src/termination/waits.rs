@@ -47,6 +47,7 @@ use luminus_checker_search::deciders::Quietly;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 
 /// The signals a loop names, of the type of its invariant that plays
@@ -81,7 +82,7 @@ pub(super) fn argument_of_role(
     type_: Value,
     role: Role,
 ) -> Stopping<Option<Value>> {
-    let type_ = check.weak_head(type_)?;
+    let type_ = check.converting().weak_head(type_)?;
     let plays = match luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -190,12 +191,12 @@ fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> 
             Role::Waited,
             "a turn that waits",
         )?;
-        let mut binders = check.telescope(function.type_())?;
+        let mut binders = check.converting().telescope(function.type_())?;
         luminus_checker_asking::unify::give_fitted(check, &mut binders, signals)?;
         luminus_checker_asking::unify::give_fitted(check, &mut binders, signal)?;
         // The observation, which the goal does not read.
-        check.bind(&mut binders)?;
-        let goal = check.parameter(&binders)?;
+        check.converting().bind(&mut binders)?;
+        let goal = check.converting().parameter(&binders)?;
         let read = match luminus_checker_search::deciders::hole_quietly(
             check,
             goal,

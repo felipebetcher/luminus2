@@ -15,6 +15,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Member, Read, Term};
 use luminus_rules::{Conversion, Environment, Typed, Value, Wrong};
 
@@ -250,34 +251,42 @@ fn compared(
 /// constructor has the kind its rule gives, which no `type` writes.
 fn by_binders(check: &mut Walking<'_>, expected: Value, declared: Value) -> Stopping<Conversion> {
     let (Some(_), Some(_)) = (
-        check.settled_head(expected)?.function_type(),
-        check.settled_head(declared)?.function_type(),
+        check.converting().settled_head(expected)?.function_type(),
+        check.converting().settled_head(declared)?.function_type(),
     ) else {
         return Ok(luminus_checker_asking::unify::converted_at_last(
             check, expected, declared,
         )?);
     };
-    let start = check.reading_starts();
+    let start = check.converting().reading_starts();
     let (expected_type, declared_type) = (expected, declared);
-    let mut expected = check.telescope(expected)?;
-    let mut declared = check.telescope(declared)?;
+    let mut expected = check.converting().telescope(expected)?;
+    let mut declared = check.converting().telescope(declared)?;
     if expected.count() != declared.count() {
-        return Ok(check.different_since(start, expected_type, declared_type));
+        return Ok(check
+            .converting()
+            .different_since(start, expected_type, declared_type));
     }
     let mut answer = Conversion::Equal;
     for _ in 0..expected.count() {
-        let (one, other) = (check.parameter(&expected)?, check.parameter(&declared)?);
+        let (one, other) = (
+            check.converting().parameter(&expected)?,
+            check.converting().parameter(&declared)?,
+        );
         match luminus_checker_asking::unify::converted_at_last(check, one, other)? {
             different @ Conversion::Apart(_) => return Ok(different),
             Conversion::Equal => {}
-            waits @ Conversion::Blocked(_) => answer = check.and(answer, waits),
+            waits @ Conversion::Blocked(_) => answer = check.converting().and(answer, waits),
         }
-        let variable = check.bind(&mut declared)?;
+        let variable = check.converting().bind(&mut declared)?;
         luminus_checker_asking::unify::give_fitted(check, &mut expected, variable.into())?;
     }
-    let (one, other) = (check.result(&expected)?, check.result(&declared)?);
+    let (one, other) = (
+        check.converting().result(&expected)?,
+        check.converting().result(&declared)?,
+    );
     let next = luminus_checker_asking::unify::converted_at_last(check, one, other)?;
-    Ok(check.and(answer, next))
+    Ok(check.converting().and(answer, next))
 }
 
 /// The role whose expected type the walk reads, and the member that

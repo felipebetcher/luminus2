@@ -27,6 +27,7 @@
 use super::*;
 use crate::errors::named;
 use crate::layer::Tokens;
+use luminus_rules::HoldsConverting;
 
 /// The instance of a trait of the moves at the former of a token
 /// (`language/tokens.md`, The moves): the member the table holds at the
@@ -151,7 +152,7 @@ fn field_instance(
     function: Value,
     trait_: luminus_checker_state::roles::Played<'_>,
 ) -> Stopping<Option<(Value, u32)>> {
-    for instance in check.instances_at_field(function)? {
+    for instance in check.converting().instances_at_field(function)? {
         let Some((asked, _)) = luminus_checker_asking::shapes::called(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,
@@ -424,9 +425,12 @@ fn closed_part(check: &mut Tokens<'_>, part: Value) -> Stopping<Option<(Vec<u32>
     ) else {
         return Ok(None);
     };
-    let top = check.weak_head(top)?;
-    let bottom = check.weak_head(bottom)?;
-    match (check.closed_natural(top)?, check.closed_natural(bottom)?) {
+    let top = check.converting().weak_head(top)?;
+    let bottom = check.converting().weak_head(bottom)?;
+    match (
+        check.converting().closed_natural(top)?,
+        check.converting().closed_natural(bottom)?,
+    ) {
         (Some(top), Some(bottom)) => Ok(Some((top, bottom))),
         _ => Ok(None),
     }
@@ -722,7 +726,7 @@ pub(crate) fn pointed(check: &mut Tokens<'_>, asked: &Asked) -> Stopping<Option<
     else {
         return Ok(None);
     };
-    Ok(Some(check.argument_at(arguments, 0)?))
+    Ok(Some(check.converting().argument_at(arguments, 0)?))
 }
 
 /// A token as a part, walked where it is asked: the local and the fields
@@ -762,7 +766,7 @@ pub(crate) fn token_walked(check: &mut Tokens<'_>, held: &Held) -> Stopping<Type
 pub fn value_operand(check: &mut Tokens<'_>, node: Node, value: Value) -> Stopping<Operand> {
     // A function or a tuple is an operand as it is; any other value, an
     // unknown among them, is walked as a part.
-    let forced = check.force(value)?.as_it_stands();
+    let forced = check.converting().force(value)?.as_it_stands();
     if forced.function().is_some() || forced.tuple().is_some() {
         return Ok(Operand::Value { node, value });
     }
@@ -914,11 +918,11 @@ pub(crate) fn move_binder<'s>(
     let Some(type_) = check.type_of_value(function)? else {
         return Ok(None);
     };
-    let mut telescope = check.telescope(type_)?;
+    let mut telescope = check.converting().telescope(type_)?;
     for &value in given {
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
     }
-    Ok(Some(check.parameter(&telescope)?))
+    Ok(Some(check.converting().parameter(&telescope)?))
 }
 
 pub fn instance_mentioned<'s>(check: &mut Tokens<'s>, instance: &Instance<'s>) -> Stopping<Typed> {

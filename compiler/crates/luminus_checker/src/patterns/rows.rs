@@ -104,6 +104,7 @@ use luminus_checker_tokens::in_front::Writing;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Branch, Children, Head, Name, Node, Pattern, Statement};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{ConstructorNumber, Inferable};
 use luminus_rules::{Expected, Fresh, Shape, Subject, Typed, Value, Wrong};
 use luminus_structures::Map;
@@ -323,7 +324,7 @@ pub(super) fn written<'s>(
     // A part the ends leave different is read back over a scrutinee that
     // is a variable (`read_back.rs`, `read_back`).
     if let Some(variable) = value.as_it_stands().local()
-        && check.local_value(variable).is_none()
+        && check.converting().local_value(variable).is_none()
     {
         crate::meetings::read_back::over(check, node, variable);
     }
@@ -546,10 +547,12 @@ impl Rows {
             matches!(at, Stands::Root) && self.root.is_some() && self.root_is == Root::Walked;
         let mark = match value.as_it_stands().local() {
             _ if walked => None,
-            Some(_) if check.waits_on(type_)?.is_some() => None,
+            Some(_) if check.converting().waits_on(type_)?.is_some() => None,
             Some(local) => {
-                let held = check.held_local(local)?;
-                let alone = check.held(None, type_, luminus_rules::Held::Linear)?;
+                let held = check.converting().held_local(local)?;
+                let alone = check
+                    .converting()
+                    .held(None, type_, luminus_rules::Held::Linear)?;
                 match held {
                     luminus_rules::Held::Tracked if alone != held => {
                         Some(luminus_rules::terms::Class::Tracked)
@@ -631,8 +634,9 @@ impl Rows {
     ) -> Stopping<Option<(luminus_rules::Local, Vec<u32>)>> {
         // As it stands, a suspension computed: a binding is not opened,
         // so a local is never read as the value it was bound to.
-        let forced = check.force(self.places[place].value)?;
+        let forced = check.converting().force(self.places[place].value)?;
         Ok(check
+            .converting()
             .path_of(forced)
             .filter(|(local, _)| check.state.locals().contains_key(local)))
     }
@@ -683,7 +687,7 @@ impl Rows {
             .and_then(|(head, _)| head.constructor())
             .flatten()
             .is_some()
-            && check.equal_sides(type_)?.is_some();
+            && check.converting().equal_sides(type_)?.is_some();
         if !by_constructor && field_signs(check, type_)?.is_some() {
             return Ok(Kind::Record);
         }
@@ -704,7 +708,7 @@ impl Rows {
     /// the address of its block, where it is a `type`; none otherwise.
     // tidy(decides shape): waits on an unknown head where the constructors of a type are asked
     pub(super) fn constructors(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<Kind>> {
-        let weak = check.weak_head(type_)?;
+        let weak = check.converting().weak_head(type_)?;
         let mut of = None;
         let constructors = match check.shape(weak)? {
             (Shape::Rigid(mentioned, _), _) => {
@@ -970,7 +974,7 @@ impl Rows {
         let type_ = self.places[place].type_;
         let signs = match check.fields_at(type_, number)? {
             Some(telescope) => {
-                let all = check.signature(&telescope)?;
+                let all = check.converting().signature(&telescope)?;
                 all[telescope.given() as usize..].to_vec()
             }
             None => Vec::new(),

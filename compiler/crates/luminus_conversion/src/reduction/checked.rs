@@ -11,10 +11,11 @@ use crate::layer::Converting;
 use crate::reduction::spine::DefinitionCalled;
 use crate::reduction::spine::Spine;
 use crate::reduction::spine::Stepped;
+use crate::rules_only::MentionsForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::value::Elimination;
 use crate::value::Value;
 use luminus_terms::Declaration;
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
@@ -47,7 +48,7 @@ impl ComputedArgument {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A call of a function the checker runs, at every argument, opened
     /// with the checker's memory (`language/values.md`, Functions the
     /// checker runs): its body, applied to the arguments, read to a value
@@ -67,28 +68,28 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        if !self.state().runs_in_checker(self.work(), mention) {
+        if !self.machine.runs_in_checker(self.writer, mention) {
             return Ok(None);
         }
         let Some((_, body)) = self
-            .state()
-            .declaration(self.work(), mention.global())
+            .machine
+            .declaration(self.writer, mention.global())
             .and_then(Declaration::definition)
         else {
             return Ok(None);
         };
         let ran = self.in_checker(|check| {
-            let function = check.evaluating(|machine, work| {
-                machine.evaluate(
-                    work,
-                    mention.reading(),
-                    body,
-                    crate::value::Environment::EMPTY,
-                )
-            })?;
-            let value = check.evaluating(|machine, work| {
-                machine.eliminate_value(work, function, Elimination::Apply(arguments))
-            })?;
+            let function = check.machine.evaluate(
+                check.writer,
+                mention.reading(),
+                body,
+                crate::value::Environment::EMPTY,
+            )?;
+            let value = check.machine.eliminate_value(
+                check.writer,
+                function,
+                Elimination::Apply(arguments),
+            )?;
             check.value_form(value)
         });
         Ok(Some(Stepped::given(at + 1, ran?)))
@@ -104,52 +105,113 @@ impl<'s> Converting<'s> {
 
     // tidy(as_it_stands): a value the checker's run computed, read as written
     fn value_form_here(&mut self, value: Value) -> Result<Value, Wrong> {
-        self.state_mut().step()?;
+        self.machine.step()?;
         let value = self.weak_head(value)?;
         let parts = |check: &mut Self, given: crate::value::Arguments| {
             let mut parts = Vec::with_capacity(given.count() as usize);
             for position in 0..given.count() {
                 let part = check
-                    .state()
+                    .machine
                     .region()
                     .argument(given, position)
                     .ok_or(Wrong::malformed())?;
                 parts.push(check.value_form(part)?);
             }
-            Ok::<_, Wrong>(check.state_mut().run_of(&parts))
+            Ok::<_, Wrong>(check.machine.run_of(&parts))
         };
-        if let Some(node) = value.as_it_stands().application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             let Some(given) = node.arguments() else {
                 return Ok(value);
             };
             let arguments = parts(self, given)?;
-            return Ok(self.evaluating(|machine, work| {
-                machine.member_at(
-                    work,
-                    crate::value::RigidNode::new(node.mention(), Some(arguments)),
-                )
-            })?);
+            return Ok(self.machine.member_at(
+                self.writer,
+                crate::value::RigidNode::new(node.mention(), Some(arguments)),
+            )?);
         }
         // A member applied is read above; any other value but a tuple
         // stays as it is.
         Ok(match value.as_it_stands().tuple() {
             Some(tuple) => {
-                let fields = self.state().region()[tuple].fields();
+                let fields = self.machine.region()[tuple].fields();
                 let fields = parts(self, fields)?;
-                self.state_mut().values().tuple(fields)
+                self.machine.values().tuple(fields)
             }
             None => value,
         })
     }
 
+    /// Whether a value names one of the variables, as written; one that
+    /// waits on an unknown is not known to.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn names_any(
+        &mut self,
+        value: Value,
+        locals: &[crate::value::Local],
+    ) -> Result<bool, Wrong> {
+        if locals.is_empty() {
+            return Ok(false);
+        }
+        let mut sought = |found: crate::types::mentions::Met| matches!(found, crate::types::mentions::Met::Local(met) if locals.contains(&met));
+        let mut walk = crate::types::mentions::Walk::new(&mut sought);
+        Ok(matches!(
+            self.mentions(&mut walk, value, false)?,
+            crate::types::mentions::Mentions::Somewhere
+                | crate::types::mentions::Mentions::UnderConstructors
+        ))
+    }
+}
+
+/// What of `checked.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait CheckedForRules<'s> {
     /// Whether a binder of a type is chosen where a definition is
     /// compiled with no `constant` written: its type is a sort, or a
     /// family of types, a function type whose result is a sort
     /// (`language/values.md`, Keys). O(the binders of the family).
+    fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong>;
+    /// How the argument of a binder at a call that is compiled is a value
+    /// the checker computes (`language/values.md`, Keys, and Functions the
+    /// checker runs): a key, written `constant` or chosen at compile time,
+    /// and each argument in the program of a function the checker runs.
+    /// The argument of a binder chosen at compile time, a `Type` binder or
+    /// a binder of a family of types, is a type, computed up to the
+    /// variables of the program it mentions, which are erased in it; any
+    /// other is computed closed. `kind` is the callee's. A parameter of the
+    /// former of a constructor is no such argument: it is given where
+    /// nothing runs (`constructor_parameters`). The one reading of it: the
+    /// rule of a call, the copy a call demands, the cycles of instance
+    /// binders and the walk of a copy ask it. O(the binders of the family
+    /// of the type).
+    fn computed_argument(
+        &mut self,
+        kind: Option<luminus_terms::Kind>,
+        binder: &luminus_terms::Binder,
+        type_: Value,
+    ) -> Result<ComputedArgument, Wrong>;
+    /// How many first binders of a callee are the parameters of the
+    /// former of the constructor it names: a value of a constructor holds
+    /// its fields and no parameter, so a parameter is given where nothing
+    /// runs. None where the member is no constructor. O(1).
+    fn constructor_parameters(
+        &mut self,
+        member: crate::value::Global,
+    ) -> Result<Option<u32>, Wrong>;
+    /// Whether a function type of the closure has what is chosen at
+    /// compile time: a key, or a binder whose type is a sort or a family
+    /// of types. O(the binders, and those of each family).
+    fn chooses_at_compile_time(&mut self, closure: crate::value::Closure) -> Rule<bool>;
+}
+
+impl<'s> CheckedForRules<'s> for Converting<'_, 's> {
     // tidy(as_it_stands): whether a binder's type is a sort or a family of types, read where a
     // binder is entered or the replay reads a finished statement: a type not known yet is not
     // chosen (a finding: the rule of a binder could wait)
-    pub(crate) fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
+    fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
         match self.weak_head(type_)? {
             Value::Sort(..) => Ok(true),
             Value::FunctionType(_) => {
@@ -180,20 +242,7 @@ impl<'s> Converting<'s> {
         }
     }
 
-    /// How the argument of a binder at a call that is compiled is a value
-    /// the checker computes (`language/values.md`, Keys, and Functions the
-    /// checker runs): a key, written `constant` or chosen at compile time,
-    /// and each argument in the program of a function the checker runs.
-    /// The argument of a binder chosen at compile time, a `Type` binder or
-    /// a binder of a family of types, is a type, computed up to the
-    /// variables of the program it mentions, which are erased in it; any
-    /// other is computed closed. `kind` is the callee's. A parameter of the
-    /// former of a constructor is no such argument: it is given where
-    /// nothing runs (`constructor_parameters`). The one reading of it: the
-    /// rule of a call, the copy a call demands, the cycles of instance
-    /// binders and the walk of a copy ask it. O(the binders of the family
-    /// of the type).
-    pub(crate) fn computed_argument(
+    fn computed_argument(
         &mut self,
         kind: Option<luminus_terms::Kind>,
         binder: &luminus_terms::Binder,
@@ -213,24 +262,17 @@ impl<'s> Converting<'s> {
         })
     }
 
-    /// How many first binders of a callee are the parameters of the
-    /// former of the constructor it names: a value of a constructor holds
-    /// its fields and no parameter, so a parameter is given where nothing
-    /// runs. None where the member is no constructor. O(1).
-    pub(crate) fn constructor_parameters(
+    fn constructor_parameters(
         &mut self,
         member: crate::value::Global,
     ) -> Result<Option<u32>, Wrong> {
-        let Some(former) = self.evaluating(|machine, work| machine.former_of(work, member)) else {
+        let Some(former) = self.machine.former_of(self.writer, member) else {
             return Ok(None);
         };
-        Ok(Some(self.state().parameters(self.work(), former)?))
+        Ok(Some(self.machine.parameters(self.writer, former)?))
     }
 
-    /// Whether a function type of the closure has what is chosen at
-    /// compile time: a key, or a binder whose type is a sort or a family
-    /// of types. O(the binders, and those of each family).
-    pub(crate) fn chooses_at_compile_time(&mut self, closure: crate::value::Closure) -> Rule<bool> {
+    fn chooses_at_compile_time(&mut self, closure: crate::value::Closure) -> Rule<bool> {
         let mut telescope = self.telescope_of(closure)?;
         while telescope.given() < telescope.count() {
             if self.next_binder(&telescope)?.constant {
@@ -243,28 +285,5 @@ impl<'s> Converting<'s> {
             self.bind(&mut telescope)?;
         }
         Ok(false)
-    }
-
-    /// Whether a value names one of the variables, as written; one that
-    /// waits on an unknown is not known to.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn names_any(
-        &mut self,
-        value: Value,
-        locals: &[crate::value::Local],
-    ) -> Result<bool, Wrong> {
-        if locals.is_empty() {
-            return Ok(false);
-        }
-        let mut sought = |found: crate::types::mentions::Met| matches!(found, crate::types::mentions::Met::Local(met) if locals.contains(&met));
-        let mut walk = crate::types::mentions::Walk::new(&mut sought);
-        Ok(matches!(
-            self.mentions(&mut walk, value, false)?,
-            crate::types::mentions::Mentions::Somewhere
-                | crate::types::mentions::Mentions::UnderConstructors
-        ))
     }
 }

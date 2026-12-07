@@ -20,7 +20,8 @@ use crate::kernel::layer::Typing;
 use crate::kernel::steps::parts::{PartAt, PartStep, Parts};
 use crate::kernel::typed::Typed;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Known, Memory, WrittenPrimitive};
 pub use luminus_values::value::FieldAt;
@@ -104,7 +105,7 @@ impl<'s> Typing<'s> {
     /// The type an address is of: `T` of a `Pointer(T)`; none for any
     /// other type.
     pub fn pointed(&mut self, type_: Value) -> Rule<Option<Value>> {
-        Ok(match self.known_applied(type_)? {
+        Ok(match self.converting().known_applied(type_)? {
             Some((
                 Known::Former {
                     memory: Some(Memory::Pointer),
@@ -121,7 +122,7 @@ impl<'s> Typing<'s> {
         if matches!(binder.mark, Some(Class::Ghost | Class::Tracked)) {
             return Ok(false);
         }
-        let class = self.class_of(binder.type_)?;
+        let class = self.converting().class_of(binder.type_)?;
         Ok(class.in_program == luminus_conversion::class::Answer::Yes)
     }
 
@@ -135,7 +136,7 @@ impl<'s> Typing<'s> {
     pub(super) fn cell_stands(&mut self, of: Value, at: FieldAt, cell: Value) -> Rule<()> {
         let Some(frame) = self.frame_of_constructor(of, at.constructor())? else {
             // A type that waits on an unknown waits on it here.
-            self.settled_head(of)?;
+            self.converting().settled_head(of)?;
             return Err(Wrong::NotARecord.into());
         };
         let Some(position) = frame.field_position(at.field()) else {
@@ -149,26 +150,26 @@ impl<'s> Typing<'s> {
         if mentioned.is_empty() {
             return self.fits_alone(binder.type_, cell);
         }
-        let Some(closure) = self.settled_head(cell)?.tuple_type() else {
+        let Some(closure) = self.converting().settled_head(cell)?.tuple_type() else {
             return Err(Wrong::CellType.into());
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         if telescope.count() as usize != mentioned.len() + 1 {
             return Err(Wrong::CellType.into());
         }
         for &before in &mentioned {
             let named = frame.binders[before];
-            if self.next_binder(&telescope)?.mark != Some(Class::Ghost) {
+            if self.converting().next_binder(&telescope)?.mark != Some(Class::Ghost) {
                 return Err(Wrong::CellType.into());
             }
-            let stated = self.parameter(&telescope)?;
+            let stated = self.converting().parameter(&telescope)?;
             self.fits_alone(named.type_, stated)?;
-            self.give(&mut telescope, named.local)?;
+            self.converting().give(&mut telescope, named.local)?;
         }
-        if self.next_binder(&telescope)?.mark != binder.mark {
+        if self.converting().next_binder(&telescope)?.mark != binder.mark {
             return Err(Wrong::CellType.into());
         }
-        let stated = self.parameter(&telescope)?;
+        let stated = self.converting().parameter(&telescope)?;
         self.fits_alone(binder.type_, stated)
     }
 

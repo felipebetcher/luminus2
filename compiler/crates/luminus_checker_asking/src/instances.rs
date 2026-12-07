@@ -35,6 +35,7 @@ use luminus_names::names::{Key, Slot};
 use luminus_names::operations::{HELD, Held, Operation};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 
@@ -80,7 +81,8 @@ pub fn is_former(check: &Asking<'_>, mentioned: &luminus_rules::Mentioned<'_>) -
 pub fn slot_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Slot>> {
     // A judgment by its former, before a definition of one, as `NoSize`,
     // unfolds to what it states.
-    let (trait_, argument) = if let Some((judgment, argument)) = check.judgment_goal(type_)?
+    let (trait_, argument) = if let Some((judgment, argument)) =
+        check.converting().judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
         && let Some(played) = check.state.offered(role)
     {
@@ -94,12 +96,15 @@ pub fn slot_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Slot>> {
         if arguments.count() == 0 || !is_former(check, &trait_) {
             return Ok(None);
         }
-        (key_of(&trait_), check.argument_at(arguments, 0)?)
+        (
+            key_of(&trait_),
+            check.converting().argument_at(arguments, 0)?,
+        )
     };
     // A trait at a family of tokens, as `Fractional`, is at the former
     // the family's body is headed by.
-    let weak = check.family_head(argument)?;
-    if let Some(unknown) = check.waits_on(weak)? {
+    let weak = check.converting().family_head(argument)?;
+    if let Some(unknown) = check.converting().waits_on(weak)? {
         return Err(luminus_checker_state::checker::waits(unknown));
     }
     match luminus_checker_report::printer::called_as_it_stands(check, weak)? {
@@ -213,8 +218,8 @@ pub fn from_table(
         // A judgment is compared by the type it is of, before a definition
         // of one unfolds.
         let (offered_type, asked_type) = match (
-            check.judgment_goal(instance_type)?,
-            check.judgment_goal(type_)?,
+            check.converting().judgment_goal(instance_type)?,
+            check.converting().judgment_goal(type_)?,
         ) {
             (Some((_, offered)), Some((_, asked))) => (offered, asked),
             _ => (instance_type, type_),
@@ -269,7 +274,7 @@ fn applied(
     let read = check.read_goal_head(
         type_,
         &mut |check, function| {
-            let mut telescope = check.telescope(function)?;
+            let mut telescope = check.converting().telescope(function)?;
             let mut values = Vec::new();
             for _ in 0..telescope.count() {
                 let name = check.binder_shape(&telescope)?.name;
@@ -288,9 +293,11 @@ fn applied(
                 applied =
                     crate::unify::applied(check, luminus_rules::Callee::Value(applied), &values)?.0;
             }
-            Ok::<_, luminus_checker_state::checker::Stop>(Some(check.result(&telescope)?))
+            Ok::<_, luminus_checker_state::checker::Stop>(Some(
+                check.converting().result(&telescope)?,
+            ))
         },
-        &mut |check, head| Ok(check.judgment_at(head)?),
+        &mut |check, head| Ok(check.converting().judgment_at(head)?),
     )?;
     let type_ = match read {
         luminus_rules::GoalHead::Stopped(_, at_judgment) => at_judgment,

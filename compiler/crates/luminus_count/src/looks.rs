@@ -40,7 +40,9 @@
 //! comparison of types for each token given back, and the fields read
 //! for each token's place. Space: the binders.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::{Class, Kind};
 use luminus_work::layer::HoldsWork;
 
@@ -68,29 +70,29 @@ impl Counting<'_> {
         function_type: Value,
         arguments: &[Value],
     ) -> Rule<Option<Vec<usize>>> {
-        let mut telescope = self.telescope(function_type)?;
-        if self.telescope_kind(&telescope)? != Kind::Tracked
+        let mut telescope = self.converting().telescope(function_type)?;
+        if self.converting().telescope_kind(&telescope)? != Kind::Tracked
             || arguments.len() != (telescope.count() - telescope.given()) as usize
         {
             return Ok(None);
         }
         let mut taken: Vec<(usize, Value)> = Vec::new();
         for (position, &argument) in arguments.iter().enumerate() {
-            let mark = self.next_binder(&telescope)?.mark;
-            let type_ = self.parameter(&telescope)?;
+            let mark = self.converting().next_binder(&telescope)?.mark;
+            let type_ = self.converting().parameter(&telescope)?;
             if self.counted_in_tracked(mark, type_)? {
                 taken.push((position, type_));
             }
-            self.give(&mut telescope, argument)?;
+            self.converting().give(&mut telescope, argument)?;
         }
         let positions: Vec<usize> = taken.iter().map(|&(position, _)| position).collect();
-        let result = self.result(&telescope)?;
+        let result = self.converting().result(&telescope)?;
         let mut given = Vec::new();
-        match self.settled_head(result)?.tuple_type() {
+        match self.converting().settled_head(result)?.tuple_type() {
             Some(closure) => {
-                let mut fields = self.telescope_of(closure)?;
+                let mut fields = self.converting().telescope_of(closure)?;
                 self.over_binders(&mut fields, |check, fields, type_| {
-                    let mark = check.next_binder(fields)?.mark;
+                    let mark = check.converting().next_binder(fields)?.mark;
                     if check.counted_in_tracked(mark, type_)? {
                         given.push(type_);
                     }
@@ -109,7 +111,7 @@ impl Counting<'_> {
         for type_ in given {
             let mut back = None;
             for (at, &(_, binder)) in taken.iter().enumerate() {
-                if self.converts_as_it_stands(binder, type_)? {
+                if self.converting().converts_as_it_stands(binder, type_)? {
                     back = Some(at);
                     break;
                 }
@@ -125,7 +127,7 @@ impl Counting<'_> {
     /// Whether a part of a tracked function, a binder or a part of its
     /// result, is counted: held as the field of a value held `tracked`.
     fn counted_in_tracked(&mut self, mark: Option<Class>, type_: Value) -> Rule<bool> {
-        match self.held(mark, type_, Held::Tracked) {
+        match self.converting().held(mark, type_, Held::Tracked) {
             Ok(held) => Ok(held.once()),
             Err(Refusal::Stuck(_)) => Ok(false),
             Err(other) => Err(other),
@@ -156,10 +158,10 @@ impl Counting<'_> {
             return Ok(false);
         };
         let inside = if tracked { Held::Tracked } else { Held::Linear };
-        let mut held = self.held(mark, node.type_(), inside)?;
+        let mut held = self.converting().held(mark, node.type_(), inside)?;
         let mut type_ = node.type_();
         for (_, part, mark) in parts {
-            held = self.held(mark, part, held)?;
+            held = self.converting().held(mark, part, held)?;
             type_ = part;
         }
         // A value that holds the mark of a cell in the frame is taken only

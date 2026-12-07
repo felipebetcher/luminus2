@@ -48,6 +48,7 @@ use crate::walk::layer::Walking;
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::{Reading as _, Stopping, Tried, node as at_node};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
@@ -449,7 +450,7 @@ fn decided_asked(
     }
     let written = check.meetings[meeting].written.clone();
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let weak = check.weak_head(expected.type_())?;
+        let weak = check.converting().weak_head(expected.type_())?;
         let mut telescope = check.open(weak)?;
         for name in written {
             let local = crate::writes::current_local(check, name)?;
@@ -672,7 +673,7 @@ fn met<'s>(
     if check.meetings[meeting].decided.is_some() {
         return give(check, node, given, expected);
     }
-    let Some(on) = check.waits_on(expected.type_())? else {
+    let Some(on) = check.converting().waits_on(expected.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let holds = match &given.value {

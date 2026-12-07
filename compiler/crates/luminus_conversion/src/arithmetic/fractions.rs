@@ -56,11 +56,13 @@ use crate::arithmetic::reader::Source;
 use crate::arithmetic::reader::StandsFor;
 use crate::arithmetic::reader::Unread;
 use crate::layer::Converting;
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::value::{Global, Value};
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::Form;
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -85,7 +87,7 @@ pub(super) struct FractionSort {
     pub(super) one_spelling: bool,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The fraction type a type is, as a sort of the reading: met once,
     /// with the laws the block in work states its holes read of it
     /// (`Check::stated_mention`). None for another type. O(the fractions met).
@@ -97,7 +99,7 @@ impl<'s> Converting<'s> {
         let Some(node) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -111,13 +113,13 @@ impl<'s> Converting<'s> {
         former: Global,
     ) -> Result<Option<u32>, Wrong> {
         for (place, met) in reader.fractions.iter().enumerate() {
-            if self.state().same_global(met.former, former) {
+            if self.machine.same_global(met.former, former) {
                 return Ok(Some(place as u32));
             }
         }
         // The member stated `Fraction` of it that the block states it
         // read.
-        let Some(block) = self.state().block_of(former) else {
+        let Some(block) = self.machine.block_of(former) else {
             return Ok(None);
         };
         let Some((fraction, _)) =
@@ -128,7 +130,7 @@ impl<'s> Converting<'s> {
         let Some((_, top, bottom, signed)) = self.fraction_parts(fraction)? else {
             return Ok(None);
         };
-        let block = self.state().block_of(fraction);
+        let block = self.machine.block_of(fraction);
         let law = |check: &mut Self, kind| -> Result<Option<FractionLaw>, Wrong> {
             let Some(block) = block else {
                 return Ok(None);
@@ -194,12 +196,12 @@ impl<'s> Converting<'s> {
         let Some((former, ..)) = self.fraction_parts(of)? else {
             return Ok(None);
         };
-        let type_ = Value::Rigid(self.state_mut().bare(former)?);
+        let type_ = Value::Rigid(self.machine.bare(former)?);
         let Some(sort) = self.fraction_sort(reader, type_)? else {
             return Ok(None);
         };
         if !self
-            .state()
+            .machine
             .same_global(reader.fractions[sort as usize].fraction, of)
         {
             return Ok(None);
@@ -226,7 +228,7 @@ impl<'s> Converting<'s> {
         // statement of the order shows to say the same.
         let crossed = match self.opened_value(Value::Neutral(neutral))? {
             Some(next) => {
-                let next = self.evaluating(|machine, work| machine.force(work, next))?;
+                let next = self.machine.force(self.writer, next)?;
                 self.nested(|check| check.proposition(reader, next))?
             }
             None => Ok(Said::Nothing),
@@ -249,10 +251,10 @@ impl<'s> Converting<'s> {
         value: Value,
         sort: u32,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
-        self.state_mut().step()?;
+        self.machine.step()?;
         let fraction = reader.fractions[sort as usize];
-        let met = self.evaluating(|machine, work| machine.force(work, value))?;
-        if self.state().flexible(met).is_some() {
+        let met = self.machine.force(self.writer, value)?;
+        if self.machine.flexible(met).is_some() {
             return Ok(Err(Unread));
         }
         if let Some(neutral) = met.as_it_stands().neutral()
@@ -262,7 +264,7 @@ impl<'s> Converting<'s> {
                 of,
             }) = self.known_name(global)
             && let of = self.companion(global, of)?
-            && self.state().same_global(of, fraction.fraction)
+            && self.machine.same_global(of, fraction.fraction)
             && arity(function, fraction.signed) == Some(operands.len())
             // A negation keeps the bottom, and reads no ratio `fraction`
             // keeps; every other function does.
@@ -352,7 +354,7 @@ impl<'s> Converting<'s> {
         if fraction.bottom_positive
             && weak
                 .as_it_stands()
-                .constructor_applied(self.state().region())
+                .constructor_applied(self.machine.region())
                 .is_some()
         {
             let number = if fraction.signed {
@@ -396,7 +398,8 @@ impl<'s> Converting<'s> {
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
         let fraction = reader.fractions[sort as usize];
         let shape = self
-            .evaluating(|machine, work| machine.shape_number(work, &mut reader.atom_shapes, met))?;
+            .machine
+            .shape_number(self.writer, &mut reader.atom_shapes, met)?;
         if reader.identifies
             && let Some(unknown) =
                 self.found_by_shape(&reader.atoms_met, (shape, Sort::Fraction(sort)), met)?
@@ -452,12 +455,11 @@ impl<'s> Converting<'s> {
         top: &Polynomial,
         bottom: &Polynomial,
     ) -> Result<Option<Polynomial>, Wrong> {
-        let Some(written) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
-        else {
+        let Some(written) = self.machine.constructor_of(self.writer, value)? else {
             return Ok(None);
         };
-        let former = self.state_mut().bare(fraction.former)?;
-        let former = self.state().region()[former];
+        let former = self.machine.bare(fraction.former)?;
+        let former = self.machine.region()[former];
         let (Some(mut telescope), _) = self.fields_of(former, written.mention())? else {
             return Ok(None);
         };
@@ -466,7 +468,7 @@ impl<'s> Converting<'s> {
         for position in 0..given.count() {
             let field_type = self.parameter(&telescope)?;
             let field = self
-                .state()
+                .machine
                 .region()
                 .argument(given, position)
                 .ok_or(Wrong::malformed())?;
@@ -477,7 +479,7 @@ impl<'s> Converting<'s> {
                 continue;
             };
             let other_sort = reader.fractions[other as usize];
-            if self.state().same_global(other_sort.former, fraction.former)
+            if self.machine.same_global(other_sort.former, fraction.former)
                 || !other_sort.bottom_positive
             {
                 continue;

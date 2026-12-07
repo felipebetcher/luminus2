@@ -69,6 +69,7 @@ use luminus_checker_search::deciders::Quietly;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Typed, Value};
 
 /// What a call of a loop is to a server loop.
@@ -200,21 +201,21 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
             Role::Progressed,
             "a turn of a server loop",
         )?;
-        let mut binders = check.telescope(function.type_())?;
+        let mut binders = check.converting().telescope(function.type_())?;
         for value in [turn.done, turn.did, turn.now] {
             luminus_checker_asking::unify::give_fitted(check, &mut binders, value)?;
         }
         // That `now` is `did` in front of `done`: by conversion, as the
         // taking off found it where it used no law of the monoid.
-        let grown = check.parameter(&binders)?;
+        let grown = check.converting().parameter(&binders)?;
         if !sides_convert(check, grown)? {
             return Ok(Tried::<(), Decided>::GivenUp(Decided::No));
         }
         // The proof of `grown` and the token, which the goal of
         // `progress` does not read.
-        check.bind(&mut binders)?;
-        check.bind(&mut binders)?;
-        let progress = check.parameter(&binders)?;
+        check.converting().bind(&mut binders)?;
+        check.converting().bind(&mut binders)?;
+        let progress = check.converting().parameter(&binders)?;
         Ok(Tried::GivenUp(decided(check, node, progress)?))
     })?;
     match tried {
@@ -236,7 +237,8 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
 // tidy(decides converts_with_parts_open): that a turn's trace is what it did in front of the trace
 // at the head, once cast along the laws the head's taking off used
 fn sides_convert(check: &mut Walking<'_>, goal: Value) -> Stopping<bool> {
-    let Some((luminus_rules::terms::Known::Equal { .. }, sides)) = check.known_applied(goal)?
+    let Some((luminus_rules::terms::Known::Equal { .. }, sides)) =
+        check.converting().known_applied(goal)?
     else {
         return Ok(false);
     };

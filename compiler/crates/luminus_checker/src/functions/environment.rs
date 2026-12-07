@@ -51,6 +51,7 @@
 //! tokens). Space: one entry of the log for each use.
 
 use luminus_checker_tokens::in_front::EnvironmentInWork;
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
 
@@ -71,15 +72,22 @@ pub(super) fn binder(
         return Ok(None);
     };
     let position = position - telescope.given() as usize;
-    let Some(sort) = check.entry_type(unknown) else {
+    let Some(sort) = check.converting().entry_type(unknown) else {
         return Ok(None);
     };
     // The sort the callee declares the type at (`Kept: tracked Type =
     // _`), as written: a sort not known is no such declaration.
-    Ok(match check.weak_head(sort)?.as_it_stands().sort_parts() {
-        Some((Some(Class::Tracked), _)) => Some((position, unknown)),
-        Some(_) | None => None,
-    })
+    Ok(
+        match check
+            .converting()
+            .weak_head(sort)?
+            .as_it_stands()
+            .sort_parts()
+        {
+            Some((Some(Class::Tracked), _)) => Some((position, unknown)),
+            Some(_) | None => None,
+        },
+    )
 }
 
 /// Walks the body of a lambda with its environment open, and closes it
@@ -116,7 +124,7 @@ pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Ty
         return Ok(None);
     }
     let type_ = check.local_type(local);
-    match check.held(None, type_, Holding::Linear)? {
+    match check.converting().held(None, type_, Holding::Linear)? {
         Holding::Tracked => through(check, local, &[], type_),
         Holding::Free | Holding::Linear | Holding::Ghost => Ok(None),
     }
@@ -130,7 +138,7 @@ pub(crate) fn awaited(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<
         return Ok(None);
     };
     let kept = check.token_frames().get::<EnvironmentInWork>(at).kept;
-    let held = check.unknowns_left(type_)?;
+    let held = check.converting().unknowns_left(type_)?;
     Ok(held.contains(&kept).then_some(kept))
 }
 

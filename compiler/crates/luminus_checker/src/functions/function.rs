@@ -42,6 +42,7 @@ use luminus_checker_tokens::checked::stand_at;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Children, FunctionWritten, Node, Pattern};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{
     Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Nesting, Refusal, Typed, Value,
@@ -577,15 +578,17 @@ pub(crate) fn lambda<'s>(
         clippy::wildcard_enum_match_arm,
         reason = "every other refusal of the telescope, a wait among them, passes up whole"
     )]
-    let telescope = check
-        .telescope(expected.type_())
-        .map_err(|refusal| match refusal {
-            Refusal::Wrong(luminus_rules::Wrong::NotAFunction) => {
-                luminus_rules::Wrong::FunctionUnexpected.into()
-            }
-            other => Stop::from(other),
-        })?;
-    let mut signs = check.signature(&telescope)?;
+    let telescope =
+        check
+            .converting()
+            .telescope(expected.type_())
+            .map_err(|refusal| match refusal {
+                Refusal::Wrong(luminus_rules::Wrong::NotAFunction) => {
+                    luminus_rules::Wrong::FunctionUnexpected.into()
+                }
+                other => Stop::from(other),
+            })?;
+    let mut signs = check.converting().signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
     // The binder its body reads the tokens of the scope around through,
     // where the type expected leaves one open (`environment.rs`).
@@ -673,6 +676,7 @@ pub(crate) fn open_binder(
     // As it stands: an unknown expected is no function type, and the
     // function's own type solves it.
     if check
+        .converting()
         .weak_head(expected.type_())?
         .as_it_stands()
         .function_type()
@@ -680,7 +684,7 @@ pub(crate) fn open_binder(
     {
         return Ok(None);
     }
-    let telescope = check.telescope(expected.type_())?;
+    let telescope = check.converting().telescope(expected.type_())?;
     Ok(crate::functions::environment::binder(check, &telescope)?.map(|(_, unknown)| unknown))
 }
 
@@ -696,7 +700,7 @@ pub(crate) fn warn_defaults(
 ) -> Stopping<()> {
     // The warning is said where no stage can answer the binder (`language/
     // syntax.md`, What is left out): where that waits, nothing is said.
-    let found_by_no_rule = match check.defaults_no_call_finds(type_).decided() {
+    let found_by_no_rule = match check.converting().defaults_no_call_finds(type_).decided() {
         Ok(Ok(found)) => found,
         Ok(Err(Refused { .. })) | Err(Stop::Waits(_)) => return Ok(()),
         Err(stop) => return Err(stop),
@@ -798,6 +802,7 @@ pub(crate) fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stop
     // As it stands: an unknown expected is no function type, and the
     // function's own type solves it.
     if check
+        .converting()
         .weak_head(expected.type_())?
         .as_it_stands()
         .function_type()
@@ -805,5 +810,5 @@ pub(crate) fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stop
     {
         return Ok(None);
     }
-    Ok(check.telescope(expected.type_())?.kind())
+    Ok(check.converting().telescope(expected.type_())?.kind())
 }

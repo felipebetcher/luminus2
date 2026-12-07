@@ -30,6 +30,7 @@
 use crate::layer::Searching;
 use luminus_checker_report::blame::blame;
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{FactRead, JudgedFacts, Judgment, Premises, Value};
 
 /// The judgments a goal or a premise asks, every one but `Depth`.
@@ -58,7 +59,7 @@ type Held = (Value, Value);
 // (`Goal::named_part`)
 pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
-    let Some((judgment, part)) = check.judgment_goal(type_)? else {
+    let Some((judgment, part)) = check.converting().judgment_goal(type_)? else {
         return Ok(Answer::NotMine);
     };
     // The facts of every judgment the walk may ask, its own and that of
@@ -72,7 +73,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
     }
     let given: Vec<Value> = facts.iter().map(|&(_, type_)| type_).collect();
     let mut read = Vec::new();
-    let walked = check.judge_type(
+    let walked = check.converting().judge_type(
         judgment,
         part,
         &mut JudgedFacts::Given(&given),
@@ -92,7 +93,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
                 type_,
             } => {
                 let (value, _) = facts[place];
-                used.push((check.instance(value, &binders)?, type_));
+                used.push((check.converting().instance(value, &binders)?, type_));
             }
             FactRead::Owed { premise, failing } => {
                 match goal.named_part(check, premise, &[], &mut steps) {

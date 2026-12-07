@@ -55,6 +55,7 @@
 //! path, O(places × path); a definition that holds nothing answers in
 //! O(1). Space: the places walked.
 
+use luminus_conversion::layer::HoldsConverting;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Declaration, Giving, Holds, Member, Read, Target, Unknown};
 pub use luminus_values::holds::{Below, Candidates};
@@ -716,10 +717,14 @@ impl<'s> Typing<'s> {
                 continue;
             };
             if matches!(
-                self.weak_head(field_type)
+                self.converting()
+                    .weak_head(field_type)
                     .map(|field_type| field_type.as_it_stands().function_type()),
                 Ok(Some(_))
-            ) && self.takes_or_gives_used_once(field_type).unwrap_or(false)
+            ) && self
+                .converting()
+                .takes_or_gives_used_once(field_type)
+                .unwrap_or(false)
             {
                 never.push(field);
             }

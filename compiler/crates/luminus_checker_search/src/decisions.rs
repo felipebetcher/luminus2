@@ -40,6 +40,7 @@ use luminus_checker_state::roles::{Played, plays};
 use luminus_names::names::Key;
 use luminus_names::operations::{HELD, Held, Relation};
 use luminus_names::role_table::Role;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
 
 /// The member at the head of a field of an instance, at its binders as
@@ -57,13 +58,15 @@ fn field_member<'s>(
     let read = check.read_goal_head(
         declared,
         &mut |check, function| {
-            let mut telescope = check.telescope(function)?;
+            let mut telescope = check.converting().telescope(function)?;
             while telescope.given() < telescope.count() {
-                arguments.push(Value::from(check.bind(&mut telescope)?));
+                arguments.push(Value::from(check.converting().bind(&mut telescope)?));
             }
-            Ok::<_, luminus_checker_state::checker::Stop>(Some(check.result(&telescope)?))
+            Ok::<_, luminus_checker_state::checker::Stop>(Some(
+                check.converting().result(&telescope)?,
+            ))
         },
-        &mut |check, head| Ok(check.judgment_at(head)?),
+        &mut |check, head| Ok(check.converting().judgment_at(head)?),
     )?;
     let type_ = match read {
         luminus_rules::GoalHead::Stopped(_, at_judgment) => at_judgment,
@@ -77,14 +80,14 @@ fn field_member<'s>(
     )?
     .0;
     // The instance is opened to its record, and its field read as it is.
-    let mut value = check.weak_head(value)?;
+    let mut value = check.converting().weak_head(value)?;
     while let Some(neutral) = luminus_checker_asking::shapes::stuck(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )? {
         match check.unfold(neutral)? {
-            Some(next) => value = check.weak_head(next)?,
+            Some(next) => value = check.converting().weak_head(next)?,
             None => break,
         }
     }
@@ -109,7 +112,9 @@ fn field_member<'s>(
     else {
         return Ok(None);
     };
-    let held = check.argument_at(fields, parameters.count() + index as u32)?;
+    let held = check
+        .converting()
+        .argument_at(fields, parameters.count() + index as u32)?;
     head_member(check, held, own)
 }
 
@@ -153,13 +158,18 @@ fn instance_field<'s>(
         let read = (|| {
             let mut type_ = check.declared_type_of(target)?;
             let mut binders = 0;
-            while check.settled_head(type_)?.function_type().is_some() {
-                let mut telescope = check.telescope(type_)?;
+            while check
+                .converting()
+                .settled_head(type_)?
+                .function_type()
+                .is_some()
+            {
+                let mut telescope = check.converting().telescope(type_)?;
                 while telescope.given() < telescope.count() {
-                    check.bind(&mut telescope)?;
+                    check.converting().bind(&mut telescope)?;
                     binders += 1;
                 }
-                type_ = check.result(&telescope)?;
+                type_ = check.converting().result(&telescope)?;
             }
             Ok::<_, Stop>(field_index(check, type_, field)?.map(|index| (index, binders)))
         })();
@@ -294,9 +304,9 @@ fn head_member<'s>(
             Shape::Function => {
                 let mut telescope = check.open(forced)?;
                 while telescope.given() < telescope.count() {
-                    check.bind(&mut telescope)?;
+                    check.converting().bind(&mut telescope)?;
                 }
-                value = check.result(&telescope)?;
+                value = check.converting().result(&telescope)?;
             }
             Shape::Sort(..)
             | Shape::FunctionType
@@ -403,12 +413,17 @@ pub fn gives_tuple<'s>(
 ) -> Stopping<bool> {
     let target = check.rules.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
-    while check.settled_head(type_)?.function_type().is_some() {
-        let mut telescope = check.telescope(type_)?;
+    while check
+        .converting()
+        .settled_head(type_)?
+        .function_type()
+        .is_some()
+    {
+        let mut telescope = check.converting().telescope(type_)?;
         while telescope.given() < telescope.count() {
-            check.bind(&mut telescope)?;
+            check.converting().bind(&mut telescope)?;
         }
-        type_ = check.result(&telescope)?;
+        type_ = check.converting().result(&telescope)?;
     }
     Ok(luminus_checker_asking::shapes::kind(
         check,
@@ -429,10 +444,15 @@ fn held_by<'s>(
     let target = check.rules.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
     let mut last = None;
-    while check.settled_head(type_)?.function_type().is_some() {
-        let mut telescope = check.telescope(type_)?;
+    while check
+        .converting()
+        .settled_head(type_)?
+        .function_type()
+        .is_some()
+    {
+        let mut telescope = check.converting().telescope(type_)?;
         while telescope.given() < telescope.count() {
-            let parameter = check.parameter(&telescope)?;
+            let parameter = check.converting().parameter(&telescope)?;
             if let Some((former, _)) = luminus_checker_asking::shapes::called(
                 check,
                 luminus_checker_asking::shapes::Stands::AsItStands,
@@ -441,9 +461,9 @@ fn held_by<'s>(
             {
                 last = Some(key_of(&former));
             }
-            check.bind(&mut telescope)?;
+            check.converting().bind(&mut telescope)?;
         }
-        type_ = check.result(&telescope)?;
+        type_ = check.converting().result(&telescope)?;
     }
     let Some(former) = last else {
         return Ok(None);
@@ -495,7 +515,7 @@ fn decision_by_head<'s>(
         && arguments.count() == 3
         && plays(check, Some(block), member, Role::Equal)
     {
-        let type_ = check.argument_at(arguments, 0)?;
+        let type_ = check.converting().argument_at(arguments, 0)?;
         let Some((former, _)) = luminus_checker_asking::shapes::called(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,
@@ -544,7 +564,7 @@ fn negated_equality<'s>(check: &mut Searching<'s>, equal: Value) -> Stopping<Opt
     if arguments.count() != 3 || !plays(check, mentioned.block, mentioned.member, Role::Equal) {
         return Ok(None);
     }
-    let type_ = check.argument_at(arguments, 0)?;
+    let type_ = check.converting().argument_at(arguments, 0)?;
     let Some((former, _)) = luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -628,7 +648,9 @@ fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<
         && arguments.count() == 1
         && luminus_checker_state::roles::plays(check, Some(block), member, Role::Not)
     {
-        return Ok(Some(Head::Not(check.argument_at(arguments, 0)?)));
+        return Ok(Some(Head::Not(
+            check.converting().argument_at(arguments, 0)?,
+        )));
     }
     Ok(
         crate::decisions::decision_by_head(check, block, member, arguments)?
@@ -731,7 +753,7 @@ fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Val
         },
     };
     let values = (0..arguments.count())
-        .map(|position| check.argument_at(arguments, position))
+        .map(|position| check.converting().argument_at(arguments, position))
         .collect::<Result<Vec<_>, _>>()?;
     let equal =
         luminus_checker_state::roles::plays(check, mentioned.block, mentioned.member, Role::Equal);
@@ -747,7 +769,7 @@ fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Val
         type_,
     )? {
         Some((_, Some(arguments))) => (0..arguments.count())
-            .map(|position| check.argument_at(arguments, position))
+            .map(|position| check.converting().argument_at(arguments, position))
             .collect::<Result<Vec<_>, _>>()?,
         _ => Vec::new(),
     };

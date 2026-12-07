@@ -19,6 +19,7 @@ use luminus_checker_asking::heads::{arguments, differing};
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
@@ -173,7 +174,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
         )??;
     }
     // The result is that type, not one it fits: it is solved to it.
-    match check.waits_on(result.type_())? {
+    match check.converting().waits_on(result.type_())? {
         Some(unknown) => match check.solve_to(unknown, decided, None)? {
             Ok(()) => {}
             // Where the solution cannot be written, the two are compared,

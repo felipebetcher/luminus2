@@ -8,23 +8,15 @@
 use crate::layer::Converting;
 use crate::types::telescope::Telescope;
 use crate::value::Arguments;
-use crate::value::ClosureNode;
 use crate::value::Environment;
-use crate::value::Flexible;
 use crate::value::Local;
 use crate::value::Value;
 use luminus_terms::Class;
 use luminus_terms::Default;
 use luminus_terms::Unknown;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
-    pub(crate) fn flexible_shape(&self, flexible: Flexible) -> (Unknown, Environment) {
-        let node = self.state().region()[flexible];
-        (node.unknown(), node.environment())
-    }
-
+impl<'s> Converting<'_, 's> {
     /// The value with what is suspended computed and a solved unknown at
     /// its head replaced. No definition is opened.
     ///
@@ -32,7 +24,7 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn force(&mut self, value: Value) -> Result<Value, Wrong> {
-        Ok(self.evaluating(|machine, work| machine.force(work, value))?)
+        Ok(self.machine.force(self.writer, value)?)
     }
 
     /// The reading of the head of a goal, a step at a time
@@ -67,7 +59,7 @@ impl<'s> Converting<'s> {
         loop {
             let Some(forced) = reading.met.take() else {
                 let forced = self.force(reading.value)?;
-                if let Some(unknown) = self.state().flexible(forced) {
+                if let Some(unknown) = self.machine.flexible(forced) {
                     return Ok(GoalRead::Waits(unknown));
                 }
                 reading.met = Some(forced);
@@ -136,10 +128,10 @@ impl<'s> Converting<'s> {
     pub fn read_through(&mut self, value: Value) -> Result<Value, luminus_work::run::Wrong> {
         let mut value = self.force(value)?;
         loop {
-            if let Some(cells) = self.state().sized_cells(value) {
+            if let Some(cells) = self.machine.sized_cells(value) {
                 value = self.force(cells)?;
             } else if let Some(local) = value.as_it_stands().local()
-                && let Some(bound) = self.state_mut().opened_local(local)
+                && let Some(bound) = self.machine.opened_local(local)
             {
                 value = self.force(bound)?;
             } else {
@@ -157,7 +149,7 @@ impl<'s> Converting<'s> {
         if position >= arguments.count() {
             return Err(Wrong::malformed());
         }
-        self.state()
+        self.machine
             .region()
             .argument(arguments, position)
             .ok_or(Wrong::malformed())
@@ -197,9 +189,9 @@ impl<'s> Converting<'s> {
     /// environment outside that value.
     fn innermost(&self, environment: &mut Environment) -> Option<Value> {
         let frame = environment.frame()?;
-        let node = self.state().region()[frame];
+        let node = self.machine.region()[frame];
         let value = self
-            .state()
+            .machine
             .region()
             .frame_value(frame, environment.visible() - 1)?;
         *environment = Environment::of(node.parent(), frame, environment.visible() - 1);
@@ -211,13 +203,13 @@ impl<'s> Converting<'s> {
     /// any other value. O(the projections).
     #[must_use]
     pub fn path_of(&self, value: Value) -> Option<(Local, Vec<u32>)> {
-        self.state().region().path_of(value)
+        self.machine.region().path_of(value)
     }
 
     /// What a binding is bound to; none for a variable.
     #[must_use]
     pub fn local_value(&mut self, local: Local) -> Option<Value> {
-        self.state_mut().opened_local(local)
+        self.machine.opened_local(local)
     }
 
     /// What each binder of a telescope, given or not, writes beside its
@@ -228,14 +220,14 @@ impl<'s> Converting<'s> {
     ///
     /// `Malformed` for a telescope of no function type.
     pub fn signature(&self, telescope: &Telescope) -> Result<Vec<Sign>, Wrong> {
-        let closure = self.closure_of(telescope);
+        let closure = self.machine.region()[telescope.closure()];
         (0..telescope.count() as usize)
             .map(|position| {
-                let binder = self.state().binder(self.work(), closure, position)?;
+                let binder = self.machine.binder(self.writer, closure, position)?;
                 Ok(Sign {
                     name: binder
                         .name
-                        .map(|name| self.state().text(self.work(), closure, name).to_owned()),
+                        .map(|name| self.machine.text(self.writer, closure, name).to_owned()),
                     mark: binder.mark,
                     asked: match binder.default {
                         Default::Written => Asked::Written,
@@ -245,10 +237,6 @@ impl<'s> Converting<'s> {
                 })
             })
             .collect()
-    }
-
-    pub(crate) fn closure_of(&self, telescope: &Telescope) -> ClosureNode {
-        self.state().region()[telescope.closure()]
     }
 }
 

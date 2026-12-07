@@ -32,13 +32,15 @@ use crate::arithmetic::reader::Sort;
 use crate::arithmetic::reader::Source;
 use crate::arithmetic::reader::Unread;
 use crate::layer::Converting;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::types::goals::GoalHead;
 use crate::value::Value;
 use luminus_structures::Integer;
 use luminus_terms::arithmetic::{Form, Guarded};
 use luminus_terms::{Known, Operation};
 use luminus_values::numbers::Computed;
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -63,7 +65,7 @@ pub struct Related {
     pub right: Value,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// What one proposition says as a hypothesis of a hole, read alone:
     /// the problem of its facts, with no goal. None where it meets an
     /// unknown of whoever runs the rules.
@@ -138,7 +140,7 @@ impl<'s> Converting<'s> {
         let Some(node) = self
             .weak_head(result)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -178,15 +180,14 @@ impl<'s> Converting<'s> {
     /// Whether a value, as it stands, has the head of a goal form.
     fn is_goal_form(&mut self, value: Value) -> Result<bool, Wrong> {
         if let Some(neutral) = value.as_it_stands().neutral()
-            && let Some(call) =
-                self.evaluating(|machine, work| machine.computed_call(work, neutral))
+            && let Some(call) = self.machine.computed_call(self.writer, neutral)
         {
             return Ok(matches!(
                 call.computed(),
                 Computed::Operation(Operation::LessOrEqual { .. })
             ));
         }
-        if let Some(node) = value.as_it_stands().member_applied(self.state().region()) {
+        if let Some(node) = value.as_it_stands().member_applied(self.machine.region()) {
             return Ok(matches!(
                 self.known_name(node.global()),
                 Some(Known::Equal { .. } | Known::Empty)
@@ -202,7 +203,7 @@ impl<'s> Converting<'s> {
         type_: Value,
     ) -> Result<Result<Said, Unread>, Wrong> {
         let read = self.goal_head(type_, &mut |_, _| Ok(None), &mut |check, value| {
-            check.state_mut().step()?;
+            check.machine.step()?;
             check.said_at(reader, value)
         })?;
         Ok(match read {
@@ -225,16 +226,15 @@ impl<'s> Converting<'s> {
                 if let Some(said) = self.fraction_order(reader, neutral)? {
                     return Ok(Some(said));
                 }
-                if let Some(call) =
-                    self.evaluating(|machine, work| machine.computed_call(work, neutral))
+                if let Some(call) = self.machine.computed_call(self.writer, neutral)
                     && matches!(
                         call.computed(),
                         Computed::Operation(Operation::LessOrEqual { .. })
                     )
                 {
                     let (low, high) = (
-                        self.state().operand(&call, 0)?,
-                        self.state().operand(&call, 1)?,
+                        self.machine.operand(&call, 0)?,
+                        self.machine.operand(&call, 1)?,
                     );
                     let low = match self.read_number(reader, low, Sort::Natural)? {
                         Ok(low) => low,
@@ -263,7 +263,7 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+                let node = self.machine.region()[rigid];
                 match self.known_name(node.global()) {
                     Some(Known::Empty) => return Ok(Some(Ok(Said::Empty))),
                     Some(Known::Unit) => return Ok(Some(Ok(Said::Holds))),
@@ -286,7 +286,7 @@ impl<'s> Converting<'s> {
         if !(value.as_it_stands().tuple_type().is_some()
             || value
                 .as_it_stands()
-                .member_applied(self.state().region())
+                .member_applied(self.machine.region())
                 .is_some())
         {
             return Ok(None);
@@ -303,7 +303,7 @@ impl<'s> Converting<'s> {
         };
         let constructor = constructor.global();
         for &(other, before) in &reader.records {
-            if self.state().same_global(other, constructor)
+            if self.machine.same_global(other, constructor)
                 && self.converts_as_it_stands(before, type_)?
             {
                 return Ok(Some(Ok(Said::Nothing)));
@@ -346,7 +346,7 @@ impl<'s> Converting<'s> {
             return Ok(Ok(Said::Nothing));
         };
         let of = self.weak_head(equality.of)?;
-        if self.state().flexible(of).is_some() {
+        if self.machine.flexible(of).is_some() {
             return Ok(Err(Unread));
         }
         let read = self.weak_head(of)?.as_it_stands();

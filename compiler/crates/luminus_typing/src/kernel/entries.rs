@@ -77,6 +77,8 @@
 //! Space: two words and a tag a row.
 
 use crate::kernel::layer::{End, Kind, Levels, attempt, probe};
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::UndecidedForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{BinderLevel, Depth, Inferable, Read as _, Term};
@@ -84,7 +86,6 @@ use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::value::{Environment, Refinement, Value};
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::Aside;
 use luminus_work::entries::Entry;
 use luminus_work::entries::KindWaits;
@@ -207,7 +208,7 @@ impl<'s> Typing<'s> {
         value: Value,
         on: Unknown,
     ) {
-        let comparison = self.comparison_to_fit(written, value);
+        let comparison = self.converting().comparison_to_fit(written, value);
         self.owe_told(comparison, Some(on), Some(entry));
     }
 
@@ -466,7 +467,12 @@ impl<'s> Typing<'s> {
         // An entry whose value is a type stands where a type is, as the
         // motive of a `match` the checker finds: a mention there is no
         // capture.
-        if self.settled_head(type_)?.sort_parts().is_some() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .sort_parts()
+            .is_some()
+        {
             return Ok(());
         }
         let noted = self.captures_noted();
@@ -593,7 +599,7 @@ impl<'s> Typing<'s> {
         // Given at once, so no solution is ever written over its depth:
         // its row is the part's, and `entry_made`'s check is for an entry
         // that stays open.
-        let refined = self.refinement();
+        let refined = self.converting().refinement();
         self.entries_mut().make(
             unknown,
             Entry::Of {

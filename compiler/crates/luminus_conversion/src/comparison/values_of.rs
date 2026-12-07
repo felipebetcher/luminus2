@@ -27,8 +27,8 @@
 //!
 //! Time and space: O(1), one lookup of the name the rules know.
 
+use crate::rules_only::KnownForRules;
 use luminus_terms::{Declaration, Known, Target};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 
 use crate::value::Value;
@@ -91,16 +91,7 @@ pub enum ValuesAt {
     Former(ValuesOf),
 }
 
-impl<'s> Converting<'s> {
-    /// How two values of the `type` of a former are one. O(1).
-    // tidy(decides known_quotient): the one answer: how two values of a `type` are one
-    pub(crate) fn values_of(&self, former: Global) -> ValuesOf {
-        match self.known_name(former) {
-            Some(Known::Quotient { equivalent }) => ValuesOf::ByRelation(ByRelation { equivalent }),
-            _ => ValuesOf::ByConstructors(ByConstructors { _made_here: () }),
-        }
-    }
-
+impl<'s> Converting<'_, 's> {
     /// How two values of a type are one (`ValuesAt`); none for a type
     /// that is neither a proposition nor a `type` at its arguments. A
     /// proposer that takes values apart, or tells them apart, by their
@@ -117,14 +108,32 @@ impl<'s> Converting<'s> {
         if self.is_proposition(settled.value())? {
             return Ok(Some(ValuesAt::One));
         }
-        let Some(node) = settled.member_applied(self.state().region()) else {
+        let Some(node) = settled.member_applied(self.machine.region()) else {
             return Ok(None);
         };
-        Ok(match self.state().declaration(self.work(), node.global()) {
+        Ok(match self.machine.declaration(self.writer, node.global()) {
             Some(Declaration::Former { .. }) => {
                 Some(ValuesAt::Former(self.values_of(node.global())))
             }
             _ => None,
         })
+    }
+}
+
+/// What of `values_of.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait ValuesOfForRules<'s> {
+    /// How two values of the `type` of a former are one. O(1).
+    fn values_of(&self, former: Global) -> ValuesOf;
+}
+
+impl<'s> ValuesOfForRules<'s> for Converting<'_, 's> {
+    // tidy(decides known_quotient): the one answer: how two values of a `type` are one
+    fn values_of(&self, former: Global) -> ValuesOf {
+        match self.known_name(former) {
+            Some(Known::Quotient { equivalent }) => ValuesOf::ByRelation(ByRelation { equivalent }),
+            _ => ValuesOf::ByConstructors(ByConstructors { _made_here: () }),
+        }
     }
 }

@@ -5,7 +5,8 @@
 //! Time: O(the mentions logged). Space: what is taken of the log.
 
 use crate::admission::check::Check;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::RefiningForRules;
 use luminus_terms::Declaration;
 use luminus_terms::Member;
 use luminus_terms::Read;
@@ -21,7 +22,7 @@ impl<'s> Check<'s> {
     /// block in work is forgotten, since its declaration and whether it
     /// unfolds may not be the same (`answers.rs`).
     pub(crate) fn position_moved(&mut self) {
-        self.position_moved_here();
+        self.converting().position_moved_here();
     }
 
     /// Checks the mentions logged for a member of the block in work

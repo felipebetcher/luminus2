@@ -37,12 +37,12 @@ use crate::arithmetic::reader::Source;
 use crate::arithmetic::reader::StandsFor;
 use crate::arithmetic::reader::Unread;
 use crate::layer::Converting;
+use crate::rules_only::KnownForRules;
 use crate::value::{Elimination, Global, Head, Value};
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded};
 use luminus_terms::{Known, Operation};
 use luminus_values::numbers::Computed;
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -130,7 +130,7 @@ pub(super) const EXACT_QUOTIENT: u8 = 4;
 /// (`cases_tag`).
 const CASES: u8 = 5;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A call of an operation conversion reads, with every operand: the
     /// operation and the member of the system it is stated of. Of the
     /// `Natural`, a call the machine computes (`State::computed_call`),
@@ -140,26 +140,23 @@ impl<'s> Converting<'s> {
         &mut self,
         neutral: crate::value::Neutral,
     ) -> Result<Option<(Operation, Global)>, Wrong> {
-        if let Some(call) = self.evaluating(|machine, work| machine.computed_call(work, neutral)) {
+        if let Some(call) = self.machine.computed_call(self.writer, neutral) {
             return Ok(match call.computed() {
                 Computed::Operation(
                     operation @ (Operation::Sum
                     | Operation::Product { .. }
                     | Operation::SignedDifference { .. }),
-                ) => Some((
-                    operation,
-                    self.evaluating(|machine, work| machine.call_system(work, &call))?,
-                )),
+                ) => Some((operation, self.machine.call_system(self.writer, &call)?)),
                 Computed::Operation(_) | Computed::NumberOf(_) => None,
             });
         }
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let Some(arguments) = node.elimination().and_then(Elimination::arguments) else {
             return Ok(None);
         };
         let global = match (node.head(), node.of()) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.state().region()[of];
+                let below = self.machine.region()[of];
                 if below.of().is_some() || below.elimination().is_some() {
                     return Ok(None);
                 }
@@ -274,13 +271,13 @@ impl<'s> Converting<'s> {
         reader: &Reader,
         neutral: crate::value::Neutral,
     ) -> Result<Option<(Global, Vec<Value>)>, Wrong> {
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let Some(arguments) = node.elimination().and_then(Elimination::arguments) else {
             return Ok(None);
         };
         let global = match (node.head(), node.of()) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.state().region()[of];
+                let below = self.machine.region()[of];
                 if below.of().is_some() || below.elimination().is_some() {
                     return Ok(None);
                 }
@@ -290,13 +287,13 @@ impl<'s> Converting<'s> {
         };
         if reader
             .excluded
-            .is_some_and(|excluded| self.state().same_global(excluded, global))
+            .is_some_and(|excluded| self.machine.same_global(excluded, global))
         {
             return Ok(None);
         }
         let operands = (0..arguments.count())
             .map(|position| {
-                self.state()
+                self.machine
                     .region()
                     .argument(arguments, position)
                     .ok_or(Wrong::malformed())
@@ -313,9 +310,10 @@ impl<'s> Converting<'s> {
         value: Value,
         sort: Sort,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
-        let met = self.evaluating(|machine, work| machine.force(work, value))?;
-        let shape =
-            self.evaluating(|machine, work| machine.shape_number(work, &mut reader.shapes, met))?;
+        let met = self.machine.force(self.writer, value)?;
+        let shape = self
+            .machine
+            .shape_number(self.writer, &mut reader.shapes, met)?;
         if let Some((_, read)) = reader.read.of((shape, sort)).into_iter().next() {
             return Ok(read);
         }
@@ -365,7 +363,7 @@ impl<'s> Converting<'s> {
         if let Sort::Fraction(fraction) = sort {
             return self.read_fraction(reader, value, fraction);
         }
-        let mut met = self.evaluating(|machine, work| machine.force(work, value))?;
+        let mut met = self.machine.force(self.writer, value)?;
         let mut value = met;
         let (linear, opens) = match reader.extent {
             Extent::Whole => (false, true),
@@ -380,12 +378,12 @@ impl<'s> Converting<'s> {
             }
         }
         loop {
-            self.state_mut().step()?;
-            if self.state().flexible(value).is_some() {
+            self.machine.step()?;
+            if self.machine.flexible(value).is_some() {
                 return Ok(Err(Unread));
             }
             // A number of the `Natural`, or one more than a value.
-            let layer = self.evaluating(|machine, work| machine.layer(work, value));
+            let layer = self.machine.layer(self.writer, value);
             if layer.of().is_some() {
                 let closed = constant(Integer::from_natural(layer.closed()));
                 return Ok(match layer.rest() {
@@ -415,11 +413,10 @@ impl<'s> Converting<'s> {
                 return Ok(Ok(field));
             }
             if let Some(neutral) = value.as_it_stands().neutral()
-                && let Some(call) =
-                    self.evaluating(|machine, work| machine.computed_call(work, neutral))
+                && let Some(call) = self.machine.computed_call(self.writer, neutral)
             {
                 let operands: Vec<Value> = (0..call.operands())
-                    .map(|position| self.state().operand(&call, position))
+                    .map(|position| self.machine.operand(&call, position))
                     .collect::<Result<_, _>>()?;
                 let mut read = Vec::with_capacity(operands.len());
                 // Conversion reads what keeps a form linear; the rest of
@@ -598,7 +595,7 @@ impl<'s> Converting<'s> {
             if let Some(neutral) = value.as_it_stands().neutral()
                 && let Some(read) = self.rule_step_where_stuck(neutral)?
             {
-                value = self.evaluating(|machine, work| machine.force(work, read))?;
+                value = self.machine.force(self.writer, read)?;
                 met = value;
                 continue;
             }
@@ -614,7 +611,7 @@ impl<'s> Converting<'s> {
                 },
             };
             match next {
-                Some(next) => value = self.evaluating(|machine, work| machine.force(work, next))?,
+                Some(next) => value = self.machine.force(self.writer, next)?,
                 None => break,
             }
         }
@@ -625,13 +622,14 @@ impl<'s> Converting<'s> {
             return Ok(Ok(atom_polynomial(first, sort)));
         }
         let met_shape = self
-            .evaluating(|machine, work| machine.shape_number(work, &mut reader.atom_shapes, met))?;
+            .machine
+            .shape_number(self.writer, &mut reader.atom_shapes, met)?;
         let mut by_shape = self.found_by_shape(&reader.atoms_met, (met_shape, sort), met)?;
         let shape = match (by_shape, met == value) {
             (None, false) => {
-                let shape = self.evaluating(|machine, work| {
-                    machine.shape_number(work, &mut reader.atom_shapes, value)
-                })?;
+                let shape =
+                    self.machine
+                        .shape_number(self.writer, &mut reader.atom_shapes, value)?;
                 by_shape = self.found_by_shape(&reader.atoms_met, (shape, sort), value)?;
                 Some(shape)
             }

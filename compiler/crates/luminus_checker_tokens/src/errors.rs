@@ -14,6 +14,7 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Budget, Value};
 
 use crate::layer::Tokens;
@@ -211,7 +212,10 @@ pub(crate) fn several_facts(
 fn ghost_held(check: &mut Tokens<'_>, head: Head) -> Option<String> {
     for position in (0..check.state.scope().len()).rev() {
         let local = check.state.scope()[position].local;
-        if !matches!(check.held_local(local), Ok(luminus_rules::Held::Ghost)) {
+        if !matches!(
+            check.converting().held_local(local),
+            Ok(luminus_rules::Held::Ghost)
+        ) {
             continue;
         }
         let type_ = check.local_type(local);

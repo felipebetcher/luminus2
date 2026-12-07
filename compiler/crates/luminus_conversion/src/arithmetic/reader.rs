@@ -79,6 +79,7 @@ use crate::arithmetic::polynomials::constant_of;
 use crate::arithmetic::polynomials::negation;
 use crate::comparison::undecided::Conversion;
 use crate::layer::Converting;
+use crate::rules_only::KnownForRules;
 use crate::value::{Elimination, Global, Head, Value};
 use luminus_structures::Map;
 use luminus_structures::{Integer, Rational};
@@ -86,7 +87,6 @@ use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{Known, Operation};
 use luminus_values::shape::Shapes;
 use luminus_work::certificate::Read;
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -677,7 +677,7 @@ impl Reader {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether two values are one linear form (`language/theory.md`,
     /// Arithmetic): each read by the one reader at `Extent::Linear`, at
     /// the sort a head of either gives, into one problem, and the two
@@ -714,7 +714,7 @@ impl<'s> Converting<'s> {
         }
         let lone =
             |check: &mut Self, reader: &Reader, value, read: &Polynomial| -> Result<bool, Wrong> {
-                let met = check.evaluating(|machine, work| machine.force(work, value))?;
+                let met = check.machine.force(check.writer, value)?;
                 Ok(reader.atoms.iter().any(|&(atom, of, unknown, _)| {
                     atom == met && of == sort && *read == atom_polynomial(unknown, of)
                 }))
@@ -807,9 +807,7 @@ impl<'s> Converting<'s> {
         match value {
             Value::Literal(_) => self.is_natural_literal(value),
             Value::Rigid(_) | Value::Constructed(_) => {
-                self.evaluating(|machine, work| machine.layer(work, value))
-                    .of()
-                    .is_some()
+                self.machine.layer(self.writer, value).of().is_some()
                     || self.integer_constructor(value).is_some()
             }
             Value::Neutral(neutral) => matches!(self.linear_operation(neutral), Ok(Some(_))),
@@ -828,14 +826,11 @@ impl<'s> Converting<'s> {
     /// The sort a value is read at by conversion, by its head; none where
     /// its head is none the reading reads linearly.
     fn linear_sort(&mut self, reader: &mut Reader, value: Value) -> Result<Option<Sort>, Wrong> {
-        let value = self.evaluating(|machine, work| machine.force(work, value))?;
+        let value = self.machine.force(self.writer, value)?;
         Ok(match value {
             Value::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
             Value::Rigid(_) | Value::Constructed(_)
-                if self
-                    .evaluating(|machine, work| machine.layer(work, value))
-                    .of()
-                    .is_some() =>
+                if self.machine.layer(self.writer, value).of().is_some() =>
             {
                 Some(Sort::Natural)
             }
@@ -885,19 +880,19 @@ impl<'s> Converting<'s> {
         let Some(neutral) = self.force(value)?.as_it_stands().neutral() else {
             return Ok(false);
         };
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let Some(_) = node.elimination().and_then(Elimination::arguments) else {
             return Ok(false);
         };
         let global = match (node.head(), node.of()) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.state().region()[of];
+                let below = self.machine.region()[of];
                 if below.of().is_some() || below.elimination().is_some() {
                     return Ok(false);
                 }
                 mention.global()
             }
-            (Head::Member(rigid), None) => self.state().region()[rigid].global(),
+            (Head::Member(rigid), None) => self.machine.region()[rigid].global(),
             _ => return Ok(false),
         };
         Ok(matches!(
@@ -922,7 +917,7 @@ impl<'s> Converting<'s> {
     pub fn read_as_more_than_an_atom(&mut self, of: Value, value: Value) -> Result<bool, Wrong> {
         let mut reader = Reader::new(None);
         let of = self.weak_head(of)?;
-        if self.state().flexible(of).is_some() {
+        if self.machine.flexible(of).is_some() {
             return Ok(false);
         }
         let read = self.weak_head(of)?.as_it_stands();
@@ -972,9 +967,9 @@ impl<'s> Converting<'s> {
         member: Global,
         values: &[Value],
     ) -> Result<Value, Wrong> {
-        let function = self.state_mut().defined(member)?;
-        let arguments = self.state_mut().run_of(values);
-        Ok(self.evaluating(|machine, work| machine.applied(work, function, arguments))?)
+        let function = self.machine.defined(member)?;
+        let arguments = self.machine.run_of(values);
+        Ok(self.machine.applied(self.writer, function, arguments)?)
     }
 
     /// What was found of a value met before, among the values of its
@@ -1038,7 +1033,7 @@ impl<'s> Converting<'s> {
                     };
                     // An atom the reading reads as a number of its own,
                     // as a product of two atoms, is no key of its own.
-                    let atom = self.evaluating(|machine, work| machine.force(work, atom))?;
+                    let atom = self.machine.force(self.writer, atom)?;
                     if self.is_arithmetic(atom) {
                         return Ok(Some(keys.arithmetic()));
                     }

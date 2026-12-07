@@ -107,6 +107,7 @@
 //! keeps.
 
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{AsItStands, Step, Typed, Value};
@@ -451,12 +452,12 @@ pub fn where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
     mut read: impl FnMut(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
     loop {
-        let start = check.asking().reading_starts();
+        let start = check.asking().converting().reading_starts();
         let answer = read(check);
         if !any_waits(check.asking()) {
             return answer;
         }
-        let mut rested = check.asking().rested_on(start);
+        let mut rested = check.asking().converting().rested_on(start);
         // A reading that waits on an unknown rested on it.
         if let Err(Stop::Waits(on)) = &answer
             && !rested.contains(on)
@@ -558,7 +559,10 @@ impl Asking<'_> {
     // tidy(decides compared_as_it_stands_asked): the door: a comparison where a step stands
     pub fn converts_where_it_stands(&mut self, left: Value, right: Value) -> Stopping<bool> {
         compared_where_it_stands(self, |check| {
-            check.rules.compared_as_it_stands_asked(left, right)
+            check
+                .rules
+                .converting()
+                .compared_as_it_stands_asked(left, right)
         })
     }
 
@@ -570,7 +574,9 @@ impl Asking<'_> {
         left: Value,
         right: Value,
     ) -> Stopping<bool> {
-        compared_where_it_stands(self, |check| check.rules.compared_levels_aside(left, right))
+        compared_where_it_stands(self, |check| {
+            check.rules.converting().compared_levels_aside(left, right)
+        })
     }
 
     /// Whether two values convert as they stand, where a part of a loop's
@@ -581,7 +587,11 @@ impl Asking<'_> {
     /// becomes. Only those ask it.
     // tidy(decides compared_as_it_stands_asked): the comparison where a part that differs opens
     pub fn converts_with_parts_open(&mut self, left: Value, right: Value) -> Stopping<bool> {
-        Ok(self.rules.compared_as_it_stands_asked(left, right)? == AsItStands::Equal)
+        Ok(self
+            .rules
+            .converting()
+            .compared_as_it_stands_asked(left, right)?
+            == AsItStands::Equal)
     }
 }
 
@@ -643,8 +653,8 @@ fn rested_parts(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<(Vec<Unknow
     for (on, comparison) in
         luminus_checker_state::checker::unknowns(check).comparisons_waiting(from)
     {
-        let mut held = check.unknowns_left(comparison.found())?;
-        held.extend(check.unknowns_left(comparison.expected())?);
+        let mut held = check.converting().unknowns_left(comparison.found())?;
+        held.extend(check.converting().unknowns_left(comparison.expected())?);
         held.push(on);
         joins.push(held);
     }
@@ -859,7 +869,7 @@ fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> St
         return Ok(false);
     };
     let (Some(type_), Some(spine)) = (
-        check.entry_type(unknown),
+        check.converting().entry_type(unknown),
         check.heads[head]
             .body
             .as_ref()
@@ -1085,7 +1095,7 @@ pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Va
     };
     let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
-        values.push(check.argument_at(arguments, position)?);
+        values.push(check.converting().argument_at(arguments, position)?);
     }
     Ok(Some(values))
 }
@@ -1109,17 +1119,17 @@ pub fn argument_types(
     value: Value,
     values: &[Value],
 ) -> Stopping<Vec<Value>> {
-    let forced = check.force(value)?;
+    let forced = check.converting().force(value)?;
     let Some(declared) = check.head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let mut telescope = check.telescope(declared)?;
+    let mut telescope = check.converting().telescope(declared)?;
     let mut types = Vec::with_capacity(values.len());
     for &value in values {
         if telescope.given() >= telescope.count() {
             break;
         }
-        types.push(check.parameter(&telescope)?);
+        types.push(check.converting().parameter(&telescope)?);
         crate::unify::give_fitted(check, &mut telescope, value)?;
     }
     Ok(types)

@@ -22,6 +22,7 @@
 //! Time: three lookups and one application of the instance for the view;
 //! one application and one comparison for an atom.
 
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Numeric, Value};
 
 use crate::instances::{is_former, key_of};
@@ -68,7 +69,7 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
     let mut values = Vec::new();
     if let Some(arguments) = arguments {
         for position in 0..arguments.count() {
-            values.push(check.argument_at(arguments, position)?);
+            values.push(check.converting().argument_at(arguments, position)?);
         }
     }
     let Some((view, view_type)) =
@@ -85,8 +86,11 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
     if given.count() != 2 {
         return Ok(None);
     }
-    let system = check.argument_at(given, 1)?;
-    if !matches!(check.numeric(system)?, Numeric::Natural | Numeric::Integer) {
+    let system = check.converting().argument_at(given, 1)?;
+    if !matches!(
+        check.converting().numeric(system)?,
+        Numeric::Natural | Numeric::Integer
+    ) {
         return Ok(None);
     }
     Ok(Some(ViewOf {
@@ -127,14 +131,14 @@ pub fn lemma(
 /// first, is `natural(x)`. None for any other atom.
 // tidy(decides type_of_waiting): the type a view reads a value of
 pub fn range_of(check: &mut Asking<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
-    let weak = check.weak_head(atom)?;
+    let weak = check.converting().weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {
         return Ok(None);
     };
     let Some(&value) = arguments.last() else {
         return Ok(None);
     };
-    let Some(type_) = check.type_of_waiting(value)? else {
+    let Some(type_) = check.converting().type_of_waiting(value)? else {
         return Ok(None);
     };
     let Some(view) = view_of(check, type_)? else {

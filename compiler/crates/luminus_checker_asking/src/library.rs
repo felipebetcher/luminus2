@@ -21,6 +21,7 @@ use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::roles::{Played, played_call, role_mention};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::enumerations::ContentForm;
 use luminus_rules::terms::{Known, Table};
 use luminus_rules::{Expected, Fresh, Refusal, Typed, Value, Wrong};
@@ -128,7 +129,7 @@ pub fn array_type(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Array
             ..
         },
         arguments,
-    )) = check.known_applied(type_)?
+    )) = check.converting().known_applied(type_)?
     else {
         return Ok(None);
     };
@@ -136,7 +137,7 @@ pub fn array_type(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Array
         return Ok(None);
     };
     Ok(Some(ArrayType {
-        type_: check.weak_head(type_)?,
+        type_: check.converting().weak_head(type_)?,
         held,
         length,
     }))
@@ -149,7 +150,7 @@ pub fn bytes_count(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Valu
     let Some(array) = array_type(check, type_)? else {
         return Ok(None);
     };
-    Ok(match check.known_applied(array.held)? {
+    Ok(match check.converting().known_applied(array.held)? {
         Some((
             Known::Former {
                 table: Some(Table::Byte),
@@ -226,7 +227,7 @@ pub fn library_call(
     roles: &[Role],
 ) -> Stopping<Option<Vec<Value>>> {
     let read = |check: &mut Asking<'_>| {
-        let through = check.read_through(value)?;
+        let through = check.converting().read_through(value)?;
         played_call(check, through, roles)
     };
     match stands {

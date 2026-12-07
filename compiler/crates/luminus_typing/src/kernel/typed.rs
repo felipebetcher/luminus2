@@ -73,6 +73,7 @@
 //! refinements in force), raising it O(1), and reading its class O(the
 //! statements down the results of its sequences).
 
+use luminus_conversion::layer::HoldsConverting;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Checkable, Form, Inferable, Read, Term, TermBuilder, Unknown};
 use luminus_work::layer::HoldsWork;
@@ -325,7 +326,7 @@ impl CheckedWaits {
             term: found.term,
             type_: expected.type_,
             made: Made {
-                refined: check.refinement(),
+                refined: check.state().region().refined(),
                 attempt: check.work_kept().attempt_now(),
                 ..found.made
             },
@@ -473,7 +474,7 @@ impl<'s> Typing<'s> {
                 logged: None,
                 check: self.work_kept().identity(),
                 frame: false,
-                refined: self.refinement(),
+                refined: self.converting().refinement(),
                 attempt: self.work_kept().attempt_now(),
                 binder: self.innermost_binder(),
             },
@@ -536,7 +537,7 @@ impl<'s> Typing<'s> {
         self.work_kept().alive(part.made.attempt)?;
         // What a branch learned holds of a part made under it, and only
         // where the branch's refinement is in force.
-        if !self.in_force(part.made.refined) {
+        if !self.converting().in_force(part.made.refined) {
             return Err(Wrong::Misplaced);
         }
         // A part is written in the scope it was made in, and only there
@@ -813,7 +814,7 @@ impl<'s> Typing<'s> {
                 logged: None,
                 check: self.work_kept().identity(),
                 frame: false,
-                refined: self.refinement(),
+                refined: self.converting().refinement(),
                 attempt: self.work_kept().attempt_now(),
                 binder: self.innermost_binder(),
             },
@@ -842,7 +843,7 @@ impl<'s> Typing<'s> {
         // of a definition of the statement.
         let static_cell = self.static_at_value()
             && match self.value(body) {
-                Ok(value) => matches!(self.static_called(value), Ok(Some(_))),
+                Ok(value) => matches!(self.converting().static_called(value), Ok(Some(_))),
                 Err(_) => false,
             };
         match self.work().builder.declaration(member) {
@@ -912,7 +913,7 @@ impl<'s> Typing<'s> {
     // tidy(as_it_stands): a function type, a tuple type or a row is a type by its form; any other
     // value, an unknown among them, is read by the rule of a type, which waits on it
     pub fn as_type(&mut self, value: Value) -> Result<Expected, Refusal> {
-        let forced = self.force(value)?;
+        let forced = self.converting().force(value)?;
         // A function type, a tuple type or a row is a type by its form,
         // and is not written back to be read so.
         if !forced.as_it_stands().type_by_its_form() {

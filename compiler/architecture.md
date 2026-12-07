@@ -121,25 +121,50 @@ of its struct:
 | Layer | Where | Holds | Its rules |
 |---|---|---|---|
 | `Work` | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, and beside them (`WorkKept`) the attempts, the limits, the rows and the rules of computation in force, made with the check | evaluating, the attempts, the entries, the rows |
-| `Converting` | `luminus_conversion` | the answers of conversion and the walk beside the region, the comparisons and walks in work, the rules of computation in force, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
+| `ConversionLayer` | `luminus_conversion` | the layer of work, and beside it (`ConversionKept`) the answers of conversion and the walk beside the region, the comparisons and walks in work, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
 | `Counting` | `luminus_count` | the log of the count of uses, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
 | `Typing` | `luminus_typing` | what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
 | `Writing` | `luminus_writer` | nothing | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
 | `Check` | `luminus_rules` | what the statements that ended logged | the end of a statement and of a block, the rules of a declaration, admission, positivity, copies, crossing to C |
 
-A layer reaches the one beneath by dereference, so a rule calls the
-rules beneath as its own; each layer is a crate, so none names a layer
+A layer reaches the one beneath by dereference; each layer is a crate, so none names a layer
 above it. What whoever drives the rules may call is what is public on
 the layers: the rules it runs and the reads that make nothing. What a
 layer offers only the layers above it is a trait of its crate that
 `luminus_rules` does not re-export, so a driver, which depends on
-`luminus_rules` alone, cannot name it. The layer of work lends its
-parts through it (`HoldsWork`): the writer of the block in work, the
-machine of evaluation, the open entries and what the layer keeps beside
-them (`WorkKept`), each apart or all at once (`Working`), and forwards
-no operation; the substrate a rule writes through is reached only
-through it. The layers above it still forward each operation through
-such a trait (`for_rules.rs`, `TypingForRules` and the like). This is the signature of a
+`luminus_rules` alone, cannot name it.
+
+The layers of work and of conversion are each parts and a view of
+them, and forward nothing:
+
+- A layer's own state is one part (`WorkKept`, `ConversionKept`)
+  whose fields are private to its module, so every write of them is a
+  method of the part. A read or a write of that part alone is a method
+  of it, which takes the part alone; a caller that holds the layer
+  reaches it through the part's lender (`HoldsWork::work_kept`,
+  `HoldsConversionKept`), lent by a shared reference where it only
+  reads.
+- A layer's operations are methods of its view (`Working`,
+  `Converting`): a struct of a borrow of each part the layer reads,
+  the parts it only reads by a shared one, made in O(1) by the layer's
+  lender (`HoldsWork::working`, `HoldsConverting::converting`) and
+  never stored. A layer above implements the lender by lending the
+  one beneath, and calls an operation on the view (`check.converting()
+  .class_of(type_)`). Code given a view back, as a closure of a rule,
+  is written over the view (`&mut Converting<'_, 's>`), not over the
+  layer that lent it.
+- An operation a driver may call is a public method of the view. One
+  that only the layers above may call is a method of a trait declared
+  beside its body, one for each module (`SitesForRules`), and gathered
+  under `luminus_conversion::rules_only`, which `luminus_rules` does
+  not re-export. A layer is made by a function of its crate
+  (`new_work`, `new_conversion`), which no driver can name.
+- The steps a rule takes are lent opaque (`Layer::steps`, `Steps`), so
+  a view that holds no layer is a `Layer` and a `Nesting`.
+
+The layers above conversion still forward each operation through a
+trait of their crate (`for_rules.rs`, `TypingForRules` and the like),
+so a rule calls the rules of those layers as its own. This is the signature of a
 nucleus that a client cannot pass, as Andromeda's `nucleus.mli` over
 its internal modules and the abstract `thm` of an LCF kernel. What a
 rule hands its driver (`Typed`, `Expected`, the steps) has its fields

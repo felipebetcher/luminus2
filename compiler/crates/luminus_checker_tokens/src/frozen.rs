@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::layer::Tokens;
+use luminus_rules::HoldsConverting;
 
 /// An access a `Frozen` gave by `thaw`, to be frozen again: the address
 /// of the `Frozen` and the former of the token, whose instance of
@@ -53,8 +54,8 @@ pub(crate) fn thawed(
     else {
         return Ok(None);
     };
-    let fact = check.argument_at(families, 1)?;
-    let fact = check.family_head(fact)?;
+    let fact = check.converting().argument_at(families, 1)?;
+    let fact = check.converting().family_head(fact)?;
     let Some(Head::Former((block, member))) = token_head(check, fact)? else {
         return Ok(None);
     };
@@ -76,6 +77,7 @@ pub(crate) fn thawed(
             luminus_checker_asking::library::offered_applied(check, frozen_of, &arguments)?
         {
             let type_ = check
+                .converting()
                 .type_of_waiting(fact)?
                 .ok_or(luminus_rules::Wrong::malformed())?;
             facts.push((fact, type_));

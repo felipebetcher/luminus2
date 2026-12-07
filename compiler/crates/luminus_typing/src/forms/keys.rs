@@ -6,7 +6,8 @@
 
 use crate::kernel::layer::Typing;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::CheckedForRules;
 use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
@@ -25,11 +26,11 @@ impl<'s> Typing<'s> {
     /// At the bound of the check, where the type cannot be read, and
     /// `Stuck` where it waits.
     pub fn type_chooses_at_compile_time(&mut self, type_: Value) -> Rule<bool> {
-        if let Some(unknown) = self.unknown_read(type_, &[])? {
+        if let Some(unknown) = self.converting().unknown_read(type_, &[])? {
             return Err(Refusal::Stuck(unknown));
         }
-        match self.settled_head(type_)?.function_type() {
-            Some(closure) => self.chooses_at_compile_time(closure),
+        match self.converting().settled_head(type_)?.function_type() {
+            Some(closure) => self.converting().chooses_at_compile_time(closure),
             None => Ok(false),
         }
     }

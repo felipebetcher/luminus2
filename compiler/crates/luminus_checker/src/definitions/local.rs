@@ -72,6 +72,7 @@ use luminus_checker_state::roles::own;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::At;
 use luminus_reduced::{Children, FunctionWritten, Name, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
@@ -247,7 +248,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
             if closed.iter().any(|(_, held)| held.local == local) {
                 continue;
             }
-            if check.names_any(type_, &[local])? {
+            if check.converting().names_any(type_, &[local])? {
                 closed.push((depth, closed_local(check, name, local)));
             }
         }

@@ -28,7 +28,6 @@ use crate::value::Value;
 use luminus_structures::Integer;
 use luminus_terms::Known;
 use luminus_terms::arithmetic::{Form, Guarded};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// A reading kept open (`read_held_hypothesis`): the hypotheses of one
@@ -170,7 +169,7 @@ impl HeldReading {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Reads a hole: the types of its hypotheses, in order, then its goal,
     /// negated. None where the goal is no goal form, or meets an unknown.
     ///
@@ -386,7 +385,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Form>, Wrong> {
         let reader = &mut held.reader;
         let of = self.weak_head(of)?;
-        if self.state().flexible(of).is_some() {
+        if self.machine.flexible(of).is_some() {
             return Ok(None);
         }
         let read = self.weak_head(of)?.as_it_stands();

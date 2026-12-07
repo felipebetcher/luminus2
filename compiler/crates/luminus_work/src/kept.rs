@@ -235,7 +235,7 @@ impl<'s> WorkKept<'s> {
     /// driver gives it up only where the walk said an error, which
     /// refuses the block (`luminus_checker_state`, `failing`). `members`
     /// is how many members the block in work has made.
-    pub fn innermost_attempt_is_a_part(&mut self, members: usize) {
+    pub(crate) fn innermost_attempt_is_a_part(&mut self, members: usize) {
         let now = self.serials.now();
         if now == 0
             || self
@@ -287,7 +287,7 @@ impl<'s> WorkKept<'s> {
     /// Each site of the block in work the rules made, with the spot the
     /// driver stood at when it was made, in the order made.
     #[must_use]
-    pub fn sites_made(&self) -> &[(Site, Spot)] {
+    pub(crate) fn sites_made(&self) -> &[(Site, Spot)] {
         &self.sites_made
     }
 

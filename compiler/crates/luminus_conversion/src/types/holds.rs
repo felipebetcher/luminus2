@@ -6,8 +6,9 @@
 //!
 //! Cost: that of the walk, each answer kept in its memo.
 
+use crate::rules_only::CheckedForRules;
+use crate::rules_only::KindsForRules;
 use luminus_terms::{Class, Polarity};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 
 use crate::layer::Converting;
@@ -33,10 +34,15 @@ impl<'s> Property<'s> for HoldsCode {
         false
     }
 
-    fn leaf(&mut self, check: &mut Converting<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
+    fn leaf(
+        &mut self,
+        check: &mut Converting<'_, 's>,
+        _: Value,
+        shape: Shape,
+    ) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
-                let node = check.state().region()[closure];
+                let node = check.machine.region()[closure];
                 Some(check.kind_read(node)? == luminus_terms::Kind::Runs)
             }
             Shape::Tuple(_) | Shape::Former(_) | Shape::Declared(..) => None,
@@ -90,7 +96,7 @@ impl<'s> Property<'s> for Holds {
 
     fn leaf(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         type_: Value,
         shape: Shape,
     ) -> Rule<Option<bool>> {
@@ -159,10 +165,15 @@ impl<'s> Property<'s> for HoldsChosen {
         false
     }
 
-    fn leaf(&mut self, check: &mut Converting<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
+    fn leaf(
+        &mut self,
+        check: &mut Converting<'_, 's>,
+        _: Value,
+        shape: Shape,
+    ) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
-                let node = check.state().region()[closure];
+                let node = check.machine.region()[closure];
                 Some(
                     check.kind_read(node)? == luminus_terms::Kind::Runs
                         && check.chooses_at_compile_time(closure)?,

@@ -73,7 +73,6 @@ use crate::layer::Converting;
 use crate::value::Value;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Differ;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
@@ -223,7 +222,7 @@ pub(crate) enum BlockedNode {
 /// what conversion left blocked (`Waiting`, `Fitted`), so that whoever
 /// can wait keeps it. Only the rules make one (`comparison_to_fit`,
 /// `comparison_to_be_one`, which the layers above reach through
-/// `ConvertingForRules`), and nothing changes one: it holds the
+/// `UndecidedForRules`), and nothing changes one: it holds the
 /// refinement in force and the attempt where it was asked, where alone
 /// its answer holds, so it is answered only where that refinement is in
 /// force and asked again under it (`Check::where_asked`).
@@ -265,42 +264,7 @@ impl Comparison {
     }
 }
 
-impl<'s> Converting<'s> {
-    /// A comparison of a type found that is to fit the type expected,
-    /// asked here.
-    pub(crate) fn comparison_to_fit(&self, found: Value, expected: Value) -> Comparison {
-        Comparison {
-            found,
-            expected,
-            refined: self.refinement(),
-            attempt: self.work_kept().attempt_now(),
-            fit: true,
-        }
-    }
-
-    /// A comparison of two values that are to be one, asked here.
-    pub(crate) fn comparison_to_be_one(&self, found: Value, expected: Value) -> Comparison {
-        Comparison {
-            fit: false,
-            ..self.comparison_to_fit(found, expected)
-        }
-    }
-
-    /// Refuses to answer a comparison where the refinement it was asked
-    /// under is not in force: what came of its pairs is known there
-    /// alone.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced` where it is not.
-    pub(crate) fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
-        self.work_kept().alive(comparison.attempt)?;
-        match self.in_force(comparison.refined) {
-            true => Ok(()),
-            false => Err(Wrong::Misplaced),
-        }
-    }
-
+impl<'s> Converting<'_, 's> {
     /// The pair, waiting on another unknown, which whoever tried to solve
     /// it found it waits on; as it was where that one is solved already.
     /// So a pair waits only on an unknown not solved, and whoever keeps
@@ -309,7 +273,7 @@ impl<'s> Converting<'s> {
     /// head: it is asked again.
     #[must_use]
     pub fn waiting_on(&self, pair: Undecided, on: Unknown) -> Undecided {
-        if self.work().solution(on).is_some() || on == pair.on {
+        if self.writer.solution(on).is_some() || on == pair.on {
             return pair;
         }
         Undecided {
@@ -325,7 +289,7 @@ impl<'s> Converting<'s> {
     }
 
     fn node(&mut self, node: BlockedNode) -> Blocked {
-        let blocked = &mut self.conversion_memos.blocked;
+        let blocked = &mut self.kept.memos.blocked;
         blocked.push(node);
         Blocked {
             node: blocked.len() - 1,
@@ -343,7 +307,7 @@ impl<'s> Converting<'s> {
     pub fn first_waits_on(&self, blocked: Blocked) -> Option<Unknown> {
         let mut at = blocked.node;
         loop {
-            match self.conversion_memos.blocked.get(at)? {
+            match self.kept.memos.blocked.get(at)? {
                 BlockedNode::Pair(pair) => return Some(pair.on),
                 BlockedNode::Both(first, _) => at = *first,
             }
@@ -394,7 +358,7 @@ impl<'s> Converting<'s> {
     /// O(its nodes).
     // tidy(ends): nodes each made after the two it joins: no cycle
     pub fn blocked_pairs(&self, blocked: Blocked) -> Vec<Undecided> {
-        let nodes = &self.conversion_memos.blocked;
+        let nodes = &self.kept.memos.blocked;
         if let Some(BlockedNode::Pair(pair)) = nodes.get(blocked.node) {
             return vec![*pair];
         }
@@ -417,44 +381,6 @@ impl<'s> Converting<'s> {
             let pair = self.blocked(pair);
             self.and(answer, pair)
         })
-    }
-
-    /// A blocked answer as the refusal of a rule that cannot go on: it
-    /// waits on the unknown of its first pair.
-    pub(crate) fn refusal_of(&self, blocked: Blocked) -> luminus_work::run::Refusal {
-        match self.first_waits_on(blocked) {
-            Some(unknown) => luminus_work::run::Refusal::Stuck(unknown),
-            None => Wrong::malformed().into(),
-        }
-    }
-}
-
-impl<'s> Converting<'s> {
-    /// What a comparison of a type found with a type expected answers:
-    /// the one place a fit refuses, with the two types where they differ.
-    ///
-    /// # Errors
-    ///
-    /// `Mismatch`, `Level` where a fact about levels refused, and the
-    /// unknown a blocked answer waits on.
-    pub(crate) fn fitted_after(
-        &mut self,
-        comparison: Comparison,
-        answer: Conversion,
-        levels_refused: bool,
-    ) -> Rule<()> {
-        let (found, expected) = (comparison.found(), comparison.expected());
-        match answer {
-            Conversion::Equal => Ok(()),
-            // A comparison that a fact about levels refused is refused
-            // over the levels.
-            Conversion::Apart(_) if levels_refused => Err(Wrong::Level.into()),
-            Conversion::Apart(_) => Err(Refusal::Differs(
-                Wrong::Mismatch,
-                Differ { found, expected },
-            )),
-            Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
-        }
     }
 }
 
@@ -495,5 +421,94 @@ impl<A: Difference> Conversion<A> {
     /// every pair apart (`Difference::GOES_ON`).
     pub(super) fn ends(&self) -> bool {
         !A::GOES_ON && self.differs()
+    }
+}
+
+/// What of `undecided.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait UndecidedForRules<'s> {
+    /// What a comparison of a type found with a type expected answers:
+    /// the one place a fit refuses, with the two types where they differ.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch`, `Level` where a fact about levels refused, and the
+    /// unknown a blocked answer waits on.
+    fn fitted_after(
+        &mut self,
+        comparison: Comparison,
+        answer: Conversion,
+        levels_refused: bool,
+    ) -> Rule<()>;
+    /// A comparison of a type found that is to fit the type expected,
+    /// asked here.
+    fn comparison_to_fit(&self, found: Value, expected: Value) -> Comparison;
+    /// A comparison of two values that are to be one, asked here.
+    fn comparison_to_be_one(&self, found: Value, expected: Value) -> Comparison;
+    /// Refuses to answer a comparison where the refinement it was asked
+    /// under is not in force: what came of its pairs is known there
+    /// alone.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it is not.
+    fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong>;
+    /// A blocked answer as the refusal of a rule that cannot go on: it
+    /// waits on the unknown of its first pair.
+    fn refusal_of(&self, blocked: Blocked) -> luminus_work::run::Refusal;
+}
+
+impl<'s> UndecidedForRules<'s> for Converting<'_, 's> {
+    fn fitted_after(
+        &mut self,
+        comparison: Comparison,
+        answer: Conversion,
+        levels_refused: bool,
+    ) -> Rule<()> {
+        let (found, expected) = (comparison.found(), comparison.expected());
+        match answer {
+            Conversion::Equal => Ok(()),
+            // A comparison that a fact about levels refused is refused
+            // over the levels.
+            Conversion::Apart(_) if levels_refused => Err(Wrong::Level.into()),
+            Conversion::Apart(_) => Err(Refusal::Differs(
+                Wrong::Mismatch,
+                Differ { found, expected },
+            )),
+            Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
+        }
+    }
+
+    fn comparison_to_fit(&self, found: Value, expected: Value) -> Comparison {
+        Comparison {
+            found,
+            expected,
+            refined: self.refinement(),
+            attempt: self.work.attempt_now(),
+            fit: true,
+        }
+    }
+
+    fn comparison_to_be_one(&self, found: Value, expected: Value) -> Comparison {
+        Comparison {
+            fit: false,
+            ..self.comparison_to_fit(found, expected)
+        }
+    }
+
+    fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
+        self.work.alive(comparison.attempt)?;
+        match self.in_force(comparison.refined) {
+            true => Ok(()),
+            false => Err(Wrong::Misplaced),
+        }
+    }
+
+    fn refusal_of(&self, blocked: Blocked) -> luminus_work::run::Refusal {
+        match self.first_waits_on(blocked) {
+            Some(unknown) => luminus_work::run::Refusal::Stuck(unknown),
+            None => Wrong::malformed().into(),
+        }
     }
 }

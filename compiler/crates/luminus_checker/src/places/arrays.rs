@@ -33,6 +33,7 @@ use luminus_checker_state::checker::{Answered as _, Stop, Stopping};
 use luminus_checker_tokens::checked::sized;
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_structures::natural;
 
@@ -131,7 +132,7 @@ pub(crate) fn repeated(
         let length = check_against(check, count, natural)?;
         Ok::<_, Stop>(check.value(&length)?)
     })?;
-    let Some(words) = check.closed_natural(length)? else {
+    let Some(words) = check.converting().closed_natural(length)? else {
         // A count not closed is the array at that count, which the rules
         // hold as a value nothing opens (`luminus_values`, `machine.rs`):
         // a key gives one closed in each copy, and where code runs any
@@ -196,7 +197,7 @@ fn literal<'s>(
     repeated: bool,
     mut walk: impl FnMut(&mut Walking<'s>, usize, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let at_count = match check.closed_natural(array.length)? {
+    let at_count = match check.converting().closed_natural(array.length)? {
         Some(length) if length == count => None,
         _ => Some(array_at(check, node, array, count)?),
     };

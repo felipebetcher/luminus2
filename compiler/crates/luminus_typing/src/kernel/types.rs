@@ -23,8 +23,15 @@ use crate::kernel::steps::waiting::Fitted;
 use crate::kernel::typed::Expected;
 use crate::value::Value;
 use luminus_conversion::class::Held;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConversionKept;
+use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::level::Found;
+use luminus_conversion::rules_only::KindsForRules;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::LevelForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
+use luminus_conversion::rules_only::UndecidedForRules;
 use luminus_conversion::telescope::Record;
 use luminus_conversion::telescope::Telescope;
 use luminus_conversion::undecided::Conversion;
@@ -74,6 +81,7 @@ impl<'s> Typing<'s> {
         constructor: ConstructorNumber,
     ) -> Rule<Option<Record>> {
         Ok(self
+            .converting()
             .record_told(type_, Told::Constructor(constructor))?
             .map(|(record, _)| record))
     }
@@ -81,7 +89,9 @@ impl<'s> Typing<'s> {
     /// The fields of a type that must be a record.
     pub(crate) fn record_or_refuse(&mut self, type_: Value) -> Rule<Record> {
         // `record` passes the wait up, so none is no record.
-        self.record(type_)?.ok_or_else(|| Wrong::NotARecord.into())
+        self.converting()
+            .record(type_)?
+            .ok_or_else(|| Wrong::NotARecord.into())
     }
 
     /// A telescope over the binders of another, with a frame of its own,
@@ -119,7 +129,7 @@ impl<'s> Typing<'s> {
                 .region()
                 .frame_value(other.frame, at)
                 .ok_or(Wrong::malformed())?;
-            self.give(&mut again, value)?;
+            self.converting().give(&mut again, value)?;
         }
         Ok(again)
     }
@@ -131,7 +141,7 @@ impl<'s> Typing<'s> {
     ///
     /// `ArgumentCount` where every binder has a value.
     pub fn parameter_expected(&mut self, telescope: &Telescope) -> Result<Expected, Wrong> {
-        let parameter = self.parameter(telescope)?;
+        let parameter = self.converting().parameter(telescope)?;
         Ok(self.expected(parameter))
     }
 
@@ -158,13 +168,14 @@ impl<'s> Typing<'s> {
     /// comparison is not blocked; where it is, the pairs and the two
     /// types, for whoever goes on from them (`fitted_after`).
     pub(crate) fn fit_or_waits(&mut self, found: Value, expected: Value) -> Rule<Compared> {
-        let levels = self.levels_mark();
-        let comparison = self.comparison_to_fit(found, expected);
-        match self.conversion_fit(found, expected)? {
+        let levels = self.conversion_kept().levels_mark();
+        let comparison = self.converting().comparison_to_fit(found, expected);
+        match self.converting().conversion_fit(found, expected)? {
             Conversion::Blocked(blocked) => Ok(Compared::Waits(blocked, comparison)),
             answer @ (Conversion::Equal | Conversion::Apart(_)) => {
-                let refused = self.levels_refused_since(levels);
-                self.fitted_after(comparison, answer, refused)?;
+                let refused = self.conversion_kept().levels_refused_since(levels);
+                self.converting()
+                    .fitted_after(comparison, answer, refused)?;
                 Ok(Compared::Holds)
             }
         }
@@ -191,8 +202,8 @@ impl<'s> Typing<'s> {
         value: impl FnOnce(&mut Self) -> Result<Value, E>,
     ) -> Result<Compared, E> {
         let sorts = (
-            self.weak_head(found).map_err(refusal)?,
-            self.weak_head(expected).map_err(refusal)?,
+            self.converting().weak_head(found).map_err(refusal)?,
+            self.converting().weak_head(expected).map_err(refusal)?,
         );
         let (Some((_, found_level)), Some((sort, expected_level))) = (
             sorts.0.as_it_stands().sort_parts(),
@@ -201,6 +212,7 @@ impl<'s> Typing<'s> {
             return Ok(self.fit_or_waits(found, expected)?);
         };
         if !self
+            .converting()
             .levels_at_most(found_level, 0, expected_level)
             .map_err(refusal)?
         {
@@ -221,7 +233,7 @@ impl<'s> Typing<'s> {
     ///
     /// `NotAType`, and the unknown the type waits on.
     pub(crate) fn is_sort(&mut self, type_: Value) -> Rule<Found> {
-        match self.settled_head(type_)?.sort_parts() {
+        match self.converting().settled_head(type_)?.sort_parts() {
             Some((_, level)) => Ok(level),
             None => Err(Wrong::NotAType.into()),
         }
@@ -253,12 +265,12 @@ impl<'s> Typing<'s> {
         let global = mention.global();
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         if !self.position_here().erased()
-            && let Some(closure) = self.settled_head(type_)?.function_type()
+            && let Some(closure) = self.converting().settled_head(type_)?.function_type()
         {
             let node = self.state().region()[closure];
             // A declared type is closed before it is mentioned, so its
             // kind waits on no unknown.
-            match self.kind_read(node) {
+            match self.converting().kind_read(node) {
                 Ok(Kind::Erased) => self.erased_mention(),
                 Ok(_) | Err(Refusal::Stuck(_)) => {}
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
@@ -272,7 +284,7 @@ impl<'s> Typing<'s> {
                 .declaration(self.work(), global)
                 .and_then(Declaration::external)
             && matches!(
-                self.held(Some(mark), type_, Held::Linear),
+                self.converting().held(Some(mark), type_, Held::Linear),
                 Ok(Held::Ghost) | Err(Refusal::Stuck(_))
             )
         {
@@ -280,7 +292,7 @@ impl<'s> Typing<'s> {
         }
         // The static cell stands only as the whole value of a definition
         // at the top level, called or not.
-        if self.known_name(global) == Some(luminus_terms::Known::StaticCell) {
+        if self.converting().known_name(global) == Some(luminus_terms::Known::StaticCell) {
             self.static_mentioned();
         }
         match self.mention_runs(global) {
@@ -299,7 +311,7 @@ impl<'s> Typing<'s> {
     ///
     /// `DataOutOfProof`, and the unknown the type waits on.
     pub(crate) fn gives_a_proof(&mut self, type_: Value) -> Rule<()> {
-        if self.is_proposition(type_)? {
+        if self.converting().is_proposition(type_)? {
             Ok(())
         } else {
             Err(Wrong::Fault(luminus_work::run::FaultKind::DataOutOfProof).into())
@@ -325,7 +337,7 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and for a type no typed term has.
     pub fn fields(&mut self, type_: Value) -> Rule<Option<Fields>> {
-        Ok(self.record(type_)?.map(|record| Fields {
+        Ok(self.converting().record(type_)?.map(|record| Fields {
             count: record.fields() as usize,
             telescope: record.telescope,
             of_tuple: record.constructor.is_none(),
@@ -348,6 +360,7 @@ impl<'s> Typing<'s> {
         value: Option<Value>,
     ) -> Result<Option<Fields>, Refusal> {
         Ok(self
+            .converting()
             .record_by_constructor(type_, value)?
             .map(|(record, constructor)| Fields {
                 count: record.fields() as usize,

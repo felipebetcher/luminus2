@@ -24,7 +24,6 @@ use crate::layer::Converting;
 use crate::value::Value;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// That two values differ whatever is solved later: only
@@ -67,13 +66,13 @@ pub(crate) struct Comparing {
     pub(super) fit: bool,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// What a reading that began at `start` rested on that may change:
     /// whether it read what a refinement gave, and an unknown it met
     /// unsolved that is still not solved. O(1) where it met none.
     pub fn rests_on(&self, start: crate::value::ReadingStart) -> RestsOn {
         RestsOn {
-            refined: self.state().region().read_refined_since(start),
+            refined: self.machine.region().read_refined_since(start),
             unknown: self.met_unsolved(start, None),
         }
     }
@@ -81,7 +80,7 @@ impl<'s> Converting<'s> {
     /// The deepest refinement in force a reading that began at `start`
     /// read: what it found holds wherever that one is in force.
     pub fn read_under(&self, start: crate::value::ReadingStart) -> crate::value::ReadUnder {
-        self.state().region().read_under(start)
+        self.machine.region().read_under(start)
     }
 
     /// The first unknown a reading that began at `start` met unsolved,
@@ -92,12 +91,12 @@ impl<'s> Converting<'s> {
         start: crate::value::ReadingStart,
         other_than: Option<Unknown>,
     ) -> Option<Unknown> {
-        self.state()
+        self.machine
             .region()
             .met_since(start)
             .iter()
             .copied()
-            .find(|&unknown| Some(unknown) != other_than && self.work().solution(unknown).is_none())
+            .find(|&unknown| Some(unknown) != other_than && self.writer.solution(unknown).is_none())
     }
 
     /// Every unknown a reading that began at `start` met unsolved that is
@@ -105,8 +104,8 @@ impl<'s> Converting<'s> {
     /// unknowns. O(what it met).
     pub fn rested_on(&self, start: crate::value::ReadingStart) -> Vec<Unknown> {
         let mut out: Vec<Unknown> = Vec::new();
-        for &unknown in self.state().region().met_since(start) {
-            if self.work().solution(unknown).is_none() && !out.contains(&unknown) {
+        for &unknown in self.machine.region().met_since(start) {
+            if self.writer.solution(unknown).is_none() && !out.contains(&unknown) {
                 out.push(unknown);
             }
         }
@@ -115,16 +114,7 @@ impl<'s> Converting<'s> {
 
     /// Where a reading begins, for `rests_on` and `different_since`.
     pub fn reading_starts(&mut self) -> crate::value::ReadingStart {
-        self.state_mut().values().reading_starts()
-    }
-
-    /// What a reading that began at `start` read that may change, for an
-    /// answer to be kept with (`answers.rs`).
-    pub(crate) fn reads_since(
-        &self,
-        start: crate::value::ReadingStart,
-    ) -> Option<crate::answers::Reads> {
-        self.state().reads_since(self.work(), start)
+        self.machine.values().reading_starts()
     }
 
     /// Forgets the unknowns met and the refinements read so far: no
@@ -135,21 +125,21 @@ impl<'s> Converting<'s> {
     /// on (`reading_starts`): its own memos and searches, whose answers
     /// the rules check, never an answer of a rule.
     pub fn forget_met(&mut self) {
-        self.state_mut().values().forget_met();
+        self.machine.values().forget_met();
     }
 
     /// How many unknowns the readings in work have met so far, for a
     /// memo filled inside a reading to take back what it met
     /// (`unmet_since`). O(1).
     pub fn met_so_far(&self) -> crate::value::MetMark {
-        self.state().region().met_mark()
+        self.machine.region().met_mark()
     }
 
     /// Takes back the unknowns met since a mark: what a memo filled
     /// inside a reading read, which no answer of that reading rests on.
     /// O(1).
     pub fn unmet_since(&mut self, mark: crate::value::MetMark) {
-        self.state_mut().values().unmet(mark);
+        self.machine.values().unmet(mark);
     }
 
     /// Keeps of the unknowns met those made before the first `made`: an
@@ -158,7 +148,7 @@ impl<'s> Converting<'s> {
     /// driver's own readings rest on.
     pub fn keep_met_made_before(&mut self, made: usize) {
         use luminus_work::entries::Numbered as _;
-        self.state_mut()
+        self.machine
             .values()
             .keep_met(|unknown| unknown.number() < made);
     }
@@ -168,7 +158,7 @@ impl<'s> Converting<'s> {
     /// turn that compares as written, which only says that the two are
     /// not shown one, different.
     pub(super) fn different<A: Difference>(&mut self) -> Conversion<A> {
-        self.different_after(self.comparing.filter(|turn| !turn.as_written))
+        self.different_after(self.kept.comparing.filter(|turn| !turn.as_written))
     }
 
     /// That two values differ, as a reading that began at `start` found:
@@ -201,7 +191,7 @@ impl<'s> Converting<'s> {
                 unknown,
                 None,
                 read.fit,
-                self.comparisons.levels_aside > 0,
+                self.kept.comparisons.levels_aside > 0,
             )),
             None => Conversion::Apart(A::made(No { made: () })),
         }
@@ -210,7 +200,7 @@ impl<'s> Converting<'s> {
     /// The pair of the turn in work, blocked on `unknown`, which a part of
     /// its comparison waits on.
     pub(super) fn blocked_on<A: Difference>(&mut self, unknown: Unknown) -> Answer<Conversion<A>> {
-        let Some(turn) = self.comparing else {
+        let Some(turn) = self.kept.comparing else {
             return Err(Wrong::malformed());
         };
         Ok(self.blocked(Undecided::new(
@@ -219,7 +209,7 @@ impl<'s> Converting<'s> {
             unknown,
             None,
             turn.fit,
-            self.comparisons.levels_aside > 0,
+            self.kept.comparisons.levels_aside > 0,
         )))
     }
 
@@ -227,9 +217,9 @@ impl<'s> Converting<'s> {
     /// levels and the pairs found equal.
     pub(super) fn trial(&mut self) -> Trial {
         Trial {
-            facts: self.kept().map(|kept| kept.mark()),
-            pairs: self.conversion_memos.pairs.mark(),
-            met: self.state().region().met_mark(),
+            facts: self.kept.facts().map(|kept| kept.mark()),
+            pairs: self.kept.memos.pairs.mark(),
+            met: self.machine.region().met_mark(),
         }
     }
 
@@ -249,10 +239,10 @@ impl<'s> Converting<'s> {
         facts: Option<luminus_levels::Mark>,
         pairs: crate::answers::AnswersMark,
     ) {
-        if let (Some(kept), Some(facts)) = (self.kept(), facts) {
+        if let (Some(kept), Some(facts)) = (self.kept.facts(), facts) {
             kept.back(facts);
         }
-        self.conversion_memos.pairs.truncate(pairs);
+        self.kept.memos.pairs.truncate(pairs);
     }
 
     /// Gives up a comparison tried first, whose answer is not the one
@@ -261,7 +251,7 @@ impl<'s> Converting<'s> {
     pub(super) fn passed_over(&mut self, trial: Trial) {
         let Trial { facts, pairs, met } = trial;
         self.give_up_kept(facts, pairs);
-        self.state_mut().values().unmet(met);
+        self.machine.values().unmet(met);
     }
 
     /// Equal, or different as the turn in work found (`different`).
@@ -315,5 +305,20 @@ impl<'s> Converting<'s> {
             (Ok(left), Ok(right)) if left == right => Ok(Conversion::Equal),
             (Ok(_), Ok(_)) => Ok(self.different()),
         }
+    }
+}
+
+/// What of `readings.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait ReadingsForRules<'s> {
+    /// What a reading that began at `start` read that may change, for an
+    /// answer to be kept with (`answers.rs`).
+    fn reads_since(&self, start: crate::value::ReadingStart) -> Option<crate::answers::Reads>;
+}
+
+impl<'s> ReadingsForRules<'s> for Converting<'_, 's> {
+    fn reads_since(&self, start: crate::value::ReadingStart) -> Option<crate::answers::Reads> {
+        self.machine.reads_since(self.writer, start)
     }
 }

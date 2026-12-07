@@ -11,13 +11,16 @@
 
 use crate::comparison::machine::Answer;
 use crate::layer::Converting;
+use crate::rules_only::CallsForRules;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::ReadingsForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::value::{Elimination, Environment, Head, Local, Value};
 use luminus_terms::Known;
 use luminus_terms::Read as _;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::{Refusal, Wrong};
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The type a `match` takes a value that waits at: its type, where
     /// an `Array(T, n)` is the list of its cells, `List(Content(T))`
     /// (`language/memory.md`, Arrays), as the `match` on a list it is
@@ -35,7 +38,7 @@ impl<'s> Converting<'s> {
         let Some(node) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(Some(type_));
         };
@@ -50,7 +53,7 @@ impl<'s> Converting<'s> {
             return Ok(Some(type_));
         };
         let held = self
-            .state()
+            .machine
             .region()
             .argument(given, 0)
             .ok_or(Wrong::malformed())?;
@@ -74,25 +77,6 @@ impl<'s> Converting<'s> {
         Ok(Some(self.applied_to(list, &[content])?))
     }
 
-    /// A value applied to values, as evaluation applies it. O(the values)
-    /// beside what the application computes.
-    ///
-    /// # Errors
-    ///
-    /// What applying it refuses.
-    pub(crate) fn applied_to(&mut self, function: Value, values: &[Value]) -> Result<Value, Wrong> {
-        if values.is_empty() {
-            return Ok(function);
-        }
-        let given = self.state_mut().values().reserve(values.len());
-        for (position, value) in values.iter().enumerate() {
-            self.state_mut()
-                .values()
-                .give(given, position as u32, *value);
-        }
-        Ok(self.evaluating(|machine, work| machine.applied(work, function, given))?)
-    }
-
     /// The head of a family of types: a function opened under a new
     /// variable of each of its binders, to the weak head of its body,
     /// again while that is a function; any other value at its weak head.
@@ -113,21 +97,6 @@ impl<'s> Converting<'s> {
         Ok(value)
     }
 
-    /// A function opened: a new variable for each of its binders, of its
-    /// type, and its body at them. None where the value is no function;
-    /// the wait where its head is not known yet. O(its binders).
-    ///
-    /// # Errors
-    ///
-    /// The wait, and what evaluating the binders refuses.
-    pub(crate) fn opened_function(
-        &mut self,
-        value: Value,
-    ) -> luminus_work::run::Rule<Option<(Vec<Local>, Value)>> {
-        let settled = self.settled_head(value)?;
-        Ok(self.opened_function_read(settled)?)
-    }
-
     /// A head read opened as a function (`opened_function`): of a
     /// `Settled` head, or of a value read as it stands by a reader that
     /// says so.
@@ -138,39 +107,32 @@ impl<'s> Converting<'s> {
         let Some(closure) = head.into().function() else {
             return Ok(None);
         };
-        let closure = self.state().region()[closure];
-        let (_, count, Some(body)) = self.state().shape(self.work(), closure)? else {
+        let closure = self.machine.region()[closure];
+        let (_, count, Some(body)) = self.machine.shape(self.writer, closure)? else {
             return Err(Wrong::malformed());
         };
-        let frame = self
-            .state_mut()
-            .values()
-            .frame(closure.environment(), count);
+        let frame = self.machine.values().frame(closure.environment(), count);
         let mut locals = Vec::with_capacity(count);
         for position in 0..count {
-            let binder = self.state().binder(self.work(), closure, position)?;
-            let type_ = self.evaluating(|machine, work| {
-                machine.evaluate(
-                    work,
-                    closure.instance(),
-                    binder.type_,
-                    Environment::of(closure.environment(), frame, position as u32),
-                )
-            })?;
-            let local = self.state_mut().values().local(type_);
-            self.state_mut()
+            let binder = self.machine.binder(self.writer, closure, position)?;
+            let type_ = self.machine.evaluate(
+                self.writer,
+                closure.instance(),
+                binder.type_,
+                Environment::of(closure.environment(), frame, position as u32),
+            )?;
+            let local = self.machine.values().local(type_);
+            self.machine
                 .values()
                 .give_in_frame(frame, position as u32, local);
             locals.push(local);
         }
-        let body = self.evaluating(|machine, work| {
-            machine.evaluate(
-                work,
-                closure.instance(),
-                body,
-                Environment::of(closure.environment(), frame, count as u32),
-            )
-        })?;
+        let body = self.machine.evaluate(
+            self.writer,
+            closure.instance(),
+            body,
+            Environment::of(closure.environment(), frame, count as u32),
+        )?;
         Ok(Some((locals, body)))
     }
 
@@ -187,15 +149,15 @@ impl<'s> Converting<'s> {
     // tidy(decides type_of_waiting): its definition
     // tidy(ends): the neutrals a neutral eliminates, each made before it
     pub fn type_of_waiting(&mut self, waiting: Value) -> Answer<Option<Value>> {
-        let waiting = self.evaluating(|machine, work| machine.force(work, waiting))?;
+        let waiting = self.machine.force(self.writer, waiting)?;
         let neutral = match waiting {
-            Value::Local(local) => return Ok(Some(self.state().region()[local].type_())),
+            Value::Local(local) => return Ok(Some(self.machine.region()[local].type_())),
             Value::Neutral(neutral) => neutral,
             // What a declared member gives, with no elimination after it.
             Value::Rigid(rigid)
                 if {
-                    let global = self.state().region()[rigid].global();
-                    self.evaluating(|machine, work| machine.has_no_body(work, global))
+                    let global = self.machine.region()[rigid].global();
+                    self.machine.has_no_body(self.writer, global)
                 } =>
             {
                 return self.member_gives(rigid);
@@ -220,33 +182,33 @@ impl<'s> Converting<'s> {
         let mut at = Some(neutral);
         let mut type_ = None;
         while let Some(neutral) = at {
-            if self.limits().tuning.shortcuts.neutral_types
+            if self.work.limits().tuning.shortcuts.neutral_types
                 && let Some(kept) = {
-                    let (memos, work) = self.memos_and_writer();
+                    let (memos, work) = (&mut self.kept.memos, &*self.writer);
                     memos
                         .neutral_types
                         .get(neutral, |unknown| work.solution(unknown).is_none())
                 }
             {
-                type_ = Some(self.state_mut().values().answer(kept));
+                type_ = Some(self.machine.values().answer(kept));
                 break;
             }
             pending.push(neutral);
-            at = self.state().region()[neutral].of();
+            at = self.machine.region()[neutral].of();
         }
         while let Some(neutral) = pending.pop() {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             let (before, eliminated) = match (type_, node.of()) {
                 (Some(type_), Some(of)) => (type_, Value::Neutral(of)),
                 _ => match node.head() {
                     Head::Local(local) => {
-                        (self.state().region()[local].type_(), Value::Local(local))
+                        (self.machine.region()[local].type_(), Value::Local(local))
                     }
                     Head::Definition(mention) => (
-                        self.evaluating(|machine, work| machine.declared_type(work, mention))?,
+                        self.machine.declared_type(self.writer, mention)?,
                         Value::Neutral(neutral),
                     ),
-                    Head::Cast(cast) => (self.state().region()[cast].to(), Value::Neutral(neutral)),
+                    Head::Cast(cast) => (self.machine.region()[cast].to(), Value::Neutral(neutral)),
                     // What a declared member gives at its arguments.
                     Head::Member(rigid) => {
                         let Some(gives) = self.member_gives(rigid)? else {
@@ -255,39 +217,44 @@ impl<'s> Converting<'s> {
                         (gives, Value::Rigid(rigid))
                     }
                     Head::Join(sequence, cursor) => {
-                        let node = self.state().region()[sequence];
-                        let type_ = self.evaluating(|machine, work| {
-                            machine
-                                .join_statement(work, node, cursor)
-                                .map(|(type_, _, _)| type_)
-                        })?;
-                        let type_ = self.evaluating(|machine, work| {
-                            machine.evaluate(work, node.instance(), type_, node.environment())
-                        })?;
+                        let node = self.machine.region()[sequence];
+                        let type_ = self
+                            .machine
+                            .join_statement(self.writer, node, cursor)
+                            .map(|(type_, _, _)| type_)?;
+                        let type_ = self.machine.evaluate(
+                            self.writer,
+                            node.instance(),
+                            type_,
+                            node.environment(),
+                        )?;
                         (type_, Value::Neutral(neutral))
                     }
                     // A decided hole is of its goal.
                     Head::Decided(closure) => {
-                        let node = self.state().region()[closure];
+                        let node = self.machine.region()[closure];
                         let Some((goal, _, _)) = self
-                            .state()
-                            .form(self.work(), node.instance(), node.term())
+                            .machine
+                            .form(self.writer, node.instance(), node.term())
                             .decided()
                         else {
                             return Err(Wrong::malformed());
                         };
-                        let type_ = self.evaluating(|machine, work| {
-                            machine.evaluate(work, node.instance(), goal, node.environment())
-                        })?;
+                        let type_ = self.machine.evaluate(
+                            self.writer,
+                            node.instance(),
+                            goal,
+                            node.environment(),
+                        )?;
                         (type_, Value::Neutral(neutral))
                     }
                     // A move, and an array that repeats an item a count
                     // that is no closed number, is of the type its term
                     // states.
                     Head::Unopened(closure) => {
-                        let node = self.state().region()[closure];
+                        let node = self.machine.region()[closure];
                         let stated =
-                            match self.state().form(self.work(), node.instance(), node.term()) {
+                            match self.machine.form(self.writer, node.instance(), node.term()) {
                                 luminus_terms::Form::Primitive {
                                     type_,
                                     primitive:
@@ -319,9 +286,12 @@ impl<'s> Converting<'s> {
                                     return Err(Wrong::malformed());
                                 }
                             };
-                        let type_ = self.evaluating(|machine, work| {
-                            machine.evaluate(work, node.instance(), stated, node.environment())
-                        })?;
+                        let type_ = self.machine.evaluate(
+                            self.writer,
+                            node.instance(),
+                            stated,
+                            node.environment(),
+                        )?;
                         (type_, Value::Neutral(neutral))
                     }
                     // An unknown read where it was made is of the type it
@@ -329,11 +299,11 @@ impl<'s> Converting<'s> {
                     // elimination of it, as `A.Owned` of an allocator `A`
                     // not found yet.
                     Head::Unknown(flexible) => {
-                        let node = self.state().region()[flexible];
+                        let node = self.machine.region()[flexible];
                         let unknown = node.unknown();
-                        match self.entries().type_of(unknown) {
+                        match self.entries.type_of(unknown) {
                             Some(type_)
-                                if self.entries().environment(unknown)
+                                if self.entries.environment(unknown)
                                     == Some(node.environment()) =>
                             {
                                 (type_, Value::Unknown(flexible))
@@ -353,7 +323,7 @@ impl<'s> Converting<'s> {
                     };
                     let mut telescope = self.telescope_of(closure)?;
                     for position in 0..arguments.count() {
-                        let argument = self.state().region().argument(arguments, position);
+                        let argument = self.machine.region().argument(arguments, position);
                         self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
                     }
                     match self.call_result(eliminated, &telescope) {
@@ -365,17 +335,19 @@ impl<'s> Converting<'s> {
                     }
                 }
                 Some(Elimination::Case(closure, cursor)) => {
-                    let node = self.state().region()[closure];
-                    self.evaluating(|machine, work| {
-                        let motive = machine.case_at(work, node, cursor)?.motive();
-                        machine.enter_branch(work, node, motive, &[eliminated])
-                    })?
+                    let node = self.machine.region()[closure];
+                    let motive = self.machine.case_at(self.writer, node, cursor)?.motive();
+                    self.machine
+                        .enter_branch(self.writer, node, motive, &[eliminated])?
                 }
                 Some(Elimination::Address(type_, _)) => {
-                    let node = self.state().region()[type_];
-                    self.evaluating(|machine, work| {
-                        machine.evaluate(work, node.instance(), node.term(), node.environment())
-                    })?
+                    let node = self.machine.region()[type_];
+                    self.machine.evaluate(
+                        self.writer,
+                        node.instance(),
+                        node.term(),
+                        node.environment(),
+                    )?
                 }
                 // Read through the constructor the value is at, or the one
                 // its type leaves, as the rule of a field reads it
@@ -397,20 +369,61 @@ impl<'s> Converting<'s> {
                         return Ok(None);
                     };
                     for earlier in 0..field {
-                        let projected = self.evaluating(|machine, work| {
-                            machine.project(work, eliminated, earlier)
-                        })?;
+                        let projected = self.machine.project(self.writer, eliminated, earlier)?;
                         self.give(&mut telescope, projected)?;
                     }
                     self.parameter(&telescope)?
                 }
             };
             let reads = self.reads_since(start);
-            self.conversion_memos
-                .neutral_types
-                .keep(neutral, after, reads);
+            self.kept.memos.neutral_types.keep(neutral, after, reads);
             type_ = Some(after);
         }
         Ok(type_)
+    }
+}
+
+/// What of `type_of_waiting.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait TypeOfWaitingForRules<'s> {
+    /// A value applied to values, as evaluation applies it. O(the values)
+    /// beside what the application computes.
+    ///
+    /// # Errors
+    ///
+    /// What applying it refuses.
+    fn applied_to(&mut self, function: Value, values: &[Value]) -> Result<Value, Wrong>;
+    /// A function opened: a new variable for each of its binders, of its
+    /// type, and its body at them. None where the value is no function;
+    /// the wait where its head is not known yet. O(its binders).
+    ///
+    /// # Errors
+    ///
+    /// The wait, and what evaluating the binders refuses.
+    fn opened_function(
+        &mut self,
+        value: Value,
+    ) -> luminus_work::run::Rule<Option<(Vec<Local>, Value)>>;
+}
+
+impl<'s> TypeOfWaitingForRules<'s> for Converting<'_, 's> {
+    fn applied_to(&mut self, function: Value, values: &[Value]) -> Result<Value, Wrong> {
+        if values.is_empty() {
+            return Ok(function);
+        }
+        let given = self.machine.values().reserve(values.len());
+        for (position, value) in values.iter().enumerate() {
+            self.machine.values().give(given, position as u32, *value);
+        }
+        Ok(self.machine.applied(self.writer, function, given)?)
+    }
+
+    fn opened_function(
+        &mut self,
+        value: Value,
+    ) -> luminus_work::run::Rule<Option<(Vec<Local>, Value)>> {
+        let settled = self.settled_head(value)?;
+        Ok(self.opened_function_read(settled)?)
     }
 }

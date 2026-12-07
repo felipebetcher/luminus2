@@ -11,7 +11,10 @@
 use crate::cells::divided::Shelled;
 use crate::kernel::layer::Typing;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Known, Memory};
 use luminus_values::enumerations::{ContentForm, ListForm, OptionForm};
@@ -23,7 +26,7 @@ impl<'s> Typing<'s> {
     /// The cell type, the address, the content and the part of an
     /// access; none for any other type.
     pub fn access_parts(&mut self, type_: Value) -> Rule<Option<[Value; 4]>> {
-        Ok(match self.known_applied(type_)? {
+        Ok(match self.converting().known_applied(type_)? {
             Some((
                 Known::Former {
                     memory: Some(Memory::Access),
@@ -39,7 +42,7 @@ impl<'s> Typing<'s> {
     /// `taken`, `kept` and the family of the token it was cut from; none
     /// for any other type.
     pub fn shell_parts(&mut self, type_: Value) -> Rule<Option<[Value; 7]>> {
-        Ok(match self.known_applied(type_)? {
+        Ok(match self.converting().known_applied(type_)? {
             Some((
                 Known::Former {
                     memory: Some(Memory::Shell),
@@ -105,7 +108,7 @@ impl<'s> Typing<'s> {
     /// The number of the constructor a value is of, and its fields; none
     /// where it is no constructor.
     fn number_and_fields(&mut self, value: Value) -> Result<Option<Constructed>, Wrong> {
-        let value = self.weak_head(value)?;
+        let value = self.converting().weak_head(value)?;
         let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {
             return Ok(None);
@@ -134,6 +137,7 @@ impl<'s> Typing<'s> {
     /// The bound of the check, and the unknown the comparison waits on.
     pub fn is_whole(&mut self, token: Value, part: Value) -> Rule<bool> {
         let Some(rigid) = self
+            .converting()
             .settled_head(token)?
             .member_applied(self.state().region())
         else {
@@ -144,27 +148,27 @@ impl<'s> Typing<'s> {
         };
         let declared =
             self.evaluating(|machine, work| machine.type_by_rule(work, rigid.global()))?;
-        let Some((place, _)) = self.part_binder(declared)? else {
+        let Some((place, _)) = self.converting().part_binder(declared)? else {
             return Ok(false);
         };
         if place >= arguments.count() {
             return Ok(false);
         }
-        let mut telescope = self.telescope(declared)?;
+        let mut telescope = self.converting().telescope(declared)?;
         for at in 0..place {
             let given = self
                 .state()
                 .region()
                 .argument(arguments, at)
                 .ok_or(Wrong::malformed())?;
-            self.give(&mut telescope, given)?;
+            self.converting().give(&mut telescope, given)?;
         }
         let crate::kernel::readback::shape::DefaultShape::Given(whole) =
             self.default_of(&telescope)?
         else {
             return Ok(false);
         };
-        match self.compared_as_it_stands(part, whole)? {
+        match self.converting().compared_as_it_stands(part, whole)? {
             luminus_conversion::comparison::questions::AsItStands::Equal => Ok(true),
             luminus_conversion::comparison::questions::AsItStands::Apart => Ok(false),
             luminus_conversion::comparison::questions::AsItStands::Waits(on) => match on.first() {
@@ -213,7 +217,10 @@ impl<'s> Typing<'s> {
             Some((Some(OptionForm::None), _)) => Ok(None),
             Some((Some(OptionForm::Some), fields)) => {
                 let number = *fields.last().ok_or(Wrong::Cut)?;
-                let words = self.closed_natural(number)?.ok_or(Wrong::Cut)?;
+                let words = self
+                    .converting()
+                    .closed_natural(number)?
+                    .ok_or(Wrong::Cut)?;
                 Ok(Some(
                     ConstructorNumber::of_natural(&words).ok_or(Wrong::Cut)?,
                 ))

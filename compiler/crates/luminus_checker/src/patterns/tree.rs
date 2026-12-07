@@ -23,6 +23,7 @@ use luminus_checker_tokens::motives::{abstracts, motive_read_off, stated};
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Branch, Head, Node, Pattern, Statement};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{
     Arm, BranchPart, Expected, Fresh, MatchEnds, Nesting, Offer, Refusal, SplitKind, SplitStep,
@@ -621,13 +622,13 @@ pub(crate) fn split_waits(
     if !splits(check.state.statement(), branches, rest) {
         return Ok(None);
     }
-    if let Some(on) = check.waits_on(type_)? {
+    if let Some(on) = check.converting().waits_on(type_)? {
         return Ok(Some(on));
     }
     if opened_by_fields(check, type_)? {
         return Ok(None);
     }
-    if let Some(on) = check.waits_on(value)? {
+    if let Some(on) = check.converting().waits_on(value)? {
         return Ok(Some(on));
     }
     let patterns: Vec<Node> = rest
@@ -706,5 +707,5 @@ fn fits_wait(
 /// reading nothing of the value: a record, or a tuple type, that is no
 /// equality, which a constructor may take apart (`Rows::kind`).
 fn opened_by_fields(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
-    Ok(field_signs(check, type_)?.is_some() && check.equal_sides(type_)?.is_none())
+    Ok(field_signs(check, type_)?.is_some() && check.converting().equal_sides(type_)?.is_none())
 }

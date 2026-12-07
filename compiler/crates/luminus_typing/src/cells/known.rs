@@ -5,7 +5,9 @@
 
 use crate::kernel::layer::Typing;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::log::Instructed;
 use luminus_terms::Instruction;
 use luminus_terms::Known;
@@ -18,19 +20,20 @@ impl<'s> Typing<'s> {
     /// `Known::Divisible`. O(1) past its weak head.
     pub(super) fn divisible_family(&mut self, type_: Value) -> Rule<Option<Value>> {
         let Some(node) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
             return Ok(None);
         };
-        if self.known_name(node.global()) != Some(Known::Divisible) {
+        if self.converting().known_name(node.global()) != Some(Known::Divisible) {
             return Ok(None);
         }
         let arguments = node.given();
         if arguments.count() != 1 {
             return Ok(None);
         }
-        Ok(Some(self.argument_at(arguments, 0)?))
+        Ok(Some(self.converting().argument_at(arguments, 0)?))
     }
 
     /// The family of a type `Shelled(family)`, where its head is stated
@@ -41,19 +44,20 @@ impl<'s> Typing<'s> {
     /// The bound of the check, and the wait where its head is not known yet.
     pub fn shelled_family(&mut self, type_: Value) -> Rule<Option<Value>> {
         let Some(node) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
             return Ok(None);
         };
-        if self.known_name(node.global()) != Some(Known::Shelled) {
+        if self.converting().known_name(node.global()) != Some(Known::Shelled) {
             return Ok(None);
         }
         let arguments = node.given();
         if arguments.count() != 1 {
             return Ok(None);
         }
-        Ok(Some(self.argument_at(arguments, 0)?))
+        Ok(Some(self.converting().argument_at(arguments, 0)?))
     }
 
     /// What a callee is to an atomic region, where it is more than a
@@ -83,12 +87,12 @@ impl<'s> Typing<'s> {
         {
             return Ok(Some(Instructed::OnValues));
         }
-        let Some(Known::Instruction(instruction)) = self.known_name(global) else {
+        let Some(Known::Instruction(instruction)) = self.converting().known_name(global) else {
             return Ok(None);
         };
         let at = match instruction {
             Instruction::Sequential { at } => {
-                let given = self.given(telescope);
+                let given = self.converting().given(telescope);
                 (u32::from(at) < given.count())
                     .then(|| self.state().region().argument(given, u32::from(at)))
                     .flatten()

@@ -32,6 +32,7 @@ use crate::walk::layer::Walking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::fuel::{Candidate, Made, type_argument};
 use luminus_names::role_table::Role;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{BinderPart, DefaultPart, DefaultShape, Typed, Value};
 
 /// Whether the library gives a fuel: a run with no prelude gives none,
@@ -74,12 +75,12 @@ pub(crate) fn binder<'s>(
         },
     )?;
     let fuel_type = check.value(&type_)?;
-    let fuel_type = check.weak_head(fuel_type)?;
+    let fuel_type = check.converting().weak_head(fuel_type)?;
     let mut parts = [None; 3];
     for (position, part) in parts.iter_mut().enumerate() {
         let value =
             type_argument(check, fuel_type, position)?.ok_or(luminus_rules::Wrong::malformed())?;
-        *part = check.unknown_left(value)?;
+        *part = check.converting().unknown_left(value)?;
     }
     let [Some(of), Some(less), Some(measure)] = parts else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -120,9 +121,12 @@ pub(crate) fn fueled_type<'s>(
     type_: Value,
     names: &[Option<&'s str>],
 ) -> Stopping<(Typed, Made, usize)> {
-    let telescope = check.telescope(type_)?;
+    let telescope = check.converting().telescope(type_)?;
     let count = telescope.count() as usize;
-    let kind = check.telescope_kind(&telescope).refused_as_none()?;
+    let kind = check
+        .converting()
+        .telescope_kind(&telescope)
+        .refused_as_none()?;
     let depth = check.state.scope().len();
     let telescope = std::cell::RefCell::new(telescope);
     let mut made = None;
@@ -149,7 +153,7 @@ pub(crate) fn fueled_type<'s>(
             }
             let at = telescope.borrow();
             let shape = check.binder_shape(&at)?;
-            let parameter = check.parameter(&at)?;
+            let parameter = check.converting().parameter(&at)?;
             drop(at);
             let name = shape.name.map(|name| check.rules.name(&name));
             Ok::<_, luminus_checker_state::checker::Stop>(BinderPart {
@@ -193,7 +197,7 @@ pub(crate) fn fueled_type<'s>(
             );
         },
         |check, _| {
-            let result = check.result(&telescope.borrow())?;
+            let result = check.converting().result(&telescope.borrow())?;
             Ok(check.written_typed(result)?)
         },
     );
@@ -364,8 +368,8 @@ fn gap(
     } else {
         (second, first)
     };
-    let type_ = check.weak_head(type_)?;
-    Ok(match check.numeric(type_).refused_as_none()? {
+    let type_ = check.converting().weak_head(type_)?;
+    Ok(match check.converting().numeric(type_).refused_as_none()? {
         Some(luminus_rules::Numeric::Natural) => Some(Candidate {
             text: format!("truncated_difference({b_text}, {a_text})"),
             value: measured(check, node, Role::TruncatedDifference, &[b, a])?,
@@ -443,8 +447,8 @@ fn candidate(
     let local = Value::from(of);
     let name = name.unwrap_or("_");
     let type_ = check.local_type(of);
-    let type_ = check.weak_head(type_)?;
-    let Some(numeric) = check.numeric(type_).refused_as_none()? else {
+    let type_ = check.converting().weak_head(type_)?;
+    let Some(numeric) = check.converting().numeric(type_).refused_as_none()? else {
         return Ok(None);
     };
     Ok(match numeric {
@@ -495,7 +499,9 @@ fn candidate(
             // Of another inductive type, the number of its constructors.
             // `nodes` is offered: where the run plays none, it is no
             // candidate.
-            if !check.counts_nodes(type_)? || check.state.offered(Role::Nodes).is_none() {
+            if !check.converting().counts_nodes(type_)?
+                || check.state.offered(Role::Nodes).is_none()
+            {
                 return Ok(None);
             }
             Some(Candidate {

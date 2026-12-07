@@ -52,6 +52,7 @@ use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Nesting, Value};
 
@@ -526,7 +527,7 @@ pub(super) fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) 
             if !level.is_some_and(|level| level >= depth) || !seen.insert(local) {
                 continue;
             }
-            match check.local_value(local) {
+            match check.converting().local_value(local) {
                 Some(bound_to) => read.push(bound_to),
                 None => return Ok(true),
             }

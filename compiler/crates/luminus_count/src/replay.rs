@@ -83,7 +83,8 @@
 //! the positions open, one binder for each local bound, and the
 //! analyses' own.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::RefiningForRules;
 use luminus_work::layer::HoldsWork;
 mod captured;
 mod closed;
@@ -745,7 +746,7 @@ impl<'s> Counting<'s> {
         let events = std::mem::take(&mut self.count.events);
         let place = self.count.place;
         let refined = self.state().region().refined();
-        self.refine_to(engine.refined);
+        self.converting().refine_to(engine.refined);
         // The records are read from the member's, each where its `Part`
         // stands: `returns` holds where to go on after each, and whether
         // what is read there is read for what it owes alone.
@@ -851,7 +852,7 @@ impl<'s> Counting<'s> {
         }
         debug_assert!(self.count.events.is_empty(), "the replay logs no event");
         engine.refined = self.state().region().refined();
-        self.refine_to(refined);
+        self.converting().refine_to(refined);
         self.count.place = place;
         self.count.events = events;
     }
@@ -1033,7 +1034,7 @@ impl<'s> Counting<'s> {
                     Held::Ghost
                 } else {
                     let type_ = self.state().region()[local].type_();
-                    let held = self.held(mark, type_, inside)?;
+                    let held = self.converting().held(mark, type_, inside)?;
                     self.held_bound(local, held, computed)
                 };
                 // A path that holds a value of a type no constructor of
@@ -1232,7 +1233,7 @@ impl<'s> Counting<'s> {
                 }
             }
             Event::Refine { local, value } => {
-                self.refine_local(local, value);
+                self.converting().refine_local(local, value);
             }
             Event::EndBranch { place } => {
                 let paths = &mut replay.paths;
@@ -1240,7 +1241,7 @@ impl<'s> Counting<'s> {
                 let refined = branches.refined;
                 paths.reach.step(Step::BranchEnd);
                 let ended = each_checked!(replay, self, branch_ends(place));
-                self.refine_to(refined);
+                self.converting().refine_to(refined);
                 ended?;
             }
             Event::EndBranches => {
@@ -1313,7 +1314,7 @@ impl<'s> Counting<'s> {
                 },
             ) if in_cell.reads() => Held::Ghost,
             (Some(&(own, _)), _) => own,
-            (None, _) => self.held(None, type_, Held::Linear)?,
+            (None, _) => self.converting().held(None, type_, Held::Linear)?,
         };
         let held = if paths.runs_nothing_taking(own) {
             Held::Ghost
@@ -1439,7 +1440,7 @@ impl<'s> Counting<'s> {
             // nothing keeps: what makes it runs where something in it
             // runs, as a `match` whose value it is (rule 5 of Rules).
             SubjectKind::Callee { type_ } => {
-                if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                if self.converting().held(None, type_, Held::Linear)? == Held::Ghost {
                     At::Unheld
                 } else {
                     At::Callee

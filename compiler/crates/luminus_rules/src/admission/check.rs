@@ -112,18 +112,19 @@ impl<'s> std::ops::DerefMut for Check<'s> {
 }
 
 impl<'s> Layer<'s> for Check<'s> {
-    fn work_layer(&mut self) -> &mut Work<'s> {
-        self.below.work_layer()
+    fn steps(&mut self) -> luminus_work::layer::Steps<'_, 's> {
+        self.below.steps()
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.work_layer().walk_stack()
+        self.below.walk_stack()
     }
 }
 
-impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Check<'s> {
-    fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
-        self
+impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Check<'s> {
+    #[inline]
+    fn converting(&mut self) -> luminus_conversion::layer::Converting<'_, 's> {
+        self.below.converting()
     }
 }
 

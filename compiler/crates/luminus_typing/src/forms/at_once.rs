@@ -10,7 +10,9 @@
 
 use crate::kernel::layer::Typing;
 use crate::kernel::typed::Typed;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::LevelForRules;
+use luminus_conversion::rules_only::SitesForRules;
 use luminus_count::for_rules::{CountingForRules, SubjectForRules};
 use luminus_count::log::{Subject, SubjectKind};
 use luminus_terms::{Class, Form, Inferable, Read, Target};
@@ -51,9 +53,9 @@ impl<'s> Typing<'s> {
                 | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
             },
             None if lowest => None,
-            None => Some(self.new_site()?),
+            None => Some(self.converting().new_site()?),
         };
-        let type_ = self.type_of_sort(site)?;
+        let type_ = self.converting().type_of_sort(site)?;
         Ok(self.typed(node, type_, None, |builder| {
             builder.sort(class, site).term()
         }))
@@ -94,7 +96,7 @@ impl<'s> Typing<'s> {
                 Target::Imported(import) => {
                     let (block, _) = luminus_terms::Imports::imported(self.work(), import);
                     match block.has_levels() {
-                        true => Some(self.new_site()?),
+                        true => Some(self.converting().new_site()?),
                         false => None,
                     }
                 }
@@ -105,7 +107,11 @@ impl<'s> Typing<'s> {
         // taken (`holds.rs`).
         let root = self.state().root();
         let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
-        let function = self.settled_head(type_)?.function_type().is_some();
+        let function = self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_some();
         let holding = self.mention_holds(target, global, function);
         let typed = self.typed(node, type_, holding, |builder| {
             builder.mention(target, site).term()
@@ -135,7 +141,9 @@ impl<'s> Typing<'s> {
         let whole = self.value(&value)?;
         let (mark, type_) = self.field_type(value_type, whole, field)?;
         // A field of a proof is read only where it is a proposition.
-        if self.is_proposition(value_type)? && !self.is_proposition(type_)? {
+        if self.converting().is_proposition(value_type)?
+            && !self.converting().is_proposition(type_)?
+        {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::DataOutOfProof).into());
         }
         self.names_its_value(subject)?;

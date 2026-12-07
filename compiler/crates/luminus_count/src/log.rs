@@ -94,7 +94,11 @@
 //! part written in a counted position, each use by its local, and each
 //! subject open.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::ClassForRules;
+use luminus_conversion::rules_only::ConstructorsForRules;
+use luminus_conversion::rules_only::KindsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Class, Instruction, Kind, Kinded, Member};
 use luminus_work::layer::HoldsWork;
@@ -2383,7 +2387,8 @@ impl<'s> Counting<'s> {
         };
         let type_ = self.state().region()[local].type_();
         Ok(matches!(
-            self.held(mark, type_, luminus_conversion::class::Held::Linear)?,
+            self.converting()
+                .held(mark, type_, luminus_conversion::class::Held::Linear)?,
             luminus_conversion::class::Held::Free | luminus_conversion::class::Held::Linear
         ))
     }
@@ -2440,10 +2445,10 @@ impl<'s> Counting<'s> {
                     }
                 }
                 Value::Tuple(tuple) => {
-                    let Some(closure) = self.settled_head(type_)?.tuple_type() else {
+                    let Some(closure) = self.converting().settled_head(type_)?.tuple_type() else {
                         return Ok(false);
                     };
-                    let telescope = self.telescope_of(closure)?;
+                    let telescope = self.converting().telescope_of(closure)?;
                     let fields = self.state().region()[tuple].fields();
                     self.fields_in_hand(telescope, fields, &mut work)?;
                 }
@@ -2471,12 +2476,15 @@ impl<'s> Counting<'s> {
                         return Ok(false);
                     };
                     let Some(former) = self
+                        .converting()
                         .settled_head(type_)?
                         .member_applied(self.state().region())
                     else {
                         return Ok(false);
                     };
-                    let (Some(telescope), _) = self.fields_of(former, node.mention())? else {
+                    let (Some(telescope), _) =
+                        self.converting().fields_of(former, node.mention())?
+                    else {
                         continue;
                     };
                     self.fields_in_hand(telescope, node.fields(), &mut work)?;
@@ -2490,7 +2498,7 @@ impl<'s> Counting<'s> {
                         return Ok(false);
                     };
                     // A field in the program: of a type not erased.
-                    if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                    if self.converting().held(None, type_, Held::Linear)? == Held::Ghost {
                         return Ok(false);
                     }
                     let of = match (node.of(), node.head()) {
@@ -2498,7 +2506,7 @@ impl<'s> Counting<'s> {
                         (None, crate::value::Head::Local(local)) => Value::Local(local),
                         _ => return Ok(false),
                     };
-                    let Some(of_type) = self.type_of_waiting(of)? else {
+                    let Some(of_type) = self.converting().type_of_waiting(of)? else {
                         return Ok(false);
                     };
                     work.push((of, of_type));
@@ -2518,7 +2526,7 @@ impl<'s> Counting<'s> {
         values: crate::value::Arguments,
         work: &mut ValuesTyped,
     ) -> Result<(), Refusal> {
-        let closure = self.closure_of(&telescope);
+        let closure = self.state().region()[telescope.closure()];
         // The binders given before the first field, a constructor's
         // parameters, are no field.
         let first = telescope.given();
@@ -2529,15 +2537,15 @@ impl<'s> Counting<'s> {
                 .region()
                 .argument(values, position - first)
                 .ok_or(Wrong::malformed())?;
-            let type_ = self.parameter(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
             let mark = self
                 .state()
                 .binder(self.work(), closure, position as usize)?
                 .mark;
-            if self.held(mark, type_, Held::Linear)? != Held::Ghost {
+            if self.converting().held(mark, type_, Held::Linear)? != Held::Ghost {
                 work.push((field, type_));
             }
-            self.give(&mut telescope, field)?;
+            self.converting().give(&mut telescope, field)?;
         }
         Ok(())
     }
@@ -2727,8 +2735,8 @@ impl<'s> Counting<'s> {
                 type_,
                 mark,
                 inside,
-            } => self.held(mark, type_, inside),
-            Standing::Result { type_, inside } => self.held(None, type_, inside),
+            } => self.converting().held(mark, type_, inside),
+            Standing::Result { type_, inside } => self.converting().held(None, type_, inside),
             Standing::Untyped => Ok(Held::Linear),
         }
     }
@@ -2756,8 +2764,8 @@ impl<'s> Counting<'s> {
     ) -> Rule<Option<(Standing, Held)>> {
         let inside = to.held_inside(in_tracked, enclosing);
         let held = match to.is_argument() {
-            true => self.held_given(mark, type_, inside)?,
-            false => self.held(mark, type_, inside)?,
+            true => self.converting().held_given(mark, type_, inside)?,
+            false => self.converting().held(mark, type_, inside)?,
         };
         let unheld = to.builds() && enclosing == Held::Ghost;
         if held == Held::Ghost && to.erases_ghost(mark) && !unheld {
@@ -2794,7 +2802,9 @@ impl<'s> Counting<'s> {
     /// What reading the class refuses, `Stuck` where it waits.
     pub(crate) fn computes_of(&mut self, type_: Value, computes: Computes) -> Rule<Computes> {
         Ok(match computes {
-            Computes::WhereFree if self.held(None, type_, Held::Linear)? == Held::Ghost => {
+            Computes::WhereFree
+                if self.converting().held(None, type_, Held::Linear)? == Held::Ghost =>
+            {
                 Computes::Never
             }
             other @ (Computes::Always
@@ -2840,9 +2850,9 @@ impl<'s> Counting<'s> {
                 type_,
                 mark,
                 inside,
-            }) => self.held(mark, type_, inside),
-            Some(Standing::Result { type_, inside }) => self.held(None, type_, inside),
-            Some(Standing::Untyped) => self.held(None, type_, Held::Linear),
+            }) => self.converting().held(mark, type_, inside),
+            Some(Standing::Result { type_, inside }) => self.converting().held(None, type_, inside),
+            Some(Standing::Untyped) => self.converting().held(None, type_, Held::Linear),
         }
     }
 
@@ -3466,7 +3476,7 @@ impl<'s> Counting<'s> {
     /// stands, never computed: a definition that mentions no static cell
     /// at its value is not read at all. O(1).
     pub(crate) fn definition_computed(&mut self, value: Value, stood: bool) {
-        if stood && !matches!(self.static_called(value), Ok(Some(_))) {
+        if stood && !matches!(self.converting().static_called(value), Ok(Some(_))) {
             self.fault(FaultKind::StaticElsewhere, None, None);
         }
     }
@@ -3838,7 +3848,7 @@ impl<'s> Counting<'s> {
     /// what the path leaves is excused.
     pub(crate) fn value_ends_path(&mut self, type_: Value) {
         if matches!(
-            self.built(type_),
+            self.converting().built(type_),
             Ok(luminus_conversion::built::Built::Never)
         ) {
             self.log(Event::Unreached);
@@ -4021,7 +4031,7 @@ impl<'s> Counting<'s> {
         type_: Value,
         given: bool,
     ) -> Rule<Option<FaultKind>> {
-        Ok(match self.held(mark, type_, Held::Linear)? {
+        Ok(match self.converting().held(mark, type_, Held::Linear)? {
             Held::Free | Held::Linear => Some(FaultKind::DefaultWhereItRuns),
             Held::Tracked if given => Some(FaultKind::DefaultWhereItRuns),
             Held::Tracked | Held::Ghost => None,
@@ -4043,23 +4053,28 @@ impl<'s> Counting<'s> {
                 }),
                 Held::Tracked | Held::Ghost => None,
             },
-            Obligation::Fits { mark, type_ } => self.class_of(type_)?.refuses(mark),
+            Obligation::Fits { mark, type_ } => self.converting().class_of(type_)?.refuses(mark),
             Obligation::Unchanged { mark, type_ } => self
+                .converting()
                 .class_of(type_)?
                 .changed_by(mark)
                 .then_some(FaultKind::MarkInsideChangesClass),
             Obligation::Belongs { type_, sort } => {
-                (!self.class_of(type_)?.belongs(sort)).then_some(FaultKind::ClassDoesNotBelong)
+                (!self.converting().class_of(type_)?.belongs(sort))
+                    .then_some(FaultKind::ClassDoesNotBelong)
             }
             Obligation::NotCounted { type_ } => self
+                .converting()
                 .class_of(type_)?
                 .known_used_once()
                 .then_some(FaultKind::CountedInGhostFunction),
             Obligation::Copied { type_ } => self
+                .converting()
                 .class_of(type_)?
                 .known_used_once()
                 .then_some(FaultKind::ConstantUsedOnce),
             Obligation::Computed { type_ } => self
+                .converting()
                 .settled_head(type_)?
                 .sort_parts()
                 .map(|_| FaultKind::ConstantTypeOutOfPlace),
@@ -4068,7 +4083,7 @@ impl<'s> Counting<'s> {
                 mark,
                 type_,
                 given,
-            } => match self.kind_owed(kind)? {
+            } => match self.converting().kind_owed(kind)? {
                 Kind::Erased => None,
                 Kind::Runs | Kind::Tracked | Kind::Checked => {
                     self.default_refused(mark, type_, given)?
@@ -4080,7 +4095,7 @@ impl<'s> Counting<'s> {
                 type_,
                 given,
             } => {
-                let class = self.class_of(result)?;
+                let class = self.converting().class_of(result)?;
                 if class.in_program == luminus_conversion::class::Answer::No
                     && class.used_once == luminus_conversion::class::Answer::No
                 {
@@ -4091,14 +4106,15 @@ impl<'s> Counting<'s> {
             }
             // The walk first: the class of a function type costs its
             // nesting, and is asked only of a type that holds one.
-            Obligation::Unchosen { kind, mark, type_ } => (self.kind_owed(kind)? == Kind::Runs
+            Obligation::Unchosen { kind, mark, type_ } => (self.converting().kind_owed(kind)?
+                == Kind::Runs
                 && self.holds_chosen(type_)?
-                && self.held(mark, type_, Held::Linear)? != Held::Ghost)
+                && self.converting().held(mark, type_, Held::Linear)? != Held::Ghost)
                 .then_some(FaultKind::ChosenInProgram),
             Obligation::NoOpened { mark, type_ } => (self.holds_opened(type_)?
-                && self.held(mark, type_, Held::Linear)? != Held::Ghost)
+                && self.converting().held(mark, type_, Held::Linear)? != Held::Ghost)
                 .then_some(FaultKind::OpenedPassed),
-            Obligation::InProgram { type_ } => (self.class_of(type_)?.in_program
+            Obligation::InProgram { type_ } => (self.converting().class_of(type_)?.in_program
                 == luminus_conversion::class::Answer::No)
                 .then_some(FaultKind::ClassDoesNotBelong),
             Obligation::CalledThrough { value } => {
@@ -4155,7 +4171,7 @@ impl<'s> Counting<'s> {
             unknown,
             binders,
             result,
-            refined: self.refinement(),
+            refined: self.converting().refinement(),
         };
         self.kind_kept(question, found, not_final)?;
         Ok(Kinded::Waits(unknown))
@@ -4168,7 +4184,7 @@ impl<'s> Counting<'s> {
         binders: &[(Option<Class>, Value)],
         result: Value,
     ) -> (Rule<Kind>, bool) {
-        let found = self.answered(|check| check.kind_found(binders, result, true));
+        let found = self.answered(|check| check.converting().kind_found(binders, result, true));
         let not_final = !found.is_final();
         (found.value(), not_final)
     }
@@ -4213,7 +4229,7 @@ impl<'s> Counting<'s> {
             Kinded::Is(kind) => return Ok(kind),
             Kinded::Waits(unknown) => unknown,
         };
-        match self.kind_standing(unknown) {
+        match self.converting().kind_standing(unknown) {
             Some(luminus_values::value::Standing::Final(kind)) => Ok(kind),
             Some(luminus_values::value::Standing::Least(_)) | None => Err(Refusal::Stuck(unknown)),
         }
@@ -4233,8 +4249,9 @@ impl<'s> Counting<'s> {
         if let Some(unknown) = self.kind_waits(type_)? {
             return Ok(Some(unknown));
         }
-        let runs = match self.telescope(type_) {
+        let runs = match self.converting().telescope(type_) {
             Ok(telescope) => self
+                .converting()
                 .telescope_kind(&telescope)
                 .map(|kind| kind == Kind::Runs),
             Err(refusal) => Err(refusal),
@@ -4242,7 +4259,10 @@ impl<'s> Counting<'s> {
         // This question names the wait, which is its answer; what is no
         // function type is the rule's to refuse.
         let read = match runs {
-            Ok(true) => self.takes_or_gives_used_once(type_).map(|_| ()),
+            Ok(true) => self
+                .converting()
+                .takes_or_gives_used_once(type_)
+                .map(|_| ()),
             Ok(false) => Ok(()),
             Err(refusal) => Err(refusal),
         };
@@ -4266,7 +4286,7 @@ impl<'s> Counting<'s> {
     fn kind_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
         // The unknown at the head is one the kind waits on: this question
         // names the wait, which is its answer.
-        let settled = match self.settled_head(type_) {
+        let settled = match self.converting().settled_head(type_) {
             Ok(settled) => settled,
             Err(Refusal::Stuck(unknown)) => return Ok(Some(unknown)),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
@@ -4275,7 +4295,7 @@ impl<'s> Counting<'s> {
             return Ok(None);
         };
         let closure = self.state().region()[closure];
-        Ok(match self.kind_now(closure)? {
+        Ok(match self.converting().kind_now(closure)? {
             Kinding::Waits(unknown) => Some(unknown),
             Kinding::Is(_) | Kinding::Least(..) => None,
         })
@@ -4316,8 +4336,11 @@ impl<'s> Counting<'s> {
             for _ in 0..=owed.len() {
                 let mut rose = false;
                 for kind in &mut owed {
-                    let found =
-                        check.kind_found(&kind.question.binders, kind.question.result, false)?;
+                    let found = check.converting().kind_found(
+                        &kind.question.binders,
+                        kind.question.result,
+                        false,
+                    )?;
                     if found != kind.now {
                         kind.now = found;
                         check.kind_stands(kind.question.unknown, found, false);

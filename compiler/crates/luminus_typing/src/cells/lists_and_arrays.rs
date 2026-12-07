@@ -10,7 +10,10 @@ use crate::kernel::layer::Typing;
 use crate::kernel::steps::parts::{PartAt, PartStep, Parts};
 use crate::kernel::typed::{Expected, Typed};
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::NumberLayersForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_count::log::{Given, Obligation};
 use luminus_terms::{Class, Form, Known, Primitive, Read, Term, WrittenPrimitive};
@@ -31,15 +34,16 @@ impl<'s> Typing<'s> {
     /// waits on.
     pub fn list(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<PartStep<Items>> {
         let type_ = self.asked_at(expected)?;
-        let settled = self.settled_head(type_)?;
+        let settled = self.converting().settled_head(type_)?;
         let head = settled.value();
         let Some(rigid) = settled.rigid() else {
             return Err(Wrong::ListUnexpected.into());
         };
         let rigid = self.state().region()[rigid];
-        let (Some(Known::List), Some(parameters)) =
-            (self.known_name(rigid.global()), rigid.arguments())
-        else {
+        let (Some(Known::List), Some(parameters)) = (
+            self.converting().known_name(rigid.global()),
+            rigid.arguments(),
+        ) else {
             return Err(Wrong::ListUnexpected.into());
         };
         let prepend = self
@@ -51,15 +55,15 @@ impl<'s> Typing<'s> {
             )
             .ok_or(Wrong::malformed())?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, prepend))?;
-        let mut telescope = self.telescope(declared)?;
+        let mut telescope = self.converting().telescope(declared)?;
         let of = self
             .state()
             .region()
             .argument(parameters, 0)
             .ok_or(Wrong::malformed())?;
-        self.give(&mut telescope, of)?;
-        let mark = self.next_binder(&telescope)?.mark;
-        let item = self.parameter(&telescope)?;
+        self.converting().give(&mut telescope, of)?;
+        let mark = self.converting().next_binder(&telescope)?.mark;
+        let item = self.converting().parameter(&telescope)?;
         let rule = Items {
             node,
             ends: ItemsEnd::List { type_, head },
@@ -141,21 +145,21 @@ impl<'s> Typing<'s> {
         count: Option<usize>,
     ) -> Rule<(Value, Value)> {
         let type_ = self.asked_at(expected)?;
-        let head = self.settled_head(type_)?.value();
+        let head = self.converting().settled_head(type_)?.value();
         let Some((
             Known::Former {
                 table: Some(luminus_terms::Table::Array),
                 ..
             },
             arguments,
-        )) = self.known_applied(head)?
+        )) = self.converting().known_applied(head)?
         else {
             return Err(Wrong::ListUnexpected.into());
         };
         let [held, length] = arguments[..] else {
             return Err(Wrong::malformed().into());
         };
-        let closed = self.natural_form(length)?;
+        let closed = self.converting().natural_form(length)?;
         if let Some(count) = count {
             let stated_count = luminus_structures::natural::from_word(count as u64);
             if closed.rest().is_some() || *closed.closed() != stated_count {
@@ -491,7 +495,7 @@ impl Parts for Sized {
                         ..
                     },
                     arguments,
-                )) = check.known_applied(array)?
+                )) = check.converting().known_applied(array)?
                 else {
                     return Err(Wrong::Mismatch.into());
                 };
@@ -500,13 +504,14 @@ impl Parts for Sized {
                 };
                 let known = check.value(&part)?;
                 let Some(rigid) = check
+                    .converting()
                     .settled_head(known)?
                     .member_applied(check.state().region())
                 else {
                     return Err(Wrong::KnownShape.into());
                 };
                 if rigid.arguments().is_some()
-                    || check.known_name(rigid.global()) != Some(Known::ArrayLength)
+                    || check.converting().known_name(rigid.global()) != Some(Known::ArrayLength)
                 {
                     return Err(Wrong::KnownShape.into());
                 }
@@ -528,11 +533,11 @@ impl Parts for Sized {
             } => {
                 check.take(&part)?;
                 let list = check.value(&part)?;
-                let mut telescope = check.telescope(statement.type_())?;
+                let mut telescope = check.converting().telescope(statement.type_())?;
                 for given in [held, count, list] {
-                    check.give(&mut telescope, given)?;
+                    check.converting().give(&mut telescope, given)?;
                 }
-                let proved = check.result(&telescope)?;
+                let proved = check.converting().result(&telescope)?;
                 check.enter_erased();
                 let asked = check.expected(proved);
                 let next = Self::Length {

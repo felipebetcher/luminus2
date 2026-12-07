@@ -83,6 +83,7 @@ use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_n
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Literal, LiteralKind, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
 use luminus_structures::natural;
 
@@ -226,7 +227,7 @@ pub(crate) fn number(
     let (negative, words) = read(check, literal);
     // A number waits on the type expected of it, and at an integer
     // type on its sign and its width.
-    let waits = match check.waits_on(expected.type_())? {
+    let waits = match check.converting().waits_on(expected.type_())? {
         Some(on) => Some(on),
         None => check.numeric_waits(expected.type_())?,
     };
@@ -247,7 +248,7 @@ pub(crate) fn number(
                 ),
             ));
         }
-        if check.waits_on(expected.type_())?.is_none() {
+        if check.converting().waits_on(expected.type_())?.is_none() {
             return Err(check.state.error_found_by(
                 Code::CannotInfer,
                 "values.md#literals",
@@ -263,7 +264,7 @@ pub(crate) fn number(
         let default = library_type(check, node, name, "a number that nothing gives a type")?;
         fits(check, default, expected.type_(), at_node(node))?;
     }
-    match check.numeric(expected.type_())? {
+    match check.converting().numeric(expected.type_())? {
         Numeric::Natural => Ok(check.number(Fresh::NEW, expected, negative, &words)?),
         Numeric::Fixed {
             signed: Some(_),
@@ -312,11 +313,11 @@ fn float(
         Some(expected) => expected,
         None => crate::walk::entries::unknown_expected(check, node)?,
     };
-    if let Some(on) = check.waits_on(expected.type_())? {
+    if let Some(on) = check.converting().waits_on(expected.type_())? {
         let step = Step::Check { node, expected };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
-    match check.numeric(expected.type_())? {
+    match check.converting().numeric(expected.type_())? {
         Numeric::Float { double } => float_at(check, node, literal, expected, double),
         Numeric::Natural
         | Numeric::Integer
@@ -367,7 +368,9 @@ fn float_at(
         luminus_checker_asking::shapes::Stands::AsItStands,
         expected.type_(),
     )? {
-        Some((_, Some(arguments))) if arguments.count() == 1 => check.argument_at(arguments, 0)?,
+        Some((_, Some(arguments))) if arguments.count() == 1 => {
+            check.converting().argument_at(arguments, 0)?
+        }
         _ => return Err(Stop::from(luminus_rules::Wrong::malformed())),
     };
     let subject = check.subject();
@@ -498,9 +501,11 @@ pub(crate) fn vector(
         return Ok(None);
     }
     let counted = check
+        .converting()
         .lanes_counted(expected.type_())?
         .ok_or(luminus_rules::Wrong::malformed())?;
     let lanes_expected = check
+        .converting()
         .known_applied(expected.type_())?
         .and_then(|(_, arguments)| arguments.get(2).copied())
         .ok_or(luminus_rules::Wrong::malformed())?;
@@ -520,7 +525,7 @@ pub(crate) fn vector(
                 let length = check_against(check, count, natural)?;
                 Ok::<_, Stop>(check.value(&length)?)
             })?;
-            let written = match check.closed_natural(length)? {
+            let written = match check.converting().closed_natural(length)? {
                 Some(written) => Some(written),
                 // A count that is not closed is the count of the lanes
                 // expected, or no count of lanes.
@@ -543,12 +548,16 @@ pub(crate) fn vector(
     };
     let lanes = match written {
         None => lanes_expected,
-        Some(written) if check.closed_natural(counted)?.as_deref() == Some(&written[..]) => {
+        Some(written)
+            if check.converting().closed_natural(counted)?.as_deref() == Some(&written[..]) =>
+        {
             lanes_expected
         }
         Some(written) => {
             let found = match natural::to_word(&written) {
-                Some(wanted) => check.lanes_of_count(expected.type_(), wanted)?,
+                Some(wanted) => check
+                    .converting()
+                    .lanes_of_count(expected.type_(), wanted)?,
                 None => None,
             };
             match found {
@@ -643,8 +652,8 @@ fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping
         Role::TextAddress
     };
     let function = crate::places::cells::walked(check, node, name)?;
-    let telescope = check.telescope(function.type_())?;
-    let list = check.parameter(&telescope)?;
+    let telescope = check.converting().telescope(function.type_())?;
+    let list = check.converting().parameter(&telescope)?;
     let part = luminus_rules::Typing::part_apart(check, |check| {
         let written = check.written_typed(list)?;
         let expected = check.as_expected(&written)?;

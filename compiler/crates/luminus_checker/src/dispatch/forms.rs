@@ -41,6 +41,7 @@ use luminus_checker_tokens::checked::{checked, sort, stand_at};
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Expression, FunctionWritten, Node, Statement, TypeSource};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
 // tidy(decides expression_hole): a match that names every form: a `_` goes to `infer_other`, which
@@ -168,7 +169,12 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                 operand,
             } => {
                 let typed = written_type(check, operand)?;
-                if check.settled_head(typed.type_())?.sort_parts().is_none() {
+                if check
+                    .converting()
+                    .settled_head(typed.type_())?
+                    .sort_parts()
+                    .is_none()
+                {
                     return Err(holding_out_of_place(check, node));
                 }
                 let type_ = check.value(&typed)?;
@@ -306,7 +312,7 @@ pub(crate) fn check_form<'s>(
         | TypeSource::EndsIn
         | TypeSource::Arithmetic(_) => false,
     };
-    if takes_its_type && let Some(on) = check.waits_on(expected.type_())? {
+    if takes_its_type && let Some(on) = check.converting().waits_on(expected.type_())? {
         let step = Step::Check { node, expected };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
@@ -560,7 +566,7 @@ fn computed(
 // tidy(waits stop_waits): a type expected not known yet expects no number: the form's own type fits
 // it, and fixes it (`checked`)
 fn number_expected(check: &mut Walking<'_>, wanted: Value) -> Stopping<bool> {
-    match check.numeric(wanted).refused_as_none() {
+    match check.converting().numeric(wanted).refused_as_none() {
         Ok(numeric) => Ok(matches!(
             numeric,
             Some(luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer)
@@ -610,7 +616,7 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
 /// unknown or on a variable.
 // tidy(decides shape): a type that is a sort or may become one: an unknown or a call that waits
 fn may_be_sort(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
-    let weak = check.weak_head(type_)?;
+    let weak = check.converting().weak_head(type_)?;
     Ok(match check.shape(weak)?.0 {
         Shape::Sort(..) | Shape::Unknown { .. } | Shape::Neutral(_) => true,
         Shape::FunctionType

@@ -17,6 +17,7 @@ use luminus_checker_state::checker::{
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Class;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{
@@ -229,7 +230,11 @@ pub fn opened(
     typed: Typed,
     count: usize,
 ) -> Stopping<Option<Vec<luminus_rules::Local>>> {
-    let tuple = check.settled_head(typed.type_())?.tuple_type().is_some();
+    let tuple = check
+        .converting()
+        .settled_head(typed.type_())?
+        .tuple_type()
+        .is_some();
     let Some(local) = bound_local(check, node, began, typed)? else {
         return Ok(None);
     };
@@ -689,7 +694,7 @@ pub(crate) fn alone(
     type_: Value,
 ) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
     match luminus_checker_asking::heads::refusing_where_it_stands(check, |check| {
-        check.alone(type_)
+        check.converting().alone(type_)
     })? {
         Ok(alone) => Ok(alone),
         Err(refused) => Err(refused.into()),
@@ -789,7 +794,7 @@ impl<'s> Writing<'s> {
         let declaring = check.tokens().bind_type(Fresh::NEW, mark, false);
         // A type that still waits is the value's own, which a name of it
         // takes from the value, as a binding by a name does.
-        let written_type = match check.tokens().waits_on(type_)? {
+        let written_type = match check.tokens().converting().waits_on(type_)? {
             Some(_) => None,
             None => Some(check.tokens().written_typed(type_)?),
         };

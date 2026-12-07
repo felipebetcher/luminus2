@@ -1906,14 +1906,34 @@ No program fails here. Every attempt is a bracket (`luminus_typing`,
 `structure/designs/close-attempts.md` leaves for later is still open:
 
 - The marks of the rules' layers are a chain (`CheckpointPart`: `Work`,
-  `Converting`, `Counting`, and `Typing::mark_whole` over them), and the
+  `ConversionLayer`, `Counting`, and `Typing::mark_whole` over them), and the
   checker's are a chain through `layer!` (`OwnFields`). Both become one
   function over the parts side by side with the flat check and the
   checker's views (close-attempts, §9, moves 5 and 6).
 - `Comparisons` and `Walking` are copied whole at each mark
-  (`Converting::checkpoint_mark`). Whether they can be marked by their
+  (`ConversionLayer::checkpoint_mark`). Whether they can be marked by their
   lengths is close-attempts §10's experiment.
 - One mark is no bracket: `Judged` keeps the mark of the end of a block
   across what its driver reads, and takes it back before the block is
   frozen. Only the rules can make one (`TypingForRules::mark_whole`), and
   no attempt runs on a `Judged`, which only reports.
+
+## The layers of the rules that still forward
+
+No program fails here. The layers of work and of conversion are parts
+and a view (`compiler/architecture.md`, Who runs the rules). What stays:
+
+- `Counting`, `Typing` and `Writing` forward each operation through
+  their `for_rules.rs` (238 functions, 1,123 lines), and the rules above
+  conversion ask evaluation through 224 closures (`evaluating(|`).
+  Each goes as its crate is ported by the same rules.
+- `ConversionLayer` still reaches `Work` by dereference, as every layer
+  above it does (22 `Deref` and `DerefMut` impls): they go with the
+  forwarders above and the flat check.
+- Four fields of `ConversionKept` (`memos`, `comparisons`, `comparing`,
+  `walking`) are still visible to the crate and written from 10, 3, 4
+  and 2 files. Each is the state of one module; private, its writes
+  become methods of that module's part.
+- Three functions of the checker that only read take the check by
+  `&mut` (`Stamp::read_since`, `Stamp::holds`, `waits_on`), because a
+  view is lent by `&mut`. A view that only reads would give back `&`.

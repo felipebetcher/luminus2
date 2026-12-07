@@ -47,9 +47,14 @@ use crate::kernel::steps::waiting::Waiting;
 use crate::kernel::termination::bodies::{AwaitedBody, AwaitedSignature};
 use crate::kernel::typed::{Expected, Typed};
 use crate::value::{Environment, Value};
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConversionKept;
+use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::level::Found;
 use luminus_conversion::numbers::Numeric;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::MemosForRules;
+use luminus_conversion::rules_only::ReadingsForRules;
+use luminus_conversion::rules_only::RefiningForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{
@@ -208,18 +213,13 @@ impl<'s> Typing<'s> {
             && self.position_here().erased()
             && (closed || !self.may_capture_here())
             && self.limits().tuning.shortcuts.types
-            && let Some(kept) = {
-                let (memos, work) = self.memos_and_writer();
-                memos
-                    .types
-                    .get(key, |unknown| work.solution(unknown).is_none())
-            }
+            && let Some(kept) = self.converting().type_kept(key)
         {
             // Only a part that holds nothing is kept (below).
             let type_ = self.state_mut().values().answer(kept);
             return Ok(self.found(term, environment, type_, None));
         }
-        let start = self.reading_starts();
+        let start = self.converting().reading_starts();
         let logged = self.logged_so_far();
         let typed = match signature {
             Some(signature) => self.nested(|check| {
@@ -234,8 +234,9 @@ impl<'s> Typing<'s> {
         // something, a capture of a lambda inside it or the tokens of a
         // tracked function's body, logs it again wherever it stands.
         if typed.holding().is_none() && self.logged_so_far() == logged {
-            let reads = self.reads_since(start);
-            self.keep_type(key, typed.type_(), reads);
+            let reads = self.converting().reads_since(start);
+            self.conversion_kept_mut()
+                .keep_type(key, typed.type_(), reads);
         }
         Ok(typed)
     }
@@ -353,7 +354,7 @@ impl<'s> Typing<'s> {
         let known = |check: &mut Self, term: Term| match check.work().form(term) {
             Form::Mention(target, _) => {
                 let global = check.evaluating(|machine, work| machine.resolve(work, root, target));
-                check.known_name(global)
+                check.converting().known_name(global)
             }
             Form::Variable(_)
             | Form::Sort(..)
@@ -405,7 +406,7 @@ impl<'s> Typing<'s> {
         };
         match number {
             Some((negative, magnitude)) => {
-                let natural = self.numeric(type_)? == Numeric::Natural;
+                let natural = self.converting().numeric(type_)? == Numeric::Natural;
                 if natural && written != Written::Mention {
                     return Err(Wrong::malformed().into());
                 }
@@ -1640,7 +1641,7 @@ impl<'s> Typing<'s> {
                         Opened::Taking(taking) => {
                             let _ = self.take_ends(taking);
                         }
-                        Opened::Refined(before) => self.refine_to(before),
+                        Opened::Refined(before) => self.converting().refine_to(before),
                         // The member is refused whole: the label's body
                         // ends as it is.
                         Opened::Label(frame) => {

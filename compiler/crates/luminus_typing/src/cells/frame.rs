@@ -24,7 +24,10 @@
 
 use crate::kernel::layer::Typing;
 use crate::value::{RigidNode, Value};
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::AddressesForRules;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Class, Known};
 use luminus_work::layer::HoldsWork;
@@ -86,18 +89,25 @@ impl<'s> Typing<'s> {
             None => of,
         };
         if let Some(count) = self.some_type(of)?
-            && let Some(closure) = self.settled_head(of)?.tuple_type()
+            && let Some(closure) = self.converting().settled_head(of)?.tuple_type()
         {
-            let mut telescope = self.telescope_of(closure)?;
+            let mut telescope = self.converting().telescope_of(closure)?;
             while telescope.given() + 1 < count {
-                self.bind(&mut telescope)?;
+                self.converting().bind(&mut telescope)?;
             }
-            let value = self.parameter(&telescope)?;
-            if self.record_by_constructor(value, None)?.is_some() {
+            let value = self.converting().parameter(&telescope)?;
+            if self
+                .converting()
+                .record_by_constructor(value, None)?
+                .is_some()
+            {
                 return Ok(Some(value));
             }
         }
-        Ok(self.record_by_constructor(of, None)?.map(|_| of))
+        Ok(self
+            .converting()
+            .record_by_constructor(of, None)?
+            .map(|_| of))
     }
 
     /// The count of the fields of a some-type (`language/syntax.md`, Some
@@ -110,19 +120,19 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and the unknown the type waits on.
     pub fn some_type(&mut self, of: Value) -> Rule<Option<u32>> {
-        let Some(closure) = self.settled_head(of)?.tuple_type() else {
+        let Some(closure) = self.converting().settled_head(of)?.tuple_type() else {
             return Ok(None);
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         let count = telescope.count();
         if count < 2 {
             return Ok(None);
         }
         while telescope.given() + 1 < count {
-            if self.next_binder(&telescope)?.mark != Some(Class::Ghost) {
+            if self.converting().next_binder(&telescope)?.mark != Some(Class::Ghost) {
                 return Ok(None);
             }
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
         Ok(Some(count))
     }
@@ -168,7 +178,7 @@ impl<'s> Typing<'s> {
         let (of, packed_value, value) = match packed {
             Some((former, inner)) => {
                 let unpacked = match value {
-                    Some(value) => match self.packing(former, false, inner, value)? {
+                    Some(value) => match self.converting().packing(former, false, inner, value)? {
                         Some(unpacked) => Some(unpacked),
                         None => return Ok(None),
                     },
@@ -202,23 +212,27 @@ impl<'s> Typing<'s> {
         let mut record_type = of;
         let mut record_value = value;
         if let Some(count) = self.some_type(of)?
-            && let Some(closure) = self.settled_head(of)?.tuple_type()
+            && let Some(closure) = self.converting().settled_head(of)?.tuple_type()
         {
-            let mut telescope = self.telescope_of(closure)?;
+            let mut telescope = self.converting().telescope_of(closure)?;
             while telescope.given() + 1 < count {
-                let mark = self.next_binder(&telescope)?.mark;
-                let type_ = self.parameter(&telescope)?;
+                let mark = self.converting().next_binder(&telescope)?.mark;
+                let type_ = self.converting().parameter(&telescope)?;
                 let local = match each.get(binders.len()) {
                     Some(&given) if value.is_none() => {
-                        self.give(&mut telescope, given)?;
+                        self.converting().give(&mut telescope, given)?;
                         given
                     }
                     _ => self.give_field(&mut telescope, value)?,
                 };
                 binders.push(FrameBinder { type_, mark, local });
             }
-            let inner = self.parameter(&telescope)?;
-            if self.record_by_constructor(inner, None)?.is_some() {
+            let inner = self.converting().parameter(&telescope)?;
+            if self
+                .converting()
+                .record_by_constructor(inner, None)?
+                .is_some()
+            {
                 record_type = inner;
                 record_value = match value {
                     Some(value) => Some(
@@ -235,7 +249,9 @@ impl<'s> Typing<'s> {
             (None, Some(named)) => self
                 .record_at_constructor(record_type, named)?
                 .map(|record| (record, named)),
-            _ => self.record_by_constructor(record_type, record_value)?,
+            _ => self
+                .converting()
+                .record_by_constructor(record_type, record_value)?,
         };
         let Some((record, number)) = found else {
             return Ok(None);
@@ -252,21 +268,21 @@ impl<'s> Typing<'s> {
         };
         let first = telescope.given();
         while telescope.given() < telescope.count() {
-            let mark = self.next_binder(&telescope)?.mark;
-            let type_ = self.parameter(&telescope)?;
+            let mark = self.converting().next_binder(&telescope)?.mark;
+            let type_ = self.converting().parameter(&telescope)?;
             let local = match (record_value, each.get(binders.len())) {
                 (Some(record), _) => {
                     let field = telescope.given() - first;
                     let projected =
                         self.evaluating(|machine, work| machine.project(work, record, field))?;
-                    self.give(&mut telescope, projected)?;
+                    self.converting().give(&mut telescope, projected)?;
                     projected
                 }
                 (None, Some(&given)) => {
-                    self.give(&mut telescope, given)?;
+                    self.converting().give(&mut telescope, given)?;
                     given
                 }
-                (None, None) => self.bind(&mut telescope)?.into(),
+                (None, None) => self.converting().bind(&mut telescope)?.into(),
             };
             binders.push(FrameBinder { type_, mark, local });
         }
@@ -290,13 +306,17 @@ impl<'s> Typing<'s> {
     /// The former `Unaligned` and the type of a cell type that is
     /// `Unaligned(R)`, a packed cell; none for any other type.
     fn packed(&mut self, of: Value) -> Rule<Option<Packed>> {
-        let Some(node) = self.settled_head(of)?.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .converting()
+            .settled_head(of)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         let Some(Known::Former {
             table: Some(luminus_terms::Table::Unaligned),
             ..
-        }) = self.known_name(node.global())
+        }) = self.converting().known_name(node.global())
         else {
             return Ok(None);
         };
@@ -327,7 +347,7 @@ impl<'s> Typing<'s> {
         item: Value,
     ) -> Rule<Option<Value>> {
         match self.packed(of)? {
-            Some((former, _)) => Ok(self.packing(former, packs, type_, item)?),
+            Some((former, _)) => Ok(self.converting().packing(former, packs, type_, item)?),
             None => Ok(None),
         }
     }
@@ -365,7 +385,10 @@ impl<'s> Typing<'s> {
                 machine.member_at(work, RigidNode::new(former.mention(), Some(given)))
             })?;
             let local = match valued {
-                true => match self.packing(former, true, binder.type_, binder.local)? {
+                true => match self
+                    .converting()
+                    .packing(former, true, binder.type_, binder.local)?
+                {
                     Some(packed) => packed,
                     None => return Ok(None),
                 },
@@ -395,10 +418,10 @@ impl<'s> Typing<'s> {
             Some(value) => {
                 let projected = self
                     .evaluating(|machine, work| machine.project(work, value, telescope.given()))?;
-                self.give(telescope, projected)?;
+                self.converting().give(telescope, projected)?;
                 Ok(projected)
             }
-            None => Ok(self.bind(telescope)?.into()),
+            None => Ok(self.converting().bind(telescope)?.into()),
         }
     }
 
@@ -419,7 +442,10 @@ impl<'s> Typing<'s> {
                 let Some(local) = frame.binders[before].local.as_it_stands().local() else {
                     return Err(Wrong::malformed());
                 };
-                if self.names_local(frame.binders[at].type_, local)? {
+                if self
+                    .converting()
+                    .names_local(frame.binders[at].type_, local)?
+                {
                     named.push(before);
                 }
             }

@@ -45,14 +45,14 @@
 use crate::comparison::machine::Answer;
 use crate::comparison::machine::Mode;
 use crate::layer::Converting;
+use crate::rules_only::ReadingsForRules;
 use crate::value::{Closure, Elimination, Head, Neutral, Value};
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether a value that waits is a call of its head.
     // tidy(decides spine_step): whether the head is a call, for which side opens first
     pub(super) fn is_call(&self, value: Value) -> bool {
@@ -60,7 +60,7 @@ impl<'s> Converting<'s> {
             return false;
         };
         loop {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             match node.of() {
                 Some(of) => neutral = of,
                 None => {
@@ -76,7 +76,7 @@ impl<'s> Converting<'s> {
     /// What a member with no body gives at its arguments, read by a
     /// rule of computation on the member. O(1) where it has none.
     pub(super) fn declared_call_read(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        let Some(member) = value.as_it_stands().member_applied(self.state().region()) else {
+        let Some(member) = value.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(None);
         };
         if let crate::reduction::rules_of_computation::Reading::Read(read) =
@@ -100,14 +100,14 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         if !self
-            .state()
-            .only_when_closed(self.work(), call.mention.global())
+            .machine
+            .only_when_closed(self.writer, call.mention.global())
         {
             return Ok(None);
         }
         for position in 0..call.arguments.count() {
             let argument = self
-                .state()
+                .machine
                 .region()
                 .argument(call.arguments, position)
                 .ok_or(Wrong::malformed())?;
@@ -130,10 +130,10 @@ impl<'s> Converting<'s> {
             let Some(neutral) = one.as_it_stands().neutral() else {
                 continue;
             };
-            let Some(held) = self.state().region()[neutral].head().definition() else {
+            let Some(held) = self.machine.region()[neutral].head().definition() else {
                 continue;
             };
-            if self.state().only_when_closed(self.work(), held.global())
+            if self.machine.only_when_closed(self.writer, held.global())
                 && self.is_arithmetic(other)
                 && let Some(unknown) = self.held_waits(neutral)?
             {
@@ -154,8 +154,8 @@ impl<'s> Converting<'s> {
     /// the head, and a comparison of two spines asks at each level, the
     /// square of the depth where each level walked.
     fn opened_neutral(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
-        if self.state().waits_on_its_head(self.work(), neutral)
-            || self.evaluating(|machine, work| machine.waits(work, neutral, true))
+        if self.machine.waits_on_its_head(self.writer, neutral)
+            || self.machine.waits(self.writer, neutral, true)
         {
             return Ok(None);
         }
@@ -166,7 +166,7 @@ impl<'s> Converting<'s> {
         if let Some(called) = self.called_with_its_function_stepped(neutral)? {
             return Ok(Some(called));
         }
-        if let Some(opened) = self.evaluating(|machine, work| machine.stepped(work, neutral))? {
+        if let Some(opened) = self.machine.stepped(self.writer, neutral)? {
             return Ok(Some(opened));
         }
         let opened = self.compared_step(neutral)?;
@@ -194,7 +194,7 @@ impl<'s> Converting<'s> {
         &mut self,
         neutral: Neutral,
     ) -> Result<Option<Value>, Wrong> {
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (Some(of), Some(arguments)) = (
             node.of(),
             node.elimination().and_then(Elimination::arguments),
@@ -203,16 +203,16 @@ impl<'s> Converting<'s> {
         };
         // A definition alone, or a local or an unknown alone, is the
         // call's own head: its step is the call's.
-        let function = self.state().region()[of];
+        let function = self.machine.region()[of];
         if function.elimination().is_none() {
             return Ok(None);
         }
-        let Some(stepped) = self.evaluating(|machine, work| machine.stepped(work, of))? else {
+        let Some(stepped) = self.machine.stepped(self.writer, of)? else {
             return Ok(None);
         };
-        let called = self.evaluating(|machine, work| {
-            machine.eliminate_value(work, stepped, Elimination::Apply(arguments))
-        })?;
+        let called =
+            self.machine
+                .eliminate_value(self.writer, stepped, Elimination::Apply(arguments))?;
         Ok(Some(called))
     }
 
@@ -222,7 +222,7 @@ impl<'s> Converting<'s> {
         match value.blocking() {
             luminus_values::value::Blocking::OnAVariable(
                 luminus_values::value::StuckOn::Local(local),
-            ) => Ok(self.state_mut().opened_local(local)),
+            ) => Ok(self.machine.opened_local(local)),
             luminus_values::value::Blocking::OnAVariable(
                 luminus_values::value::StuckOn::Neutral(neutral),
             ) => self.opened_neutral(neutral),
@@ -239,7 +239,7 @@ impl<'s> Converting<'s> {
             ) => Some(Head::Local(local)),
             luminus_values::value::Blocking::OnAVariable(
                 luminus_values::value::StuckOn::Neutral(neutral),
-            ) => Some(self.state().region()[neutral].head()),
+            ) => Some(self.machine.region()[neutral].head()),
             luminus_values::value::Blocking::Whole
             | luminus_values::value::Blocking::OnAnUnknown
             | luminus_values::value::Blocking::Suspended => None,
@@ -252,11 +252,11 @@ impl<'s> Converting<'s> {
         let Some(neutral) = value.as_it_stands().neutral() else {
             return Ok(None);
         };
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (Some(cast), None) = (node.head().cast(), node.of()) else {
             return Ok(None);
         };
-        let to = self.state().region()[cast].to();
+        let to = self.machine.region()[cast].to();
         Ok(self.weak_head(to)?.as_it_stands().function_type())
     }
 
@@ -284,9 +284,9 @@ impl<'s> Converting<'s> {
     pub(super) fn opened_side(&mut self, value: Value, mode: Mode) -> Result<Option<Value>, Wrong> {
         let spine = match value.as_it_stands().neutral() {
             Some(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 node.of()
-                    .is_some_and(|of| self.state().region()[of].of().is_some())
+                    .is_some_and(|of| self.machine.region()[of].of().is_some())
             }
             None => false,
         };
@@ -304,7 +304,7 @@ impl<'s> Converting<'s> {
         let mut neutral = value.as_it_stands().neutral()?;
         let mut depth = 0;
         loop {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             if let Some(case) = node.elimination().and_then(Elimination::case) {
                 return Some((case, depth));
             }
@@ -342,23 +342,24 @@ impl<'s> Converting<'s> {
             return Ok((self.weak_head(value)?, false));
         };
         let neutral = value.as_it_stands().neutral().ok_or(Wrong::malformed())?;
-        if self.limits().tuning.shortcuts.compared_heads
+        if self.work.limits().tuning.shortcuts.compared_heads
             && let Some(kept) = {
-                let (memos, work) = self.memos_and_writer();
+                let (memos, work) = (&mut self.kept.memos, &*self.writer);
                 memos
                     .compared_heads
                     .get(neutral, |unknown| work.solution(unknown).is_none())
             }
         {
-            return Ok(self.state_mut().values().answer(kept));
+            return Ok(self.machine.values().answer(kept));
         }
         let start = self.reading_starts();
         let weak = self.weak_head(value)?;
         let waits =
-            self.state().flexible(weak).is_none() && self.outermost_case(weak) == Some(case);
+            self.machine.flexible(weak).is_none() && self.outermost_case(weak) == Some(case);
         let head = if waits { value } else { weak };
         let reads = self.reads_since(start);
-        self.conversion_memos
+        self.kept
+            .memos
             .compared_heads
             .keep(neutral, (head, waits), reads);
         Ok((head, waits))
@@ -370,11 +371,11 @@ impl<'s> Converting<'s> {
     /// never opens.
     pub(super) fn opening_order(&self, head: Head) -> Option<(u8, u32)> {
         match head {
-            Head::Local(local) => self.state().region()[local]
+            Head::Local(local) => self.machine.region()[local]
                 .value()
                 .map(|_| (1, local.made().count())),
             Head::Definition(mention) => {
-                Some((0, self.state().height(self.work(), mention.global())))
+                Some((0, self.machine.height(self.writer, mention.global())))
             }
             // A cast is tried before anything around it is opened.
             Head::Cast(_) => Some((2, 0)),
@@ -387,14 +388,20 @@ impl<'s> Converting<'s> {
             | Head::Unopened(_) => None,
         }
     }
+}
 
+/// What of `opened.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait OpenedForRules<'s> {
     /// The fields of the type of a value that waits, where that type is a
     /// record.
+    fn record_of(&mut self, waiting: Value) -> Answer<Option<crate::types::telescope::Record>>;
+}
+
+impl<'s> OpenedForRules<'s> for Converting<'_, 's> {
     // tidy(decides type_of_waiting): the record a projection reads its field through
-    pub(crate) fn record_of(
-        &mut self,
-        waiting: Value,
-    ) -> Answer<Option<crate::types::telescope::Record>> {
+    fn record_of(&mut self, waiting: Value) -> Answer<Option<crate::types::telescope::Record>> {
         match self.type_of_waiting(waiting)? {
             Some(type_) => {
                 let read = self.weak_head(type_)?.as_it_stands();

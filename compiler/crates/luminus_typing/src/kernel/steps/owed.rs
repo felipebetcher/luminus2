@@ -45,7 +45,10 @@
 //! for each comparison owed in the block, and one entry for each
 //! discharge while an attempt is open.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConversionKept;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::UndecidedForRules;
 use luminus_structures::Part;
 use luminus_terms::Unknown;
 use luminus_work::layer::HoldsWork;
@@ -285,20 +288,20 @@ impl<'s> Typing<'s> {
     pub fn owed_asked(&mut self, owed: Owed) -> Result<Fitted<()>, Refusal> {
         let row = self.owed_row(&owed)?;
         let comparison = owed.comparison;
-        if !self.in_force(comparison.refined()) {
+        if !self.converting().in_force(comparison.refined()) {
             return Err(Wrong::Misplaced.into());
         }
         let (found, expected) = (comparison.found(), comparison.expected());
         let compared = match comparison.fit() {
             true => self.fit_or_waits(found, expected)?,
             false => {
-                let levels = self.levels_mark();
-                let asked = self.comparison_to_be_one(found, expected);
-                match self.conversion(found, expected)? {
+                let levels = self.conversion_kept().levels_mark();
+                let asked = self.converting().comparison_to_be_one(found, expected);
+                match self.converting().conversion(found, expected)? {
                     Conversion::Blocked(blocked) => Compared::Waits(blocked, asked),
                     answer @ (Conversion::Equal | Conversion::Apart(_)) => {
-                        let refused = self.levels_refused_since(levels);
-                        self.fitted_after(asked, answer, refused)?;
+                        let refused = self.conversion_kept().levels_refused_since(levels);
+                        self.converting().fitted_after(asked, answer, refused)?;
                         Compared::Holds
                     }
                 }
@@ -344,16 +347,18 @@ impl<'s> Typing<'s> {
             }
             let (comparison, spot) = (row.comparison, row.spot);
             let (found, expected) = (comparison.found(), comparison.expected());
-            let around = self.comparing_at_last(true);
-            let levels = self.levels_mark();
+            let around = self.conversion_kept_mut().comparing_at_last(true);
+            let levels = self.conversion_kept().levels_mark();
             let answer = self.refined_as(comparison.refined(), |check| match comparison.fit() {
-                true => check.conversion_fit(found, expected),
-                false => check.conversion(found, expected),
+                true => check.converting().conversion_fit(found, expected),
+                false => check.converting().conversion(found, expected),
             });
-            self.comparing_at_last(around);
+            self.conversion_kept_mut().comparing_at_last(around);
             let reason = match answer {
                 Ok(Conversion::Equal) => continue,
-                Ok(Conversion::Apart(_)) if self.levels_refused_since(levels) => Wrong::Level,
+                Ok(Conversion::Apart(_)) if self.conversion_kept().levels_refused_since(levels) => {
+                    Wrong::Level
+                }
                 Ok(_) => Wrong::Mismatch,
                 Err(wrong) => wrong,
             };

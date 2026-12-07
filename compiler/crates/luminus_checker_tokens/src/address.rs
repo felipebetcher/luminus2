@@ -17,6 +17,7 @@
 
 use super::*;
 use crate::layer::Tokens;
+use luminus_rules::HoldsConverting;
 
 /// Where a token of the address asked went, for the note of the error
 /// that it is missing: the first spent whose address converts with it.
@@ -600,7 +601,7 @@ pub(crate) fn cut_down(
                     return Err(missing(check, node, None, None));
                 };
                 let values = (0..values.count())
-                    .map(|position| check.argument_at(values, position))
+                    .map(|position| check.converting().argument_at(values, position))
                     .collect::<Result<Vec<_>, _>>()?;
                 let view = crate::pieces::view_address(check, at, some, &values)?;
                 held = match into_view(check, node, &held, view)? {
@@ -717,11 +718,11 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
     let target = lemma.target(check);
     let (_, lemma_type) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let mut telescope = check.telescope(lemma_type)?;
+    let mut telescope = check.converting().telescope(lemma_type)?;
     luminus_checker_asking::unify::give_fitted(check, &mut telescope, of)?;
     luminus_checker_asking::unify::give_fitted(check, &mut telescope, content)?;
-    check.bind(&mut telescope)?;
-    let gives = check.result(&telescope)?;
+    check.converting().bind(&mut telescope)?;
+    let gives = check.converting().result(&telescope)?;
     // Bound in front held as its type holds it, erased, as a binding of
     // the source is: the cell type and the content as they stand, and the
     // proof that it is full a hole at the binder's type, `Full(content)`.
@@ -1092,7 +1093,7 @@ pub fn access_holding(
     };
     let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
-        values.push(check.argument_at(arguments, position)?);
+        values.push(check.converting().argument_at(arguments, position)?);
     }
     let Some(content) = check.state.offered(Role::Content) else {
         return Ok(None);

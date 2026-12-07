@@ -80,6 +80,7 @@
 
 use luminus_diagnostics::Value as Named;
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Kind, Member, Read as _, Target};
 use luminus_rules::{BinderPart, DefaultPart, Local, Step, Typed, Value};
@@ -100,8 +101,8 @@ pub fn monoid_type(
     type_: Value,
     binder: usize,
 ) -> Stopping<Typed> {
-    let telescope = std::cell::RefCell::new(check.telescope(type_)?);
-    let names = check.signature(&telescope.borrow())?;
+    let telescope = std::cell::RefCell::new(check.converting().telescope(type_)?);
+    let names = check.converting().signature(&telescope.borrow())?;
     // The binders bound so far, which each next binder's type reads, and
     // the type of each.
     let bound = std::cell::RefCell::new(Vec::with_capacity(binder + 1));
@@ -113,7 +114,7 @@ pub fn monoid_type(
         (None, None),
         |check, position, _| {
             given(check, &mut telescope.borrow_mut(), &bound.borrow())?;
-            let type_ = check.parameter(&telescope.borrow())?;
+            let type_ = check.converting().parameter(&telescope.borrow())?;
             types.borrow_mut().push(type_);
             let name = names[position]
                 .name
@@ -255,11 +256,11 @@ pub fn logs_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Vec<Log>> {
         })?;
         let mut before = Vec::with_capacity(position + 1);
         for at in 0..=position {
-            before.push(check.argument_at(arguments, at as u32)?);
+            before.push(check.converting().argument_at(arguments, at as u32)?);
         }
         let (monoid, _) =
             crate::unify::applied(check, luminus_rules::Callee::Value(function), &before)?;
-        let index = check.argument_at(arguments, position as u32)?;
+        let index = check.converting().argument_at(arguments, position as u32)?;
         let Some(of) = check.type_of_value(index)? else {
             continue;
         };

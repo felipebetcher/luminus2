@@ -18,7 +18,6 @@
 use crate::layer::Converting;
 use crate::value::{Rigid, Value};
 use luminus_terms::ConstructorNumber;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// What a field of a constructor of `Layout` is.
@@ -137,7 +136,7 @@ pub(crate) fn flag(signed: bool) -> ConstructorNumber {
     crate::enumerations::Bool::of(signed).number()
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The node a value of `Layout` is at its weak head; none where it
     /// is no constructor.
     ///
@@ -169,9 +168,11 @@ impl<'s> Converting<'s> {
         node: LayoutNode<Value>,
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
-        let arguments = self.state_mut().run_of(&fields);
-        let layout = self.state().region()[layout];
-        Ok(self.evaluating(|machine, work| machine.constructed(work, layout, number, arguments))?)
+        let arguments = self.machine.run_of(&fields);
+        let layout = self.machine.region()[layout];
+        Ok(self
+            .machine
+            .constructed(self.writer, layout, number, arguments)?)
     }
 
     /// The kind of a scalar, a value of its former `kind`.
@@ -181,23 +182,24 @@ impl<'s> Converting<'s> {
         node: ScalarKind<Value>,
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
-        let arguments = self.state_mut().run_of(&fields);
-        let kind = self.state().region()[kind];
-        Ok(self.evaluating(|machine, work| machine.constructed(work, kind, number, arguments))?)
+        let arguments = self.machine.run_of(&fields);
+        let kind = self.machine.region()[kind];
+        Ok(self
+            .machine
+            .constructed(self.writer, kind, number, arguments)?)
     }
 
     /// The number of the constructor a value of a `type` of no parameter
     /// is at its weak head, and its fields.
     fn constructor_and_fields(&mut self, value: Value) -> Result<Option<Numbered>, Wrong> {
         let value = self.weak_head(value)?;
-        let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
-        else {
+        let Some(node) = self.machine.constructor_of(self.writer, value)? else {
             return Ok(None);
         };
         let (number, given) = (node.number(), node.fields());
         let fields = (0..given.count())
             .map(|position| {
-                self.state()
+                self.machine
                     .region()
                     .argument(given, position)
                     .ok_or(Wrong::malformed())

@@ -53,6 +53,7 @@
 //! facts tried.
 
 use luminus_decide::closure::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Callee, Value};
 use luminus_structures::Set;
 
@@ -433,7 +434,7 @@ fn fact_of(
     else {
         return Ok(Vec::new());
     };
-    let Some(mut telescope) = check.telescope(type_).refused_as_none()? else {
+    let Some(mut telescope) = check.converting().telescope(type_).refused_as_none()? else {
         return Ok(Vec::new());
     };
     let mut values = Vec::with_capacity(given.len() + premises + tokens.len());
@@ -447,8 +448,13 @@ fn fact_of(
         values.push(value);
     }
     for _ in 0..premises {
-        let premise = check.parameter(&telescope)?;
-        let Some(proof) = check.one_value(premise).refused_as_none()?.flatten() else {
+        let premise = check.converting().parameter(&telescope)?;
+        let Some(proof) = check
+            .converting()
+            .one_value(premise)
+            .refused_as_none()?
+            .flatten()
+        else {
             return Ok(Vec::new());
         };
         if luminus_checker_asking::unify::give_fitted(check, &mut telescope, proof)
@@ -469,7 +475,7 @@ fn fact_of(
     let mut made = Vec::with_capacity(facts.len());
     for &field in facts {
         let fact = check.field_of(value, field)?;
-        let Some(type_) = check.type_of_waiting(fact)? else {
+        let Some(type_) = check.converting().type_of_waiting(fact)? else {
             continue;
         };
         made.push((fact, type_));
@@ -479,7 +485,7 @@ fn fact_of(
 
 /// The address an atom is the number of, through its view.
 fn numbered(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Value>> {
-    let weak = check.weak_head(atom)?;
+    let weak = check.converting().weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {
         return Ok(None);
     };
@@ -539,7 +545,7 @@ fn held(check: &mut Searching<'_>, token: &Held) -> Stopping<Option<Value>> {
         .standing_for(origin)
         .is_none_or(|(_, standing)| standing == token.local);
     if !innermost
-        || check.local_value(token.local).is_some()
+        || check.converting().local_value(token.local).is_some()
         || luminus_checker_asking::unify::read_through_names(check, token.local, &token.path)
     {
         return Ok(None);

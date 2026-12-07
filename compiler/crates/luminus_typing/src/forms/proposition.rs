@@ -24,9 +24,11 @@
 //!
 //! Time: O(the fields of the constructors) for each check.
 
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::judgment::{JudgedFacts, Judgment, Premises};
 use luminus_conversion::layer::Aside;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::MentionsForRules;
+use luminus_conversion::rules_only::ValuesOfForRules;
 use luminus_terms::{Declaration, Member, Read, Target};
 use luminus_work::layer::HoldsWork;
 
@@ -73,12 +75,12 @@ impl<'s> Typing<'s> {
         let global =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let mut sort = self.settled_head(declared)?;
+        let mut sort = self.converting().settled_head(declared)?;
         if sort.function_type().is_some() {
-            let mut telescope = self.telescope(declared)?;
+            let mut telescope = self.converting().telescope(declared)?;
             self.open_binders(&mut telescope)?;
-            let result = self.result(&telescope)?;
-            sort = self.settled_head(result)?;
+            let result = self.converting().result(&telescope)?;
+            sort = self.converting().settled_head(result)?;
         }
         if !matches!(
             sort.sort_parts(),
@@ -106,18 +108,24 @@ impl<'s> Typing<'s> {
         itself: Option<Global>,
     ) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
-        if self.settled_head(declared)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(declared)?
+            .function_type()
+            .is_none()
+        {
             return Ok(true);
         }
-        let mut telescope = self.telescope(declared)?;
+        let mut telescope = self.converting().telescope(declared)?;
         let mut binders = Vec::new();
         binders.extend(
             self.open_binders(&mut telescope)?
                 .into_iter()
                 .map(|(type_, variable)| (variable, type_)),
         );
-        let result = self.result(&telescope)?;
+        let result = self.converting().result(&telescope)?;
         let indices = match self
+            .converting()
             .settled_head(result)?
             .member_applied(self.state().region())
         {
@@ -127,7 +135,7 @@ impl<'s> Typing<'s> {
         for &(field, type_) in &binders[parameters as usize..] {
             if let Some(itself) = itself {
                 let mut met = Vec::new();
-                self.mentioned_globals(type_, &mut met)?;
+                self.converting().mentioned_globals(type_, &mut met)?;
                 if met
                     .iter()
                     .any(|global| self.state().same_global(*global, itself))
@@ -135,7 +143,9 @@ impl<'s> Typing<'s> {
                     return Ok(false);
                 }
             }
-            if self.is_proposition(type_)? || self.fixed_by(field, indices, parameters)? {
+            if self.converting().is_proposition(type_)?
+                || self.fixed_by(field, indices, parameters)?
+            {
                 continue;
             }
             if itself.is_none() && self.has_objective(type_, &binders[..parameters as usize])? {
@@ -160,7 +170,7 @@ impl<'s> Typing<'s> {
             };
             let mut sought = |met: Met| matches!(met, Met::Local(local) if local == field);
             let mut walk = Walk::new(&mut sought);
-            if self.mentions(&mut walk, index, true)? == Mentions::UnderConstructors {
+            if self.converting().mentions(&mut walk, index, true)? == Mentions::UnderConstructors {
                 return Ok(true);
             }
         }
@@ -176,6 +186,7 @@ impl<'s> Typing<'s> {
         let facts: Vec<Value> = parameters.iter().map(|&(_, type_)| type_).collect();
         let mut read = Vec::new();
         Ok(self
+            .converting()
             .judge_type(
                 Judgment::Objective,
                 type_,
@@ -206,7 +217,7 @@ impl<'s> Typing<'s> {
         let Some(owed) = self.motive_matters(former, scrutinee_type)? else {
             return Ok(false);
         };
-        if self.is_proposition(motive)? {
+        if self.converting().is_proposition(motive)? {
             return Ok(false);
         }
         match owed {
@@ -227,10 +238,15 @@ impl<'s> Typing<'s> {
         former: RigidNode,
         scrutinee_type: Value,
     ) -> Rule<Option<Owed>> {
-        if self.values_of(former.global()).by_constructors().is_none() {
+        if self
+            .converting()
+            .values_of(former.global())
+            .by_constructors()
+            .is_none()
+        {
             return Ok(Some(Owed::Proof));
         }
-        if !self.is_proposition(scrutinee_type)? {
+        if !self.converting().is_proposition(scrutinee_type)? {
             return Ok(None);
         }
         let parameters = self.state().parameters(self.work(), former.global())?;

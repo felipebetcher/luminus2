@@ -34,6 +34,7 @@
 //! The texts are parsed once in a process, and `fits_expected` costs the
 //! walk of the text and one conversion.
 
+use luminus_rules::HoldsConverting;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -213,14 +214,17 @@ pub fn signatures_agree(
     declared: Value,
 ) -> Stopping<bool> {
     let (Some(_), Some(_)) = (
-        check.settled_head(expected)?.function_type(),
-        check.settled_head(declared)?.function_type(),
+        check.converting().settled_head(expected)?.function_type(),
+        check.converting().settled_head(declared)?.function_type(),
     ) else {
         return Ok(true);
     };
-    let expected = check.telescope(expected)?;
-    let declared = check.telescope(declared)?;
-    let (expected, declared) = (check.signature(&expected)?, check.signature(&declared)?);
+    let expected = check.converting().telescope(expected)?;
+    let declared = check.converting().telescope(declared)?;
+    let (expected, declared) = (
+        check.converting().signature(&expected)?,
+        check.converting().signature(&declared)?,
+    );
     Ok(expected.len() == declared.len()
         && expected.iter().zip(&declared).all(|(expected, declared)| {
             let written = |sign: &luminus_rules::Sign| sign.asked == Asked::Written;
@@ -572,7 +576,7 @@ pub fn played_call(
     }
     let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
-        values.push(check.argument_at(arguments, position)?);
+        values.push(check.converting().argument_at(arguments, position)?);
     }
     Ok(Some(values))
 }

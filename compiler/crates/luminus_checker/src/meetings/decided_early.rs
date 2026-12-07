@@ -14,6 +14,7 @@ use crate::meetings::meeting::Change;
 use crate::walk::layer::Walking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 
 /// Where a part must know its result before its ends are walked, as a
@@ -50,7 +51,11 @@ pub(crate) fn decided_unless_carried(
 ) -> Stopping<()> {
     // A join point whose class waits is read as one that carries nothing
     // used once: what a call of it gives is read where it stands.
-    match check.takes_or_gives_used_once(join).refused_as_none() {
+    match check
+        .converting()
+        .takes_or_gives_used_once(join)
+        .refused_as_none()
+    {
         Ok(Some(true)) => Ok(()),
         Ok(Some(false) | None) | Err(Stop::Waits(_)) => decided_first(check, node, meeting),
         Err(stop) => Err(stop),

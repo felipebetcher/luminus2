@@ -34,13 +34,15 @@ use crate::comparison::machine::Answer;
 use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
+use crate::rules_only::CallsForRules;
+use crate::rules_only::ReadingsForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::types::walk::Shape;
 use crate::value::{Global, Head, Value};
 use luminus_terms::Read as _;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::{Refusal, Wrong};
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether a value is known, with no type found, to be of a type
     /// all of whose values convert: a variable of a type known at its head
     /// to have one value (`single_type`), what a lemma or a constructor of a proposition
@@ -48,13 +50,13 @@ impl<'s> Converting<'s> {
     /// of the type of a variable, which is kept.
     // tidy(decides plain): a call or a field of a proof is a proof
     pub(super) fn single(&mut self, value: Value) -> Answer<bool> {
-        if let Some(node) = value.as_it_stands().application(self.state().region()) {
-            return Ok(self.state().gives_proof(self.work(), node.global()));
+        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
+            return Ok(self.machine.gives_proof(self.writer, node.global()));
         }
         let head = match value {
             Value::Local(local) => Head::Local(local),
             Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 if !node.plain() {
                     return Ok(false);
                 }
@@ -75,7 +77,7 @@ impl<'s> Converting<'s> {
         };
         match head {
             Head::Local(local) => {
-                let type_ = self.state().region()[local].type_();
+                let type_ = self.machine.region()[local].type_();
                 match self.single_type(type_) {
                     Ok(one) => Ok(one),
                     Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(false),
@@ -83,11 +85,11 @@ impl<'s> Converting<'s> {
                 }
             }
             Head::Definition(mention) => {
-                Ok(self.state().gives_proof(self.work(), mention.global()))
+                Ok(self.machine.gives_proof(self.writer, mention.global()))
             }
             Head::Member(rigid) => {
-                let global = self.state().region()[rigid].global();
-                Ok(self.state().gives_proof(self.work(), global))
+                let global = self.machine.region()[rigid].global();
+                Ok(self.machine.gives_proof(self.writer, global))
             }
             Head::Ap(_) | Head::Decided(_) => Ok(true),
             Head::Unknown(_) | Head::Cast(_) | Head::Join(..) | Head::Unopened(_) => Ok(false),
@@ -126,19 +128,19 @@ impl<'s> Converting<'s> {
     /// binders).
     pub(super) fn skipped_positions(&mut self, global: Global, count: u32) -> Answer<Option<u32>> {
         let key = (global.source(), global.member());
-        if self.limits().tuning.shortcuts.kept
+        if self.work.limits().tuning.shortcuts.kept
             && let Some(kept) = {
-                let (memos, work) = self.memos_and_writer();
+                let (memos, work) = (&mut self.kept.memos, &*self.writer);
                 memos
                     .skipped
                     .get(key, |unknown| work.solution(unknown).is_none())
             }
         {
-            let (start, length, any) = self.state_mut().values().answer(kept);
+            let (start, length, any) = self.machine.values().answer(kept);
             return Ok((any && length == count).then_some(start));
         }
         let reading = self.reading_starts();
-        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let declared = self.machine.type_by_rule(self.writer, global)?;
         let mut positions = Vec::new();
         if let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() {
             let mut telescope = self.telescope_of(closure)?;
@@ -156,11 +158,12 @@ impl<'s> Converting<'s> {
                 self.bind(&mut telescope)?;
             }
         }
-        let start = self.conversion_memos.skipped_positions.len() as u32;
+        let start = self.kept.memos.skipped_positions.len() as u32;
         let (length, any) = (positions.len() as u32, positions.contains(&true));
-        self.conversion_memos.skipped_positions.extend(positions);
+        self.kept.memos.skipped_positions.extend(positions);
         let reads = self.reads_since(reading);
-        self.conversion_memos
+        self.kept
+            .memos
             .skipped
             .keep(key, (start, length, any), reads);
         Ok((any && length == count).then_some(start))
@@ -171,7 +174,7 @@ impl<'s> Converting<'s> {
     /// that the comparison could solve.
     pub(super) fn skips(&self, skipped: Option<u32>, position: u32, pair: [Value; 2]) -> bool {
         skipped.is_some_and(|start| {
-            self.conversion_memos.skipped_positions[(start + position) as usize]
+            self.kept.memos.skipped_positions[(start + position) as usize]
                 && !pair
                     .iter()
                     .any(|value| value.as_it_stands().unknown().is_some())
@@ -212,9 +215,8 @@ impl<'s> Converting<'s> {
     /// The type a declared member gives at its arguments; none where
     /// it is applied and its type is no function type.
     pub(crate) fn member_gives(&mut self, rigid: crate::value::Rigid) -> Answer<Option<Value>> {
-        let member = self.state().region()[rigid];
-        let declared =
-            self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
+        let member = self.machine.region()[rigid];
+        let declared = self.machine.declared_type(self.writer, member.mention())?;
         let Some(given) = member.arguments() else {
             return Ok(Some(declared));
         };
@@ -223,7 +225,7 @@ impl<'s> Converting<'s> {
         };
         let mut telescope = self.telescope_of(closure)?;
         for position in 0..given.count() {
-            let argument = self.state().region().argument(given, position);
+            let argument = self.machine.region().argument(given, position);
             self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
         }
         match self.call_result(Value::Rigid(rigid), &telescope) {

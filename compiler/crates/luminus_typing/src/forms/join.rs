@@ -78,7 +78,8 @@
 //! it. Space: one name, and one entry for each such call until the
 //! statement ends.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
@@ -280,14 +281,14 @@ impl InAttempt<DeclaringLabel> {
         let result = declaring.result;
         let type_ = declared_taken(check, &written)?;
         // Each call of it gives the value of the sequence.
-        let mut telescope = check.telescope(type_)?;
+        let mut telescope = check.converting().telescope(type_)?;
         let parameters = telescope.count() - telescope.given();
         for _ in 0..parameters {
-            let parameter = check.parameter(&telescope)?;
+            let parameter = check.converting().parameter(&telescope)?;
             let variable = check.state_mut().values().local(parameter);
-            check.give(&mut telescope, variable)?;
+            check.converting().give(&mut telescope, variable)?;
         }
-        let gives = check.result(&telescope)?;
+        let gives = check.converting().result(&telescope)?;
         let typed = LabelTyped {
             name: declaring.name,
             type_,
@@ -423,17 +424,17 @@ impl Typing<'_> {
     ///
     /// At the bound of the check.
     pub fn carries_obligations(&mut self, type_: Value) -> Result<bool, Refusal> {
-        let mut telescope = self.telescope(type_)?;
+        let mut telescope = self.converting().telescope(type_)?;
         while telescope.given() < telescope.count() {
-            let binder = self.parameter(&telescope)?;
+            let binder = self.converting().parameter(&telescope)?;
             if let Some((luminus_terms::Known::Obligations { .. }, given)) =
-                self.known_applied(binder)?
+                self.converting().known_applied(binder)?
                 && let [_, owed] = given[..]
-                && self.is_empty_list(owed)?
+                && self.converting().is_empty_list(owed)?
             {
                 return Ok(true);
             }
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
         Ok(false)
     }
@@ -615,8 +616,8 @@ impl InAttempt<LabelEntry> {
             return Err(Wrong::malformed().into());
         }
         check.take(&entry)?;
-        let mut telescope = check.telescope(binding.type_)?;
-        let kind = check.telescope_kind(&telescope)?;
+        let mut telescope = check.converting().telescope(binding.type_)?;
+        let kind = check.converting().telescope_kind(&telescope)?;
         // Its entry stands under its own name; the statement is written
         // once its parameters are bound.
         let written = match binding.written {
@@ -637,11 +638,11 @@ impl InAttempt<LabelEntry> {
         let mut bound = Vec::with_capacity(names.len());
         let mut parameters = Vec::with_capacity(names.len());
         for &name in names {
-            let mark = check.next_binder(&telescope)?.mark;
-            let type_ = check.parameter(&telescope)?;
+            let mark = check.converting().next_binder(&telescope)?.mark;
+            let type_ = check.converting().parameter(&telescope)?;
             let parameter = check.state_mut().values().local(type_);
             bound.push(parameter);
-            check.give(&mut telescope, parameter)?;
+            check.converting().give(&mut telescope, parameter)?;
             check.give_value(&mut sequence.names, parameter)?;
             check.bound(parameter, mark, None, 0);
             check.parameter_of_caller(parameter);

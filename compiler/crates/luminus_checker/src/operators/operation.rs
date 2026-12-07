@@ -92,6 +92,7 @@ use luminus_names::names::Key;
 use luminus_names::operations::{Held, Operation, Relation};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Node, Operands, OperationForm, Operator, TypeSource};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Kind;
 use luminus_rules::{Expected, Numeric, Typed, Value};
 
@@ -347,10 +348,10 @@ pub(super) fn numeric_of(check: &mut Walking<'_>, operand: &Operand) -> Stopping
         return Ok(None);
     };
     let type_ = part.type_();
-    if check.waits_on(type_)?.is_some() {
+    if check.converting().waits_on(type_)?.is_some() {
         return Ok(None);
     }
-    Ok(Some(check.numeric(type_)?))
+    Ok(Some(check.converting().numeric(type_)?))
 }
 
 /// The operands of one level, read from the left, against the type
@@ -496,14 +497,14 @@ fn arithmetic_begun<'s>(
     let mut domain = None;
     let mut tuple_expected = whole;
     if let Some(expected) = expected
-        && check.waits_on(expected)?.is_none()
+        && check.converting().waits_on(expected)?.is_none()
     {
         tuple_expected = luminus_checker_asking::shapes::kind(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,
             expected,
         )? == luminus_checker_asking::shapes::Kind::TupleType;
-        let numeric = check.numeric(expected)?;
+        let numeric = check.converting().numeric(expected)?;
         domain = Domain::of(numeric);
     }
     let (mut left, mut right) = (left, right);
@@ -742,13 +743,15 @@ pub(crate) fn read_as_number(
     expected: Expected,
 ) -> Stopping<Result<Typed, Typed>> {
     let found = typed.type_();
-    if check.waits_on(expected.type_())?.is_some() || check.waits_on(found)?.is_some() {
+    if check.converting().waits_on(expected.type_())?.is_some()
+        || check.converting().waits_on(found)?.is_some()
+    {
         return Ok(Err(typed));
     }
-    let Numeric::Fixed { signed, .. } = check.numeric(found)? else {
+    let Numeric::Fixed { signed, .. } = check.converting().numeric(found)? else {
         return Ok(Err(typed));
     };
-    let reading = match check.numeric(expected.type_())? {
+    let reading = match check.converting().numeric(expected.type_())? {
         Numeric::Natural if signed != Some(false) => {
             return Err(check.state.error_found_by(
                 Code::TypeMismatch,

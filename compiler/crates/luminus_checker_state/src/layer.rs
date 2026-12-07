@@ -25,6 +25,7 @@
 //! it is given, which is all its code can change. O(the fields of the
 //! layers) for a mark, and O(what changed) to take it back.
 
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Typed, Value, Wrong};
 
 use crate::checker::Checker;
@@ -104,9 +105,9 @@ pub trait CheckerLayer<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s>
         stop: &mut luminus_rules::Stops<'_, Self, T, E>,
     ) -> Result<luminus_rules::GoalHead<T>, E> {
         use luminus_rules::{GoalHead, GoalRead};
-        let mut reading = self.checker().rules.goal_reading(goal);
+        let mut reading = self.checker().rules.converting().goal_reading(goal);
         loop {
-            match self.checker().rules.goal_read(&mut reading)? {
+            match self.checker().rules.converting().goal_read(&mut reading)? {
                 GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
                 GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
                 GoalRead::Meets(forced) => {
@@ -219,8 +220,8 @@ macro_rules! layer {
         }
 
         impl<'s> luminus_rules::Layer<'s> for $upper<'s> {
-            fn work_layer(&mut self) -> &mut luminus_rules::Work<'s> {
-                luminus_rules::Layer::work_layer(&mut self.$below)
+            fn steps(&mut self) -> luminus_rules::Steps<'_, 's> {
+                luminus_rules::Layer::steps(&mut self.$below)
             }
 
             fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {

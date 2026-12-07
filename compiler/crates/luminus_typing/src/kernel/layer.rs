@@ -53,7 +53,7 @@ use crate::kernel::steps::owed::{Owing, OwingMark};
 use crate::kernel::termination::recursion::{Recursion, RecursionMark};
 use luminus_conversion::level::Found;
 use luminus_count::layer::{Counting, CountingMark};
-use luminus_work::layer::{Layer, Work};
+use luminus_work::layer::Layer;
 use luminus_work::run::{Refusal, Wrong};
 
 /// The check at the layer of typing.
@@ -294,18 +294,19 @@ impl<'s> std::ops::DerefMut for Typing<'s> {
 }
 
 impl<'s> Layer<'s> for Typing<'s> {
-    fn work_layer(&mut self) -> &mut Work<'s> {
-        self.below.work_layer()
+    fn steps(&mut self) -> luminus_work::layer::Steps<'_, 's> {
+        self.below.steps()
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.work_layer().walk_stack()
+        self.below.walk_stack()
     }
 }
 
-impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Typing<'s> {
-    fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
-        self
+impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Typing<'s> {
+    #[inline]
+    fn converting(&mut self) -> luminus_conversion::layer::Converting<'_, 's> {
+        self.below.converting()
     }
 }
 

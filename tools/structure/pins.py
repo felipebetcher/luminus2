@@ -138,8 +138,10 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_cli", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_conversion", 56,
-     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_conversion", 57,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG. "
+     "The part conversion keeps (`kept.rs`) is a module of its own, so that its fields are "
+     "private to it, and it holds the state of the modules that read it through the view"),
     ("modules_in_cycles", "luminus_count", 21,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. The search's "
      "index is held in the count beside the log it reads (`Count::paths`), and `paths` is the "
@@ -178,7 +180,7 @@ PINS = [
      "what rustc asks to be public: `Point`, in the interface of the public trait `OnThePath`"),
     ("pub_items_only_own_crate", "luminus_checker_tokens", 1,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
-    ("pub_items_only_own_crate", "luminus_conversion", 11,
+    ("pub_items_only_own_crate", "luminus_conversion", 10,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and "
      "two fields the field_setting! macro writes"),
     ("pub_items_only_own_crate", "luminus_count", 1,
@@ -193,6 +195,8 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_values", 5,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
      "method the enumeration! macro writes"),
+    ("pub_items_only_own_crate", "luminus_work", 1,
+     "what rustc asks to be public: `WorkKeptMark`, the mark of the public trait `Part` for `WorkKept`"),
     ("reexports_no_source_names", "luminus_rules", 6,
      "re-exports only tests name: the tunings the runner sets, `Certified` among them"),
 ]

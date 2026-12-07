@@ -42,6 +42,7 @@ use luminus_names::names::{
     CheckedBlock, Constructor, Gives, Names, Place, Program, Standing, Stands,
 };
 use luminus_reduced::Statement;
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Block, FreezeError, Member, Site};
 use luminus_rules::{Admissions, Check, Limits, NotFrozen, Refused, Region, RuleRefused, Wrong};
 use luminus_structures::{Map, Set};
@@ -102,7 +103,7 @@ pub fn check_block<'s>(
     for &index in &source.statements {
         check.start_statement(statements[index as usize], index);
         // No reading is open between two top-level statements.
-        check.forget_met();
+        check.converting().forget_met();
         // Each statement spends within the budgets of the run, and its
         // `budget(n)` raises them from the attribute on.
         let run = check.state.admissions().limits();

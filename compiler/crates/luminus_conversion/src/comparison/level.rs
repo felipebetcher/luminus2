@@ -46,22 +46,13 @@ use luminus_levels::up;
 use luminus_terms::{Member, OneKind, Read, Site};
 pub use luminus_values::levels::Found;
 use luminus_values::levels::{Level, Parts};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::{Refusal, Wrong};
 
-impl<'s> Converting<'s> {
-    /// The path of a level: the sites of the mentions from the block in
-    /// work, then the site of its sort. None where a mention on the way
-    /// writes no site.
-    #[must_use]
-    pub(crate) fn level_sites(&self, level: Level) -> Option<Vec<Site>> {
-        self.state().level_sites(level)
-    }
-
+impl<'s> Converting<'_, 's> {
     /// The sites of the mentions from the block in work down to an
     /// instance.
     fn instance_sites(&self, instance: Instance) -> Option<Vec<Site>> {
-        self.state().instance_sites(instance)
+        self.machine.instance_sites(instance)
     }
 
     /// Whether `lower + steps <= upper` can stand, none being the lowest
@@ -78,7 +69,7 @@ impl<'s> Converting<'s> {
         steps: u32,
         upper: Option<Level>,
     ) -> Result<bool, Wrong> {
-        if !self.keeps_facts() {
+        if !self.kept.keeps_facts() {
             return Ok(true);
         }
         let sites = |level: Option<Level>| match level {
@@ -90,7 +81,7 @@ impl<'s> Converting<'s> {
         };
         self.path_named(lower.as_deref().unwrap_or(&[]));
         self.path_named(upper.as_deref().unwrap_or(&[]));
-        match self.kept() {
+        match self.kept.facts() {
             Some(kept) => kept
                 .fact(lower.as_deref(), steps, upper.as_deref())
                 .map_err(Wrong::of_levels),
@@ -113,7 +104,7 @@ impl<'s> Converting<'s> {
         kind: OneKind,
         member: Member,
     ) -> Result<bool, Wrong> {
-        if !self.keeps_facts() {
+        if !self.kept.keeps_facts() {
             return Ok(true);
         }
         let (Some(left), Some(right)) = (self.instance_sites(left), self.instance_sites(right))
@@ -122,7 +113,7 @@ impl<'s> Converting<'s> {
         };
         self.path_named(&left);
         self.path_named(&right);
-        match self.kept() {
+        match self.kept.facts() {
             Some(kept) => kept
                 .link(&left, &right, kind, member)
                 .map_err(Wrong::of_levels),
@@ -135,7 +126,7 @@ impl<'s> Converting<'s> {
     /// Yes where the check keeps facts and the sort is being defined; the
     /// rule asks `fact` otherwise.
     fn field_of_sort(&mut self, lower: Option<Level>, steps: u32, sort: Level) -> bool {
-        if !self.keeps_facts() {
+        if !self.kept.keeps_facts() {
             return false;
         }
         let lower = match lower {
@@ -147,58 +138,9 @@ impl<'s> Converting<'s> {
         };
         self.path_named(lower.as_deref().unwrap_or(&[]));
         self.path_named(&sort);
-        self.kept()
+        self.kept
+            .facts()
             .is_some_and(|kept| kept.field(lower.as_deref(), steps, &sort))
-    }
-
-    /// Notes that the sort of a `type` stands at this level, which its
-    /// block defines as the `max` of the levels of its fields, where the
-    /// check keeps facts.
-    pub(crate) fn sort_definable(&mut self, level: Level) {
-        if !self.keeps_facts() {
-            return;
-        }
-        if let Some(sites) = self.level_sites(level) {
-            self.path_named(&sites);
-            if let Some(kept) = self.kept() {
-                kept.definable(&sites);
-            }
-        }
-    }
-
-    /// Ties a sort a rule writes at a site of its own to the level found
-    /// it stands for: each level of `found` is kept at most the site, so
-    /// the term written stands at least as high as the value, and what its
-    /// place asks above it holds of each level of the value. A part with
-    /// no name is read under a mention that writes no site, of a block
-    /// with no level, whose every sort is the lowest level
-    /// (`luminus_terms`, `Levels::has_levels`), or of a block that did not
-    /// stand, which the block in work is admitted nowhere past: it is the
-    /// lowest level. O(the parts, and what keeping each fact costs).
-    ///
-    /// # Errors
-    ///
-    /// `Level` where a part cannot stand below the site, and what keeping
-    /// a fact refuses.
-    pub(crate) fn sort_written(&mut self, site: Site, found: Found) -> Result<(), Wrong> {
-        if !self.keeps_facts() {
-            return Ok(());
-        }
-        for (part, steps) in self.state().region().parts(found) {
-            let sites = part.and_then(|level| self.level_sites(level));
-            self.path_named(sites.as_deref().unwrap_or(&[]));
-            let holds = match self.kept() {
-                Some(kept) => kept
-                    .fact(sites.as_deref(), steps, Some(&[site]))
-                    .map_err(Wrong::of_levels)?,
-                None => true,
-            };
-            if !holds {
-                self.level_refused()?;
-                return Err(Wrong::Level);
-            }
-        }
-        Ok(())
     }
 
     /// Whether the block in work mentions a block that states no level:
@@ -207,7 +149,7 @@ impl<'s> Converting<'s> {
     /// nowhere, so every fact about its levels holds. O(the blocks
     /// mentioned), asked where a level has no name.
     fn rests_on_unstated(&self) -> bool {
-        self.work().imports().any(|block| !block.levels().stated())
+        self.writer.imports().any(|block| !block.levels().stated())
     }
 
     /// Tells the facts kept which block the first site of a path reads,
@@ -218,94 +160,13 @@ impl<'s> Converting<'s> {
         let Some(&first) = sites.first() else {
             return;
         };
-        let Some(import) = self.work().of_site(first).mentioned else {
+        let Some(import) = self.writer.of_site(first).mentioned else {
             return;
         };
-        let (block, _) = luminus_terms::Imports::imported(self.work(), import);
-        if let Some(kept) = self.kept() {
+        let (block, _) = luminus_terms::Imports::imported(self.writer, import);
+        if let Some(kept) = self.kept.facts() {
             kept.mentions(first, block);
         }
-    }
-
-    /// The one level a found level is, where it is one.
-    #[must_use]
-    pub(crate) fn one_level(&self, found: Found) -> Option<Level> {
-        match self.state().region().parts(found).as_slice() {
-            [(Some(level), 0)] => Some(*level),
-            _ => None,
-        }
-    }
-
-    /// Whether `found + steps <= expected`. A part of the found level
-    /// holds where the expected level has a part that names its level as
-    /// high. A part that is defined as a `max` is then read as that
-    /// `max`, each part of it in its turn. A part that is a level of its
-    /// own is a fact asked of the check (`fact`), where the expected
-    /// level, every `max` read, is one level or the lowest.
-    ///
-    /// Time: O(1) for a part the expected level names, and the levels a
-    /// `max` comes to where it is read.
-    pub(crate) fn levels_at_most(
-        &mut self,
-        found: Found,
-        steps: u32,
-        expected: Found,
-    ) -> Result<bool, Wrong> {
-        if (found == expected && steps == 0) || self.comparisons.levels_aside > 0 {
-            return Ok(true);
-        }
-        let named = self.state().region().parts(expected);
-        let mut read = None;
-        let mut found = self.state().region().parts(found);
-        if found.is_empty() {
-            found.push((None, 0));
-        }
-        for part in &mut found {
-            part.1 = up(part.1, steps).map_err(Wrong::of_levels)?;
-        }
-        // The parts still to show, each read as its `max` where it has one.
-        while let Some((lower, up)) = found.pop() {
-            self.state_mut().step()?;
-            let above = |parts: &[(Option<Level>, u32)]| {
-                parts
-                    .iter()
-                    .any(|part| part.1 >= up && (part.0 == lower || lower.is_none()))
-            };
-            if lower.is_none() && up == 0 || above(&named) {
-                continue;
-            }
-            if let Some(level) = lower
-                && let Some(parts) =
-                    self.evaluating(|machine, work| machine.defined_parts(work, level))?
-            {
-                for (part, more) in parts {
-                    found.push((part, self::up(more, up).map_err(Wrong::of_levels)?));
-                }
-                continue;
-            }
-            let expected = match &read {
-                Some(read) => read,
-                None => read.insert(self.read_whole(&named)?),
-            };
-            if above(expected) {
-                continue;
-            }
-            let upper = match expected.as_slice() {
-                [] => None,
-                [(Some(upper), 0)] => Some(*upper),
-                // Below a `max`: below the part that is the same sort,
-                // the level of the same field of the same `type`, read
-                // under another mention.
-                parts => match self.same_sort(lower, parts) {
-                    Some(upper) => Some(upper),
-                    None => return self.level_refused(),
-                },
-            };
-            if !self.fact(lower, up, upper)? {
-                return self.level_refused();
-            }
-        }
-        Ok(true)
     }
 
     /// The part of a `max`, read whole, that is the same sort as a level
@@ -337,18 +198,16 @@ impl<'s> Converting<'s> {
     fn read_whole(&mut self, parts: &[(Option<Level>, u32)]) -> Result<Parts, Wrong> {
         let (mut whole, mut work) = (Vec::new(), parts.to_vec());
         while let Some((part, up)) = work.pop() {
-            self.state_mut().step()?;
+            self.machine.step()?;
             match part {
-                Some(level) => {
-                    match self.evaluating(|machine, work| machine.defined_parts(work, level))? {
-                        Some(parts) => {
-                            for (part, more) in parts {
-                                work.push((part, self::up(more, up).map_err(Wrong::of_levels)?));
-                            }
+                Some(level) => match self.machine.defined_parts(self.writer, level)? {
+                    Some(parts) => {
+                        for (part, more) in parts {
+                            work.push((part, self::up(more, up).map_err(Wrong::of_levels)?));
                         }
-                        None => whole.push((part, up)),
                     }
-                }
+                    None => whole.push((part, up)),
+                },
                 None if up > 0 => whole.push((None, up)),
                 None => {}
             }
@@ -357,40 +216,12 @@ impl<'s> Converting<'s> {
     }
 
     fn level_refused(&mut self) -> Result<bool, Wrong> {
-        self.levels_refused += 1;
+        self.kept.level_refused();
         Ok(false)
-    }
-
-    /// Where the count of facts about levels refused stands, to ask later
-    /// whether one was refused since. O(1).
-    pub(crate) fn levels_mark(&self) -> u32 {
-        self.levels_refused
-    }
-
-    /// Whether a fact about levels was refused since a mark. O(1).
-    pub(crate) fn levels_refused_since(&self, mark: u32) -> bool {
-        self.levels_refused > mark
     }
 
     pub(super) fn levels_equal(&mut self, left: Found, right: Found) -> Result<bool, Wrong> {
         Ok(self.levels_at_most(left, 0, right)? && self.levels_at_most(right, 0, left)?)
-    }
-
-    /// The type of a sort: a sort one level up.
-    ///
-    /// # Errors
-    ///
-    /// What reading the path of the sort refuses.
-    pub(crate) fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value, Wrong> {
-        let root = self.state().root();
-        let found = match site {
-            Some(site) => self.evaluating(|machine, work| machine.sort_level(work, root, site))?,
-            None => Found::LOWEST,
-        };
-        Ok(Value::Sort(
-            None,
-            self.state_mut().values().raised(found, 1)?,
-        ))
     }
 
     /// Whether two mentions of one member are one mention: they read one
@@ -405,7 +236,10 @@ impl<'s> Converting<'s> {
     ) -> Result<bool, Wrong> {
         let global = left.global();
         let (left, right) = (left.reading(), right.reading());
-        if left == right || !self.state().has_levels(global) || self.comparisons.levels_aside > 0 {
+        if left == right
+            || !self.machine.has_levels(global)
+            || self.kept.comparisons.levels_aside > 0
+        {
             return Ok(true);
         }
         if self.instances_one(left, right, kind, global.member())? {
@@ -414,7 +248,55 @@ impl<'s> Converting<'s> {
             self.level_refused()
         }
     }
+}
 
+/// What of `level.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait LevelForRules<'s> {
+    /// The path of a level: the sites of the mentions from the block in
+    /// work, then the site of its sort. None where a mention on the way
+    /// writes no site.
+    #[must_use]
+    fn level_sites(&self, level: Level) -> Option<Vec<Site>>;
+    /// Notes that the sort of a `type` stands at this level, which its
+    /// block defines as the `max` of the levels of its fields, where the
+    /// check keeps facts.
+    fn sort_definable(&mut self, level: Level);
+    /// Ties a sort a rule writes at a site of its own to the level found
+    /// it stands for: each level of `found` is kept at most the site, so
+    /// the term written stands at least as high as the value, and what its
+    /// place asks above it holds of each level of the value. A part with
+    /// no name is read under a mention that writes no site, of a block
+    /// with no level, whose every sort is the lowest level
+    /// (`luminus_terms`, `Levels::has_levels`), or of a block that did not
+    /// stand, which the block in work is admitted nowhere past: it is the
+    /// lowest level. O(the parts, and what keeping each fact costs).
+    ///
+    /// # Errors
+    ///
+    /// `Level` where a part cannot stand below the site, and what keeping
+    /// a fact refuses.
+    fn sort_written(&mut self, site: Site, found: Found) -> Result<(), Wrong>;
+    /// The one level a found level is, where it is one.
+    #[must_use]
+    fn one_level(&self, found: Found) -> Option<Level>;
+    /// Whether `found + steps <= expected`. A part of the found level
+    /// holds where the expected level has a part that names its level as
+    /// high. A part that is defined as a `max` is then read as that
+    /// `max`, each part of it in its turn. A part that is a level of its
+    /// own is a fact asked of the check (`fact`), where the expected
+    /// level, every `max` read, is one level or the lowest.
+    ///
+    /// Time: O(1) for a part the expected level names, and the levels a
+    /// `max` comes to where it is read.
+    fn levels_at_most(&mut self, found: Found, steps: u32, expected: Found) -> Result<bool, Wrong>;
+    /// The type of a sort: a sort one level up.
+    ///
+    /// # Errors
+    ///
+    /// What reading the path of the sort refuses.
+    fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value, Wrong>;
     /// The rule of the fields of a constructor: a `type` is at least at
     /// the level of every field. `fields` are the levels of the sorts of
     /// the fields, and `sort` the level of the `type`.
@@ -425,7 +307,121 @@ impl<'s> Converting<'s> {
     /// part that is the sort of another `type` stays one part. Where a
     /// block states the `max`, each part of a field is a part of it, read
     /// one `max` deep.
-    pub(crate) fn fields_at_most(&mut self, fields: &[Found], sort: Found) -> Result<(), Refusal> {
+    fn fields_at_most(&mut self, fields: &[Found], sort: Found) -> Result<(), Refusal>;
+}
+
+impl<'s> LevelForRules<'s> for Converting<'_, 's> {
+    fn level_sites(&self, level: Level) -> Option<Vec<Site>> {
+        self.machine.level_sites(level)
+    }
+
+    fn sort_definable(&mut self, level: Level) {
+        if !self.kept.keeps_facts() {
+            return;
+        }
+        if let Some(sites) = self.level_sites(level) {
+            self.path_named(&sites);
+            if let Some(kept) = self.kept.facts() {
+                kept.definable(&sites);
+            }
+        }
+    }
+
+    fn sort_written(&mut self, site: Site, found: Found) -> Result<(), Wrong> {
+        if !self.kept.keeps_facts() {
+            return Ok(());
+        }
+        for (part, steps) in self.machine.region().parts(found) {
+            let sites = part.and_then(|level| self.level_sites(level));
+            self.path_named(sites.as_deref().unwrap_or(&[]));
+            let holds = match self.kept.facts() {
+                Some(kept) => kept
+                    .fact(sites.as_deref(), steps, Some(&[site]))
+                    .map_err(Wrong::of_levels)?,
+                None => true,
+            };
+            if !holds {
+                self.level_refused()?;
+                return Err(Wrong::Level);
+            }
+        }
+        Ok(())
+    }
+
+    fn one_level(&self, found: Found) -> Option<Level> {
+        match self.machine.region().parts(found).as_slice() {
+            [(Some(level), 0)] => Some(*level),
+            _ => None,
+        }
+    }
+
+    fn levels_at_most(&mut self, found: Found, steps: u32, expected: Found) -> Result<bool, Wrong> {
+        if (found == expected && steps == 0) || self.kept.comparisons.levels_aside > 0 {
+            return Ok(true);
+        }
+        let named = self.machine.region().parts(expected);
+        let mut read = None;
+        let mut found = self.machine.region().parts(found);
+        if found.is_empty() {
+            found.push((None, 0));
+        }
+        for part in &mut found {
+            part.1 = up(part.1, steps).map_err(Wrong::of_levels)?;
+        }
+        // The parts still to show, each read as its `max` where it has one.
+        while let Some((lower, up)) = found.pop() {
+            self.machine.step()?;
+            let above = |parts: &[(Option<Level>, u32)]| {
+                parts
+                    .iter()
+                    .any(|part| part.1 >= up && (part.0 == lower || lower.is_none()))
+            };
+            if lower.is_none() && up == 0 || above(&named) {
+                continue;
+            }
+            if let Some(level) = lower
+                && let Some(parts) = self.machine.defined_parts(self.writer, level)?
+            {
+                for (part, more) in parts {
+                    found.push((part, self::up(more, up).map_err(Wrong::of_levels)?));
+                }
+                continue;
+            }
+            let expected = match &read {
+                Some(read) => read,
+                None => read.insert(self.read_whole(&named)?),
+            };
+            if above(expected) {
+                continue;
+            }
+            let upper = match expected.as_slice() {
+                [] => None,
+                [(Some(upper), 0)] => Some(*upper),
+                // Below a `max`: below the part that is the same sort,
+                // the level of the same field of the same `type`, read
+                // under another mention.
+                parts => match self.same_sort(lower, parts) {
+                    Some(upper) => Some(upper),
+                    None => return self.level_refused(),
+                },
+            };
+            if !self.fact(lower, up, upper)? {
+                return self.level_refused();
+            }
+        }
+        Ok(true)
+    }
+
+    fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value, Wrong> {
+        let root = self.machine.root();
+        let found = match site {
+            Some(site) => self.machine.sort_level(self.writer, root, site)?,
+            None => Found::LOWEST,
+        };
+        Ok(Value::Sort(None, self.machine.values().raised(found, 1)?))
+    }
+
+    fn fields_at_most(&mut self, fields: &[Found], sort: Found) -> Result<(), Refusal> {
         // A sort that is one level may be defined as a `max`, or be
         // being defined; any other is compared as it is.
         let Some(level) = self.one_level(sort) else {
@@ -436,16 +432,16 @@ impl<'s> Converting<'s> {
             }
             return Ok(());
         };
-        let stated = self.evaluating(|machine, work| machine.defined_parts(work, level))?;
+        let stated = self.machine.defined_parts(self.writer, level)?;
         for field in fields {
-            for (part, up) in self.state().region().parts(*field) {
+            for (part, up) in self.machine.region().parts(*field) {
                 let within = stated.as_ref().is_some_and(|stated| {
                     stated.iter().any(|named| named.0 == part && named.1 >= up)
                 });
                 if within || self.field_of_sort(part, up, level) {
                     continue;
                 }
-                let part = self.state_mut().values().found(vec![(part, up)]);
+                let part = self.machine.values().found(vec![(part, up)]);
                 if !self.levels_at_most(part, 0, sort)? {
                     return Err(Wrong::Level.into());
                 }

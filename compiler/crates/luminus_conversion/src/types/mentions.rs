@@ -24,10 +24,11 @@
 //! Time and space: O(1) for each value, each term and environment, and
 //! each variable met, once each.
 
+use crate::rules_only::TelescopeForRules;
+use crate::rules_only::ValuesOfForRules;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Form, Inside, Term};
-use luminus_work::layer::HoldsWork;
 
 use crate::layer::Converting;
 use crate::value::Mention;
@@ -132,7 +133,7 @@ impl Walk<'_> {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether a value names any of `locals`, walking through the value
     /// of a local with one but those of `opaque`: what a term written
     /// with the locals of `opaque` as variables and every other local
@@ -280,12 +281,103 @@ impl<'s> Converting<'s> {
         Ok(held)
     }
 
-    /// Every member a value mentions, as written, once for each place.
-    pub(crate) fn mentioned_globals(
+    /// A variable: what is looked for, a binding walked as its value, or
+    /// a variable bound late enough that its type is walked.
+    fn mentions_local(
         &mut self,
+        walk: &mut Walk<'_>,
+        local: Local,
+        under_constructors: bool,
+    ) -> Result<Mentions, Wrong> {
+        if (walk.sought)(Met::Local(local)) {
+            return Ok(if under_constructors {
+                Mentions::UnderConstructors
+            } else {
+                Mentions::Somewhere
+            });
+        }
+        let node = self.machine.region()[local];
+        match node.value() {
+            Some(_) if walk.opaque.contains(&local) => Ok(Mentions::No),
+            Some(value) => self.mentions(walk, value, under_constructors),
+            None if walk
+                .types_after
+                .is_some_and(|after| local.made_since(after)) =>
+            {
+                let mentions = self.mentions(walk, node.type_(), false)?;
+                Ok(match mentions {
+                    Mentions::UnderConstructors => Mentions::Somewhere,
+                    other @ (Mentions::No | Mentions::Somewhere | Mentions::Waits(_)) => other,
+                })
+            }
+            None => Ok(Mentions::No),
+        }
+    }
+
+    /// The values of a run, each standing under constructors where
+    /// `under_constructors`.
+    fn mentions_arguments(
+        &mut self,
+        walk: &mut Walk<'_>,
+        arguments: Arguments,
+        under_constructors: bool,
+    ) -> Result<Mentions, Wrong> {
+        let mut mentions = Mentions::No;
+        for position in 0..arguments.count() {
+            let Some(value) = self.machine.region().argument(arguments, position) else {
+                continue;
+            };
+            mentions = mentions.and(self.mentions(walk, value, under_constructors)?);
+        }
+        Ok(mentions)
+    }
+}
+
+/// What of `mentions.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait MentionsForRules<'s> {
+    /// A former at new variables for its parameters, and the variables.
+    fn at_variables(&mut self, former: Mention) -> Rule<(RigidNode, Vec<Local>)>;
+    /// Every member a value mentions, as written, once for each place.
+    fn mentioned_globals(&mut self, value: Value, met: &mut Vec<Global>) -> Result<(), Wrong>;
+    /// How a value mentions what a walk looks for. `under_constructors`
+    /// says the value stands under constructors and tuples only.
+    fn mentions(
+        &mut self,
+        walk: &mut Walk<'_>,
         value: Value,
-        met: &mut Vec<Global>,
-    ) -> Result<(), Wrong> {
+        under_constructors: bool,
+    ) -> Result<Mentions, Wrong>;
+    /// A term read in an environment, as written: each member it
+    /// mentions, and each value of the environment it reads.
+    fn mentions_term(
+        &mut self,
+        walk: &mut Walk<'_>,
+        closure: ClosureNode,
+    ) -> Result<Mentions, Wrong>;
+}
+
+impl<'s> MentionsForRules<'s> for Converting<'_, 's> {
+    fn at_variables(&mut self, former: Mention) -> Rule<(RigidNode, Vec<Local>)> {
+        let parameters = self.machine.parameters(self.writer, former.global())?;
+        let declared = self.machine.declared_type(self.writer, former)?;
+        let mut variables = Vec::with_capacity(parameters as usize);
+        let arguments = match self.settled_head(declared)?.function_type() {
+            Some(closure) => {
+                let mut telescope = self.telescope_of(closure)?;
+                for _ in 0..parameters {
+                    variables.push(self.bind(&mut telescope)?);
+                }
+                Some(self.given(&telescope)).filter(|given| given.count() > 0)
+            }
+            None => None,
+        };
+        let node = RigidNode::new(former, arguments);
+        Ok((node, variables))
+    }
+
+    fn mentioned_globals(&mut self, value: Value, met: &mut Vec<Global>) -> Result<(), Wrong> {
         let mut sought = |found: Met| {
             if let Met::Global(global) = found {
                 met.push(global);
@@ -297,16 +389,14 @@ impl<'s> Converting<'s> {
         Ok(())
     }
 
-    /// How a value mentions what a walk looks for. `under_constructors`
-    /// says the value stands under constructors and tuples only.
     // tidy(as_it_stands): whether a value mentions a variable or a member, as written
-    pub(crate) fn mentions(
+    fn mentions(
         &mut self,
         walk: &mut Walk<'_>,
         value: Value,
         under_constructors: bool,
     ) -> Result<Mentions, Wrong> {
-        let value = self.evaluating(|machine, work| machine.force(work, value))?;
+        let value = self.machine.force(self.writer, value)?;
         if !walk.values.insert((value, under_constructors)) {
             return Ok(Mentions::No);
         }
@@ -318,7 +408,7 @@ impl<'s> Converting<'s> {
             }
         };
         self.nested(|check| {
-            if let Some(rigid) = value.as_it_stands().application(check.state().region()) {
+            if let Some(rigid) = value.as_it_stands().application(check.machine.region()) {
                 if (walk.sought)(Met::Global(rigid.global())) {
                     return Ok(found(under_constructors));
                 }
@@ -334,11 +424,12 @@ impl<'s> Converting<'s> {
                 // stand under this one.
                 let (before_fields, fields) = match value
                     .as_it_stands()
-                    .constructor_applied(check.state().region())
+                    .constructor_applied(check.machine.region())
                 {
                     Some(node) => {
                         let former = check
-                            .evaluating(|machine, work| machine.former_of(work, node.global()))
+                            .machine
+                            .former_of(check.writer, node.global())
                             .ok_or(Wrong::malformed())?;
                         let by_constructors = check.values_of(former).by_constructors().is_some();
                         match (by_constructors, walk.values_only) {
@@ -361,17 +452,17 @@ impl<'s> Converting<'s> {
                 }
                 Value::Local(local) => check.mentions_local(walk, local, under_constructors),
                 Value::Unknown(flexible) => {
-                    let unknown = check.state().region()[flexible].unknown();
+                    let unknown = check.machine.region()[flexible].unknown();
                     (walk.sought)(Met::Unknown(unknown));
                     Ok(Mentions::Waits(unknown))
                 }
                 Value::Tuple(tuple) => {
-                    let fields = check.state().region()[tuple].fields();
+                    let fields = check.machine.region()[tuple].fields();
                     check.mentions_arguments(walk, fields, under_constructors)
                 }
                 // A literal mentions its type, and what it holds stands
                 // under the constructors it is read as.
-                Value::Literal(literal) => match check.state().region()[literal] {
+                Value::Literal(literal) => match check.machine.region()[literal] {
                     LiteralNode::Natural { of, .. } => {
                         check.mentions(walk, Value::Rigid(of), false)
                     }
@@ -395,7 +486,7 @@ impl<'s> Converting<'s> {
                 },
                 // A row type mentions what its two types mention.
                 Value::Over(over) => {
-                    let Some((_, _, left, right, _)) = check.state().region()[over].over() else {
+                    let Some((_, _, left, right, _)) = check.machine.region()[over].over() else {
                         return Err(Wrong::malformed());
                     };
                     let mut mentions = Mentions::No;
@@ -412,17 +503,17 @@ impl<'s> Converting<'s> {
                 Value::FunctionType(closure)
                 | Value::Function(closure)
                 | Value::TupleType(closure) => {
-                    let node = check.state().region()[closure];
+                    let node = check.machine.region()[closure];
                     check.mentions_term(walk, node)
                 }
                 Value::Neutral(neutral) => {
-                    let node = check.state().region()[neutral];
+                    let node = check.machine.region()[neutral];
                     let mut mentions = match node.of() {
                         Some(of) => check.mentions(walk, Value::Neutral(of), false)?,
                         None => match node.head() {
                             Head::Local(local) => check.mentions_local(walk, local, false)?,
                             Head::Unknown(flexible) => {
-                                let unknown = check.state().region()[flexible].unknown();
+                                let unknown = check.machine.region()[flexible].unknown();
                                 (walk.sought)(Met::Unknown(unknown));
                                 Mentions::Waits(unknown)
                             }
@@ -434,7 +525,7 @@ impl<'s> Converting<'s> {
                                 }
                             }
                             Head::Cast(cast) => {
-                                let cast = check.state().region()[cast];
+                                let cast = check.machine.region()[cast];
                                 let mut mentions = Mentions::No;
                                 for part in [
                                     Some(cast.from()),
@@ -466,11 +557,11 @@ impl<'s> Converting<'s> {
                             Head::Join(closure, _)
                             | Head::Decided(closure)
                             | Head::Unopened(closure) => {
-                                let node = check.state().region()[closure];
+                                let node = check.machine.region()[closure];
                                 check.mentions_term(walk, node)?
                             }
                             Head::Ap(ap) => {
-                                let ap = check.state().region()[ap];
+                                let ap = check.machine.region()[ap];
                                 let mut mentions = Mentions::No;
                                 for part in [ap.family(), ap.left(), ap.right(), ap.proof()] {
                                     mentions = mentions.and(check.mentions(walk, part, false)?);
@@ -487,11 +578,11 @@ impl<'s> Converting<'s> {
                             Elimination::Case(closure, _)
                             | Elimination::Address(closure, Addressed::Field(_)),
                         ) => {
-                            let node = check.state().region()[closure];
+                            let node = check.machine.region()[closure];
                             check.mentions_term(walk, node)?
                         }
                         Some(Elimination::Address(closure, Addressed::View(values))) => {
-                            let node = check.state().region()[closure];
+                            let node = check.machine.region()[closure];
                             check
                                 .mentions_term(walk, node)?
                                 .and(check.mentions_arguments(walk, values, false)?)
@@ -504,60 +595,7 @@ impl<'s> Converting<'s> {
         })
     }
 
-    /// A variable: what is looked for, a binding walked as its value, or
-    /// a variable bound late enough that its type is walked.
-    fn mentions_local(
-        &mut self,
-        walk: &mut Walk<'_>,
-        local: Local,
-        under_constructors: bool,
-    ) -> Result<Mentions, Wrong> {
-        if (walk.sought)(Met::Local(local)) {
-            return Ok(if under_constructors {
-                Mentions::UnderConstructors
-            } else {
-                Mentions::Somewhere
-            });
-        }
-        let node = self.state().region()[local];
-        match node.value() {
-            Some(_) if walk.opaque.contains(&local) => Ok(Mentions::No),
-            Some(value) => self.mentions(walk, value, under_constructors),
-            None if walk
-                .types_after
-                .is_some_and(|after| local.made_since(after)) =>
-            {
-                let mentions = self.mentions(walk, node.type_(), false)?;
-                Ok(match mentions {
-                    Mentions::UnderConstructors => Mentions::Somewhere,
-                    other @ (Mentions::No | Mentions::Somewhere | Mentions::Waits(_)) => other,
-                })
-            }
-            None => Ok(Mentions::No),
-        }
-    }
-
-    /// The values of a run, each standing under constructors where
-    /// `under_constructors`.
-    fn mentions_arguments(
-        &mut self,
-        walk: &mut Walk<'_>,
-        arguments: Arguments,
-        under_constructors: bool,
-    ) -> Result<Mentions, Wrong> {
-        let mut mentions = Mentions::No;
-        for position in 0..arguments.count() {
-            let Some(value) = self.state().region().argument(arguments, position) else {
-                continue;
-            };
-            mentions = mentions.and(self.mentions(walk, value, under_constructors)?);
-        }
-        Ok(mentions)
-    }
-
-    /// A term read in an environment, as written: each member it
-    /// mentions, and each value of the environment it reads.
-    pub(crate) fn mentions_term(
+    fn mentions_term(
         &mut self,
         walk: &mut Walk<'_>,
         closure: ClosureNode,
@@ -569,13 +607,13 @@ impl<'s> Converting<'s> {
         // unknown was made.
         let mut work = vec![(closure.term(), Inside::ROOT)];
         while let Some((term, inside)) = work.pop() {
-            self.state_mut().step()?;
+            self.machine.step()?;
             if !walk.terms.insert((instance, term, environment, inside)) {
                 continue;
             }
             // What is read of the environment, or of another block, is
             // walked with nothing of the term held.
-            let leaf = match self.state().form(self.work(), instance, term) {
+            let leaf = match self.machine.form(self.writer, instance, term) {
                 Form::Variable(index) => Some(Ok(index)),
                 Form::Mention(target, _) => Some(Err(target)),
                 Form::Sort(..)
@@ -601,7 +639,7 @@ impl<'s> Converting<'s> {
                     let Some(outside) = inside.outside(index) else {
                         continue;
                     };
-                    if let Ok(value) = self.state().lookup(environment, outside) {
+                    if let Ok(value) = self.machine.lookup(environment, outside) {
                         mentions = mentions.and(match self.mentions(walk, value, false)? {
                             Mentions::UnderConstructors => Mentions::Somewhere,
                             other @ (Mentions::No | Mentions::Somewhere | Mentions::Waits(_)) => {
@@ -612,8 +650,7 @@ impl<'s> Converting<'s> {
                     continue;
                 }
                 Some(Err(target)) => {
-                    let global =
-                        self.evaluating(|machine, work| machine.resolve(work, instance, target));
+                    let global = self.machine.resolve(self.writer, instance, target);
                     if (walk.sought)(Met::Global(global)) {
                         mentions = mentions.and(Mentions::Somewhere);
                     }
@@ -621,39 +658,18 @@ impl<'s> Converting<'s> {
                 }
                 None => {}
             }
-            match self.state().form(self.work(), instance, term).unknown() {
-                Some((unknown, under)) => match self.work().solution(unknown) {
+            match self.machine.form(self.writer, instance, term).unknown() {
+                Some((unknown, under)) => match self.writer.solution(unknown) {
                     Some(solution) => work.push((solution, inside.solution(under))),
                     None => mentions = mentions.and(Mentions::Waits(unknown)),
                 },
                 None => self
-                    .state()
-                    .parts(self.work(), instance, term, &mut |part, binders| {
+                    .machine
+                    .parts(self.writer, instance, term, &mut |part, binders| {
                         work.push((part, inside.under(binders)));
                     }),
             }
         }
         Ok(mentions)
-    }
-}
-
-impl<'s> Converting<'s> {
-    /// A former at new variables for its parameters, and the variables.
-    pub(crate) fn at_variables(&mut self, former: Mention) -> Rule<(RigidNode, Vec<Local>)> {
-        let parameters = self.state().parameters(self.work(), former.global())?;
-        let declared = self.evaluating(|machine, work| machine.declared_type(work, former))?;
-        let mut variables = Vec::with_capacity(parameters as usize);
-        let arguments = match self.settled_head(declared)?.function_type() {
-            Some(closure) => {
-                let mut telescope = self.telescope_of(closure)?;
-                for _ in 0..parameters {
-                    variables.push(self.bind(&mut telescope)?);
-                }
-                Some(self.given(&telescope)).filter(|given| given.count() > 0)
-            }
-            None => None,
-        };
-        let node = RigidNode::new(former, arguments);
-        Ok((node, variables))
     }
 }

@@ -63,7 +63,11 @@
 //! with the type's. Space: the binders written, one slot each, in one box
 //! that each step moves.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::CheckedForRules;
+use luminus_conversion::rules_only::ClassForRules;
+use luminus_conversion::rules_only::KindsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Binder, Class, Default, Kind, Kinded, Name, Read, Variable};
@@ -292,7 +296,9 @@ impl<'s, E: Closing> InAttempt<AskingBinder<E>> {
         binders.levels.push(check.is_sort(part.type_.type_())?);
         let type_ = check.value(&part.type_)?;
         let mark = part.mark;
-        if part.constant && (!binders.keys || check.names_any(type_, &binders.running)?) {
+        if part.constant
+            && (!binders.keys || check.converting().names_any(type_, &binders.running)?)
+        {
             return Err(Wrong::KeyOutOfPlace.into());
         }
         // A key is copied into every call: its type is used once nowhere.
@@ -403,9 +409,9 @@ impl<'s, E: Closing> AskingDefault<E> {
             .values()
             .give_in_frame(binders.frame, position as u32, local);
         if !part.constant
-            && !check.chosen_at_compile_time(type_)?
+            && !check.converting().chosen_at_compile_time(type_)?
             && matches!(
-                check.held(mark, type_, Held::Linear),
+                check.converting().held(mark, type_, Held::Linear),
                 Ok(Held::Free | Held::Linear | Held::Tracked)
             )
         {
@@ -774,10 +780,10 @@ impl<'s> Function {
     /// binder the type writes is entered here, with no step.
     fn next(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<FunctionStep> {
         while self.position < self.count {
-            let of = check.next_binder(&self.telescope)?;
-            let asked = check.parameter(&self.telescope)?;
+            let of = check.converting().next_binder(&self.telescope)?;
+            let asked = check.converting().parameter(&self.telescope)?;
             let local = check.state_mut().values().local(asked);
-            check.give(&mut self.telescope, local)?;
+            check.converting().give(&mut self.telescope, local)?;
             check
                 .work_mut()
                 .stand_in(self.node, self.inside(self.position));
@@ -804,7 +810,7 @@ impl<'s> Function {
         check
             .work_mut()
             .stand_in(self.node, self.inside(self.count));
-        let result = check.result(&self.telescope)?;
+        let result = check.converting().result(&self.telescope)?;
         check.lambda_result(result);
         let mark = check.positions_entered();
         check.enter_result(result);
@@ -847,7 +853,7 @@ impl<'s> Function {
         let chosen = !self.whole_value
             && self.of_caller.is_none()
             && self.kind == Kinded::Is(Kind::Runs)
-            && check.chosen_at_compile_time(asked)?;
+            && check.converting().chosen_at_compile_time(asked)?;
         if written.constant != constant || (constant && !self.whole_value) || chosen {
             return Err(Wrong::KeyOutOfPlace.into());
         }
@@ -861,7 +867,8 @@ impl<'s> Function {
         // A binder of a function the checker runs is a constant.
         let constant = constant
             || self.kind == Kinded::Is(Kind::Checked)
-            || (self.kind != Kinded::Is(Kind::Erased) && check.chosen_at_compile_time(asked)?);
+            || (self.kind != Kinded::Is(Kind::Erased)
+                && check.converting().chosen_at_compile_time(asked)?);
         if constant {
             check.bound_constant(local);
         } else {
@@ -1031,7 +1038,10 @@ impl<'s> AskingFunctionDefault {
             part,
             found,
         } = self;
-        if !check.marks_one(part.mark, binder.mark, found.type_())? {
+        if !check
+            .converting()
+            .marks_one(part.mark, binder.mark, found.type_())?
+        {
             return Err(Wrong::Mark.into());
         }
         let written = Binder {
@@ -1203,7 +1213,9 @@ impl<'s> Typing<'s> {
     ) -> Rule<FunctionStep> {
         let environment = self.work().environment(node);
         let asked = self.asked_at(expected)?;
-        let telescope = self.telescope_or(asked, Wrong::FunctionUnexpected)?;
+        let telescope = self
+            .converting()
+            .telescope_or(asked, Wrong::FunctionUnexpected)?;
         // A function that states a kind is of the kind of its type. One
         // that states none takes it, and where it is not found yet the
         // body is walked as one that runs, the kind is logged as it
@@ -1211,7 +1223,7 @@ impl<'s> Typing<'s> {
         // may be what the body gives.
         let kind = match (stated, telescope.kind()) {
             (Some(stated), _) => {
-                if self.telescope_kind(&telescope)? != stated {
+                if self.converting().telescope_kind(&telescope)? != stated {
                     return Err(Wrong::Kind.into());
                 }
                 Kinded::Is(stated)
@@ -1221,7 +1233,7 @@ impl<'s> Typing<'s> {
                 let closure = self.state().region()[telescope.closure()];
                 // The rule logs the kind as it stands: the replay reads
                 // one that waits.
-                match self.kind_read(closure) {
+                match self.converting().kind_read(closure) {
                     Ok(kind) => Kinded::Is(kind),
                     Err(Refusal::Stuck(unknown)) => Kinded::Waits(unknown),
                     Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {

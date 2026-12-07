@@ -10,7 +10,8 @@
 //! and the names written). Space: what is stated, once.
 
 use crate::value::Environment;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::RefiningForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Block;
 use luminus_terms::Depth;
@@ -73,7 +74,7 @@ impl<'s> crate::admission::check::Check<'s> {
         self.forget_begun();
         drop(self.work_mut().detach(Depth::OUTERMOST));
         self.work_mut().stand_in(Fresh::NEW, Environment::EMPTY);
-        self.refine_to(None);
+        self.converting().refine_to(None);
     }
 
     /// Declares a member reserved ahead of its body, of a type a rule
@@ -159,7 +160,7 @@ impl<'s> crate::admission::check::Check<'s> {
                 else {
                     return Ok(Err(WrittenRefused::Depth));
                 };
-                match self.depth_binder(type_, &[], position) {
+                match self.converting().depth_binder(type_, &[], position) {
                     Ok(_) => Some(position),
                     Err(Refusal::Wrong(Wrong::Bound(budget))) => {
                         return Err(Wrong::Bound(budget).into());
@@ -204,14 +205,19 @@ impl<'s> crate::admission::check::Check<'s> {
         &mut self,
         type_: crate::value::Value,
     ) -> luminus_work::run::Rule<bool> {
-        if self.settled_head(type_)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_none()
+        {
             return Ok(false);
         }
-        let telescope = self.telescope(type_)?;
-        if self.telescope_kind(&telescope)? != luminus_terms::Kind::Runs {
+        let telescope = self.converting().telescope(type_)?;
+        if self.converting().telescope_kind(&telescope)? != luminus_terms::Kind::Runs {
             return Ok(false);
         }
-        Ok(!self.takes_or_gives_used_once(type_)?)
+        Ok(!self.converting().takes_or_gives_used_once(type_)?)
     }
 
     /// Whether a part can be the type of a member declared now: the
@@ -224,10 +230,10 @@ impl<'s> crate::admission::check::Check<'s> {
             .alive(type_.attempt())
             .map_err(Refusal::from)?;
         // A type made under a refinement is a type there alone.
-        if !self.in_force(type_.refined()) {
+        if !self.converting().in_force(type_.refined()) {
             return Err(Wrong::Misplaced.into());
         }
-        match self.settled_head(type_.type_())?.sort_parts() {
+        match self.converting().settled_head(type_.type_())?.sort_parts() {
             Some(_) => Ok(()),
             None => Err(Wrong::malformed().into()),
         }

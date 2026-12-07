@@ -29,8 +29,8 @@ use crate::comparison::machine::Step;
 use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
+use crate::rules_only::ConstructorsForRules;
 use crate::value::{Closure, Environment, Value};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 pub(super) struct ReadsRest<A> {
@@ -70,7 +70,7 @@ pub(super) struct CastsRest<A> {
     pub(super) answer: Conversion<A>,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Two cases that wait on one value. Of one term at one cursor, they
     /// are one where what the sequence reads of its scope from the case
     /// on agrees, the names bound before the case among it: the value the
@@ -90,18 +90,18 @@ impl<'s> Converting<'s> {
         mode: Mode,
     ) -> Answer<Step<A>> {
         let (one, other) = (
-            self.state().region()[left.0],
-            self.state().region()[right.0],
+            self.machine.region()[left.0],
+            self.machine.region()[right.0],
         );
-        if left.1 == right.1 && self.state().same_term(one, other) {
-            let before = self.state().names_before(self.work(), one, left.1)?;
+        if left.1 == right.1 && self.machine.same_term(one, other) {
+            let before = self.machine.names_before(self.writer, one, left.1)?;
             return self.reads_begin(rests, (one, other), before, Some(left.1), mode);
         }
         if !self.matches_begin(one, other) {
             return Ok(Step::Answer(self.different()));
         }
-        let one_arms = self.state().case_arms(self.work(), one, left.1)?;
-        let other_arms = self.state().case_arms(self.work(), other, right.1)?;
+        let one_arms = self.machine.case_arms(self.writer, one, left.1)?;
+        let other_arms = self.machine.case_arms(self.writer, other, right.1)?;
         if one_arms.named != other_arms.named
             || one_arms.default.is_some() != other_arms.default.is_some()
         {
@@ -115,15 +115,15 @@ impl<'s> Converting<'s> {
         let Some(former) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             let different = self.different();
             return self.matches_end(different);
         };
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
-        let scrutinee = self.state_mut().values().local(type_);
+            .machine
+            .constructor_mentions(self.writer, former.mention());
+        let scrutinee = self.machine.values().local(type_);
         let mut arms = vec![(
             Compared::Branches([one_arms.motive, other_arms.motive], true),
             scrutinee.into(),
@@ -166,7 +166,7 @@ impl<'s> Converting<'s> {
         from: Option<u32>,
         mode: Mode,
     ) -> Answer<Step<A>> {
-        let reads = self.evaluating(|machine, work| machine.term_reads(work, left, inner, from))?;
+        let reads = self.machine.term_reads(self.writer, left, inner, from)?;
         let rest = ReadsRest {
             left,
             right,
@@ -187,14 +187,14 @@ impl<'s> Converting<'s> {
             return Ok(Step::Answer(rest.answer));
         };
         let (mut one, field) = self
-            .state()
+            .machine
             .read_at(rest.reads, rest.left.environment(), at)?;
         let (mut other, _) = self
-            .state()
+            .machine
             .read_at(rest.reads, rest.right.environment(), at)?;
         if field != crate::reads::WHOLE && one != other {
-            one = self.evaluating(|machine, work| machine.project(work, one, field))?;
-            other = self.evaluating(|machine, work| machine.project(work, other, field))?;
+            one = self.machine.project(self.writer, one, field)?;
+            other = self.machine.project(self.writer, other, field)?;
         }
         let mode = rest.mode;
         rests.push(Rest::Reads(rest));
@@ -222,16 +222,16 @@ impl<'s> Converting<'s> {
             (left.instance(), left.term()),
             (right.instance(), right.term()),
         ];
-        if self.comparisons.matches_in_work.contains(&pair) {
+        if self.kept.comparisons.matches_in_work.contains(&pair) {
             return false;
         }
-        self.comparisons.matches_in_work.push(pair);
+        self.kept.comparisons.matches_in_work.push(pair);
         true
     }
 
     /// The answer of the arms of two cases, their terms out of work.
     pub(super) fn matches_end<A>(&mut self, answer: Conversion<A>) -> Answer<Step<A>> {
-        self.comparisons.matches_in_work.pop();
+        self.kept.comparisons.matches_in_work.pop();
         Ok(Step::Answer(answer))
     }
 
@@ -245,20 +245,27 @@ impl<'s> Converting<'s> {
         };
         let (arm, value) = rest.arms[at as usize];
         let taken = |check: &mut Self, (stopped, cursor): (Closure, u32), side: usize| {
-            let closure = check.state().region()[stopped];
-            check.evaluating(|machine, work| match arm {
+            let closure = check.machine.region()[stopped];
+            match arm {
                 // The case taken at the value of the constructor: its
                 // branch, or the rest of its sequence.
-                Compared::Constructor(number, fields) => {
-                    machine.case_taken(work, (stopped, cursor), (number, fields), value)
-                }
+                Compared::Constructor(number, fields) => check.machine.case_taken(
+                    check.writer,
+                    (stopped, cursor),
+                    (number, fields),
+                    value,
+                ),
                 Compared::Branches(branches, true) => {
-                    machine.enter_branch(work, closure, branches[side], &[value])
+                    check
+                        .machine
+                        .enter_branch(check.writer, closure, branches[side], &[value])
                 }
                 Compared::Branches(branches, false) => {
-                    machine.enter_branch(work, closure, branches[side], &[])
+                    check
+                        .machine
+                        .enter_branch(check.writer, closure, branches[side], &[])
                 }
-            })
+            }
         };
         let one = taken(self, rest.left, 0)?;
         let other = taken(self, rest.right, 1)?;
@@ -301,11 +308,12 @@ impl<'s> Converting<'s> {
         left: crate::value::Flexible,
         right: crate::value::Flexible,
     ) -> bool {
-        let (unknown, home) = self.flexible_shape(left);
-        let (other, read) = self.flexible_shape(right);
+        let (left, right) = (self.machine.region()[left], self.machine.region()[right]);
+        let (unknown, home) = (left.unknown(), left.environment());
+        let (other, read) = (right.unknown(), right.environment());
         unknown == other
             && self
-                .differing(home, read, self.work().unknown_depth(unknown))
+                .differing(home, read, self.writer.unknown_depth(unknown))
                 .is_some_and(|differ| differ.is_empty())
     }
 }

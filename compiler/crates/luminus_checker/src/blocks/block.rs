@@ -41,6 +41,7 @@ use luminus_checker_tokens::stages::settled_in_scope;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Name, Node, TypeSource};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Shape, Typed, Value};
 
 /// A block: its statements in a loop, each by the rule of a statement of
@@ -316,7 +317,7 @@ pub(crate) fn block_value(
     match (value, expected) {
         (Some(value), Some(expected))
             if check.state.statement().expression(value).tuple().is_some()
-                && check.waits_on(expected.type_())?.is_some() =>
+                && check.converting().waits_on(expected.type_())?.is_some() =>
         {
             let typed = infer(check, value)?;
             checked(check, value, typed, expected)
@@ -354,7 +355,7 @@ pub(crate) fn block_value(
                     at_node(node),
                 );
             }
-            let weak = check.weak_head(expected.type_())?;
+            let weak = check.converting().weak_head(expected.type_())?;
             match check.shape(weak)? {
                 // A body that ends with no value leaves every field of a
                 // result tuple out; in a branch no value reaches, it is

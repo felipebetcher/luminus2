@@ -6,7 +6,8 @@
 //!
 //! Time: O(the words of the number). Space: none.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::KnownForRules;
 use luminus_terms::Known;
 use luminus_terms::Unknown;
 use luminus_work::layer::HoldsWork;
@@ -30,7 +31,7 @@ impl<'s> Typing<'s> {
     pub fn numeric_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
         // The unknown at the head is the one it waits on: this question
         // names the wait, which is its answer.
-        let settled = match self.settled_head(type_) {
+        let settled = match self.converting().settled_head(type_) {
             Ok(settled) => settled,
             Err(Refusal::Stuck(unknown)) => return Ok(Some(unknown)),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
@@ -39,7 +40,7 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         if !matches!(
-            self.known_name(node.global()),
+            self.converting().known_name(node.global()),
             Some(Known::FixedInteger { .. })
         ) {
             return Ok(None);
@@ -51,7 +52,7 @@ impl<'s> Typing<'s> {
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;
-            if let Some(unknown) = self.waits_on(argument)? {
+            if let Some(unknown) = self.converting().waits_on(argument)? {
                 return Ok(Some(unknown));
             }
         }
@@ -78,8 +79,8 @@ impl<'s> Typing<'s> {
         self.number_fits(type_, negative, magnitude)?;
         // The type of a `Natural` is written as the `type` itself, which
         // is what evaluation reads of it.
-        let stated = match self.numeric(type_)? {
-            Numeric::Natural => self.weak_head(type_)?,
+        let stated = match self.converting().numeric(type_)? {
+            Numeric::Natural => self.converting().weak_head(type_)?,
             Numeric::Integer
             | Numeric::Fixed { .. }
             | Numeric::Part
@@ -105,7 +106,7 @@ impl<'s> Typing<'s> {
         magnitude: &[u32],
     ) -> Rule<()> {
         use luminus_structures::natural;
-        match self.numeric(type_)? {
+        match self.converting().numeric(type_)? {
             Numeric::Natural if negative => Err(Wrong::Mismatch.into()),
             Numeric::Natural => Ok(()),
             Numeric::Fixed {
@@ -150,7 +151,7 @@ impl<'s> Typing<'s> {
     /// `PartNotAboveZero`, what `number_fits` refuses, and the bound of
     /// the check.
     pub fn literal_fits(&mut self, type_: Value, negative: bool, magnitude: &[u32]) -> Rule<()> {
-        match self.numeric(type_)? {
+        match self.converting().numeric(type_)? {
             Numeric::Part if negative || magnitude.iter().all(|word| *word == 0) => {
                 Err(Wrong::PartNotAboveZero.into())
             }

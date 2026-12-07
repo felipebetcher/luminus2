@@ -1,56 +1,94 @@
-//! The check at the layer of conversion: the layer of work beneath, and
-//! what conversion, the walk of a type and the facts about levels keep:
-//! their answers beside the region, what the comparisons in work stand
-//! inside of, what the walks are reading, the rules of computation in
-//! force and the facts about levels kept.
+//! The check at the layer of conversion: the ring the layers above still
+//! hold (`ConversionLayer`), which is the layer of work beneath and what
+//! conversion keeps (`kept.rs`), and the view every operation of
+//! conversion is a method of (`Converting`): a borrow of exactly the parts
+//! conversion reads, made by whoever holds them (`HoldsConverting`).
+//!
+//! The view holds the writer, the machine, the open entries (read only),
+//! what the layer of work keeps and what conversion keeps, each a field,
+//! so a rule of conversion reaches two parts at once by their fields. A
+//! rule that only the rules above may run is a method of a trait of its
+//! module that `luminus_rules` does not re-export (`TelescopeForRules`
+//! and the like), its body written there once; a rule whoever drives the
+//! rules may run is a public method of the view.
 //!
 //! A checkpoint marks the region here, since the answers that follow it
 //! are this layer's (`Follows`), and takes back what was kept since.
 //!
-//! Time: a mark costs the depth of the comparisons and of the walks in
-//! work; a rollback what was kept since. Space: the answers kept.
+//! Time: a view is made in O(1); a mark costs the depth of the
+//! comparisons and of the walks in work; a rollback what was kept since.
+//! Space: the answers kept.
 
-use luminus_levels::{Keeping, LevelsKept};
-use luminus_work::layer::HoldsWork;
+use crate::rules_only::TelescopeForRules;
+use luminus_levels::Keeping;
+use luminus_work::builder::Writer;
+use luminus_work::entries::Entries;
+use luminus_work::kept::WorkKept;
+use luminus_work::layer::{HoldsWork, Layer, Levels, Steps, Work, WorkMark, Working};
+use luminus_work::run::Wrong;
 
 use crate::comparison::machine::Comparisons;
 use crate::comparison::readings::Comparing;
-use crate::memos::{ConversionMemos, ValuesBeside, ValuesBesideMark};
+use crate::evaluate::State;
+use crate::kept::{ConversionKept, LevelsMark};
+use crate::memos::{ValuesBeside, ValuesBesideMark};
 use crate::types::class::Answered;
 use crate::types::walk::Walking;
 use crate::value::{Local, Value};
 use luminus_structures::Part;
-use luminus_work::layer::{Layer, Levels, Work, WorkMark};
-use luminus_work::run::Wrong;
 
-/// The check at the layer of conversion.
+/// The check at the layer of conversion, as the layers above hold it.
 // tidy(layer): the second layer of the rules, which reaches `Work`
-pub struct Converting<'s> {
+pub struct ConversionLayer<'s> {
     below: Work<'s>,
-    /// The answers conversion and the walk keep beside the values
-    /// (`memos.rs`).
-    pub(crate) conversion_memos: ConversionMemos,
-    /// What the comparisons in work stand inside of (`machine.rs`).
-    pub(crate) comparisons: Comparisons,
-    /// The reading of the turn of conversion in work, which a difference
-    /// found in it rests on (`readings.rs`, `different`).
-    pub(crate) comparing: Option<Comparing>,
-    /// What the walks of a type are reading (`walk.rs`).
-    pub(crate) walking: Walking,
-    /// The facts about levels the rules ask, which a check that writes a
-    /// block keeps (`Check::new`, `luminus_levels`); none for a check that
-    /// asks (`Check::asking`).
-    keeping: Option<Box<Keeping<'s>>>,
-    /// How many facts about levels were refused, counted by `level.rs`
-    /// alone: whoever compares marks it, and asks after whether one was
-    /// refused since (`levels_refused_since`). A rollback takes back
-    /// those counted since its checkpoint, as it takes back the facts
-    /// (`Keeping::back`): a refusal is counted on the path that stands
-    /// exactly where the fact it refused was asked on that path, so the
-    /// count never says a fact taken back was refused. What it decides is
-    /// which of two refusals blames a comparison apart (`Level` or a
-    /// mismatch), never whether it is apart.
-    pub(crate) levels_refused: u32,
+    /// What conversion, the walk of a type and the facts about levels
+    /// keep (`kept.rs`).
+    kept: ConversionKept<'s>,
+}
+
+/// Conversion at work: the parts of the check it reads and writes, and
+/// no other. Made by whoever holds them (`HoldsConverting`), in O(1), and
+/// never stored.
+pub struct Converting<'c, 's> {
+    /// The writer of the block in work.
+    pub(crate) writer: &'c mut Writer<'s>,
+    /// The machine of evaluation and the region.
+    pub(crate) machine: &'c mut State<'s>,
+    /// The open entries of the block in work, which conversion reads.
+    pub(crate) entries: &'c Entries,
+    /// What the layer of work keeps: the limits, the attempts, the rows.
+    pub(crate) work: &'c mut WorkKept<'s>,
+    /// What conversion keeps.
+    pub(crate) kept: &'c mut ConversionKept<'s>,
+}
+
+/// What holds the parts conversion reads, and lends them as the view
+/// (`Converting`): the layer of conversion, the layers above it, and the
+/// view itself. A view is made in O(1).
+pub trait HoldsConverting<'s> {
+    /// The view of conversion, from the parts held.
+    fn converting(&mut self) -> Converting<'_, 's>;
+}
+
+/// What the layer of conversion lends the layers of the rules above it
+/// and no one else: what conversion keeps, for a read or a write that
+/// names that part alone. `luminus_rules` does not re-export it. O(1).
+pub trait HoldsConversionKept<'s> {
+    /// What conversion keeps, read.
+    fn conversion_kept(&self) -> &ConversionKept<'s>;
+    /// What conversion keeps.
+    fn conversion_kept_mut(&mut self) -> &mut ConversionKept<'s>;
+}
+
+impl<'s> HoldsConversionKept<'s> for ConversionLayer<'s> {
+    #[inline]
+    fn conversion_kept(&self) -> &ConversionKept<'s> {
+        &self.kept
+    }
+    #[inline]
+    fn conversion_kept_mut(&mut self) -> &mut ConversionKept<'s> {
+        &mut self.kept
+    }
 }
 
 /// What a checkpoint holds of the layer of conversion.
@@ -60,139 +98,130 @@ pub struct ConvertingMark<'s> {
     comparisons: Comparisons,
     comparing: Option<Comparing>,
     walking: Walking,
-    levels_refused: u32,
-    facts: Option<luminus_levels::Mark>,
+    levels: LevelsMark,
 }
 
-impl<'s> Converting<'s> {
-    pub(crate) fn new(below: Work<'s>, keeping: Option<Box<Keeping<'s>>>) -> Self {
-        Self {
-            below,
-            conversion_memos: ConversionMemos::new(),
-            comparisons: Comparisons::default(),
-            comparing: None,
-            walking: Walking::new(),
-            keeping,
-            levels_refused: 0,
+/// The layer of conversion over the layer of work, which keeps the facts
+/// about levels the rules ask where `keeping` is given. A function, not a
+/// method of the layer: whoever drives the rules cannot name it.
+#[must_use]
+pub fn new_conversion<'s>(
+    below: Work<'s>,
+    keeping: Option<Box<Keeping<'s>>>,
+) -> ConversionLayer<'s> {
+    ConversionLayer {
+        below,
+        kept: ConversionKept::new(keeping),
+    }
+}
+
+impl<'s> ConversionLayer<'s> {
+    /// The region of values with the answers beside it, as one part.
+    fn values_beside(&mut self) -> ValuesBeside<'_> {
+        ValuesBeside {
+            region: self.below.state_mut().values(),
+            memos: &mut self.kept.memos,
         }
     }
+}
 
-    /// What was kept of the levels, once the walk ended; none where the
-    /// check kept none.
-    pub(crate) fn take_levels(&mut self) -> Option<LevelsKept> {
-        Some(self.keeping.take()?.end())
-    }
-
-    /// What the facts kept so far state of the levels, for members of the
-    /// block in work set apart in a block of their own
-    /// (`Writer::freeze_group`), read by the sites of that block
-    /// (`Admissions::admit_shape`); none where the check keeps no facts.
-    /// The facts stay as they are. O(the facts kept, and the ranks found).
-    pub(crate) fn levels_set_apart(&mut self) -> Option<LevelsKept> {
-        Some(self.keeping.as_deref_mut()?.so_far())
-    }
-
-    /// Closes the sort of each `type` set apart in a block of their own,
-    /// `sites` giving for each site of the block in work the site of
-    /// that block: the block states what the sort is the `max` of, so
-    /// from here on the facts read the sort as that `max`, and nothing
-    /// the block in work asks of it makes it greater (`Keeping::close`).
-    /// O(the sorts of the block in work).
-    pub(crate) fn close_sorts(&mut self, sites: &[Option<luminus_terms::Site>]) {
-        if let Some(keeping) = self.keeping.as_deref_mut() {
-            keeping.close(sites);
+impl<'s> HoldsConverting<'s> for ConversionLayer<'s> {
+    #[inline]
+    fn converting(&mut self) -> Converting<'_, 's> {
+        let Working {
+            writer,
+            machine,
+            entries,
+            kept: work,
+        } = self.below.working();
+        Converting {
+            writer,
+            machine,
+            entries,
+            work,
+            kept: &mut self.kept,
         }
     }
+}
 
-    /// The site of the block in work that the last fact about levels
-    /// refused names, where one was: where a cycle of levels is said.
-    #[must_use]
-    pub(crate) fn level_blamed(&self) -> Option<luminus_terms::Site> {
-        self.keeping.as_deref().and_then(Keeping::blamed)
+/// A view lends itself again, for code generic over what holds the parts
+/// (`Aside`).
+impl<'s> HoldsConverting<'s> for Converting<'_, 's> {
+    #[inline]
+    fn converting(&mut self) -> Converting<'_, 's> {
+        Converting {
+            writer: self.writer,
+            machine: self.machine,
+            entries: self.entries,
+            work: self.work,
+            kept: self.kept,
+        }
+    }
+}
+
+impl<'s> std::ops::Deref for ConversionLayer<'s> {
+    type Target = Work<'s>;
+
+    fn deref(&self) -> &Work<'s> {
+        &self.below
+    }
+}
+
+impl<'s> std::ops::DerefMut for ConversionLayer<'s> {
+    fn deref_mut(&mut self) -> &mut Work<'s> {
+        &mut self.below
+    }
+}
+
+impl<'s> Layer<'s> for ConversionLayer<'s> {
+    fn steps(&mut self) -> Steps<'_, 's> {
+        self.below.steps()
     }
 
-    /// The facts kept, where the check keeps them.
-    pub(crate) fn kept(&mut self) -> Option<&mut Keeping<'s>> {
-        self.keeping.as_deref_mut()
+    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        self.below.walk_stack()
+    }
+}
+
+impl<'s> Layer<'s> for Converting<'_, 's> {
+    fn steps(&mut self) -> Steps<'_, 's> {
+        luminus_work::layer::steps_of(self.machine)
     }
 
-    /// Whether the check keeps the facts about levels it is asked.
-    pub(crate) fn keeps_facts(&self) -> bool {
-        self.keeping.is_some()
+    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        self.machine.stack()
     }
+}
 
-    /// Puts the refinement `to` in force, ending those in force until it
-    /// is found, the answers that follow the region told (`Follows`): the
-    /// rules' own, where a branch ends or where kept work is taken up
-    /// (`refined_as`). A driver names none, so no branch's facts hold
-    /// outside it. O(the refinements ended).
-    pub(crate) fn refine_to(&mut self, to: Option<crate::value::Refinement>) {
-        self.below
-            .state_mut()
-            .values()
-            .restore(to, &mut self.conversion_memos);
-    }
-
-    /// Puts in force that a local is a value, the answers that follow the
-    /// region told. O(1).
-    pub(crate) fn refine_local(
+impl<'s> Converting<'_, 's> {
+    /// The value of a term of the block in work.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a term no typed term reduces to.
+    pub(crate) fn evaluate(
         &mut self,
-        local: crate::value::Local,
-        value: crate::value::Value,
-    ) -> crate::value::Refinement {
-        self.below
-            .state_mut()
-            .values()
-            .refine(local, value, &mut self.conversion_memos)
+        term: luminus_terms::Term,
+        environment: crate::value::Environment,
+    ) -> Result<Value, Wrong> {
+        let root = self.machine.root();
+        Ok(self
+            .machine
+            .evaluate(self.writer, root, term, environment)?)
     }
 
     /// Puts a rule of computation in force, the answers that follow the
     /// region told. O(1).
     fn put_in_force(&mut self, rule: crate::value::RuleInForce) -> crate::value::Refinement {
-        self.below
-            .state_mut()
+        self.machine
             .values()
-            .put_in_force(rule, &mut self.conversion_memos)
+            .put_in_force(rule, &mut self.kept.memos)
     }
 
     /// Whether a rule of computation is in force, read as a refinement is
     /// (`Region::rule_in_force`). O(the refinements in force).
     pub(crate) fn rule_in_force(&mut self, rule: crate::value::RuleInForce) -> bool {
-        self.below.state_mut().values().rule_in_force(rule)
-    }
-
-    /// Says that the position moved, the answers that read it told.
-    pub(crate) fn position_moved_here(&mut self) {
-        self.below
-            .state_mut()
-            .values()
-            .position_moved(&mut self.conversion_memos);
-    }
-
-    /// The answers this layer keeps, with the block in work they read
-    /// beside: a rule asks a kept answer whether it still holds by what
-    /// the writer has solved since. O(1).
-    pub(crate) fn memos_and_writer(
-        &mut self,
-    ) -> (&mut ConversionMemos, &luminus_work::builder::Writer<'s>) {
-        (&mut self.conversion_memos, self.below.work())
-    }
-
-    /// Says whether two calls of one definition that wait are compared
-    /// by their arguments (`Check::at_last`), and gives what was said
-    /// before. O(1).
-    pub(crate) fn comparing_at_last(&mut self, at_last: bool) -> bool {
-        std::mem::replace(&mut self.comparisons.at_last, at_last)
-    }
-
-    /// A comparison that reads shapes and no level begins or ends: the
-    /// one the driver asks again of a pair blocked under such a
-    /// comparison (`Check::as_asked`). O(1).
-    pub(crate) fn comparisons_levels_aside(&mut self, begins: bool) {
-        match begins {
-            true => self.comparisons.levels_aside += 1,
-            false => self.comparisons.levels_aside -= 1,
-        }
+        self.machine.values().rule_in_force(rule)
     }
 
     /// The number of the shape of a member at the values given it among
@@ -207,45 +236,12 @@ impl<'s> Converting<'s> {
         mention: crate::value::Mention,
         arguments: &[Value],
     ) -> Result<u32, Wrong> {
-        let shapes = &mut self.conversion_memos.shapes;
-        Ok(self.below.evaluating(|machine, work| {
-            machine.call_shape_number(work, shapes, mention, arguments)
-        })?)
-    }
-
-    /// Keeps the type found for a term in an environment, with what its
-    /// reading read (`memos.rs`).
-    pub(crate) fn keep_type(
-        &mut self,
-        key: (luminus_terms::Term, crate::value::Environment),
-        type_: crate::value::Value,
-        reads: Option<luminus_values::answers::Reads>,
-    ) {
-        self.conversion_memos.types.keep(key, type_, reads);
-    }
-}
-
-impl<'s> std::ops::Deref for Converting<'s> {
-    type Target = Work<'s>;
-
-    fn deref(&self) -> &Work<'s> {
-        &self.below
-    }
-}
-
-impl<'s> std::ops::DerefMut for Converting<'s> {
-    fn deref_mut(&mut self) -> &mut Work<'s> {
-        &mut self.below
-    }
-}
-
-impl<'s> Layer<'s> for Converting<'s> {
-    fn work_layer(&mut self) -> &mut Work<'s> {
-        &mut self.below
-    }
-
-    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.work_layer().walk_stack()
+        Ok(self.machine.call_shape_number(
+            self.writer,
+            &mut self.kept.memos.shapes,
+            mention,
+            arguments,
+        )?)
     }
 }
 
@@ -265,13 +261,13 @@ pub enum Refined<'a> {
     ByTheWalk,
 }
 
-impl<'s, L: ConvertingLayer<'s>> luminus_structures::setting::Setting<L> for Refined<'_> {
+impl<'s, L: HoldsConverting<'s>> luminus_structures::setting::Setting<L> for Refined<'_> {
     /// The refinement in force before.
     type Before = Option<crate::value::Refinement>;
 
     fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> Self::Before {
-        let check = check.converting();
-        let before = check.state().region().refined();
+        let mut check = check.converting();
+        let before = check.machine.region().refined();
         match self {
             Self::As(to) => check.refine_to(to),
             Self::Rule(rule) => {
@@ -292,23 +288,11 @@ impl<'s, L: ConvertingLayer<'s>> luminus_structures::setting::Setting<L> for Ref
     }
 }
 
-/// A check at the layer of conversion or above.
-pub trait ConvertingLayer<'s>: Layer<'s> {
-    /// The layer of conversion beneath.
-    fn converting(&mut self) -> &mut Converting<'s>;
-}
-
-impl<'s> ConvertingLayer<'s> for Converting<'s> {
-    fn converting(&mut self) -> &mut Converting<'s> {
-        self
-    }
-}
-
 /// What any layer at or above conversion runs on it, with code of its
 /// own layer: a walk whose answer says whether it is final, comparisons
 /// that read no level, a question whose facts about levels are not kept,
 /// what the checker computes, and code under another refinement.
-pub trait Aside<'s>: ConvertingLayer<'s> {
+pub trait Aside<'s>: HoldsConverting<'s> + Sized {
     /// The one walk over the binders of a telescope not given yet: each
     /// is met at its type under the values given before it, and given
     /// what `at` says of it, a new variable, a value of its own, or
@@ -326,7 +310,7 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
         while telescope.given() < telescope.count() {
             let type_ = self.converting().parameter(telescope)?;
             let value = match at(self, telescope, type_)? {
-                Gives::Variable => self.converting().state_mut().values().local(type_).into(),
+                Gives::Variable => self.converting().machine.values().local(type_).into(),
                 Gives::Value(value) => value,
                 Gives::Stops(answer) => return Ok(Some(answer)),
             };
@@ -348,7 +332,7 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     ) -> Result<Vec<(Value, Local)>, Wrong> {
         let mut opened = Vec::new();
         self.over_binders(telescope, |check, _, type_| {
-            let variable = check.converting().state_mut().values().local(type_);
+            let variable = check.converting().machine.values().local(type_);
             opened.push((type_, variable));
             Ok::<_, Wrong>(Gives::<()>::Value(variable.into()))
         })?;
@@ -360,9 +344,9 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     /// (`luminus_values`, `Least`). The caller asks again where the block
     /// ends, so nothing read around the walk rests on that read.
     fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
-        let mark = self.converting().state().region().finality_mark();
+        let mark = self.converting().machine.region().finality_mark();
         let value = walk(self);
-        match self.converting().state_mut().values().take_not_final(mark) {
+        match self.converting().machine.values().take_not_final(mark) {
             true => Answered::NotFinal(value),
             false => Answered::Final(value),
         }
@@ -379,10 +363,10 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     /// its levels is what the typing of its terms asks, and a question
     /// asked on the way to a term is none of it. O(the facts taken back).
     fn levels_asked<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
-        let mark = self.converting().kept().map(|kept| kept.mark());
+        let mark = self.converting().kept.facts().map(|facts| facts.mark());
         let answer = inside(self);
-        if let (Some(kept), Some(mark)) = (self.converting().kept(), mark) {
-            kept.back(mark);
+        if let (Some(facts), Some(mark)) = (self.converting().kept.facts(), mark) {
+            facts.back(mark);
         }
         answer
     }
@@ -423,19 +407,9 @@ pub enum Gives<T> {
     Stops(T),
 }
 
-impl<'s, L: ConvertingLayer<'s>> Aside<'s> for L {}
+impl<'s, L: HoldsConverting<'s>> Aside<'s> for L {}
 
-impl<'s> Converting<'s> {
-    /// The region of values with the answers beside it, as one part.
-    fn values_beside(&mut self) -> ValuesBeside<'_> {
-        ValuesBeside {
-            region: self.below.state_mut().values(),
-            memos: &mut self.conversion_memos,
-        }
-    }
-}
-
-impl<'s> luminus_work::layer::CheckpointPart<'s> for Converting<'s> {
+impl<'s> luminus_work::layer::CheckpointPart<'s> for ConversionLayer<'s> {
     type Mark = ConvertingMark<'s>;
 
     /// Marks this layer and the ones beneath. Every field is named here.
@@ -443,24 +417,14 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for Converting<'s> {
     fn checkpoint_mark(&mut self) -> ConvertingMark<'s> {
         let below = self.below.checkpoint_mark();
         let values = self.values_beside().mark();
-        let Self {
-            below: _,
-            // Marked with the region (`ValuesBeside`).
-            conversion_memos: _,
-            comparisons,
-            comparing,
-            walking,
-            keeping,
-            levels_refused,
-        } = self;
+        let kept = &mut self.kept;
         ConvertingMark {
             below,
             values,
-            comparisons: comparisons.clone(),
-            comparing: *comparing,
-            walking: walking.clone(),
-            levels_refused: *levels_refused,
-            facts: keeping.mark(),
+            comparisons: kept.comparisons.clone(),
+            comparing: kept.comparing,
+            walking: kept.walking.clone(),
+            levels: kept.levels_mark_whole(),
         }
     }
 
@@ -473,18 +437,13 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for Converting<'s> {
             comparisons,
             comparing,
             walking,
-            levels_refused,
-            facts,
+            levels: facts,
         } = mark;
         self.values_beside().back(values);
-        self.comparisons = comparisons;
-        self.comparing = comparing;
-        self.walking = walking;
-        self.levels_refused = levels_refused;
-        match levels {
-            Levels::Back => self.keeping.back(facts),
-            Levels::Kept => self.keeping.keep(facts),
-        }
+        self.kept.comparisons = comparisons;
+        self.kept.comparing = comparing;
+        self.kept.walking = walking;
+        self.kept.levels_back(facts, levels);
         self.below.checkpoint_back(below, levels);
     }
 
@@ -497,20 +456,60 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for Converting<'s> {
             comparisons: _,
             comparing: _,
             walking: _,
-            levels_refused: _,
-            facts,
+            levels,
         } = mark;
         self.values_beside().keep(values);
-        self.keeping.keep(facts);
+        self.kept.levels_kept(levels);
         self.below.checkpoint_kept(below);
     }
 }
 
-impl<'s> luminus_work::layer::Ends<'s> for Converting<'s> {
+impl<'s> luminus_work::layer::Ends<'s> for ConversionLayer<'s> {
     type Beneath = Work<'s>;
 
     /// Ends the check and gives back the layer of work.
     fn into_beneath(self) -> Work<'s> {
         self.below
+    }
+}
+
+/// What of `layer.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait RefiningForRules<'s> {
+    /// Puts the refinement `to` in force, ending those in force until it
+    /// is found, the answers that follow the region told (`Follows`): the
+    /// rules' own, where a branch ends or where kept work is taken up
+    /// (`refined_as`). A driver names none, so no branch's facts hold
+    /// outside it. O(the refinements ended).
+    fn refine_to(&mut self, to: Option<crate::value::Refinement>);
+    /// Puts in force that a local is a value, the answers that follow the
+    /// region told. O(1).
+    fn refine_local(
+        &mut self,
+        local: crate::value::Local,
+        value: crate::value::Value,
+    ) -> crate::value::Refinement;
+    /// Says that the position moved, the answers that read it told.
+    fn position_moved_here(&mut self);
+}
+
+impl<'s> RefiningForRules<'s> for Converting<'_, 's> {
+    fn refine_to(&mut self, to: Option<crate::value::Refinement>) {
+        self.machine.values().restore(to, &mut self.kept.memos);
+    }
+
+    fn refine_local(
+        &mut self,
+        local: crate::value::Local,
+        value: crate::value::Value,
+    ) -> crate::value::Refinement {
+        self.machine
+            .values()
+            .refine(local, value, &mut self.kept.memos)
+    }
+
+    fn position_moved_here(&mut self) {
+        self.machine.values().position_moved(&mut self.kept.memos);
     }
 }

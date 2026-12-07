@@ -10,7 +10,8 @@
 //!
 //! Time: O(the parts written), each value by its quote. Space: the term.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{
     Binder, BinderLevel, Bound, Class, Default, Inferable, Kind, Term, Unknown, Variable,
@@ -425,12 +426,13 @@ impl<'s> Writing<'s> {
         let mut kinds = Vec::with_capacity(parameters.len());
         let mut type_ = goal;
         for group in parameters {
-            let mut telescope = self.telescope(type_)?;
-            kinds.push(self.telescope_kind(&telescope)?);
+            let mut telescope = self.converting().telescope(type_)?;
+            kinds.push(self.converting().telescope_kind(&telescope)?);
             for &(local, _, _) in group {
-                self.give(&mut telescope, Value::Local(local))?;
+                self.converting()
+                    .give(&mut telescope, Value::Local(local))?;
             }
-            type_ = self.result(&telescope)?;
+            type_ = self.converting().result(&telescope)?;
         }
         Ok(kinds)
     }

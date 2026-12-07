@@ -58,6 +58,7 @@
 //! probe, and one `match` for an argument that differs. Space: the
 //! tokens chosen, one field each, and their arguments in each case.
 
+use luminus_rules::HoldsConverting;
 use luminus_rules::Nesting;
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
 
@@ -292,7 +293,7 @@ fn scrutinee(
             // (`language/tokens.md`, An address that is a `match`): a new
             // variable stands for it in the cases.
             luminus_checker_search::cases::Waited::Value { value, through, .. } => {
-                match check.matched_type(value)? {
+                match check.converting().matched_type(value)? {
                     Some(type_) => (value, through, check.proof_binder(type_), type_),
                     None => continue,
                 }
@@ -336,7 +337,7 @@ fn in_case(check: &mut Tokens<'_>, scrutinee: &Scrutinee, value: Value) -> Stopp
     while at < values.len() {
         let value = values[at];
         at += 1;
-        let computed = check.weak_head(value)?;
+        let computed = check.converting().weak_head(value)?;
         let mut met = vec![scrutinee.read(check, computed)?];
         for side in sides(check, value)?.into_iter().skip(1) {
             met.push(scrutinee.read(check, side)?);
@@ -362,7 +363,7 @@ fn in_case(check: &mut Tokens<'_>, scrutinee: &Scrutinee, value: Value) -> Stopp
 fn sides(check: &mut Tokens<'_>, value: Value) -> Stopping<Vec<Value>> {
     let mut read = vec![value];
     for (_, type_) in luminus_checker_asking::unify::equations_of_sides(check, (value, value))? {
-        let Some([_, left, right]) = check.equal_sides(type_)? else {
+        let Some([_, left, right]) = check.converting().equal_sides(type_)? else {
             continue;
         };
         if check.converts_where_it_stands(left, value)? {
@@ -471,7 +472,7 @@ fn alike(
     }
     for (case, &number) in scrutinee.numbers.iter().enumerate() {
         let candidate = under(check, scrutinee, number, |check| {
-            Ok(check.weak_head(values[case])?)
+            Ok(check.converting().weak_head(values[case])?)
         })?;
         let mut every = true;
         for (other, &number) in scrutinee.numbers.iter().enumerate() {

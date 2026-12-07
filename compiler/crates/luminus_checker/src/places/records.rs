@@ -26,6 +26,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Fresh, Local, Nesting, Typed, Value};
 
 /// A field of a local written since it was bound: the local, the field
@@ -114,7 +115,10 @@ fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Optio
         };
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, current)?;
     }
-    Ok(Some((number as u32, check.parameter(&telescope)?)))
+    Ok(Some((
+        number as u32,
+        check.converting().parameter(&telescope)?,
+    )))
 }
 
 /// `mutable v.field = e;` of a local with no address.
@@ -241,7 +245,7 @@ fn rebuilt(
         .try_fold(Value::Local(base), |at, &step| check.field_of(at, step))?;
     let mut parts = Vec::with_capacity(record.count);
     for field in 0..record.count as u32 {
-        let field_type = check.parameter(&telescope)?;
+        let field_type = check.converting().parameter(&telescope)?;
         let part = if field as usize != position {
             luminus_rules::Typing::part_apart(check, |check| along(check, field))?
         } else if rest.is_empty() {
@@ -312,8 +316,8 @@ pub(crate) fn whole<'s>(
         let (Some(now), Some(was)) = (&mut now, &mut was) else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let type_now = check.parameter(now)?;
-        let type_was = check.parameter(was)?;
+        let type_now = check.converting().parameter(now)?;
+        let type_was = check.converting().parameter(was)?;
         let as_it_was = check.field_of(Value::Local(local), field)?;
         let (part, value) = match written.iter().rev().find(|&&(at, _)| at == field) {
             Some(&(_, held)) => (

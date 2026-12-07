@@ -37,6 +37,7 @@
 //! value written back.
 
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_rules::{
     BinderPart, CutPart, CutThroughPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
@@ -169,7 +170,7 @@ fn access_family(check: &mut Tokens<'_>, node: Node, access: [Value; 4]) -> Stop
     let option = cut_needs(check, node, Role::Option)?;
     let kept = constructor_at(check, option, OptionForm::None.number(), &[natural])?;
     let declared = sited_type(check, shell)?;
-    let mut telescope = check.telescope(declared)?;
+    let mut telescope = check.converting().telescope(declared)?;
     let [of, at, content, part] = access;
     for value in [of, at, content, part, taken, kept] {
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
@@ -200,8 +201,8 @@ pub(crate) fn family_at(
 ) -> Stopping<Value> {
     let shelled = cut_needs(check, node, Role::Shelled)?;
     let declared = sited_type(check, shelled)?;
-    let telescope = check.telescope(declared)?;
-    let type_ = check.parameter(&telescope)?;
+    let telescope = check.converting().telescope(declared)?;
+    let type_ = check.converting().parameter(&telescope)?;
     let callee = luminus_rules::Callee::Typed(family, type_);
     Ok(luminus_checker_asking::unify::applied(check, callee, &arguments)?.0)
 }
@@ -594,7 +595,7 @@ pub fn unwritten(
     now: Value,
     was: Option<Value>,
 ) -> Stopping<Unwritten> {
-    let class = check.class_of(now)?;
+    let class = check.converting().class_of(now)?;
     let erased = mark == Some(luminus_rules::terms::Class::Ghost)
         || class.proposition
         || (mark != Some(luminus_rules::terms::Class::Tracked)
@@ -667,8 +668,8 @@ pub(crate) fn record_of(
     };
     let mut types = Vec::with_capacity(record.count);
     for _ in 0..record.count {
-        types.push(check.parameter(&telescope)?);
-        check.bind(&mut telescope)?;
+        types.push(check.converting().parameter(&telescope)?);
+        check.converting().bind(&mut telescope)?;
     }
     let mut unpacked = Vec::with_capacity(fields.len());
     for &(field, value) in fields {
@@ -751,7 +752,7 @@ fn record_in_cell(
     (count, before): (usize, Value),
     asks: Option<Value>,
 ) -> Stopping<(Value, Vec<Value>)> {
-    let weak = check.weak_head(of)?;
+    let weak = check.converting().weak_head(of)?;
     let mut telescope = check.open(weak)?;
     let mut parameters = Vec::with_capacity(count - 1);
     for field in 0..count as u32 - 1 {
@@ -766,7 +767,7 @@ fn record_in_cell(
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, given)?;
         parameters.push(given);
     }
-    Ok((check.parameter(&telescope)?, parameters))
+    Ok((check.converting().parameter(&telescope)?, parameters))
 }
 
 /// The record of the fields given, in a cell of type `of` that is not
@@ -810,7 +811,7 @@ fn record_of_cell(
         && let Some(mut telescope) = old.telescope
     {
         for field in 0..old.count as u32 {
-            old_types.push(check.parameter(&telescope)?);
+            old_types.push(check.converting().parameter(&telescope)?);
             let given = check.field_of(inner_before, field)?;
             luminus_checker_asking::unify::give_fitted(check, &mut telescope, given)?;
         }
@@ -837,7 +838,7 @@ fn record_of_cell(
     // each with what the shell's content has there.
     let mut open = Vec::new();
     for field in 0..record_fields.count as u32 {
-        let type_ = check.parameter(&telescope)?;
+        let type_ = check.converting().parameter(&telescope)?;
         let value = match fields.iter().find(|(at, _)| *at == field) {
             Some(&(_, value)) => value,
             // The token in scope that answers the field's type, at the
@@ -875,8 +876,8 @@ fn record_of_cell(
                                 ),
                             ),
                         )?;
-                        if check.unknown_read(type_, &[])?.is_none()
-                            && let Some(hole) = check.waits_on(proof)?
+                        if check.converting().unknown_read(type_, &[])?.is_none()
+                            && let Some(hole) = check.converting().waits_on(proof)?
                         {
                             crate::stages::answered_where_it_stands(check, hole)?;
                         }
@@ -928,11 +929,11 @@ fn record_of_cell(
     }
     // What no token fixed is the shell's (`language/memory.md`, The mend).
     for (value, shell) in open {
-        if check.waits_on(value)?.is_some() {
+        if check.converting().waits_on(value)?.is_some() {
             luminus_checker_asking::unify::converted(check, value, shell)?;
         }
     }
-    let built = match check.weak_head(record)? {
+    let built = match check.converting().weak_head(record)? {
         Value::TupleType(_) => luminus_checker_asking::unify::tuple_at(check, record, &values)?,
         weak @ (Value::Sort(..)
         | Value::FunctionType(_)
@@ -969,7 +970,7 @@ fn record_of_cell(
             let mut all = Vec::new();
             if let Some(arguments) = arguments {
                 for position in 0..arguments.count().min(parameters as u32) {
-                    all.push(check.argument_at(arguments, position)?);
+                    all.push(check.converting().argument_at(arguments, position)?);
                 }
             }
             all.extend(values);

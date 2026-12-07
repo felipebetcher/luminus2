@@ -43,7 +43,10 @@ use crate::value::Mention;
 use crate::value::{Origin, RigidNode, Value};
 use luminus_conversion::checked::ComputedArgument;
 use luminus_conversion::class::Held;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::CheckedForRules;
+use luminus_conversion::rules_only::LayoutForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
@@ -108,7 +111,7 @@ impl Compiled {
         if let Some(layout) = self.layout {
             return Ok(layout);
         }
-        let layout = check.layout_member()?;
+        let layout = check.converting().layout_member()?;
         self.layout = Some(layout);
         Ok(layout)
     }
@@ -318,28 +321,37 @@ impl<'s> Counting<'s> {
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         // A declared type, read where the replay reads a finished
         // statement.
-        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
+        let Some(closure) = self
+            .converting()
+            .weak_head(type_)?
+            .as_it_stands()
+            .function_type()
+        else {
             return Ok(None);
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         let mut values = Vec::with_capacity(arguments.len());
         let mut any = false;
         for &argument in arguments {
             if telescope.given() >= telescope.count() {
                 return Ok(None);
             }
-            let binder = self.next_binder(&telescope)?;
-            let type_ = self.parameter(&telescope)?;
-            let stuck = match self.computed_argument(telescope.kind(), &binder, type_)? {
-                ComputedArgument::Held => None,
-                ComputedArgument::Closed => Some(self.stuck_at(argument, Some(type_))),
-                // A type is the copy's up to the variables of the program
-                // it mentions, erased in it: the copy reads each as a
-                // variable it knows nothing of.
-                ComputedArgument::UpToVariables => {
-                    Some(self.stuck_up_to_variables(argument, Some(type_)))
-                }
-            };
+            let binder = self.converting().next_binder(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
+            let stuck =
+                match self
+                    .converting()
+                    .computed_argument(telescope.kind(), &binder, type_)?
+                {
+                    ComputedArgument::Held => None,
+                    ComputedArgument::Closed => Some(self.stuck_at(argument, Some(type_))),
+                    // A type is the copy's up to the variables of the program
+                    // it mentions, erased in it: the copy reads each as a
+                    // variable it knows nothing of.
+                    ComputedArgument::UpToVariables => {
+                        Some(self.stuck_up_to_variables(argument, Some(type_)))
+                    }
+                };
             match stuck {
                 None => values.push(None),
                 Some(stuck) => {
@@ -355,7 +367,7 @@ impl<'s> Counting<'s> {
                     any = true;
                 }
             }
-            self.give(&mut telescope, argument)?;
+            self.converting().give(&mut telescope, argument)?;
         }
         Ok(any.then_some(Copy { mention, values }))
     }
@@ -408,11 +420,11 @@ impl<'s> Counting<'s> {
     ///
     /// At the bound of the check.
     pub(crate) fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
-        let Some(words) = self.layout_words(layout)? else {
+        let Some(words) = self.converting().layout_words(layout)? else {
             return Ok(true);
         };
         let mut laying = luminus_conversion::layout::Laying::keeping_stuck();
-        let laid = self.laid(words, type_, &mut laying);
+        let laid = self.converting().laid(words, type_, &mut laying);
         let stuck = laying.stuck.unwrap_or_default();
         if laid?.is_some() {
             return Ok(true);
@@ -436,7 +448,7 @@ impl<'s> Counting<'s> {
     /// one. O(the value).
     // tidy(decides spine_step): whether the head of a value a copy computes is a constant
     fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
-        Ok(match self.weak_head(value)? {
+        Ok(match self.converting().weak_head(value)? {
             Value::Local(local) => self.is_constant(local),
             Value::Neutral(neutral) => {
                 let mut at = neutral;

@@ -79,6 +79,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 pub(crate) use luminus_reduced::Step;
 use luminus_reduced::{FunctionWritten, Name, Node, PartWithEnds};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 /// Where a place starts.
@@ -399,7 +400,7 @@ fn walked_from(
         if dereference
             && used == Use::Read
             && let At::Value(value) = &at
-            && let Some(on) = check.waits_on(value.type_())?
+            && let Some(on) = check.converting().waits_on(value.type_())?
         {
             let At::Value(value) = at else {
                 return Err(luminus_rules::Wrong::malformed().into());
@@ -686,7 +687,7 @@ fn read_where_it_stands(check: &mut Walking<'_>, node: Node, address: &Typed) ->
 
 /// Whether a value of a type is copied: of class `free`.
 fn copied(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
-    let class = check.class_of(type_)?;
+    let class = check.converting().class_of(type_)?;
     Ok(class.in_program == luminus_rules::Answer::Yes
         && class.used_once == luminus_rules::Answer::No)
 }
@@ -871,11 +872,11 @@ fn index_type(check: &mut Walking<'_>, node: Node, array: &Typed) -> Stopping<Va
         return Err(no_array(check, node));
     };
     let at = check.value(array)?;
-    let mut telescope = check.telescope(index.type_())?;
+    let mut telescope = check.converting().telescope(index.type_())?;
     for given in [of.held, of.length, at] {
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, given)?;
     }
-    Ok(check.parameter(&telescope)?)
+    Ok(check.converting().parameter(&telescope)?)
 }
 
 /// `write_at` of an element, its access found by the search, as a
@@ -1162,7 +1163,7 @@ fn cell_read(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool
         return Ok(false);
     }
     let type_ = check.local_type(local);
-    if check.class_of(type_)?.in_program != luminus_rules::Answer::Yes {
+    if check.converting().class_of(type_)?.in_program != luminus_rules::Answer::Yes {
         return Ok(false);
     }
     for path in paths {
@@ -1206,7 +1207,7 @@ fn own_address(
             let value = check.field_of(whole, before)?;
             luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
         }
-        type_ = check.parameter(&telescope)?;
+        type_ = check.converting().parameter(&telescope)?;
         whole = check.field_of(whole, position as u32)?;
     }
     Ok(!(path.indexed && check.pointed(type_)?.is_some()))

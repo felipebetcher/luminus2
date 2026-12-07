@@ -33,6 +33,9 @@
 //! `held_through` where the two meet; `opening_uses`, a lookup of the
 //! record. Space: nothing.
 
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::RefiningForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 pub mod index;
 pub(crate) mod skeleton;
 
@@ -41,7 +44,6 @@ use crate::log::Event;
 use crate::value::{Local, Origin, Value};
 use luminus_conversion::built::Built;
 use luminus_conversion::class::{Answered, Held};
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::Aside;
 use luminus_terms::Class;
 use luminus_work::layer::HoldsWork;
@@ -57,7 +59,7 @@ impl<'s> Counting<'s> {
     /// refuses.
     pub fn binding_ends(&mut self, local: Local) -> Rule<bool> {
         let type_ = self.state().region()[local].type_();
-        Ok(self.built(type_)? == Built::Never)
+        Ok(self.converting().built(type_)? == Built::Never)
     }
 
     /// Whether the binding logged at `at` ends its path, under the
@@ -79,9 +81,9 @@ impl<'s> Counting<'s> {
             if in_force == refined {
                 check.binding_ends(local)
             } else {
-                check.refine_to(refined);
+                check.converting().refine_to(refined);
                 let ends = check.binding_ends(local);
-                check.refine_to(in_force);
+                check.converting().refine_to(in_force);
                 ends
             }
         });
@@ -105,7 +107,7 @@ impl<'s> Counting<'s> {
     ) -> Rule<Held> {
         let mut held = whole;
         for &(_, type_, mark) in read {
-            held = self.held(mark, type_, held)?;
+            held = self.converting().held(mark, type_, held)?;
         }
         Ok(held)
     }
@@ -142,6 +144,7 @@ impl<'s> Counting<'s> {
     /// What reading the record of the type refuses.
     pub(crate) fn opening_uses(&mut self, type_: Value) -> Rule<bool> {
         Ok(self
+            .converting()
             .record(type_)?
             .is_some_and(|record| record.fields() == 0))
     }

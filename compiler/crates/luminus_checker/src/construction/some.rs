@@ -25,6 +25,7 @@ use luminus_checker_tokens::called::through;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::fields;
 use luminus_reduced::{Children, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
@@ -87,7 +88,7 @@ pub(crate) fn formed<'s>(
     let head = infer(check, primary)?;
     let head_type = head.type_();
     let value = check.value(&head)?;
-    let weak = check.weak_head(value)?;
+    let weak = check.converting().weak_head(value)?;
     if !matches!(
         luminus_checker_asking::shapes::called(
             check,
@@ -107,8 +108,8 @@ pub(crate) fn formed<'s>(
     {
         return Ok(given_up(check, head));
     }
-    let telescope = check.telescope(head_type)?;
-    let signs = check.signature(&telescope)?;
+    let telescope = check.converting().telescope(head_type)?;
+    let signs = check.converting().signature(&telescope)?;
     let filled = match entries {
         Some(entries) => read_entries(
             check,
@@ -126,7 +127,7 @@ pub(crate) fn formed<'s>(
     let mut probe = check.telescope_anew(&telescope)?;
     let mut left = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
-        let binder = check.parameter(&probe)?;
+        let binder = check.converting().parameter(&probe)?;
         let of_a_sort = luminus_checker_asking::shapes::kind(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,
@@ -142,7 +143,7 @@ pub(crate) fn formed<'s>(
             // call finds it.
             None => return Ok(given_up(check, head)),
         }
-        check.bind(&mut probe)?;
+        check.converting().bind(&mut probe)?;
     }
     if left.is_empty() {
         // A bare former whose parameters each have a default is the type
@@ -219,7 +220,7 @@ pub(crate) fn formed<'s>(
                 forming.next += 1;
             }
             if position < left.len() {
-                let type_ = check.parameter(&forming.telescope)?;
+                let type_ = check.converting().parameter(&forming.telescope)?;
                 let name = signs[upto].name.clone();
                 let name = name.map(|name| check.rules.name(&name));
                 return Ok::<_, Stop>(BinderPart {
@@ -317,7 +318,7 @@ pub(crate) fn of_cell(
     check: &mut Walking<'_>,
     held: Value,
 ) -> Stopping<Option<(Value, Vec<Value>)>> {
-    let weak = check.weak_head(held)?;
+    let weak = check.converting().weak_head(held)?;
     if !matches!(
         luminus_checker_asking::shapes::called(
             check,
@@ -335,15 +336,15 @@ pub(crate) fn of_cell(
     let Some(former_type) = check.type_of_value(former)? else {
         return Ok(None);
     };
-    let telescope = check.telescope(former_type)?;
-    let signs = check.signature(&telescope)?;
+    let telescope = check.converting().telescope(former_type)?;
+    let signs = check.converting().signature(&telescope)?;
     if signs.len() != arguments.len() {
         return Ok(None);
     }
     let mut probe = check.telescope_anew(&telescope)?;
     let mut candidates = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
-        let binder = check.parameter(&probe)?;
+        let binder = check.converting().parameter(&probe)?;
         let of_a_sort = luminus_checker_asking::shapes::kind(
             check,
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -365,7 +366,7 @@ pub(crate) fn of_cell(
         else {
             return Ok(None);
         };
-        if check.lays_out(call)? == Some(true) {
+        if check.converting().lays_out(call)? == Some(true) {
             left.push(position);
         }
     }
@@ -416,7 +417,7 @@ fn left_out(
         |check, position, _| {
             if position < left.len() {
                 given_upto(check, left[position])?;
-                let type_ = check.parameter(&walk.borrow().telescope)?;
+                let type_ = check.converting().parameter(&walk.borrow().telescope)?;
                 return Ok::<_, Stop>(BinderPart {
                     name: None,
                     mark: Some(Class::Ghost),

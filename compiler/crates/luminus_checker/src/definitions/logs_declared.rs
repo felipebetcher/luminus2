@@ -9,6 +9,7 @@ use crate::walk::layer::Walking;
 use luminus_checker_asking::log_entries::monoid_type;
 use luminus_checker_state::checker::Stopping;
 use luminus_reduced::{Name, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 use luminus_rules::terms::{Kind, Member, Target};
 
@@ -24,8 +25,8 @@ pub(super) fn declared(
     (former, type_): (Member, Value),
     first: usize,
 ) -> Stopping<()> {
-    let telescope = check.telescope(type_)?;
-    let signs = check.signature(&telescope)?;
+    let telescope = check.converting().telescope(type_)?;
+    let signs = check.converting().signature(&telescope)?;
     let mut named: Vec<usize> = Vec::with_capacity(logs.len());
     for &(name, value) in logs {
         let text = check.state.statement().text(name);

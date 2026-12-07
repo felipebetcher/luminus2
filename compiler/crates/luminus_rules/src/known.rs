@@ -19,7 +19,14 @@
 use crate::enumerations::{
     BoundForm, IntegerForm, InvariantKind, ListForm, NaturalForm, OptionForm,
 };
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::CheckedForRules;
+use luminus_conversion::rules_only::KindsForRules;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::StatedLawsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
+use luminus_conversion::rules_only::TypeOfWaitingForRules;
 use luminus_typing::for_rules::TypingForRules;
 use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
@@ -55,10 +62,10 @@ impl<'s> Check<'s> {
     ///
     /// The unknown the type waits on, and the bound of the check.
     pub fn is_the_unit(&mut self, type_: Value) -> Result<bool, Refusal> {
-        Ok(match self.settled_head(type_)?.rigid() {
+        Ok(match self.converting().settled_head(type_)?.rigid() {
             Some(rigid) => {
                 let node = self.state().region()[rigid];
-                self.known_name(node.global()) == Some(Known::Unit)
+                self.converting().known_name(node.global()) == Some(Known::Unit)
             }
             None => false,
         })
@@ -89,12 +96,12 @@ impl<'s> Check<'s> {
     // a part out of
     fn is_instance(&mut self, global: Global, judgment: Judgment, former: Global) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
-        let arity = match self.settled_head(declared)?.function_type() {
-            Some(_) => self.telescope(declared)?.count(),
+        let arity = match self.converting().settled_head(declared)?.function_type() {
+            Some(_) => self.converting().telescope(declared)?.count(),
             None => 0,
         };
         let part = match judgment {
-            Judgment::Splits => match self.part_binder(declared)? {
+            Judgment::Splits => match self.converting().part_binder(declared)? {
                 Some((position, of)) => Some((position, of)),
                 None => return Ok(false),
             },
@@ -114,16 +121,16 @@ impl<'s> Check<'s> {
         let mut given = Vec::with_capacity(arity as usize);
         // A judgment defined as a function type, as `Plain`, is the
         // result, and none of its binders is the instance's.
-        if self.judgment_goal(type_)?.is_none()
-            && let Some(_) = self.settled_head(type_)?.function_type()
+        if self.converting().judgment_goal(type_)?.is_none()
+            && let Some(_) = self.converting().settled_head(type_)?.function_type()
         {
-            let mut telescope = self.telescope(type_)?;
+            let mut telescope = self.converting().telescope(type_)?;
             // The former's binders, given the instance's: each binder of
             // the instance is of the type of the former's, so it is applied
             // at every argument the former takes and at no narrower one.
             let mut binders = match arity {
                 0 => None,
-                _ => Some(self.telescope(declared)?),
+                _ => Some(self.converting().telescope(declared)?),
             };
             let mut taken = 0;
             while telescope.given() < telescope.count() {
@@ -131,31 +138,33 @@ impl<'s> Check<'s> {
                     && given.len() == at as usize
                 {
                     let variable = self.new_variable(of);
-                    self.give(binders, variable)?;
+                    self.converting().give(binders, variable)?;
                     given.push(variable);
                     continue;
                 }
-                let ours = self.parameter(&telescope)?;
+                let ours = self.converting().parameter(&telescope)?;
                 if taken >= own {
-                    if self.judgment_goal(ours)?.is_none() && !self.class_of(ours)?.proposition {
+                    if self.converting().judgment_goal(ours)?.is_none()
+                        && !self.converting().class_of(ours)?.proposition
+                    {
                         return Ok(false);
                     }
                 } else if let Some(binders) = &binders {
-                    let theirs = self.parameter(binders)?;
-                    if !self.converts_levels_aside(ours, theirs)? {
+                    let theirs = self.converting().parameter(binders)?;
+                    if !self.converting().converts_levels_aside(ours, theirs)? {
                         return Ok(false);
                     }
                 }
-                let local = self.bind(&mut telescope)?;
+                let local = self.converting().bind(&mut telescope)?;
                 if taken < own {
                     given.push(local);
                     if let Some(binders) = &mut binders {
-                        self.give(binders, local)?;
+                        self.converting().give(binders, local)?;
                     }
                 }
                 taken += 1;
             }
-            type_ = self.result(&telescope)?;
+            type_ = self.converting().result(&telescope)?;
         }
         // A part last among the binders comes after the instance's.
         if let Some((at, of)) = part
@@ -168,11 +177,13 @@ impl<'s> Check<'s> {
         }
         let at_former = match part {
             Some((at, _)) => match self.fractional_family(type_)? {
-                Some(family) => self.applied_to(family, &[given[at as usize].into()])?,
+                Some(family) => self
+                    .converting()
+                    .applied_to(family, &[given[at as usize].into()])?,
                 None => return Ok(false),
             },
             None => {
-                let Some((of, at_former)) = self.judgment_goal(type_)? else {
+                let Some((of, at_former)) = self.converting().judgment_goal(type_)? else {
                     return Ok(false);
                 };
                 if of != judgment {
@@ -182,6 +193,7 @@ impl<'s> Check<'s> {
             }
         };
         let Some(node) = self
+            .converting()
             .settled_head(at_former)?
             .member_applied(self.state().region())
         else {
@@ -201,8 +213,10 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         for (position, parameter) in given.into_iter().enumerate() {
-            let argument = self.argument_at(arguments, position as u32)?;
-            let (Some(given), bound) = (self.settled_head(argument)?.local(), parameter) else {
+            let argument = self.converting().argument_at(arguments, position as u32)?;
+            let (Some(given), bound) =
+                (self.converting().settled_head(argument)?.local(), parameter)
+            else {
                 return Ok(false);
             };
             if given != bound {
@@ -216,19 +230,20 @@ impl<'s> Check<'s> {
     /// `Known::Fractional`. O(1) past its weak head.
     fn fractional_family(&mut self, type_: Value) -> Rule<Option<Value>> {
         let Some(node) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
             return Ok(None);
         };
-        if self.known_name(node.global()) != Some(Known::Fractional) {
+        if self.converting().known_name(node.global()) != Some(Known::Fractional) {
             return Ok(None);
         }
         let arguments = node.given();
         if arguments.count() != 1 {
             return Ok(None);
         }
-        Ok(Some(self.argument_at(arguments, 0)?))
+        Ok(Some(self.converting().argument_at(arguments, 0)?))
     }
 
     /// Whether a member is `Fractional(Token)`: a `type` of one parameter,
@@ -245,11 +260,13 @@ impl<'s> Check<'s> {
         let Some((binders, _, result)) = self.opened_binders(types[0], 1)? else {
             return Ok(false);
         };
-        Ok(self.known_head(binders[0])? == Some(Known::Part)
-            && matches!(
-                self.settled_head(result)?.sort_parts(),
-                Some((Some(Class::Tracked), _))
-            ))
+        Ok(
+            self.converting().known_head(binders[0])? == Some(Known::Part)
+                && matches!(
+                    self.converting().settled_head(result)?.sort_parts(),
+                    Some((Some(Class::Tracked), _))
+                ),
+        )
     }
 
     /// Whether a member is `Divisible(Token)`: a `type` of one parameter,
@@ -266,17 +283,21 @@ impl<'s> Check<'s> {
         let Some((binders, _, result)) = self.opened_binders(types[0], 3)? else {
             return Ok(false);
         };
-        Ok(self.settled_head(binders[0])?.sort_parts().is_some()
+        Ok(self
+            .converting()
+            .settled_head(binders[0])?
+            .sort_parts()
+            .is_some()
             && matches!(
-                self.known_head(binders[1])?,
+                self.converting().known_head(binders[1])?,
                 Some(Known::Former {
                     memory: Some(luminus_terms::Memory::Pointer),
                     ..
                 })
             )
-            && self.known_head(binders[2])? == Some(Known::Part)
+            && self.converting().known_head(binders[2])? == Some(Known::Part)
             && matches!(
-                self.settled_head(result)?.sort_parts(),
+                self.converting().settled_head(result)?.sort_parts(),
                 Some((Some(Class::Tracked), _))
             ))
     }
@@ -303,20 +324,24 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         let at = matches!(
-            self.known_applied(binders[1])?,
+            self.converting().known_applied(binders[1])?,
             Some((Known::Former { memory: Some(luminus_terms::Memory::Pointer), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
         let content = matches!(
-            self.known_applied(binders[2])?,
+            self.converting().known_applied(binders[2])?,
             Some((Known::Content, ref given)) if given.len() == 1 && self.same(given[0], own[0])?
         );
-        Ok(self.settled_head(binders[0])?.sort_parts().is_some()
+        Ok(self
+            .converting()
+            .settled_head(binders[0])?
+            .sort_parts()
+            .is_some()
             && at
             && content
-            && self.known_head(binders[3])? == Some(Known::Part)
+            && self.converting().known_head(binders[3])? == Some(Known::Part)
             && matches!(
-                self.settled_head(result)?.sort_parts(),
+                self.converting().settled_head(result)?.sort_parts(),
                 Some((Some(Class::Tracked), _))
             ))
     }
@@ -332,16 +357,21 @@ impl<'s> Check<'s> {
         let [constructor] = self.constructor_types(global)?[..] else {
             return Ok(false);
         };
-        if self.settled_head(constructor)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(constructor)?
+            .function_type()
+            .is_none()
+        {
             return Ok(false);
         }
-        let mut telescope = self.telescope(constructor)?;
+        let mut telescope = self.converting().telescope(constructor)?;
         if telescope.count() < 3 {
             return Ok(false);
         }
-        let of = Value::from(self.bind(&mut telescope)?);
-        let system = Value::from(self.bind(&mut telescope)?);
-        let number = self.parameter(&telescope)?;
+        let of = Value::from(self.converting().bind(&mut telescope)?);
+        let system = Value::from(self.converting().bind(&mut telescope)?);
+        let number = self.converting().parameter(&telescope)?;
         let Some((types, _, result)) = self.opened_binders(number, 1)? else {
             return Ok(false);
         };
@@ -355,14 +385,19 @@ impl<'s> Check<'s> {
     /// as they stand. O(the binders).
     fn is_view_instance(&mut self, global: Global, view: Global, former: Global) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
-        let arity = match self.settled_head(declared)?.function_type() {
-            Some(_) => self.telescope(declared)?.count(),
+        let arity = match self.converting().settled_head(declared)?.function_type() {
+            Some(_) => self.converting().telescope(declared)?.count(),
             None => 0,
         };
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut parameters = Vec::with_capacity(arity as usize);
-        if self.settled_head(type_)?.function_type().is_some() {
-            let mut telescope = self.telescope(type_)?;
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_some()
+        {
+            let mut telescope = self.converting().telescope(type_)?;
             if telescope.count() != arity {
                 return Ok(false);
             }
@@ -371,12 +406,13 @@ impl<'s> Check<'s> {
                     .into_iter()
                     .map(|(_, variable)| variable),
             );
-            type_ = self.result(&telescope)?;
+            type_ = self.converting().result(&telescope)?;
         }
         if parameters.len() != arity as usize {
             return Ok(false);
         }
         let Some(trait_) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
@@ -386,8 +422,12 @@ impl<'s> Check<'s> {
         if !self.state().same_global(trait_.global(), view) || given.count() != 2 {
             return Ok(false);
         }
-        let of = self.argument_at(given, 0)?;
-        let Some(node) = self.settled_head(of)?.member_applied(self.state().region()) else {
+        let of = self.converting().argument_at(given, 0)?;
+        let Some(node) = self
+            .converting()
+            .settled_head(of)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         if !self.state().same_global(node.global(), former) {
@@ -398,8 +438,10 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         for (position, parameter) in parameters.into_iter().enumerate() {
-            let argument = self.argument_at(arguments, position as u32)?;
-            let (Some(given), bound) = (self.settled_head(argument)?.local(), parameter) else {
+            let argument = self.converting().argument_at(arguments, position as u32)?;
+            let (Some(given), bound) =
+                (self.converting().settled_head(argument)?.local(), parameter)
+            else {
                 return Ok(false);
             };
             if given != bound {
@@ -448,29 +490,34 @@ impl<'s> Check<'s> {
     fn known_holds(&mut self, global: Global, known: Known) -> Rule<bool> {
         Ok(match known {
             Known::Instance { judgment, former } => {
-                let former = self.companion(global, former)?;
+                let former = self.converting().companion(global, former)?;
                 self.is_instance(global, judgment, former)?
             }
             Known::View => self.is_view(global)?,
             Known::ViewOf { view, former } => {
-                let view = self.companion(global, view)?;
-                let former = self.companion(global, former)?;
-                self.is_known(view, |known| known == Known::View)
+                let view = self.converting().companion(global, view)?;
+                let former = self.converting().companion(global, former)?;
+                self.converting()
+                    .is_known(view, |known| known == Known::View)
                     && self.is_view_instance(global, view, former)?
             }
             Known::Unit => self.is_unit(global)?,
             Known::Empty => self.is_empty(global)?,
             Known::Equal { unit, empty } => {
-                let unit = self.companion(global, unit)?;
-                let empty = self.companion(global, empty)?;
-                self.is_known(unit, |known| known == Known::Unit)
-                    && self.is_known(empty, |known| known == Known::Empty)
+                let unit = self.converting().companion(global, unit)?;
+                let empty = self.converting().companion(global, empty)?;
+                self.converting()
+                    .is_known(unit, |known| known == Known::Unit)
+                    && self
+                        .converting()
+                        .is_known(empty, |known| known == Known::Empty)
                     && self.is_equal(global)?
             }
             Known::Equivalent => self.is_equivalent(global)?,
             Known::Quotient { equivalent } => {
-                let equivalent = self.companion(global, equivalent)?;
-                self.is_known(equivalent, |known| known == Known::Equivalent)
+                let equivalent = self.converting().companion(global, equivalent)?;
+                self.converting()
+                    .is_known(equivalent, |known| known == Known::Equivalent)
                     && self.is_quotient(global, equivalent)?
             }
             Known::Judged(judgment) => self.reads_a_property(global, judgment)?,
@@ -484,10 +531,13 @@ impl<'s> Check<'s> {
             } => {
                 let cells = match cells {
                     Some([list, content]) => {
-                        let list = self.companion(global, list)?;
-                        let content = self.companion(global, content)?;
-                        self.is_known(list, |known| known == Known::List)
-                            && self.is_known(content, |known| known == Known::Content)
+                        let list = self.converting().companion(global, list)?;
+                        let content = self.converting().companion(global, content)?;
+                        self.converting()
+                            .is_known(list, |known| known == Known::List)
+                            && self
+                                .converting()
+                                .is_known(content, |known| known == Known::Content)
                     }
                     None => true,
                 };
@@ -501,12 +551,15 @@ impl<'s> Check<'s> {
             Known::Lane => self.is_lane(global)?,
             Known::VectorLiteral => self.is_vector_literal(global)?,
             Known::Rep { layout } => {
-                let layout = self.companion(global, layout)?;
-                self.is_known(layout, |known| known == Known::Layout) && self.is_rep(global)?
+                let layout = self.converting().companion(global, layout)?;
+                self.converting()
+                    .is_known(layout, |known| known == Known::Layout)
+                    && self.is_rep(global)?
             }
             Known::RepWord { word, rep } => {
-                let rep = self.companion(global, rep)?;
-                self.is_known(rep, |known| matches!(known, Known::Rep { .. }))
+                let rep = self.converting().companion(global, rep)?;
+                self.converting()
+                    .is_known(rep, |known| matches!(known, Known::Rep { .. }))
                     && self.is_rep_word(global, word)?
             }
             Known::Allocates => self.is_allocator(global)?,
@@ -520,8 +573,8 @@ impl<'s> Check<'s> {
             Known::WithAddress => self.is_address_moved(global)?,
             Known::Outer => self.is_outer(global)?,
             Known::Packing { packs, unaligned } => {
-                let unaligned = self.companion(global, unaligned)?;
-                self.is_known(unaligned, |known| {
+                let unaligned = self.converting().companion(global, unaligned)?;
+                self.converting().is_known(unaligned, |known| {
                     matches!(
                         known,
                         Known::Former {
@@ -532,8 +585,8 @@ impl<'s> Check<'s> {
                 }) && self.is_packing(global, unaligned, packs)?
             }
             Known::FromBits { bits_of } => {
-                let bits_of = self.companion(global, bits_of)?;
-                self.is_known(bits_of, |known| {
+                let bits_of = self.converting().companion(global, bits_of)?;
+                self.converting().is_known(bits_of, |known| {
                     matches!(
                         known,
                         Known::NumberOf {
@@ -544,25 +597,29 @@ impl<'s> Check<'s> {
                 }) && self.is_from_bits(global)?
             }
             Known::Depth { natural } => {
-                let natural = self.companion(global, natural)?;
-                self.is_known(natural, |known| known == Known::Natural)
+                let natural = self.converting().companion(global, natural)?;
+                self.converting()
+                    .is_known(natural, |known| known == Known::Natural)
                     && self.is_depth(global, natural)?
             }
             Known::Nodes { natural } => {
-                let natural = self.companion(global, natural)?;
-                self.is_known(natural, |known| known == Known::Natural)
+                let natural = self.converting().companion(global, natural)?;
+                self.converting()
+                    .is_known(natural, |known| known == Known::Natural)
                     && self.is_nodes(global, natural)?
             }
             Known::Computes { equal } => {
-                let equal = self.companion(global, equal)?;
-                self.is_known(equal, |known| matches!(known, Known::Equal { .. }))
+                let equal = self.converting().companion(global, equal)?;
+                self.converting()
+                    .is_known(equal, |known| matches!(known, Known::Equal { .. }))
                     && self.is_computes(global, equal)?
             }
             Known::Gives => self.is_gives(global)?,
             Known::Natural => self.is_natural(global)?,
             Known::Integer { natural } => {
-                let natural = self.companion(global, natural)?;
-                self.is_known(natural, |known| known == Known::Natural)
+                let natural = self.converting().companion(global, natural)?;
+                self.converting()
+                    .is_known(natural, |known| known == Known::Natural)
                     && self.is_integer(global, natural)?
             }
             Known::List => self.is_list(global)?,
@@ -577,13 +634,14 @@ impl<'s> Check<'s> {
             Known::Frame => self.is_frame(global)?,
             Known::StaticCell => self.is_static_cell(global)?,
             Known::Obligations { list } => {
-                let list = self.companion(global, list)?;
-                self.is_known(list, |known| known == Known::List)
+                let list = self.converting().companion(global, list)?;
+                self.converting()
+                    .is_known(list, |known| known == Known::List)
                     && self.is_obligations(global, list)?
             }
             Known::Waited { obligations } => {
-                let obligations = self.companion(global, obligations)?;
-                self.is_known(obligations, |known| {
+                let obligations = self.converting().companion(global, obligations)?;
+                self.converting().is_known(obligations, |known| {
                     matches!(known, Known::Obligations { .. })
                 }) && self.is_waited(global, obligations)?
             }
@@ -595,8 +653,8 @@ impl<'s> Check<'s> {
                 .is_some(),
             Known::Opened => self.is_opened(global)?,
             Known::Mask { first, bound } => {
-                let first = self.companion(global, first)?;
-                let bound = self.companion(global, bound)?;
+                let first = self.converting().companion(global, first)?;
+                let bound = self.converting().companion(global, bound)?;
                 self.is_mask(global, first, bound)?
             }
             Known::Device => self.is_device(global)?,
@@ -610,28 +668,31 @@ impl<'s> Check<'s> {
                 bottom,
                 signed,
             } => {
-                let of = self.companion(global, of)?;
-                let top = self.companion(global, top)?;
-                let bottom = self.companion(global, bottom)?;
+                let of = self.converting().companion(global, of)?;
+                let top = self.converting().companion(global, top)?;
+                let bottom = self.converting().companion(global, bottom)?;
                 self.is_fraction(global, [of, top, bottom], signed)?
             }
             Known::FractionLaw { law, of } => {
-                let of = self.companion(global, of)?;
-                self.stated_law(global, law, of)?
+                let of = self.converting().companion(global, of)?;
+                self.converting().stated_law(global, law, of)?
             }
             Known::FixedInteger { sign, width } => {
-                let sign = self.companion(global, sign)?;
-                let width = self.companion(global, width)?;
-                self.is_known(sign, |known| known == Known::Sign)
-                    && self.is_known(width, |known| known == Known::Width)
+                let sign = self.converting().companion(global, sign)?;
+                let width = self.converting().companion(global, width)?;
+                self.converting()
+                    .is_known(sign, |known| known == Known::Sign)
+                    && self
+                        .converting()
+                        .is_known(width, |known| known == Known::Width)
                     && self.is_fixed_integer(global, sign, width)?
             }
             Known::Operation { operation, of } => {
-                let of = self.companion(global, of)?;
+                let of = self.converting().companion(global, of)?;
                 self.stated_operation(global, operation, of)?
             }
             Known::NumberOf { number, of } => {
-                let of = self.companion(global, of)?;
+                let of = self.converting().companion(global, of)?;
                 self.stated_number(global, number, of)?
             }
         })
@@ -649,15 +710,15 @@ impl<'s> Check<'s> {
         let computed = match luminus_values::numbers::computed_operands(operation) {
             Some((first, operands)) => {
                 let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-                let binders = match self.settled_head(type_)?.function_type() {
-                    Some(_) => self.telescope(type_)?.count(),
+                let binders = match self.converting().settled_head(type_)?.function_type() {
+                    Some(_) => self.converting().telescope(type_)?.count(),
                     None => 0,
                 };
                 binders == first + operands
             }
             None => false,
         };
-        Ok(match self.known_name(of) {
+        Ok(match self.converting().known_name(of) {
             Some(Known::Natural) if computed => {
                 // The definition alone answers for its equations.
                 let computing = self.state_mut().compute(false);
@@ -666,11 +727,13 @@ impl<'s> Check<'s> {
                 holds?
             }
             Some(Known::Natural | Known::Integer { .. }) => {
-                self.stated_by_reading(global, operation, of)?
+                self.converting().stated_by_reading(global, operation, of)?
             }
             Some(Known::Fraction { .. }) => match operation {
-                Operation::Less => self.stated_fraction_order(global, true, of)?,
-                Operation::LessOrEqual { .. } => self.stated_fraction_order(global, false, of)?,
+                Operation::Less => self.converting().stated_fraction_order(global, true, of)?,
+                Operation::LessOrEqual { .. } => {
+                    self.converting().stated_fraction_order(global, false, of)?
+                }
                 Operation::Sum
                 | Operation::Difference
                 | Operation::SignedDifference { .. }
@@ -686,9 +749,9 @@ impl<'s> Check<'s> {
                 | Operation::Inverse
                 | Operation::PowerOfTwo { .. }
                 | Operation::QuotientCount
-                | Operation::RemainderCount => {
-                    self.stated_fraction_function(global, operation, of)?
-                }
+                | Operation::RemainderCount => self
+                    .converting()
+                    .stated_fraction_function(global, operation, of)?,
             },
             _ => false,
         })
@@ -701,7 +764,9 @@ impl<'s> Check<'s> {
         let fixed = match view {
             NumberOf::Bits => {
                 // Declared, from a precision and a float to the `Natural`.
-                return Ok(self.is_known(result, |known| known == Known::Natural)
+                return Ok(self
+                    .converting()
+                    .is_known(result, |known| known == Known::Natural)
                     && self.is_bits_of(global)?);
             }
             NumberOf::Natural { fixed } | NumberOf::Integer { fixed } => fixed,
@@ -711,13 +776,17 @@ impl<'s> Check<'s> {
         {
             // Declared, from an integer of a fixed type to its number.
             let of = if signed {
-                self.is_known(result, |known| matches!(known, Known::Integer { .. }))
+                self.converting()
+                    .is_known(result, |known| matches!(known, Known::Integer { .. }))
             } else {
-                self.is_known(result, |known| known == Known::Natural)
+                self.converting()
+                    .is_known(result, |known| known == Known::Natural)
             };
-            let fixed = self.companion(global, fixed)?;
+            let fixed = self.converting().companion(global, fixed)?;
             if !(of
-                && self.is_known(fixed, |known| matches!(known, Known::FixedInteger { .. }))
+                && self
+                    .converting()
+                    .is_known(fixed, |known| matches!(known, Known::FixedInteger { .. }))
                 && self
                     .state()
                     .declaration(self.work(), global)
@@ -731,10 +800,14 @@ impl<'s> Check<'s> {
             // FixedInteger(sign, width)) -> Integer`: the row of two
             // such integers calls it at the arguments of their type
             // (`equality.rs`).
-            let Some(Known::FixedInteger { sign, width }) = self.known_name(fixed) else {
+            let Some(Known::FixedInteger { sign, width }) = self.converting().known_name(fixed)
+            else {
                 return Ok(false);
             };
-            let (sign, width) = (self.companion(fixed, sign)?, self.companion(fixed, width)?);
+            let (sign, width) = (
+                self.converting().companion(fixed, sign)?,
+                self.converting().companion(fixed, width)?,
+            );
             let Some((types, variables, to)) = self.opened_binders(type_, 2 + u32::from(signed))?
             else {
                 return Ok(false);
@@ -803,15 +876,15 @@ impl<'s> Check<'s> {
         // The sum a product and a power of two go by is itself the sum
         // of this `Natural`.
         let sum_of = |check: &mut Self, sum: Target| -> Rule<Option<Global>> {
-            let sum = check.companion(global, sum)?;
+            let sum = check.converting().companion(global, sum)?;
             let Some(Known::Operation {
                 operation: Operation::Sum,
                 of,
-            }) = check.known_name(sum)
+            }) = check.converting().known_name(sum)
             else {
                 return Ok(None);
             };
-            let of = check.companion(sum, of)?;
+            let of = check.converting().companion(sum, of)?;
             Ok(check.state().same_global(of, natural).then_some(sum))
         };
         let of = self.state_mut().bare(natural)?;
@@ -930,11 +1003,15 @@ impl<'s> Check<'s> {
             }
             Operation::LessOrEqual { unit, empty } => {
                 let (unit, empty) = (
-                    self.companion(global, unit)?,
-                    self.companion(global, empty)?,
+                    self.converting().companion(global, unit)?,
+                    self.converting().companion(global, empty)?,
                 );
-                if !(self.is_known(unit, |known| known == Known::Unit)
-                    && self.is_known(empty, |known| known == Known::Empty)
+                if !(self
+                    .converting()
+                    .is_known(unit, |known| known == Known::Unit)
+                    && self
+                        .converting()
+                        .is_known(empty, |known| known == Known::Empty)
                     && self.is_proposition_sort(result)?)
                 {
                     return Ok(false);
@@ -948,14 +1025,14 @@ impl<'s> Check<'s> {
                 ));
             }
             Operation::SignedDifference { integer } => {
-                let integer = self.companion(global, integer)?;
+                let integer = self.converting().companion(global, integer)?;
                 let Some(Known::Integer {
                     natural: of_integer,
-                }) = self.known_name(integer)
+                }) = self.converting().known_name(integer)
                 else {
                     return Ok(false);
                 };
-                let of_integer = self.companion(integer, of_integer)?;
+                let of_integer = self.converting().companion(integer, of_integer)?;
                 if !(self.state().same_global(of_integer, natural)
                     && self.is_bare(result, integer)?)
                 {
@@ -1005,7 +1082,7 @@ impl<'s> Check<'s> {
     /// A `type` of no binder as a value, mentioned by a rule.
     fn bare_type(&mut self, global: Global) -> Result<Value, Wrong> {
         let root = self.state().root();
-        self.known_value(global, root)
+        self.converting().known_value(global, root)
     }
 
     /// Whether a type is a member alone.
@@ -1019,7 +1096,12 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        if self.settled_head(type_)?.sort_parts().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .sort_parts()
+            .is_none()
+        {
             return Ok(false);
         }
         let types = self.constructor_types(global)?;
@@ -1046,7 +1128,11 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        Ok(self.settled_head(type_)?.sort_parts().is_some())
+        Ok(self
+            .converting()
+            .settled_head(type_)?
+            .sort_parts()
+            .is_some())
     }
 
     /// `of` a `type` of no binder, with `top` of it to its numbers, the
@@ -1061,11 +1147,16 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        if self.settled_head(type_)?.sort_parts().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .sort_parts()
+            .is_none()
+        {
             return Ok(false);
         }
         let number = |check: &mut Self, type_: Value, signed: bool| {
-            Ok::<_, Refusal>(match check.known_head(type_)? {
+            Ok::<_, Refusal>(match check.converting().known_head(type_)? {
                 Some(Known::Natural) => !signed,
                 Some(Known::Integer { .. }) => signed,
                 _ => false,
@@ -1095,7 +1186,12 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        if self.settled_head(type_)?.sort_parts().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .sort_parts()
+            .is_none()
+        {
             return Ok(false);
         }
         let constructors = self.constructor_types(global)?;
@@ -1123,8 +1219,16 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !(self.settled_head(types[0])?.sort_parts().is_some()
-            && self.settled_head(result)?.sort_parts().is_some())
+        if !(self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_some()
+            && self
+                .converting()
+                .settled_head(result)?
+                .sort_parts()
+                .is_some())
         {
             return Ok(false);
         }
@@ -1164,8 +1268,16 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !(self.settled_head(types[0])?.sort_parts().is_some()
-            && self.settled_head(result)?.sort_parts().is_some())
+        if !(self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_some()
+            && self
+                .converting()
+                .settled_head(result)?
+                .sort_parts()
+                .is_some())
         {
             return Ok(false);
         }
@@ -1208,8 +1320,12 @@ impl<'s> Check<'s> {
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
-        if !(self.settled_head(types[0])?.sort_parts().is_some()
-            && self.known_head(types[1])? == Some(Known::Natural))
+        if !(self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_some()
+            && self.converting().known_head(types[1])? == Some(Known::Natural))
         {
             return Ok(false);
         }
@@ -1219,18 +1335,18 @@ impl<'s> Check<'s> {
                 ..
             },
             array,
-        )) = self.known_applied(types[2])?
+        )) = self.converting().known_applied(types[2])?
         else {
             return Ok(false);
         };
         if !(array.len() == 2 && self.same(array[0], own[0])? && self.same(array[1], own[1])?) {
             return Ok(false);
         }
-        let Some((Known::Equal { .. }, equal)) = self.known_applied(result)? else {
+        let Some((Known::Equal { .. }, equal)) = self.converting().known_applied(result)? else {
             return Ok(false);
         };
         Ok(equal.len() == 3
-            && self.known_head(equal[0])? == Some(Known::Natural)
+            && self.converting().known_head(equal[0])? == Some(Known::Natural)
             && self.same(equal[2], own[1])?)
     }
 
@@ -1254,20 +1370,27 @@ impl<'s> Check<'s> {
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
-        if self.settled_head(types[0])?.sort_parts().is_none()
-            || self.known_head(types[1])? != Some(Known::Natural)
+        if self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_none()
+            || self.converting().known_head(types[1])? != Some(Known::Natural)
             || !self.same(types[2], own[0])?
         {
             return Ok(false);
         }
-        let (natural, list) = (self.settled_head(types[1])?, self.settled_head(result)?);
+        let (natural, list) = (
+            self.converting().settled_head(types[1])?,
+            self.converting().settled_head(result)?,
+        );
         let region = self.state().region();
         let (Some(natural), Some(list)) =
             (natural.member_applied(region), list.member_applied(region))
         else {
             return Ok(false);
         };
-        let Some((Known::List, of)) = self.known_applied(result)? else {
+        let Some((Known::List, of)) = self.converting().known_applied(result)? else {
             return Ok(false);
         };
         if !(of.len() == 1 && self.same(of[0], own[0])?) {
@@ -1315,14 +1438,18 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         let pointer = matches!(
-            self.known_applied(types[1])?,
+            self.converting().known_applied(types[1])?,
             Some((Known::Former { table: Some(Table::Address), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
-        Ok(self.settled_head(types[0])?.sort_parts().is_some()
+        Ok(self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_some()
             && pointer
             && matches!(
-                self.settled_head(result)?.sort_parts(),
+                self.converting().settled_head(result)?.sort_parts(),
                 Some((Some(luminus_terms::Class::Tracked), _))
             ))
     }
@@ -1343,11 +1470,15 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         let pointer = matches!(
-            self.known_applied(result)?,
+            self.converting().known_applied(result)?,
             Some((Known::Former { table: Some(Table::Address), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
-        Ok(self.settled_head(types[0])?.sort_parts().is_some()
+        Ok(self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_some()
             && self.same(types[1], own[0])?
             && pointer)
     }
@@ -1368,6 +1499,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         let owed = match self
+            .converting()
             .settled_head(types[1])?
             .member_applied(self.state().region())
         {
@@ -1376,7 +1508,7 @@ impl<'s> Check<'s> {
         };
         Ok(owed
             && matches!(
-                self.settled_head(result)?.sort_parts(),
+                self.converting().settled_head(result)?.sort_parts(),
                 Some((Some(luminus_terms::Class::Tracked), _))
             ))
     }
@@ -1398,11 +1530,11 @@ impl<'s> Check<'s> {
         };
         let mut marks = 0;
         for type_ in types {
-            if matches!(self.known_head(type_)?, Some(Known::Frame)) {
+            if matches!(self.converting().known_head(type_)?, Some(Known::Frame)) {
                 marks += 1;
             }
         }
-        Ok(marks == 1 && self.known_head(result)? == Some(Known::Unit))
+        Ok(marks == 1 && self.converting().known_head(result)? == Some(Known::Unit))
     }
 
     /// A `type` of no binder whose constructors, that many, have no
@@ -1438,10 +1570,15 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.settled_head(type_)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_none()
+        {
             return Ok(false);
         }
-        let count = self.telescope(type_)?.count();
+        let count = self.converting().telescope(type_)?.count();
         if count < 2 {
             return Ok(false);
         }
@@ -1449,12 +1586,13 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         if !matches!(
-            self.settled_head(result)?.sort_parts(),
+            self.converting().settled_head(result)?.sort_parts(),
             Some((Some(Class::Tracked), _))
         ) {
             return Ok(false);
         }
         let Some(rigid) = self
+            .converting()
             .settled_head(types[1])?
             .member_applied(self.state().region())
         else {
@@ -1486,7 +1624,7 @@ impl<'s> Check<'s> {
                 return Ok(false);
             };
             if !self.is_bare(result, kind)?
-                || (list && self.known_head(fields[0])? != Some(Known::List))
+                || (list && self.converting().known_head(fields[0])? != Some(Known::List))
             {
                 return Ok(false);
             }
@@ -1515,7 +1653,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         if !matches!(
-            self.settled_head(result)?.sort_parts(),
+            self.converting().settled_head(result)?.sort_parts(),
             Some((Some(Class::Tracked), _))
         ) {
             return Ok(false);
@@ -1554,15 +1692,19 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         let pointer = matches!(
-            self.known_applied(types[1])?,
+            self.converting().known_applied(types[1])?,
             Some((Known::Former { memory: Some(luminus_terms::Memory::Pointer), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
         Ok(pointer
-            && self.settled_head(types[0])?.sort_parts().is_some()
-            && self.known_head(types[2])? == Some(Known::Part)
+            && self
+                .converting()
+                .settled_head(types[0])?
+                .sort_parts()
+                .is_some()
+            && self.converting().known_head(types[2])? == Some(Known::Part)
             && matches!(
-                self.settled_head(result)?.sort_parts(),
+                self.converting().settled_head(result)?.sort_parts(),
                 Some((Some(Class::Tracked), _))
             ))
     }
@@ -1580,7 +1722,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.settled_head(type_)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
@@ -1591,18 +1733,18 @@ impl<'s> Check<'s> {
                 luminus_terms::Kind::Runs
             }
         };
-        if self.kind_read(node)? != kind {
+        if self.converting().kind_read(node)? != kind {
             return Ok(false);
         }
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         let mut address = false;
         while telescope.given() < telescope.count() {
             let position = telescope.given();
-            let type_ = self.parameter(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
             match instruction {
                 Instruction::Sequential { at } if position == u32::from(at) => {
                     address = matches!(
-                        self.known_applied(type_)?,
+                        self.converting().known_applied(type_)?,
                         Some((
                             Known::Former {
                                 table: Some(Table::Address),
@@ -1617,7 +1759,7 @@ impl<'s> Check<'s> {
                 | Instruction::Observation
                 | Instruction::Resolution => {}
             }
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
         Ok(match instruction {
             Instruction::Sequential { .. } => address,
@@ -1638,26 +1780,29 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.settled_head(type_)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
-        if self.kind_read(node)? != luminus_terms::Kind::Tracked {
+        if self.converting().kind_read(node)? != luminus_terms::Kind::Tracked {
             return Ok(false);
         }
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         let mut given = false;
         while telescope.given() < telescope.count() {
-            let type_ = self.parameter(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
             if telescope.given() == 0
-                && !matches!(self.known_applied(type_)?, Some((Known::List, _)))
+                && !matches!(
+                    self.converting().known_applied(type_)?,
+                    Some((Known::List, _))
+                )
             {
                 return Ok(false);
             }
             given |= self.is_applied(type_, obligations)?;
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
-        let result = self.result(&telescope)?;
+        let result = self.converting().result(&telescope)?;
         Ok(given && self.is_applied(result, obligations)?)
     }
 
@@ -1675,27 +1820,30 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.settled_head(type_)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
-        if self.kind_read(node)? != luminus_terms::Kind::Tracked {
+        if self.converting().kind_read(node)? != luminus_terms::Kind::Tracked {
             return Ok(false);
         }
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         if telescope.given() == telescope.count() {
             return Ok(false);
         }
-        let first = self.parameter(&telescope)?;
-        if !matches!(self.known_applied(first)?, Some((Known::List, _))) {
+        let first = self.converting().parameter(&telescope)?;
+        if !matches!(
+            self.converting().known_applied(first)?,
+            Some((Known::List, _))
+        ) {
             return Ok(false);
         }
         while telescope.given() < telescope.count() {
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
-        let result = self.result(&telescope)?;
+        let result = self.converting().result(&telescope)?;
         Ok(matches!(
-            self.known_applied(result)?,
+            self.converting().known_applied(result)?,
             Some((Known::Effects, ref given)) if given.len() == 1
         ))
     }
@@ -1704,6 +1852,7 @@ impl<'s> Check<'s> {
     fn is_applied(&mut self, type_: Value, former: Global) -> Rule<bool> {
         Ok(
             match self
+                .converting()
                 .settled_head(type_)?
                 .member_applied(self.state().region())
             {
@@ -1729,7 +1878,11 @@ impl<'s> Check<'s> {
         };
         Ok(self.is_bare(types[0], sign)?
             && self.is_bare(types[1], width)?
-            && self.settled_head(result)?.sort_parts().is_some())
+            && self
+                .converting()
+                .settled_head(result)?
+                .sort_parts()
+                .is_some())
     }
 
     /// `Effects(done)`: a member, a `type` or one declared, whose type is a
@@ -1740,15 +1893,20 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if self.settled_head(result)?.sort_parts().is_none() {
+        if self
+            .converting()
+            .settled_head(result)?
+            .sort_parts()
+            .is_none()
+        {
             return Ok(false);
         }
-        let Some((Known::List, item)) = self.known_applied(types[0])? else {
+        let Some((Known::List, item)) = self.converting().known_applied(types[0])? else {
             return Ok(false);
         };
         Ok(match item[..] {
             [item] => {
-                matches!(self.known_applied(item)?, Some((Known::Event, ref none)) if none.is_empty())
+                matches!(self.converting().known_applied(item)?, Some((Known::Event, ref none)) if none.is_empty())
             }
             _ => false,
         })
@@ -1775,14 +1933,14 @@ impl<'s> Check<'s> {
 
     fn is_proposition_sort(&mut self, type_: Value) -> Rule<bool> {
         Ok(matches!(
-            self.settled_head(type_)?.sort_parts(),
+            self.converting().settled_head(type_)?.sort_parts(),
             Some((Some(Class::Proposition), _))
         ))
     }
 
     fn is_bare_sort(&mut self, type_: Value) -> Rule<bool> {
         Ok(matches!(
-            self.settled_head(type_)?.sort_parts(),
+            self.converting().settled_head(type_)?.sort_parts(),
             Some((None, _))
         ))
     }
@@ -1806,6 +1964,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         Ok(self
+            .converting()
             .settled_head(constructor)?
             .member_applied(self.state().region())
             .is_some())
@@ -1839,7 +1998,12 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let function = self.evaluate(body, crate::value::Environment::EMPTY)?;
-        if self.settled_head(function)?.function().is_none() {
+        if self
+            .converting()
+            .settled_head(function)?
+            .function()
+            .is_none()
+        {
             return Ok(false);
         }
         let given = self.state_mut().values().reserve(variables.len());
@@ -1865,13 +2029,26 @@ impl<'s> Check<'s> {
         let Some((binders, variables, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if self.settled_head(binders[0])?.sort_parts().is_none()
-            || self.settled_head(result)?.sort_parts().is_none()
+        if self
+            .converting()
+            .settled_head(binders[0])?
+            .sort_parts()
+            .is_none()
+            || self
+                .converting()
+                .settled_head(result)?
+                .sort_parts()
+                .is_none()
         {
             return Ok(false);
         }
         let function = self.evaluate(body, crate::value::Environment::EMPTY)?;
-        if self.settled_head(function)?.function().is_none() {
+        if self
+            .converting()
+            .settled_head(function)?
+            .function()
+            .is_none()
+        {
             return Ok(false);
         }
         let given = self.state_mut().values().reserve(1);
@@ -1892,29 +2069,35 @@ impl<'s> Check<'s> {
         type_: Value,
         count: u32,
     ) -> Rule<Option<(Vec<Value>, Vec<Value>, Value)>> {
-        if self.settled_head(type_)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_none()
+        {
             return Ok(None);
         }
-        let mut telescope = self.telescope(type_)?;
+        let mut telescope = self.converting().telescope(type_)?;
         if telescope.count() != count {
             return Ok(None);
         }
         let (mut types, mut variables) = (Vec::new(), Vec::new());
         for _ in 0..count {
-            types.push(self.parameter(&telescope)?);
-            variables.push(Value::from(self.bind(&mut telescope)?));
+            types.push(self.converting().parameter(&telescope)?);
+            variables.push(Value::from(self.converting().bind(&mut telescope)?));
         }
-        let result = self.result(&telescope)?;
+        let result = self.converting().result(&telescope)?;
         Ok(Some((types, variables, result)))
     }
 
     fn same(&mut self, left: Value, right: Value) -> Result<bool, Wrong> {
-        self.converts_as_it_stands(left, right)
+        self.converting().converts_as_it_stands(left, right)
     }
 
     /// Whether a type is `former` at exactly these arguments.
     fn is_at(&mut self, type_: Value, former: Global, arguments: &[Value]) -> Rule<bool> {
         let Some(rigid) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
@@ -2067,7 +2250,11 @@ impl<'s> Check<'s> {
         };
         if !(self.is_bare_sort(types[0])?
             && self.is_relation(types[1], variables[0])?
-            && self.settled_head(result)?.sort_parts().is_some())
+            && self
+                .converting()
+                .settled_head(result)?
+                .sort_parts()
+                .is_some())
         {
             return Ok(false);
         }
@@ -2075,10 +2262,10 @@ impl<'s> Check<'s> {
         // of `Equal` hands the one to the other.
         let of_equivalent =
             self.evaluating(|machine, work| machine.type_by_rule(work, equivalent))?;
-        let mut telescope = self.telescope(of_equivalent)?;
-        self.give(&mut telescope, variables[0])?;
-        self.give(&mut telescope, variables[1])?;
-        let asked = self.parameter(&telescope)?;
+        let mut telescope = self.converting().telescope(of_equivalent)?;
+        self.converting().give(&mut telescope, variables[0])?;
+        self.converting().give(&mut telescope, variables[1])?;
+        let asked = self.converting().parameter(&telescope)?;
         if !self.same(types[2], asked)? {
             return Ok(false);
         }
@@ -2110,19 +2297,24 @@ impl<'s> Check<'s> {
         let Some((types, own, result)) = self.opened_binders(type_, count)? else {
             return Ok(false);
         };
-        if self.settled_head(types[0])?.sort_parts().is_none() {
+        if self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_none()
+        {
             return Ok(false);
         }
         if memory == Some(Memory::Pointer) {
             return Ok(true);
         }
         let at = matches!(
-            self.known_applied(types[1])?,
+            self.converting().known_applied(types[1])?,
             Some((Known::Former { memory: Some(Memory::Pointer), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
         let content = matches!(
-            self.known_applied(types[2])?,
+            self.converting().known_applied(types[2])?,
             Some((Known::Content, ref given)) if given.len() == 1 && self.same(given[0], own[0])?
         );
         let family = match memory {
@@ -2132,9 +2324,9 @@ impl<'s> Check<'s> {
         Ok(at
             && content
             && family
-            && self.known_head(types[3])? == Some(Known::Part)
+            && self.converting().known_head(types[3])? == Some(Known::Part)
             && matches!(
-                self.settled_head(result)?.sort_parts(),
+                self.converting().settled_head(result)?.sort_parts(),
                 Some((Some(luminus_terms::Class::Tracked), _))
             ))
     }
@@ -2152,16 +2344,26 @@ impl<'s> Check<'s> {
         }
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut binders = Vec::new();
-        if self.settled_head(type_)?.function_type().is_some() {
-            let mut telescope = self.telescope(type_)?;
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_some()
+        {
+            let mut telescope = self.converting().telescope(type_)?;
             binders.extend(
                 self.open_binders(&mut telescope)?
                     .into_iter()
                     .map(|(type_, _)| type_),
             );
-            type_ = self.result(&telescope)?;
+            type_ = self.converting().result(&telescope)?;
         }
-        if self.settled_head(type_)?.sort_parts().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .sort_parts()
+            .is_none()
+        {
             return Ok(false);
         }
         match table {
@@ -2185,13 +2387,18 @@ impl<'s> Check<'s> {
         let Some((types, variables, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        if self.settled_head(types[0])?.sort_parts().is_none()
+        if self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_none()
             || !self.same(types[1], variables[0])?
         {
             return Ok(false);
         }
         Ok(
             match self
+                .converting()
                 .settled_head(result)?
                 .member_applied(self.state().region())
             {
@@ -2218,11 +2425,17 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if self.settled_head(types[0])?.sort_parts().is_none() {
+        if self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_none()
+        {
             return Ok(false);
         }
         Ok(
             match self
+                .converting()
                 .settled_head(result)?
                 .member_applied(self.state().region())
             {
@@ -2255,8 +2468,16 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        Ok(self.settled_head(types[0])?.sort_parts().is_some()
-            && self.settled_head(result)?.sort_parts().is_some())
+        Ok(self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_some()
+            && self
+                .converting()
+                .settled_head(result)?
+                .sort_parts()
+                .is_some())
     }
 
     /// Whether the binders of a declared former are those its row of the
@@ -2268,13 +2489,14 @@ impl<'s> Check<'s> {
         Ok(match (table, binders) {
             (Table::Byte, []) => true,
             (Table::Address | Table::Unaligned, [of]) => {
-                self.settled_head(*of)?.sort_parts().is_some()
+                self.converting().settled_head(*of)?.sort_parts().is_some()
             }
             (Table::Array, [of, count]) => {
-                self.settled_head(*of)?.sort_parts().is_some()
-                    && self.known_head(*count)? == Some(Known::Natural)
+                self.converting().settled_head(*of)?.sort_parts().is_some()
+                    && self.converting().known_head(*count)? == Some(Known::Natural)
             }
             (Table::Float, [precision]) => match self
+                .converting()
                 .settled_head(*precision)?
                 .member_applied(self.state().region())
             {
@@ -2285,9 +2507,9 @@ impl<'s> Check<'s> {
                 None => false,
             },
             (Table::Vector { count }, [sign, width, lanes]) => {
-                let count = self.companion(former, count)?;
-                self.known_head(*sign)? == Some(Known::Sign)
-                    && self.known_head(*width)? == Some(Known::Width)
+                let count = self.converting().companion(former, count)?;
+                self.converting().known_head(*sign)? == Some(Known::Sign)
+                    && self.converting().known_head(*width)? == Some(Known::Width)
                     && self.is_lane_count(count, *lanes)?
             }
             _ => false,
@@ -2311,7 +2533,8 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        Ok(self.same(types[0], lanes)? && self.known_head(result)? == Some(Known::Natural))
+        Ok(self.same(types[0], lanes)?
+            && self.converting().known_head(result)? == Some(Known::Natural))
     }
 
     /// `lane`: a declared function whose last two binders are a vector and
@@ -2326,23 +2549,28 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.settled_head(type_)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_none()
+        {
             return Ok(false);
         }
-        let mut telescope = self.telescope(type_)?;
+        let mut telescope = self.converting().telescope(type_)?;
         let mut types = Vec::new();
         types.extend(
             self.open_binders(&mut telescope)?
                 .into_iter()
                 .map(|(type_, _)| type_),
         );
-        let result = self.result(&telescope)?;
+        let result = self.converting().result(&telescope)?;
         let [.., vector, index] = types[..] else {
             return Ok(false);
         };
         Ok(self.is_vector_type(vector)?
-            && self.known_head(index)? == Some(Known::Natural)
-            && self.known_head(result)? == Some(Known::Natural))
+            && self.converting().known_head(index)? == Some(Known::Natural)
+            && self.converting().known_head(result)? == Some(Known::Natural))
     }
 
     /// What a vector literal is written with: a declared function whose
@@ -2357,20 +2585,25 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.settled_head(type_)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_none()
+        {
             return Ok(false);
         }
-        let mut telescope = self.telescope(type_)?;
+        let mut telescope = self.converting().telescope(type_)?;
         self.open_binders(&mut telescope)?;
-        let result = self.result(&telescope)?;
-        let Some(closure) = self.settled_head(result)?.tuple_type() else {
+        let result = self.converting().result(&telescope)?;
+        let Some(closure) = self.converting().settled_head(result)?.tuple_type() else {
             return Ok(false);
         };
-        let fields = self.telescope_of(closure)?;
+        let fields = self.converting().telescope_of(closure)?;
         if fields.count() == 0 {
             return Ok(false);
         }
-        let first = self.parameter(&fields)?;
+        let first = self.converting().parameter(&fields)?;
         self.is_vector_type(first)
     }
 
@@ -2382,7 +2615,7 @@ impl<'s> Check<'s> {
     /// At the bound of the check.
     pub fn is_vector_type(&mut self, type_: Value) -> Rule<bool> {
         Ok(matches!(
-            self.known_head(type_)?,
+            self.converting().known_head(type_)?,
             Some(Known::Former {
                 table: Some(Table::Vector { .. }),
                 ..
@@ -2406,7 +2639,11 @@ impl<'s> Check<'s> {
         let Some((types, variables, _)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        Ok(self.settled_head(types[0])?.sort_parts().is_some()
+        Ok(self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_some()
             && self.same(types[1], variables[0])?)
     }
 
@@ -2448,10 +2685,16 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if self.settled_head(types[0])?.sort_parts().is_none() {
+        if self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_none()
+        {
             return Ok(false);
         }
         let Some(layout) = self
+            .converting()
             .settled_head(result)?
             .member_applied(self.state().region())
         else {
@@ -2486,7 +2729,9 @@ impl<'s> Check<'s> {
             for (field, kind) in fields.into_iter().zip(shape.iter()) {
                 let holds = match kind {
                     LayoutField::Itself => self.is_bare(field, layout)?,
-                    LayoutField::Number => self.known_head(field)? == Some(Known::Natural),
+                    LayoutField::Number => {
+                        self.converting().known_head(field)? == Some(Known::Natural)
+                    }
                     LayoutField::Scalar => self.is_scalar_kind(field)?,
                 };
                 if !holds {
@@ -2502,6 +2747,7 @@ impl<'s> Check<'s> {
     /// address and code.
     fn is_scalar_kind(&mut self, type_: Value) -> Rule<bool> {
         let Some(node) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
@@ -2526,6 +2772,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         match self
+            .converting()
             .settled_head(fields[0])?
             .member_applied(self.state().region())
         {
@@ -2566,7 +2813,7 @@ impl<'s> Check<'s> {
     /// out as a float.
     fn is_float_type(&mut self, type_: Value) -> Rule<bool> {
         Ok(matches!(
-            self.known_head(type_)?,
+            self.converting().known_head(type_)?,
             Some(Known::Former {
                 table: Some(Table::Float),
                 ..
@@ -2589,17 +2836,20 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        if !matches!(self.known_head(types[1])?, Some(Known::FixedInteger { .. })) {
+        if !matches!(
+            self.converting().known_head(types[1])?,
+            Some(Known::FixedInteger { .. })
+        ) {
             return Ok(false);
         }
-        let Some(closure) = self.settled_head(result)?.tuple_type() else {
+        let Some(closure) = self.converting().settled_head(result)?.tuple_type() else {
             return Ok(false);
         };
-        let telescope = self.telescope_of(closure)?;
+        let telescope = self.converting().telescope_of(closure)?;
         if telescope.count() != 2 {
             return Ok(false);
         }
-        let float = self.parameter(&telescope)?;
+        let float = self.converting().parameter(&telescope)?;
         self.is_float_type(float)
     }
 
@@ -2618,7 +2868,8 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        Ok(self.is_float_type(types[1])? && self.known_head(result)? == Some(Known::Natural))
+        Ok(self.is_float_type(types[1])?
+            && self.converting().known_head(result)? == Some(Known::Natural))
     }
 
     /// An allocator: a declared function whose result is a tuple whose
@@ -2638,24 +2889,24 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.settled_head(type_)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
-        if self.kind_read(node)? != luminus_terms::Kind::Runs {
+        if self.converting().kind_read(node)? != luminus_terms::Kind::Runs {
             return Ok(false);
         }
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         if telescope.count() == 0 {
             return Ok(false);
         }
         while telescope.given() < telescope.count() {
-            let key = self.next_binder(&telescope)?.constant;
-            let type_ = self.parameter(&telescope)?;
-            if !key && !self.chosen_at_compile_time(type_)? {
+            let key = self.converting().next_binder(&telescope)?.constant;
+            let type_ = self.converting().parameter(&telescope)?;
+            if !key && !self.converting().chosen_at_compile_time(type_)? {
                 return Ok(false);
             }
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
         Ok(true)
     }
@@ -2675,17 +2926,22 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.settled_head(type_)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_none()
+        {
             return Ok(false);
         }
-        let mut telescope = self.telescope(type_)?;
+        let mut telescope = self.converting().telescope(type_)?;
         if telescope.count() != binders {
             return Ok(false);
         }
         self.open_binders(&mut telescope)?;
-        let result = self.result(&telescope)?;
+        let result = self.converting().result(&telescope)?;
         Ok(matches!(
-            self.known_head(result)?,
+            self.converting().known_head(result)?,
             Some(Known::Former {
                 memory: Some(luminus_terms::Memory::Pointer),
                 ..
@@ -2710,41 +2966,46 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.settled_head(type_)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_none()
+        {
             return Ok(false);
         }
-        let mut telescope = self.telescope(type_)?;
+        let mut telescope = self.converting().telescope(type_)?;
         if telescope.count() != WITH_ADDRESS_BINDERS {
             return Ok(false);
         }
         let mut moved = false;
         while telescope.given() < telescope.count() {
             if telescope.given() == WITH_ADDRESS_ADDRESS {
-                let parameter = self.parameter(&telescope)?;
+                let parameter = self.converting().parameter(&telescope)?;
                 moved = self.is_pointer(parameter)?;
             }
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
-        let result = self.result(&telescope)?;
-        let Some(fields) = self.settled_head(result)?.tuple_type() else {
+        let result = self.converting().result(&telescope)?;
+        let Some(fields) = self.converting().settled_head(result)?.tuple_type() else {
             return Ok(false);
         };
-        let mut fields = self.telescope_of(fields)?;
+        let mut fields = self.converting().telescope_of(fields)?;
         let gives_to = fields.count() > WITH_ADDRESS_TO;
         if !moved || !gives_to {
             return Ok(false);
         }
         while fields.given() != WITH_ADDRESS_TO {
-            self.bind(&mut fields)?;
+            self.converting().bind(&mut fields)?;
         }
-        let to = self.parameter(&fields)?;
+        let to = self.converting().parameter(&fields)?;
         self.is_pointer(to)
     }
 
     /// Whether a type is the known `Pointer` at its head.
     fn is_pointer(&mut self, type_: Value) -> Rule<bool> {
         Ok(matches!(
-            self.known_head(type_)?,
+            self.converting().known_head(type_)?,
             Some(Known::Former {
                 memory: Some(luminus_terms::Memory::Pointer),
                 ..
@@ -2769,6 +3030,7 @@ impl<'s> Check<'s> {
         };
         let pointer = |check: &mut Self, type_| -> Rule<bool> {
             let Some(node) = check
+                .converting()
                 .settled_head(type_)?
                 .member_applied(check.state().region())
             else {
@@ -2784,7 +3046,7 @@ impl<'s> Check<'s> {
                 .argument(arguments, 0)
                 .ok_or(Wrong::malformed())?;
             Ok(matches!(
-                check.known_name(node.global()),
+                check.converting().known_name(node.global()),
                 Some(Known::Former {
                     memory: Some(luminus_terms::Memory::Pointer),
                     ..
@@ -2816,6 +3078,7 @@ impl<'s> Check<'s> {
             (result, types[1])
         };
         let Some(node) = self
+            .converting()
             .settled_head(aligned_one)?
             .member_applied(self.state().region())
         else {
@@ -2844,23 +3107,29 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.settled_head(type_)?.function_type().is_some() {
-            let mut telescope = self.telescope(type_)?;
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_some()
+        {
+            let mut telescope = self.converting().telescope(type_)?;
             self.open_binders(&mut telescope)?;
-            type_ = self.result(&telescope)?;
+            type_ = self.converting().result(&telescope)?;
         }
-        let Some(closure) = self.settled_head(type_)?.tuple_type() else {
+        let Some(closure) = self.converting().settled_head(type_)?.tuple_type() else {
             return Ok(false);
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         if telescope.count() == 0 {
             return Ok(false);
         }
         while telescope.given() + 1 < telescope.count() {
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
-        let made = self.parameter(&telescope)?;
+        let made = self.converting().parameter(&telescope)?;
         let Some(rigid) = self
+            .converting()
             .settled_head(made)?
             .member_applied(self.state().region())
         else {

@@ -15,7 +15,7 @@
 
 pub mod arithmetic;
 pub mod comparison;
-pub mod for_rules;
+mod kept;
 pub mod layer;
 pub mod layout;
 pub mod layout_node;
@@ -24,6 +24,42 @@ mod reduction;
 mod rep;
 mod sites;
 mod types;
+
+/// What of conversion the layers of the rules above it run, and whoever
+/// drives the rules cannot: a trait for each module, its methods written
+/// once in that module. `luminus_rules` re-exports none of them.
+pub mod rules_only {
+    pub use crate::arithmetic::NumberLayersForRules;
+    pub use crate::arithmetic::StatedLawsForRules;
+    pub use crate::comparison::LevelForRules;
+    pub use crate::comparison::OpenedForRules;
+    pub use crate::comparison::QuestionsForRules;
+    pub use crate::comparison::ReadingsForRules;
+    pub use crate::comparison::UndecidedForRules;
+    pub use crate::comparison::ValuesOfForRules;
+    pub use crate::layer::RefiningForRules;
+    pub use crate::layout::LayoutForRules;
+    pub use crate::memos::MemosForRules;
+    pub use crate::reduction::AddressesForRules;
+    pub use crate::reduction::CastForRules;
+    pub use crate::reduction::CheckedForRules;
+    pub use crate::reduction::FloatsForRules;
+    pub use crate::reduction::HeldForRules;
+    pub use crate::reduction::RulesOfComputationForRules;
+    pub use crate::sites::SitesForRules;
+    pub use crate::types::BuiltForRules;
+    pub use crate::types::CallsForRules;
+    pub use crate::types::ClassForRules;
+    pub use crate::types::ConstructorsForRules;
+    pub use crate::types::EqualityForRules;
+    pub use crate::types::JudgmentForRules;
+    pub use crate::types::KindsForRules;
+    pub use crate::types::KnownForRules;
+    pub use crate::types::MentionsForRules;
+    pub use crate::types::TelescopeForRules;
+    pub use crate::types::TypeOfWaitingForRules;
+    pub use crate::types::WalkForRules;
+}
 
 // The paths other crates name a module by.
 pub use arithmetic::numbers;

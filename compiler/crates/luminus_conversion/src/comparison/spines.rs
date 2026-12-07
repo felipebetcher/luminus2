@@ -17,7 +17,6 @@ use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
 use crate::value::{Addressed, Elimination, Head, Neutral, Value};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// Where a level of two spines stands.
@@ -41,7 +40,7 @@ pub(super) struct SpineRest<A> {
     pub(super) at: SpineAt<A>,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// What eliminates two neutrals of one head, from the head outward,
     /// each level a rest that waits for the levels below it. A
     /// comparison that goes on past a pair apart goes on along a spine
@@ -62,7 +61,7 @@ impl<'s> Converting<'s> {
                 return Ok(Self::spine_answers(rests, Conversion::Equal, true));
             }
             let (left_node, right_node) =
-                (self.state().region()[left], self.state().region()[right]);
+                (self.machine.region()[left], self.machine.region()[right]);
             let rest = |at| {
                 Rest::Spine(SpineRest {
                     left: left_node,
@@ -110,17 +109,17 @@ impl<'s> Converting<'s> {
                             })
                         }
                         (Head::Join(one, at), Head::Join(other, there)) if one != other => {
-                            let node = self.state().region()[one];
+                            let node = self.machine.region()[one];
                             if at != there
-                                || !self.state().same_term(node, self.state().region()[other])
+                                || !self.machine.same_term(node, self.machine.region()[other])
                             {
                                 let heads = self.different();
                                 self.spine_level(rests, left_node, right_node, mode, heads, false)
                             } else {
-                                let before = self.state().names_before(self.work(), node, at)?;
+                                let before = self.machine.names_before(self.writer, node, at)?;
                                 rests.push(rest(SpineAt::Heads));
                                 let (left, right) =
-                                    (self.state().region()[one], self.state().region()[other]);
+                                    (self.machine.region()[one], self.machine.region()[other]);
                                 self.reads_begin(rests, (left, right), before, None, mode)
                             }
                         }
@@ -153,7 +152,7 @@ impl<'s> Converting<'s> {
                 (Some(left_of), Some(right_of)) => {
                     // A level walked is a step, as a turn is: no walk of a
                     // spine repeated at each level escapes the bound.
-                    self.state_mut().step()?;
+                    self.machine.step()?;
                     rests.push(rest(SpineAt::Below(None)));
                     self.holds(rests)?;
                     (left, right) = (left_of, right_of);
@@ -211,7 +210,7 @@ impl<'s> Converting<'s> {
                 // the binders it declares.
                 let skipped = match (left.head(), left.of()) {
                     (Head::Definition(mention), Some(of))
-                        if self.state().region()[of].of().is_none() =>
+                        if self.machine.region()[of].of().is_none() =>
                     {
                         self.skipped_positions(mention.global(), given.count())?
                     }

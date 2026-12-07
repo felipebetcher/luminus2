@@ -71,6 +71,7 @@ use luminus_checker_state::context::PushedFrame;
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
 use luminus_structures::Map;
 
@@ -301,7 +302,7 @@ pub(crate) fn handed_out<'s>(
             _ => {
                 !used_once(check, local)? && {
                     let type_ = check.local_type(local);
-                    check.names_any(type_, &locals)?
+                    check.converting().names_any(type_, &locals)?
                 }
             }
         };
@@ -616,7 +617,7 @@ pub(crate) fn end_ends<'s>(check: &mut Walking<'s>, kept: PushedFrame<Ends<'s>>)
 /// (`language/syntax.md`, A loop's type). O(1).
 pub(crate) fn exit_tried(check: &mut Walking<'_>, node: Node, ends: usize) -> Stopping<()> {
     let value = check.frames.get::<Ends>(ends).value;
-    let Some(unknown) = check.waits_on(value)? else {
+    let Some(unknown) = check.converting().waits_on(value)? else {
         return Ok(());
     };
     let place = check.state.place(at_node(node));
@@ -702,9 +703,9 @@ pub(crate) fn exit<'s>(
     }
     // A token handed on is asked of the search, as a call asks one it
     // leaves out.
-    let weak = check.weak_head(expected.type_())?;
+    let weak = check.converting().weak_head(expected.type_())?;
     let telescope = check.open(weak)?;
-    let signs = check.signature(&telescope)?;
+    let signs = check.converting().signature(&telescope)?;
     let mut left_out = vec![false; signs.len()];
     for (at, &handed) in carried.iter().enumerate() {
         left_out[written.len() + 1 + at] = searched(check, handed)?;

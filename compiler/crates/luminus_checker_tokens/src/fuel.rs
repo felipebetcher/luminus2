@@ -14,6 +14,7 @@ use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Local;
 use luminus_rules::Parameter;
 use luminus_rules::Typed;
@@ -242,7 +243,7 @@ fn inner_call(
 
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
 pub fn measure_of(check: &mut Tokens<'_>, type_: Value) -> Stopping<Value> {
-    let weak = check.weak_head(type_)?;
+    let weak = check.converting().weak_head(type_)?;
     type_argument(check, weak, 2)?.ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
@@ -252,11 +253,11 @@ fn member_callee(
     check: &mut Tokens<'_>,
     parameter: &Parameter,
 ) -> Stopping<Option<(usize, usize)>> {
-    let weak = check.weak_head(parameter.expected.type_())?;
+    let weak = check.converting().weak_head(parameter.expected.type_())?;
     let Some(of) = type_argument(check, weak, 0)? else {
         return Ok(None);
     };
-    let Some(of) = check.unknown_left(of)? else {
+    let Some(of) = check.converting().unknown_left(of)? else {
         return Ok(None);
     };
     Ok(check.frames.iter::<Fuel>().find_map(|(at, fuel)| {
@@ -295,5 +296,7 @@ pub fn type_argument(
     if position >= arguments.count() as usize {
         return Ok(None);
     }
-    Ok(Some(check.argument_at(arguments, position as u32)?))
+    Ok(Some(
+        check.converting().argument_at(arguments, position as u32)?,
+    ))
 }

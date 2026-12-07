@@ -28,6 +28,7 @@ use luminus_checker_state::checker::{
 use luminus_checker_tokens::checked::{checked, stand_at, unknown_type};
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{FunctionWritten, Name, Node, Statement};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Declaration, Member, Read};
 use luminus_rules::{AwaitedSignature, Expected, Nesting, Typed, Value, Wrong};
 
@@ -401,7 +402,7 @@ fn definition_of<'s>(
         finish(check, first)?;
         // The type found is the declared type of the member.
         let found = typed.type_();
-        let signature = match check.settled_head(found)?.function_type() {
+        let signature = match check.converting().settled_head(found)?.function_type() {
             Some(_) => check.written_signature(found, awaited)?,
             None => check.written_typed(found)?,
         };

@@ -165,7 +165,12 @@
 //! values given, one slot for each binder.
 
 use luminus_conversion::checked::ComputedArgument;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::CallsForRules;
+use luminus_conversion::rules_only::CheckedForRules;
+use luminus_conversion::rules_only::EqualityForRules;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Declaration, Inferable, Kind, Known, Term};
@@ -450,14 +455,14 @@ impl<'s> InAttempt<Asking> {
         let mut ahead = check.telescope_anew(&call.telescope)?;
         let mut binders = Vec::new();
         while ahead.given() < ahead.count() {
-            binders.push(check.bind(&mut ahead)?);
+            binders.push(check.converting().bind(&mut ahead)?);
         }
         // The type of the call, read where the rule reads it: `outer`
         // is of the record its `field` is a field of, which no variable
         // is, so where that binder is still ahead there is no result to
         // meet; nor where the result waits on an unknown. Any other
         // refusal is the rule's to say where it types the call.
-        let result = match check.call_result(function, &ahead) {
+        let result = match check.converting().call_result(function, &ahead) {
             Ok(result) => result,
             Err(Refusal::Wrong(Wrong::NotAFieldAddress) | Refusal::Stuck(_)) => return Ok(None),
             Err(refusal) => return Err(refusal.where_nothing_waits()),
@@ -467,7 +472,10 @@ impl<'s> InAttempt<Asking> {
         // no solution of it names one: what is named is what is written.
         let mut named = Vec::new();
         for (at, binder) in binders.iter().enumerate() {
-            if check.names_any_through(result, &[*binder], &[])? {
+            if check
+                .converting()
+                .names_any_through(result, &[*binder], &[])?
+            {
                 named.push(position + at);
             }
         }
@@ -532,7 +540,7 @@ impl<'s> InAttempt<Asking> {
         if let Some(Builds::Constructor { .. }) = call.builds {
             call.held.push(None);
         }
-        check.give(&mut call.telescope, value)?;
+        check.converting().give(&mut call.telescope, value)?;
         call.last.push((parameter.position, parameter, erased));
         call.arguments.push((None, value));
         call.at = At::InTurn(parameter.position + 1);
@@ -571,7 +579,7 @@ impl<'s> Asking {
         if parameter.mark == Some(Class::Linear) {
             check.oblige(Obligation::InProgram { type_: expected })?;
         }
-        check.give(&mut call.telescope, value)?;
+        check.converting().give(&mut call.telescope, value)?;
         call.arguments.push((Some(part), value));
         call.at = At::InTurn(position + 1);
         call.next_in_turn(check)
@@ -648,7 +656,7 @@ impl<'s> AskingAgain {
         else {
             return Err(Wrong::malformed().into());
         };
-        check.give(&mut real, value)?;
+        check.converting().give(&mut real, value)?;
         call.arguments[position].0 = Some(part);
         call.at = At::Again {
             real,
@@ -675,7 +683,9 @@ impl GoesOn for CallWaits {
                 else {
                     return Err(Wrong::malformed().into());
                 };
-                check.give(&mut real, call.arguments[position].1)?;
+                check
+                    .converting()
+                    .give(&mut real, call.arguments[position].1)?;
                 call.at = At::Again {
                     real,
                     position: position + 1,
@@ -763,7 +773,7 @@ impl<'s> Call {
             return Err(Wrong::malformed().into());
         };
         while position < self.arguments.len() {
-            let binder = check.parameter(&real)?;
+            let binder = check.converting().parameter(&real)?;
             let stood = self.arguments[position].1;
             let Some(&(_, again, erased)) =
                 self.last.get(asked).filter(|(at, _, _)| *at == position)
@@ -787,7 +797,7 @@ impl<'s> Call {
                         ))));
                     }
                 }
-                check.give(&mut real, stood)?;
+                check.converting().give(&mut real, stood)?;
                 position += 1;
                 continue;
             };
@@ -842,7 +852,7 @@ impl<'s> Call {
         if function.kind == Kind::Erased {
             return Ok(());
         }
-        match check.held(mark, type_, Held::Linear) {
+        match check.converting().held(mark, type_, Held::Linear) {
             Ok(Held::Ghost | Held::Tracked) => return Ok(()),
             Ok(_) | Err(Refusal::Stuck(_)) => {}
             Err(wrong) => return Err(wrong),
@@ -913,7 +923,7 @@ impl<'s> Call {
             } => {
                 let result = match callee {
                     Some(callee) => callee.ends(check, &telescope, &parts)?,
-                    None => check.result(&telescope)?,
+                    None => check.converting().result(&telescope)?,
                 };
                 let function = check.here(&function);
                 let holding = match builds {
@@ -971,7 +981,7 @@ impl<'s> Function {
         );
         check.held_in_hand(callee, function, telescope)?;
         if self.looks {
-            let given = check.given(telescope);
+            let given = check.converting().given(telescope);
             let arguments: Vec<Value> = (0..given.count())
                 .map(|position| check.state().region().argument(given, position))
                 .collect::<Option<_>>()
@@ -987,7 +997,7 @@ impl<'s> Function {
                 None => check.fault(FaultKind::NoTermWhereNothingRuns, None, None),
             }
         }
-        let result = check.call_result(function, telescope)?;
+        let result = check.converting().call_result(function, telescope)?;
         // A call of a function the checker runs, where its value leaves
         // the checker's memory, in code that runs or in a tracked
         // function, stands as the value form it computes
@@ -1000,9 +1010,9 @@ impl<'s> Function {
         // is refused anywhere else (`static_mentioned`).
         if kind == Kind::Checked
             && check.leaves_the_checker()
-            && !check.is_the_static_cell(function)?
+            && !check.converting().is_the_static_cell(function)?
         {
-            let given = check.given(telescope);
+            let given = check.converting().given(telescope);
             let value = check.evaluating(|machine, work| machine.applied(work, function, given))?;
             let entry = check.enter_constant(result, Computes::Always);
             check.constant_ends(entry, value, result);
@@ -1013,21 +1023,23 @@ impl<'s> Function {
         // known.
         if kind == Kind::Runs
             && check.compiled_here()
-            && check.chooses_at_compile_time(telescope.closure())?
+            && check
+                .converting()
+                .chooses_at_compile_time(telescope.closure())?
         {
-            let arguments = check.given(telescope);
+            let arguments = check.converting().given(telescope);
             let member = check.member_in_work().map(|(member, _)| member);
             check.copy_called(function, arguments, member);
         }
         if let Some(mention) = in_cycle {
-            let arguments = check.given(telescope);
+            let arguments = check.converting().given(telescope);
             let instances = match kind == Kind::Runs && check.compiled_here() {
                 true => check.instance_arguments(function_type, arguments)?,
                 false => Box::default(),
             };
             check.called_in_cycle(mention, arguments, instances)?;
         }
-        let arguments = check.given(telescope);
+        let arguments = check.converting().given(telescope);
         // A join point and a label are locals: an erased callee not known
         // yet is neither.
         if let Callee::Known(callee) = callee {
@@ -1104,7 +1116,7 @@ impl InAttempt<GivenLast> {
         for (position, &type_) in types.iter().enumerate() {
             let mut read = Vec::new();
             for (before, &local) in locals[..position].iter().enumerate() {
-                if check.names_local(type_, local)? {
+                if check.converting().names_local(type_, local)? {
                     read.push(before);
                 }
             }
@@ -1137,7 +1149,7 @@ impl InAttempt<GivenLast> {
             if last[position] {
                 for &read in &reads[position] {
                     if this.left_out.get(read) == Some(&true)
-                        && !check.is_proposition(types[read])?
+                        && !check.converting().is_proposition(types[read])?
                     {
                         last[read] = true;
                         read_by_last[read] = true;
@@ -1293,8 +1305,8 @@ impl<'s> Typing<'s> {
     /// on.
     pub fn tuple(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<CallStep> {
         let asked = self.asked_at(expected)?;
-        let telescope = match self.settled_head(asked)?.head() {
-            SettledHead::TupleType(closure) => self.telescope_of(closure)?,
+        let telescope = match self.converting().settled_head(asked)?.head() {
+            SettledHead::TupleType(closure) => self.converting().telescope_of(closure)?,
             // A proof of an equality that stands for a tuple of them.
             other @ (SettledHead::Sort(..)
             | SettledHead::FunctionType(_)
@@ -1305,8 +1317,8 @@ impl<'s> Typing<'s> {
             | SettledHead::Local(_)
             | SettledHead::Neutral(_)
             | SettledHead::Over(_)
-            | SettledHead::Literal(_)) => match self.equality(other.into())? {
-                Some(_) => match self.record(other.into())? {
+            | SettledHead::Literal(_)) => match self.converting().equality(other.into())? {
+                Some(_) => match self.converting().record(other.into())? {
                     Some(Record {
                         telescope: Some(telescope),
                         ..
@@ -1337,8 +1349,8 @@ impl<'s> Typing<'s> {
         subject: &Subject,
         count: usize,
     ) -> Rule<Called> {
-        let telescope = self.telescope(function_type)?;
-        let kind = self.telescope_kind(&telescope)?;
+        let telescope = self.converting().telescope(function_type)?;
+        let kind = self.converting().telescope_kind(&telescope)?;
         let callee = self.callee_of(function, kind)?;
         let in_cycle = self.callee_in_cycle(callee)?;
         self.names_its_value(subject)?;
@@ -1372,7 +1384,7 @@ impl<'s> Typing<'s> {
     ///
     /// The unknown it waits on, at a call that is not erased.
     fn callee_of(&mut self, function: Value, kind: Kind) -> Rule<Callee> {
-        match self.settled_forced(function) {
+        match self.converting().settled_forced(function) {
             Ok(settled) => Ok(Callee::Known(settled)),
             Err(Refusal::Stuck(_)) if kind == Kind::Erased => Ok(Callee::ErasedUnknown),
             Err(refusal) => Err(refusal),
@@ -1387,7 +1399,7 @@ impl<'s> Typing<'s> {
         function_type: Value,
         arguments: crate::value::Arguments,
     ) -> Result<crate::kernel::termination::recursion::Instances, Wrong> {
-        let mut telescope = match self.telescope(function_type) {
+        let mut telescope = match self.converting().telescope(function_type) {
             Ok(telescope) => telescope,
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             Err(Refusal::Stuck(_)) => return Ok(Box::default()),
@@ -1402,15 +1414,16 @@ impl<'s> Typing<'s> {
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;
-            let binder = self.next_binder(&telescope)?;
-            let type_ = self.parameter(&telescope)?;
+            let binder = self.converting().next_binder(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
             if self
+                .converting()
                 .computed_argument(telescope.kind(), &binder, type_)?
                 .computed()
             {
                 instances.push((position, value));
             }
-            self.give(&mut telescope, value)?;
+            self.converting().give(&mut telescope, value)?;
         }
         Ok(instances.into())
     }
@@ -1428,7 +1441,7 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         let global = rigid.global();
-        if let Some(parameters) = self.constructor_parameters(global)? {
+        if let Some(parameters) = self.converting().constructor_parameters(global)? {
             return Ok(Some(Builds::Constructor { parameters }));
         }
         Ok(match self.state().declaration(self.work(), global) {
@@ -1461,10 +1474,10 @@ impl<'s> Typing<'s> {
             return Ok(());
         };
         let global = rigid.global();
-        if self.known_name(global) != Some(Known::Held) {
+        if self.converting().known_name(global) != Some(Known::Held) {
             return Ok(());
         }
-        let given = self.given(telescope);
+        let given = self.converting().given(telescope);
         let value = self
             .state()
             .region()
@@ -1505,19 +1518,19 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         let global = rigid.global();
-        if self.known_name(global) != Some(Known::EndCell) {
+        if self.converting().known_name(global) != Some(Known::EndCell) {
             return Ok(None);
         }
         let mut telescope = self.telescope_anew(telescope)?;
         while telescope.given() < telescope.count() {
             let position = telescope.given() as usize;
-            let binder = self.parameter(&telescope)?;
+            let binder = self.converting().parameter(&telescope)?;
             // The declared type of `end_cell`, read as the callee is.
-            let read = self.weak_head(binder)?.as_it_stands();
-            if self.known_head_of(read) == Some(Known::Frame) {
+            let read = self.converting().weak_head(binder)?.as_it_stands();
+            if self.converting().known_head_of(read) == Some(Known::Frame) {
                 return Ok(Some(position));
             }
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
         Ok(None)
     }
@@ -1566,11 +1579,12 @@ impl<'s> Typing<'s> {
         let mut waits = Vec::new();
         while walk.given() < walk.count() {
             let position = locals.len();
-            let binder = self.next_binder(&walk)?;
-            let type_ = self.parameter(&walk)?;
+            let binder = self.converting().next_binder(&walk)?;
+            let type_ = self.converting().parameter(&walk)?;
             computed.push(
                 compiled
                     && self
+                        .converting()
                         .computed_argument(walk.kind(), &binder, type_)?
                         .computed(),
             );
@@ -1579,7 +1593,7 @@ impl<'s> Typing<'s> {
             // what it is once the other arguments are walked.
             let open = left_out.get(position) == Some(&true) && !binder.constant;
             let token = open
-                && matches!(self.class_of(type_), Ok(class)
+                && matches!(self.converting().class_of(type_), Ok(class)
                     if class.in_program != luminus_conversion::class::Answer::Yes
                         && class.used_once != luminus_conversion::class::Answer::No);
             if open && !token {
@@ -1592,6 +1606,7 @@ impl<'s> Typing<'s> {
             waits.push(written_waits);
             let waiting = match written_waits {
                 true => self
+                    .converting()
                     .weak_head(type_)?
                     .as_it_stands()
                     .local()
@@ -1602,7 +1617,7 @@ impl<'s> Typing<'s> {
             waits_on.push(waiting);
             last.push(token);
             types.push(type_);
-            let local = self.bind(&mut walk)?;
+            let local = self.converting().bind(&mut walk)?;
             locals.push(local);
         }
         let given = GivenLast {
@@ -1627,9 +1642,9 @@ impl<'s> Typing<'s> {
         erased: bool,
         to: Given,
     ) -> Result<Begun, Wrong> {
-        let binder = self.next_binder(telescope)?;
+        let binder = self.converting().next_binder(telescope)?;
         let mark = binder.mark;
-        let expected = self.parameter(telescope)?;
+        let expected = self.converting().parameter(telescope)?;
         let default = self.default_of(telescope)?;
         // A key of a call that is compiled, and a binder chosen at
         // compile time, is given a value the checker computes
@@ -1637,7 +1652,9 @@ impl<'s> Typing<'s> {
         let compiled = !erased && to.is_argument() && self.compiled_here();
         let mut computed = None;
         let computes = match compiled {
-            true => self.computed_argument(telescope.kind(), &binder, expected)?,
+            true => self
+                .converting()
+                .computed_argument(telescope.kind(), &binder, expected)?,
             false => ComputedArgument::Held,
         };
         match (erased, computes) {

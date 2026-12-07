@@ -12,7 +12,9 @@ use crate::kernel::steps::parts::PartStep;
 use crate::kernel::steps::parts::Parts;
 use crate::kernel::typed::Typed;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::EqualityForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::telescope::Telescope;
 use luminus_count::for_rules::CountingForRules;
 use luminus_work::builder::Fresh;
@@ -91,7 +93,9 @@ impl Parts for Cast {
             Self::Proof { node, from, to } => {
                 check.take(&part)?;
                 let sides = (check.value(&from)?, check.value(&to)?);
-                check.proves_equal(part.type_(), sides.0, sides.1)?;
+                check
+                    .converting()
+                    .proves_equal(part.type_(), sides.0, sides.1)?;
                 check.leave();
                 let asked = check.expected(sides.0);
                 let next = Self::Value {
@@ -179,11 +183,11 @@ impl Parts for Ap {
         match *self {
             Self::Family { node } => {
                 check.take(&part)?;
-                let telescope = check.telescope(part.type_())?;
+                let telescope = check.converting().telescope(part.type_())?;
                 if telescope.count() != 1 {
                     return Err(Wrong::ArgumentCount.into());
                 }
-                let binder = check.parameter(&telescope)?;
+                let binder = check.converting().parameter(&telescope)?;
                 let asked = check.expected(binder);
                 let next = Self::Left {
                     node,
@@ -198,7 +202,7 @@ impl Parts for Ap {
                 telescope,
             } => {
                 check.take(&part)?;
-                let binder = check.parameter(&telescope)?;
+                let binder = check.converting().parameter(&telescope)?;
                 let asked = check.expected(binder);
                 let next = Self::Right {
                     node,
@@ -216,8 +220,8 @@ impl Parts for Ap {
             } => {
                 check.take(&part)?;
                 let (one, other) = (check.value(&left)?, check.value(&part)?);
-                check.give(&mut telescope, one)?;
-                let sort = check.result(&telescope)?;
+                check.converting().give(&mut telescope, one)?;
+                let sort = check.converting().result(&telescope)?;
                 check.is_sort(sort)?;
                 let next = Self::Proof {
                     node,
@@ -234,17 +238,19 @@ impl Parts for Ap {
                 sort,
             } => {
                 check.take(&part)?;
-                check.proves_equal(part.type_(), one, other)?;
-                let Some(equality) = check.equality(part.type_())? else {
+                check.converting().proves_equal(part.type_(), one, other)?;
+                let Some(equality) = check.converting().equality(part.type_())? else {
                     return Err(Wrong::Mismatch.into());
                 };
                 let applied = check.value(&parts[0])?;
                 let mut at = |value| {
-                    let given = check.values(&[value]);
+                    let given = check.converting().values(&[value]);
                     check.evaluating(|machine, work| machine.applied(work, applied, given))
                 };
                 let (at_one, at_other) = (at(one)?, at(other)?);
-                let type_ = check.equal_at(equality.former, sort, at_one, at_other)?;
+                let type_ = check
+                    .converting()
+                    .equal_at(equality.former, sort, at_one, at_other)?;
                 check.leave();
                 let [family, left, right] = parts;
                 let family = check.here_inferred(&family)?;

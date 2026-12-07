@@ -21,6 +21,7 @@ use luminus_checker_tokens::checked::{checked, stand_at};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Stands;
 use luminus_reduced::{Name, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Member;
 use luminus_rules::{Expected, Fresh, Refusal, Typed};
 
@@ -96,11 +97,17 @@ pub(crate) fn unapplied<'s>(
     expected: Expected,
 ) -> Stopping<Option<Typed>> {
     let wanted = expected.type_();
-    if check.waits_on(wanted)?.is_some() || check.settled_head(wanted)?.function_type().is_none() {
+    if check.converting().waits_on(wanted)?.is_some()
+        || check
+            .converting()
+            .settled_head(wanted)?
+            .function_type()
+            .is_none()
+    {
         return Ok(None);
     }
-    let telescope = check.telescope(wanted)?;
-    let mut signs = check.signature(&telescope)?;
+    let telescope = check.converting().telescope(wanted)?;
+    let mut signs = check.converting().signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
     // The function the name stands for at the type of the operands.
     let mut callee = (block, member);
@@ -109,8 +116,8 @@ pub(crate) fn unapplied<'s>(
         luminus_checker_state::operations::operation_of_member(&mut check.state, block, member)
         && !signs.is_empty()
     {
-        let first = check.parameter(&telescope)?;
-        if let Some(on) = check.waits_on(first)? {
+        let first = check.converting().parameter(&telescope)?;
+        if let Some(on) = check.converting().waits_on(first)? {
             let step = Step::Check { node, expected };
             return postpone(check, step, Some(expected), on, at_node(node)).map(Some);
         }
@@ -124,7 +131,12 @@ pub(crate) fn unapplied<'s>(
     // name itself; any other is called by the lambda.
     let target = check.rules.import(block, member);
     let declared = check.declared_type_of(target)?;
-    if check.settled_head(declared)?.function_type().is_none() {
+    if check
+        .converting()
+        .settled_head(declared)?
+        .function_type()
+        .is_none()
+    {
         return Ok(None);
     }
     // Whether it fits is read, and what fitting did is taken back.
@@ -138,9 +150,12 @@ pub(crate) fn unapplied<'s>(
     };
     // A function of another kind than the one expected is no function
     // of the type expected, called or not.
-    let own = check.telescope(declared)?;
-    let one = check.telescope_kind(&own).refused_as_none()?;
-    let other = check.telescope_kind(&telescope).refused_as_none()?;
+    let own = check.converting().telescope(declared)?;
+    let one = check.converting().telescope_kind(&own).refused_as_none()?;
+    let other = check
+        .converting()
+        .telescope_kind(&telescope)
+        .refused_as_none()?;
     let same_kind = one.is_some() && one == other;
     if !matches!(fits, Err(Refusal::Wrong(_) | Refusal::Differs(..))) || !same_kind {
         if !redirected {
@@ -179,8 +194,8 @@ pub(crate) fn unapplied<'s>(
                 // callee has not stays in scope. The callee's binders
                 // none fills are found as at any call: a token by the
                 // search, among the binders in scope.
-                let own = check.telescope(function.type_())?;
-                let own = check.signature(&own)?;
+                let own = check.converting().telescope(function.type_())?;
+                let own = check.converting().signature(&own)?;
                 let names = luminus_checker_tokens::called::binder_names(check, &function, &own)?;
                 let mut operands = Vec::new();
                 for (local, sign) in locals.into_iter().zip(&signs) {

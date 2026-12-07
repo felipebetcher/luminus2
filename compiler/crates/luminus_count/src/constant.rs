@@ -94,7 +94,13 @@
 //! O(the nodes of the normal form) beside them. Space: the stack, at
 //! most the nodes of the normal form.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::CheckedForRules;
+use luminus_conversion::rules_only::FloatsForRules;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::MentionsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
+use luminus_conversion::rules_only::WalkForRules;
 use luminus_terms::{Declaration, Known};
 use luminus_work::layer::HoldsWork;
 
@@ -145,7 +151,7 @@ impl<'s> Counting<'s> {
     // tidy(as_it_stands): a value as written, the call of the static cell or not
     pub(crate) fn static_cell(&self, value: Value) -> Option<bool> {
         let node = value.as_it_stands().member_applied(self.state().region())?;
-        (self.known_name(node.global()) == Some(Known::StaticCell))
+        (self.state().known(self.work(), node.global()) == Some(Known::StaticCell))
             .then(|| node.arguments().is_some())
     }
 
@@ -236,7 +242,7 @@ impl<'s> Counting<'s> {
         if reading.copied
             && let Some(type_) = type_
             && matches!(
-                self.held(None, type_, Held::Linear)?,
+                self.converting().held(None, type_, Held::Linear)?,
                 Held::Linear | Held::Tracked
             )
         {
@@ -244,7 +250,7 @@ impl<'s> Counting<'s> {
         }
         let mut work = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
-            let value = self.weak_head(value)?;
+            let value = self.converting().weak_head(value)?;
             if let Some(node) = value.as_it_stands().application(self.state().region()) {
                 let Some(arguments) = node.arguments() else {
                     continue;
@@ -261,14 +267,14 @@ impl<'s> Counting<'s> {
                                 machine.declared_type(work, node.mention())
                             })?;
                             (
-                                Some(self.telescope(type_)?),
+                                Some(self.converting().telescope(type_)?),
                                 constructed.parameters().count(),
                             )
                         }
                         // A static address is the symbol of the value
                         // its keys give: a value form where they are.
                         Some(Declaration::External { .. })
-                            if self.known_name(node.global())
+                            if self.converting().known_name(node.global())
                                 == Some(luminus_terms::Known::StaticAddress) =>
                         {
                             (None, arguments.count())
@@ -276,14 +282,14 @@ impl<'s> Counting<'s> {
                         // An address at a constant offset from one that is a
                         // value form is one: its arguments in the program are.
                         Some(Declaration::External { .. })
-                            if self.known_name(node.global()).is_some_and(|known| {
-                                matches!(known, Known::AtOffset | Known::Retype)
-                            }) =>
+                            if self.converting().known_name(node.global()).is_some_and(
+                                |known| matches!(known, Known::AtOffset | Known::Retype),
+                            ) =>
                         {
                             let type_ = self.evaluating(|machine, work| {
                                 machine.declared_type(work, node.mention())
                             })?;
-                            (Some(self.telescope(type_)?), 0)
+                            (Some(self.converting().telescope(type_)?), 0)
                         }
                         // A declared function that gives no type has no
                         // equation there: what it gives is not known.
@@ -317,8 +323,13 @@ impl<'s> Counting<'s> {
                 },
                 Value::Tuple(tuple) => {
                     let fields = self.state().region()[tuple].fields();
-                    let telescope = match type_.map(|type_| self.weak_head(type_)).transpose()? {
-                        Some(Value::TupleType(closure)) => Some(self.telescope_of(closure)?),
+                    let telescope = match type_
+                        .map(|type_| self.converting().weak_head(type_))
+                        .transpose()?
+                    {
+                        Some(Value::TupleType(closure)) => {
+                            Some(self.converting().telescope_of(closure)?)
+                        }
                         _ => None,
                     };
                     self.held_parts(&mut work, fields, telescope, 0)?;
@@ -340,18 +351,20 @@ impl<'s> Counting<'s> {
                     }
                 },
                 // A float literal is a value form (`floats.rs`).
-                Value::Neutral(_) if self.float_literal(value)?.is_some() => {}
+                Value::Neutral(_) if self.converting().float_literal(value)?.is_some() => {}
                 // A vector literal is one where its arguments in the
                 // program are: `splat` or `insert` projected to its vector.
                 Value::Neutral(_)
                     if let Some((rigid, arguments)) = self.state().first_of_call(value)
-                        && self.known_name(self.state().region()[rigid].global())
+                        && self
+                            .state()
+                            .known(self.work(), self.state().region()[rigid].global())
                             == Some(Known::VectorLiteral) =>
                 {
                     let mention = self.state().region()[rigid].mention();
                     let type_ =
                         self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-                    let telescope = self.telescope(type_)?;
+                    let telescope = self.converting().telescope(type_)?;
                     self.held_parts(&mut work, arguments, Some(telescope), 0)?;
                 }
                 Value::Neutral(neutral) => {
@@ -406,12 +419,12 @@ impl<'s> Counting<'s> {
                 work.push((part, None));
                 continue;
             };
-            let mark = self.next_binder(telescope)?.mark;
-            let type_ = self.parameter(telescope)?;
-            self.give(telescope, part)?;
+            let mark = self.converting().next_binder(telescope)?.mark;
+            let type_ = self.converting().parameter(telescope)?;
+            self.converting().give(telescope, part)?;
             if at < parameters {
                 work.push((part, None));
-            } else if self.held(mark, type_, Held::Linear)? != Held::Ghost {
+            } else if self.converting().held(mark, type_, Held::Linear)? != Held::Ghost {
                 work.push((part, Some(type_)));
             }
         }
@@ -440,8 +453,12 @@ impl<'s> Counting<'s> {
     /// under a variable for each binder, is a sort. O(the binders).
     fn gives_a_type(&mut self, node: crate::value::RigidNode) -> Rule<bool> {
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
-        Ok(self.chosen_at_compile_time(type_)?
-            && self.settled_head(type_)?.function_type().is_some())
+        Ok(self.converting().chosen_at_compile_time(type_)?
+            && self
+                .converting()
+                .settled_head(type_)?
+                .function_type()
+                .is_some())
     }
 
     /// What stops a subject the checker computes, read off its head: a
@@ -583,7 +600,8 @@ impl<'s> Counting<'s> {
     /// chosen at compile time: the property of the walk of a type
     /// (`holds.rs`, `HoldsChosen`).
     pub(crate) fn holds_chosen(&mut self, type_: Value) -> Rule<bool> {
-        self.walk(&mut luminus_conversion::holds::HoldsChosen, type_)
+        self.converting()
+            .walk(&mut luminus_conversion::holds::HoldsChosen, type_)
     }
 
     /// The variables a value names, as written, each once, in the order
@@ -604,7 +622,7 @@ impl<'s> Counting<'s> {
             false
         };
         let mut walk = luminus_conversion::mentions::Walk::new(&mut sought);
-        self.mentions(&mut walk, value, false)?;
+        self.converting().mentions(&mut walk, value, false)?;
         Ok(named)
     }
 }

@@ -11,6 +11,7 @@ use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::motives::equal_of;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Equation, Fresh, Typed};
 
 /// The proof a `match` on a class of a quotient owes, that its branch
@@ -41,19 +42,29 @@ pub(super) fn respected(
         // (`luminus_rules`, `matching.rs`, `states_equation`): a local of
         // another type that converts with it is no such proof, and the
         // hole below proves the goal.
-        if check.equal_sides(type_)?.is_some() && check.converts_where_it_stands(type_, goal)? {
+        if check.converting().equal_sides(type_)?.is_some()
+            && check.converts_where_it_stands(type_, goal)?
+        {
             return Ok(check.variable(Fresh::NEW, local)?);
         }
-        if check.settled_head(type_)?.function_type().is_none() {
+        if check
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_none()
+        {
             continue;
         }
-        let mut telescope = check.telescope(type_)?;
+        let mut telescope = check.converting().telescope(type_)?;
         if telescope.count() != 3 {
             continue;
         }
         let mut fits = true;
         for name in names {
-            let (asked, has) = (check.parameter(&telescope)?, check.local_type(name));
+            let (asked, has) = (
+                check.converting().parameter(&telescope)?,
+                check.local_type(name),
+            );
             if !check.converts_where_it_stands(asked, has)? {
                 fits = false;
                 break;
@@ -63,8 +74,10 @@ pub(super) fn respected(
         if !fits {
             continue;
         }
-        let result = check.result(&telescope)?;
-        if check.equal_sides(result)?.is_some() && check.converts_where_it_stands(result, goal)? {
+        let result = check.converting().result(&telescope)?;
+        if check.converting().equal_sides(result)?.is_some()
+            && check.converts_where_it_stands(result, goal)?
+        {
             let subject = check.subject();
             let function = check.variable(Fresh::NEW, local)?;
             return luminus_checker_tokens::checked::called(

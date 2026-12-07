@@ -18,6 +18,7 @@ use luminus_checker_state::checker::{
 use luminus_checker_tokens::checked::checked;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Class;
 use luminus_rules::{
     Asked, BinderPart, DefaultPart, Expected, Fresh, QuoteTarget, Shape, Sign, Typed, Value,
@@ -55,12 +56,12 @@ pub(crate) fn tuple<'s>(
     entries: impl Iterator<Item = Node>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let weak = check.weak_head(expected.type_())?;
+    let weak = check.converting().weak_head(expected.type_())?;
     let mut opened = None;
     let signs = match check.shape(weak)? {
         (Shape::TupleType, weak) => {
             let telescope = check.open(weak)?;
-            let signs = check.signature(&telescope)?;
+            let signs = check.converting().signature(&telescope)?;
             opened = Some(telescope);
             signs
         }
@@ -71,8 +72,9 @@ pub(crate) fn tuple<'s>(
         // A proof of an equality that stands for a tuple of proofs: its
         // fields have the names of the fields compared, and each is
         // written.
-        _ => match check.proof_fields(weak)? {
+        _ => match check.converting().proof_fields(weak)? {
             Some(telescope) => check
+                .converting()
                 .signature(&telescope)?
                 .into_iter()
                 .skip(telescope.given() as usize)
@@ -142,7 +144,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
         let typed = named(check, form.value, began, walked)?;
         let value = check.value(&typed)?;
         // A bare name holds the local it is, as it stands.
-        let held = bare.and(check.force(value)?.as_it_stands().local());
+        let held = bare.and(check.converting().force(value)?.as_it_stands().local());
         fields.push(TupleField {
             name: statement.text(name),
             type_: typed.type_(),
@@ -224,6 +226,7 @@ fn tuple_of<'s>(
             let mark = (held_ghost
                 && !matches!(
                     check
+                        .converting()
                         .held(None, type_value, luminus_rules::Held::Linear)
                         .refused_as_none()?,
                     Some(luminus_rules::Held::Ghost)

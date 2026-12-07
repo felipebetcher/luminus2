@@ -49,6 +49,7 @@
 //! tree, and what each mention costs its `Naming`). Space: the stack and
 //! the text.
 
+use luminus_rules::HoldsConverting;
 use std::sync::Arc;
 
 use luminus_diagnostics::{Message, Value as DataValue};
@@ -1994,7 +1995,7 @@ fn signs_of(
     fields: Option<luminus_rules::Fields>,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let Some(fields) = fields else {
-        let weak = check.weak_head(type_)?;
+        let weak = check.converting().weak_head(type_)?;
         if let Some((unknown, _)) = check.shape(weak)?.0.unknown() {
             return Err(luminus_checker_state::checker::waits(unknown));
         }
@@ -2002,7 +2003,7 @@ fn signs_of(
     };
     let signs = match &fields.telescope {
         Some(telescope) => {
-            let all = check.signature(telescope)?;
+            let all = check.converting().signature(telescope)?;
             all[telescope.given() as usize..].to_vec()
         }
         None => Vec::new(),
@@ -2017,6 +2018,6 @@ pub fn called_as_it_stands<'s>(
     check: &mut Check<'s>,
     value: Value,
 ) -> Result<Option<(luminus_rules::Mentioned<'s>, Option<Arguments>)>, Wrong> {
-    let weak = check.weak_head(value)?;
+    let weak = check.converting().weak_head(value)?;
     Ok(check.shape(weak)?.0.member_applied())
 }

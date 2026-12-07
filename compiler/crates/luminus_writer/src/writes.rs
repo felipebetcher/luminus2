@@ -9,7 +9,10 @@
 //! of its sequences, O(their statements), and one that only checks is
 //! bound at the cost of its type written back.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConversionKept;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::UndecidedForRules;
 use luminus_count::for_rules::{BeganForRules, CountingForRules, WalkGaveForRules};
 use luminus_typing::for_rules::{TypedForRules, TypingForRules};
 use luminus_work::entries::Leaned;
@@ -327,7 +330,7 @@ impl<'s> Writing<'s> {
         } = decided;
         for applied in applied {
             if let Applied::Local(local) = *applied
-                && let Some(value) = self.local_value(local)
+                && let Some(value) = self.converting().local_value(local)
             {
                 let value = self.evaluating(|machine, work| machine.force(work, value))?;
                 if self.state().flexible(value).is_some() {
@@ -507,7 +510,7 @@ impl<'s> Writing<'s> {
         self.work_kept().alive(part.attempt())?;
         let refined = self.entries().refinement(unknown).flatten();
         if self.entry_environment(unknown) != Some(part.environment())
-            || self.refinement() != refined
+            || self.converting().refinement() != refined
             || !self.state().region().encloses(part.refined(), refined)
         {
             return Err(Wrong::Misplaced.into());
@@ -518,6 +521,7 @@ impl<'s> Writing<'s> {
             return Err(Wrong::Misplaced.into());
         }
         let type_ = self
+            .converting()
             .entry_type(unknown)
             .ok_or(Wrong::Given(luminus_work::run::Given::NotOpen))?;
         // As the rule of a part found where a type is asked compares
@@ -579,13 +583,14 @@ impl<'s> Writing<'s> {
         self.pending_given(unknown, holding)?;
         self.given_up(part);
         let expected = self.evaluate(solution, environment)?;
-        let levels = self.levels_mark();
-        let comparison = self.comparison_to_be_one(found, expected);
-        let waiting = match self.conversion(found, expected)? {
+        let levels = self.conversion_kept().levels_mark();
+        let comparison = self.converting().comparison_to_be_one(found, expected);
+        let waiting = match self.converting().conversion(found, expected)? {
             Conversion::Blocked(blocked) => vec![(blocked, comparison)],
             answer @ (Conversion::Equal | Conversion::Apart(_)) => {
-                let refused = self.levels_refused_since(levels);
-                self.fitted_after(comparison, answer, refused)?;
+                let refused = self.conversion_kept().levels_refused_since(levels);
+                self.converting()
+                    .fitted_after(comparison, answer, refused)?;
                 Vec::new()
             }
         };

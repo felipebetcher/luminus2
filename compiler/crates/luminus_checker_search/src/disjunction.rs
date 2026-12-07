@@ -33,6 +33,7 @@
 //! proof, and one level of the chain for each case decided.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::HoldsConverting;
 use luminus_rules::Nesting;
 use luminus_rules::enumerations::DecisionForm;
 use luminus_rules::terms::ConstructorNumber;
@@ -119,7 +120,7 @@ fn neither() -> Answer {
 /// any other goal.
 fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>> {
     // A goal is erased: a type of which a value runs is data.
-    if check.class_of(type_)?.in_program != luminus_rules::Answer::No {
+    if check.converting().class_of(type_)?.in_program != luminus_rules::Answer::No {
         return Ok(None);
     }
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
@@ -145,7 +146,8 @@ fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>>
         };
         while let Some(field) = check.next_record_field(&record)? {
             // A field is a goal: a proposition, or a disjunction.
-            if !check.is_proposition(field)? && check.nested(|check| cases(check, field))?.is_none()
+            if !check.converting().is_proposition(field)?
+                && check.nested(|check| cases(check, field))?.is_none()
             {
                 return Ok(None);
             }

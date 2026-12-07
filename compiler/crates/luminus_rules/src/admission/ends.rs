@@ -41,7 +41,9 @@
 //! statements reserved it reaches (`leaned_actions`); and what each
 //! judgment costs, once for the block. Space: the logs of the block.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConversionKept;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::JudgmentForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_typing::for_rules::TypingForRules;
 use luminus_work::layer::HoldsWork;
@@ -665,7 +667,7 @@ impl<'s> Check<'s> {
             .collect();
         let positive = self.positive(&own);
         let of_its_thread = match positive {
-            Ok(None) => self.stored_of_its_thread(&own),
+            Ok(None) => self.converting().stored_of_its_thread(&own),
             _ => Ok(None),
         };
         let ended = std::mem::take(&mut self.ended);
@@ -751,7 +753,7 @@ impl<'s> Judged<'s> {
             false if said.errors > 0 => refused(Wrong::Failed),
             false => end.refused(),
         };
-        let levels = check.take_levels();
+        let levels = check.conversion_kept_mut().take_levels();
         check.take_rows_asked();
         let asked: Vec<StatedRow> = check.ended.rows_asked.iter().copied().collect();
         let rows = *check.work_kept().rows_stated();
@@ -815,7 +817,7 @@ impl<'s> Check<'s> {
             Some(held) => held,
             None => {
                 let judged = self.shape_judged(former);
-                match (judged, self.levels_set_apart()) {
+                match (judged, self.conversion_kept_mut().levels_set_apart()) {
                     (Ok(()), Some(levels)) => {
                         admissions.admit_shape(block, levels, (&sites, &reached))
                     }
@@ -832,7 +834,7 @@ impl<'s> Check<'s> {
                 }
             }
         };
-        self.close_sorts(&sites);
+        self.conversion_kept_mut().close_sorts(&sites);
         Some((shown, sites))
     }
 
@@ -847,6 +849,7 @@ impl<'s> Check<'s> {
             return Err(Wrong::Positivity);
         }
         if self
+            .converting()
             .stored_of_its_thread(&[former])
             .map_err(wrong)?
             .is_some()
@@ -1059,7 +1062,7 @@ macro_rules! reads_of {
         }
         fn level_blamed(&self) -> Option<Site> {
             let $check = self;
-            luminus_conversion::layer::Converting::level_blamed($shared)
+            <luminus_conversion::layer::ConversionLayer as luminus_conversion::layer::HoldsConversionKept>::conversion_kept($shared).level_blamed()
         }
         fn sites_made(&self) -> &[(Site, Spot)] {
             let $check = self;
@@ -1095,7 +1098,7 @@ macro_rules! reads_of {
         }
         fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
             let $check = self;
-            luminus_conversion::layer::Converting::class_of($unique, type_)
+            luminus_conversion::layer::HoldsConverting::converting($unique).class_of(type_)
         }
         fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Refusal> {
             let $check = self;

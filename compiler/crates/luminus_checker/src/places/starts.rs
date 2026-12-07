@@ -42,6 +42,7 @@ use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Name, Node, Statement};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Typed, Value};
 
@@ -194,7 +195,7 @@ pub(crate) fn binding(
     })?;
     let held = check.value(&typed)?;
     check.given_up(typed);
-    if check.class_of(held)?.in_program != luminus_rules::Answer::Yes {
+    if check.converting().class_of(held)?.in_program != luminus_rules::Answer::Yes {
         return Ok(false);
     }
     let at = crate::places::cells::bind_empty(check, item, name, held)?;

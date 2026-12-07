@@ -37,12 +37,11 @@ use crate::value::{
 use luminus_terms::Class;
 use luminus_terms::Unknown;
 use luminus_values::levels::Found;
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Rule, Wrong};
 use std::marker::PhantomData;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The value with definitions opened until its head is none, and a
     /// call that is then stuck read by a rule of computation.
     ///
@@ -55,12 +54,12 @@ impl<'s> Converting<'s> {
             // What the neutral is found whole by rests on all that is read
             // from here (`spine.rs`, Whole).
             let start = self.reading_starts();
-            let mut value = self.evaluating(|machine, work| machine.weak_head(work, from))?;
+            let mut value = self.machine.weak_head(self.writer, from)?;
             // A call opened on the way that a rule reads
             // (`rules_of_computation.rs`), and whether the rules were asked of the
             // value it waits as.
             let mut asked = true;
-            if self.work_kept().rules_of_computation().any() && self.is_stuck(value) {
+            if self.work.rules_of_computation().any() && self.is_stuck(value) {
                 match self.nested(|check| check.read_on_the_way(from, value))? {
                     OnTheWay::Read(read) => {
                         from = read;
@@ -78,7 +77,7 @@ impl<'s> Converting<'s> {
                 // A call of a declared function used whole is a rigid
                 // value, opened by the same rule.
                 Value::Rigid(rigid) => match self.nested(|check| {
-                    let member = check.state().region()[rigid];
+                    let member = check.machine.region()[rigid];
                     check.declared_value(value, member)
                 })? {
                     Some(computed) => {
@@ -101,8 +100,8 @@ impl<'s> Converting<'s> {
             };
             // A neutral found to open by nothing is told so again while
             // nothing it read changed (`Region::stuck`).
-            if self.state().waits_on_its_head(self.work(), neutral)
-                || self.evaluating(|machine, work| machine.waits(work, neutral, true))
+            if self.machine.waits_on_its_head(self.writer, neutral)
+                || self.machine.waits(self.writer, neutral, true)
             {
                 return Ok(value);
             }
@@ -133,7 +132,7 @@ impl<'s> Converting<'s> {
         let start = self.reading_starts();
         let weak = self.weak_head(value)?;
         // A rule that would read the head once an unknown is solved.
-        Ok(self.state().flexible(weak).or(self.rests_on(start).unknown))
+        Ok(self.machine.flexible(weak).or(self.rests_on(start).unknown))
     }
 
     /// The value at its weak head, where that head is what it is: a
@@ -163,7 +162,7 @@ impl<'s> Converting<'s> {
     /// As `settled_head`.
     pub fn settled_forced(&mut self, value: Value) -> Rule<Settled<Forced>> {
         let start = self.reading_starts();
-        let forced = self.evaluating(|machine, work| machine.force(work, value))?;
+        let forced = self.machine.force(self.writer, value)?;
         self.settled(forced, start)
     }
 
@@ -175,7 +174,7 @@ impl<'s> Converting<'s> {
             Blocking::Whole => {}
             Blocking::OnAVariable(_) | Blocking::OnAnUnknown | Blocking::Suspended => {
                 if let Some(unknown) = self
-                    .state()
+                    .machine
                     .flexible(opened)
                     .or(self.rests_on(start).unknown)
                 {

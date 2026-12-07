@@ -6,6 +6,7 @@
 //! the statements and members it reaches. Space: one row for each.
 
 use crate::layer::Counting;
+use luminus_conversion::layer::HoldsConverting;
 use luminus_structures::Set;
 use luminus_terms::Kind;
 use luminus_terms::Unknown;
@@ -34,7 +35,7 @@ impl<'s> Counting<'s> {
             unknown,
             as_,
             spot: self.work_kept().driver_spot(),
-            refined: self.refinement(),
+            refined: self.converting().refinement(),
         };
         self.entries_mut().made.push(made);
     }

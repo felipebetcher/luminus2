@@ -50,6 +50,7 @@ use luminus_rules::DefaultShape;
 use luminus_rules::Expected;
 use luminus_rules::Fresh;
 use luminus_rules::Held;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Nesting;
 use luminus_rules::Shape;
 use luminus_rules::Subject;
@@ -84,8 +85,8 @@ pub fn call_written<'s, L: crate::layer::ReachesTokens<'s>>(
     operands: Vec<(Option<&str>, Operand)>,
     entry: WalkEntry<'_, L>,
 ) -> Stopping<Typed> {
-    let telescope = check.tokens().telescope(function.type_())?;
-    let signs = check.tokens().signature(&telescope)?;
+    let telescope = check.tokens().converting().telescope(function.type_())?;
+    let signs = check.tokens().converting().signature(&telescope)?;
     let filled = filled_by_name(check, &function, &signs, operands)?;
     stand_at(check.tokens(), at_node(node));
     let subject = check.tokens().subject();
@@ -135,8 +136,8 @@ pub(crate) fn call_written_under<'s, L: crate::layer::ReachesTokens<'s>>(
     operands: Vec<(Option<&str>, Operand)>,
     entry: WalkEntry<'_, L>,
 ) -> Stopping<Typed> {
-    let telescope = check.tokens().telescope(function.type_())?;
-    let signs = check.tokens().signature(&telescope)?;
+    let telescope = check.tokens().converting().telescope(function.type_())?;
+    let signs = check.tokens().converting().signature(&telescope)?;
     let filled = filled_by_name(check, &function, &signs, operands)?;
     stand_at(check.tokens(), at_node(node));
     fill_and_call(check, node, function, subject, signs, filled, entry)
@@ -215,7 +216,7 @@ pub fn fill_and_call<'s, L: crate::layer::ReachesTokens<'s>>(
     let count = signs.len();
     let function = crate::checked::inferred_here(check.tokens(), function)?;
     let callee = check.tokens().value(&function)?;
-    let telescope = check.tokens().telescope(function.type_())?;
+    let telescope = check.tokens().converting().telescope(function.type_())?;
     let left_out: Vec<bool> = filled
         .iter()
         .map(|operand| match operand {
@@ -370,7 +371,9 @@ pub fn left_out(
     let held = if parameter.erased {
         Ok(Held::Ghost)
     } else {
-        check.held(parameter.mark, parameter.expected.type_(), Held::Linear)
+        check
+            .converting()
+            .held(parameter.mark, parameter.expected.type_(), Held::Linear)
     };
     let name = sign.name.clone();
     let default = match parameter.default {
@@ -444,7 +447,9 @@ pub fn left_out(
     // the call gives last, whose type reads its proof, is searched for
     // with that proof in scope.
     let type_ = parameter.expected.type_();
-    if check.is_proposition(type_)? && check.unknown_read(type_, &[])?.is_none() {
+    if check.converting().is_proposition(type_)?
+        && check.converting().unknown_read(type_, &[])?.is_none()
+    {
         crate::stages::answered_where_it_stands(check, unknown)?;
     }
     Ok(Answer::Given(typed))
@@ -462,10 +467,10 @@ pub fn one_token(check: &mut Tokens<'_>, parameter: &Parameter) -> Stopping<bool
     let type_ = parameter.expected.type_();
     // One whose class is not known yet is no token given last: it is
     // asked of the search where its statement ends, once it is known.
-    match check.class_of(type_).decided() {
+    match check.converting().class_of(type_).decided() {
         Ok(Ok(class)) => Ok(class.in_program == luminus_rules::Answer::No
             && class.used_once == luminus_rules::Answer::Yes
-            && check.one_value_type(type_)?),
+            && check.converting().one_value_type(type_)?),
         Err(Stop::Waits(_)) => Ok(false),
         Ok(Err(refused)) => Err(refused.wrong().into()),
         Err(stop) => Err(stop),
@@ -487,7 +492,7 @@ pub(crate) fn contradiction_answers(
     refuted_arguments(check, node, type_)?;
     let (hole, typed) =
         luminus_checker_asking::unify::unknown_at(check, asked, at_node(node), Purpose::Hole)?;
-    if check.unknown_read(type_, &[])?.is_none() {
+    if check.converting().unknown_read(type_, &[])?.is_none() {
         luminus_checker_search::deciders::contradicted(check, hole, type_, at_node(node))?;
     }
     Ok(typed)
@@ -597,7 +602,7 @@ pub fn constructing(
         Which::Name(name) => name.map(|name| statement.text(name)),
         Which::Only | Which::Numbered(_) => None,
     };
-    let weak = check.weak_head(expected)?;
+    let weak = check.converting().weak_head(expected)?;
     let (shape, _) = check.shape(weak)?;
     let (mentioned, parameters) = match shape {
         Shape::Rigid(mentioned, parameters) => (mentioned, parameters),
@@ -855,7 +860,7 @@ pub struct Constructing {
 // tidy(decides shape): the value of a tuple type or of a `type` of one constructor with every entry
 // left out
 pub fn built(check: &mut Tokens<'_>, node: Node, expected: Expected) -> Stopping<Option<Typed>> {
-    let weak = check.weak_head(expected.type_())?;
+    let weak = check.converting().weak_head(expected.type_())?;
     match check.shape(weak)? {
         (Shape::TupleType, weak) => {
             let dead = check.unreached > 0;
@@ -863,7 +868,7 @@ pub fn built(check: &mut Tokens<'_>, node: Node, expected: Expected) -> Stopping
                 return Ok(Some(typed));
             }
             let telescope = check.open(weak)?;
-            let signs = check.signature(&telescope)?;
+            let signs = check.converting().signature(&telescope)?;
             let fields = vec![None; signs.len()];
             fill_and_tuple(
                 check,
@@ -906,8 +911,8 @@ pub fn constructed(check: &mut Tokens<'_>, node: Node, expected: Expected) -> St
     {
         return checked(check, node, head, expected);
     }
-    let telescope = check.telescope(declared)?;
-    let signs = check.signature(&telescope)?;
+    let telescope = check.converting().telescope(declared)?;
+    let signs = check.converting().signature(&telescope)?;
     let subject = check.subject();
     let count_all = signs.len();
     let mut left_out_at = vec![parameters.is_none(); count.min(count_all)];
@@ -919,7 +924,9 @@ pub fn constructed(check: &mut Tokens<'_>, node: Node, expected: Expected) -> St
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
-                let value = check.argument_at(parameters, position as u32)?;
+                let value = check
+                    .converting()
+                    .argument_at(parameters, position as u32)?;
                 Ok(Answer::Given(luminus_checker_asking::unify::written_back(
                     check,
                     value,

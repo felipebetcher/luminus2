@@ -24,6 +24,7 @@ use luminus_checker_tokens::checked::with_its_type;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Stands;
 use luminus_reduced::{Children, Name, Naming, Node, Postfix};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Read;
 use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 
@@ -441,7 +442,7 @@ pub(crate) fn project<'s>(
 ) -> Stopping<Typed> {
     let written = check.state.statement().text(name);
     loop {
-        if let Some(on) = check.waits_on(value.type_())? {
+        if let Some(on) = check.converting().waits_on(value.type_())? {
             let type_ = None;
             let step = Step::Project {
                 value,
@@ -505,14 +506,19 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
     let Some(module) = run.home(mentioned.block).filter(|_| hidden) else {
         return Ok(());
     };
-    match check.class_of(field_type).refused_as_none()? {
+    match check.converting().class_of(field_type).refused_as_none()? {
         Some(class) if class.used_once != luminus_rules::Answer::No => {}
         _ => return Ok(()),
     }
     // A field whose type is a type parameter is copied where the
     // parameter is declared so.
     // The words of a message: the field's type as it stands.
-    let message = match check.weak_head(field_type)?.as_it_stands().local() {
+    let message = match check
+        .converting()
+        .weak_head(field_type)?
+        .as_it_stands()
+        .local()
+    {
         Some(_) => Message::new(
             "this field may be used once, as its type is a type parameter, and `{module}` \
              does not export the constructor that holds it: declare the parameter `free \

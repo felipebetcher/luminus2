@@ -10,7 +10,9 @@
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::brackets::Driver;
 use crate::value::{Environment, Local, Refinement, Value};
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::ConstructorsForRules;
+use luminus_conversion::rules_only::RefiningForRules;
 use luminus_conversion::unify::Equation;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
@@ -54,6 +56,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
     ) -> Result<Option<Probe>, Refusal> {
         let Some(former) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
@@ -66,7 +69,9 @@ impl<'s> Typing<'s> {
             return Err(Wrong::BranchCount.into());
         };
         let before = self.state().region().refined();
-        let fitted = self.fit::<Refusal>(former, constructor, type_, value, environment);
+        let fitted =
+            self.converting()
+                .fit::<Refusal>(former, constructor, type_, value, environment);
         let hypotheses = match &fitted {
             Ok(Some(fitted)) => self.bound_equations(fitted.left()),
             _ => Ok(Vec::new()),
@@ -83,15 +88,15 @@ impl<'s> Typing<'s> {
                 before,
             })),
             (Ok(Some(_)), Err(wrong)) => {
-                self.refine_to(before);
+                self.converting().refine_to(before);
                 Err(wrong.into())
             }
             (Ok(None), _) => {
-                self.refine_to(before);
+                self.converting().refine_to(before);
                 Ok(None)
             }
             (Err(refusal), _) => {
-                self.refine_to(before);
+                self.converting().refine_to(before);
                 Err(refusal)
             }
         }
@@ -125,7 +130,7 @@ impl<'s> Typing<'s> {
 
     /// Ends what a probe defined.
     pub(crate) fn unprobe(&mut self, probe: Probe) {
-        self.refine_to(probe.before);
+        self.converting().refine_to(probe.before);
     }
 }
 
@@ -225,7 +230,7 @@ impl<'s> Typing<'s> {
         number: ConstructorNumber,
         environment: Environment,
     ) -> Result<Option<usize>, Wrong> {
-        let Some(of) = self.matched_type(value)? else {
+        let Some(of) = self.converting().matched_type(value)? else {
             return Ok(None);
         };
         let variable = self.new_variable(of);

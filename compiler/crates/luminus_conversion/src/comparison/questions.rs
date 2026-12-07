@@ -31,7 +31,6 @@ use crate::layer::Aside;
 use crate::layer::Converting;
 use crate::value::{Arguments, Value};
 use luminus_terms::Unknown;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// How two values compare as they stand, solving nothing
@@ -56,36 +55,25 @@ pub enum AsItStands {
 /// (`run`). O(1).
 pub(crate) struct LevelsAside;
 
-impl<'s, L: crate::layer::ConvertingLayer<'s>> luminus_structures::setting::Setting<L>
+impl<'s, L: crate::layer::HoldsConverting<'s>> luminus_structures::setting::Setting<L>
     for LevelsAside
 {
     /// The count that stood.
     type Before = u32;
 
     fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> u32 {
-        let comparisons = &mut check.converting().comparisons;
+        let comparisons = &mut check.converting().kept.comparisons;
         let before = comparisons.levels_aside;
         comparisons.levels_aside = before + 1;
         before
     }
 
     fn put_back(before: u32, check: &mut L, _: luminus_structures::setting::Bracket) {
-        check.converting().comparisons.levels_aside = before;
+        check.converting().kept.comparisons.levels_aside = before;
     }
 }
 
-impl<'s> Converting<'s> {
-    /// Whether two values convert: equal, apart, or blocked on what it
-    /// could not decide, which no one is asked to solve: the asker goes on
-    /// from the pairs.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn conversion(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
-        self.compare(left, right, Mode::Lazy)
-    }
-
+impl<'s> Converting<'_, 's> {
     /// `conversion`, asked by whoever drives the rules for its answer
     /// alone: the facts about levels it asks are answered and none is
     /// kept (`Check::levels_asked`).
@@ -95,19 +83,6 @@ impl<'s> Converting<'s> {
     /// As `conversion`.
     pub fn conversion_asked(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
         self.levels_asked(|check| check.conversion(left, right))
-    }
-
-    /// Whether two values convert as they stand: an unknown one of them
-    /// meets is not solved, and the two are then not known to be one.
-    /// The rules' own question, where an unknown is the driver's and the
-    /// rule waits or refuses on it; whoever drives the rules asks
-    /// `compared_as_it_stands`, which tells an unknown met from apart.
-    pub(crate) fn converts_as_it_stands(
-        &mut self,
-        left: Value,
-        right: Value,
-    ) -> Result<bool, Wrong> {
-        Ok(self.atoms_compared(left, right)?.is_equal())
     }
 
     /// How two values compare as they stand, solving nothing: equal,
@@ -123,37 +98,6 @@ impl<'s> Converting<'s> {
         right: Value,
     ) -> Result<AsItStands, Wrong> {
         self.levels_asked(|check| check.compared_as_it_stands(left, right))
-    }
-
-    /// `compared_as_it_stands_asked`, for a rule: the facts about levels
-    /// of two values that are one are kept.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn compared_as_it_stands(
-        &mut self,
-        left: Value,
-        right: Value,
-    ) -> Result<AsItStands, Wrong> {
-        let trial = self.trial();
-        let answer = self
-            .compare(left, right, Mode::Lazy)
-            .map(|answer| self.as_it_stands(answer));
-        if !matches!(answer, Ok(AsItStands::Equal)) {
-            self.give_up(trial);
-        }
-        answer
-    }
-
-    /// Whether two values convert as they stand with their levels aside,
-    /// as `compared_levels_aside`, the rules' own question.
-    pub(crate) fn converts_levels_aside(
-        &mut self,
-        left: Value,
-        right: Value,
-    ) -> Result<bool, Wrong> {
-        self.levels_aside(|check| check.converts_as_it_stands(left, right))
     }
 
     /// `compared_as_it_stands` with their levels aside: whether they are
@@ -203,62 +147,6 @@ impl<'s> Converting<'s> {
             self.give_up(trial);
         }
         answer
-    }
-
-    /// Whether a value is an occurrence of another, for a type written
-    /// over the other: the value is a variable or waits, what a member
-    /// with no body gives included, the two convert as they stand, and
-    /// the value is no value of a type of one value. Conversion takes
-    /// such a value as equal to any value that waits (`unless_one_value`),
-    /// so it would occur wherever a value that waits stands, of its type
-    /// or not: `s.below`, a proof in a field of a record, is no
-    /// occurrence of a variable of `Natural`. Whether it is of one value
-    /// is asked as conversion asks it (`waits_at_one_value`), and only
-    /// where the two convert. O(the comparison), and for a value that
-    /// converts O(its eliminations) the first time its type is found.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn occurs_as(&mut self, value: Value, of: Value) -> Result<bool, Wrong> {
-        let forced = self.force(value)?;
-        let waits = match forced {
-            Value::Neutral(_) | Value::Local(_) => true,
-            Value::Rigid(rigid) => {
-                let global = self.state().region()[rigid].global();
-                self.evaluating(|machine, work| machine.has_no_body(work, global))
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
-        };
-        if !waits || !self.converts_as_it_stands(forced, of)? {
-            return Ok(false);
-        }
-        Ok(!self.waits_at_one_value(forced)?)
-    }
-
-    /// Whether a type found fits a type expected: the two convert, but
-    /// that a sort of the first is at a level at most that of the other,
-    /// a function type fits by its result, and a `type` by its covariant
-    /// levels (`language/theory.md`, Universes).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn conversion_fit(
-        &mut self,
-        found: Value,
-        expected: Value,
-    ) -> Result<Conversion, Wrong> {
-        self.compare_towards(found, expected, Mode::Lazy, true)
     }
 
     /// Where a type found that does not fit a type expected differs
@@ -347,5 +235,114 @@ impl<'s> Converting<'s> {
                 ArgumentsThen::Answer,
             )
         })
+    }
+}
+
+/// What of `questions.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait QuestionsForRules<'s> {
+    /// Whether two values convert: equal, apart, or blocked on what it
+    /// could not decide, which no one is asked to solve: the asker goes on
+    /// from the pairs.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    fn conversion(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong>;
+    /// Whether two values convert as they stand: an unknown one of them
+    /// meets is not solved, and the two are then not known to be one.
+    /// The rules' own question, where an unknown is the driver's and the
+    /// rule waits or refuses on it; whoever drives the rules asks
+    /// `compared_as_it_stands`, which tells an unknown met from apart.
+    fn converts_as_it_stands(&mut self, left: Value, right: Value) -> Result<bool, Wrong>;
+    /// `compared_as_it_stands_asked`, for a rule: the facts about levels
+    /// of two values that are one are kept.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    fn compared_as_it_stands(&mut self, left: Value, right: Value) -> Result<AsItStands, Wrong>;
+    /// Whether two values convert as they stand with their levels aside,
+    /// as `compared_levels_aside`, the rules' own question.
+    fn converts_levels_aside(&mut self, left: Value, right: Value) -> Result<bool, Wrong>;
+    /// Whether a value is an occurrence of another, for a type written
+    /// over the other: the value is a variable or waits, what a member
+    /// with no body gives included, the two convert as they stand, and
+    /// the value is no value of a type of one value. Conversion takes
+    /// such a value as equal to any value that waits (`unless_one_value`),
+    /// so it would occur wherever a value that waits stands, of its type
+    /// or not: `s.below`, a proof in a field of a record, is no
+    /// occurrence of a variable of `Natural`. Whether it is of one value
+    /// is asked as conversion asks it (`waits_at_one_value`), and only
+    /// where the two convert. O(the comparison), and for a value that
+    /// converts O(its eliminations) the first time its type is found.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    fn occurs_as(&mut self, value: Value, of: Value) -> Result<bool, Wrong>;
+    /// Whether a type found fits a type expected: the two convert, but
+    /// that a sort of the first is at a level at most that of the other,
+    /// a function type fits by its result, and a `type` by its covariant
+    /// levels (`language/theory.md`, Universes).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    fn conversion_fit(&mut self, found: Value, expected: Value) -> Result<Conversion, Wrong>;
+}
+
+impl<'s> QuestionsForRules<'s> for Converting<'_, 's> {
+    fn conversion(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
+        self.compare(left, right, Mode::Lazy)
+    }
+
+    fn converts_as_it_stands(&mut self, left: Value, right: Value) -> Result<bool, Wrong> {
+        Ok(self.atoms_compared(left, right)?.is_equal())
+    }
+
+    fn compared_as_it_stands(&mut self, left: Value, right: Value) -> Result<AsItStands, Wrong> {
+        let trial = self.trial();
+        let answer = self
+            .compare(left, right, Mode::Lazy)
+            .map(|answer| self.as_it_stands(answer));
+        if !matches!(answer, Ok(AsItStands::Equal)) {
+            self.give_up(trial);
+        }
+        answer
+    }
+
+    fn converts_levels_aside(&mut self, left: Value, right: Value) -> Result<bool, Wrong> {
+        self.levels_aside(|check| check.converts_as_it_stands(left, right))
+    }
+
+    fn occurs_as(&mut self, value: Value, of: Value) -> Result<bool, Wrong> {
+        let forced = self.force(value)?;
+        let waits = match forced {
+            Value::Neutral(_) | Value::Local(_) => true,
+            Value::Rigid(rigid) => {
+                let global = self.machine.region()[rigid].global();
+                self.machine.has_no_body(self.writer, global)
+            }
+            Value::Sort(..)
+            | Value::Constructed(_)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
+        };
+        if !waits || !self.converts_as_it_stands(forced, of)? {
+            return Ok(false);
+        }
+        Ok(!self.waits_at_one_value(forced)?)
+    }
+
+    fn conversion_fit(&mut self, found: Value, expected: Value) -> Result<Conversion, Wrong> {
+        self.compare_towards(found, expected, Mode::Lazy, true)
     }
 }

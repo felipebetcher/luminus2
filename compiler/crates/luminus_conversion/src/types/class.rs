@@ -88,8 +88,12 @@
 //! time. A mention at other arguments costs the classes of those
 //! arguments, each kept. Space: one answer for each type value asked.
 
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::TelescopeForRules;
+use crate::rules_only::WalkForRules;
 use luminus_terms::{Class, Declaration, Kind, Known};
-use luminus_work::layer::HoldsWork;
 
 use crate::layer::{Aside, Converting, Gives};
 use crate::types::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
@@ -347,29 +351,7 @@ impl<T> Answered<T> {
 /// A binder of a function type: its position, and its type.
 type BinderAt = (usize, Value);
 
-impl<'s> Converting<'s> {
-    /// Whether two binders of one type, marked `left` and `right`, are
-    /// one binder (`language/theory.md`, The class: a function type
-    /// carries the marks of its binders): the same mark, or two that hold
-    /// the value alike at every instance of the class. So `(b: free u64)`
-    /// is `(b: u64)`, `(x: tracked T)` with `T: tracked Type` is `(x: T)`,
-    /// and `(x: linear T)` with `T: Type` is not.
-    ///
-    /// # Errors
-    ///
-    /// What the class refuses, and the unknown it waits on.
-    pub(crate) fn marks_one(
-        &mut self,
-        left: Option<Class>,
-        right: Option<Class>,
-        type_: Value,
-    ) -> Result<bool, Refusal> {
-        if left == right {
-            return Ok(true);
-        }
-        Ok(held_alike(left, right, self.class_of(type_)?))
-    }
-
+impl<'s> Converting<'_, 's> {
     /// Whether two binders, of two types that may differ, are apart by
     /// their marks: both classes known, and the two marks hold the values
     /// otherwise. None where a class is not known or waits.
@@ -426,12 +408,12 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let held = self
-            .state()
+            .machine
             .region()
             .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         let length = self
-            .state()
+            .machine
             .region()
             .argument(arguments, 1)
             .ok_or(Wrong::malformed())?;
@@ -451,7 +433,7 @@ impl<'s> Converting<'s> {
     fn known_proposition(&mut self, type_: Value) -> Rule<bool> {
         match self.weak_head(type_)? {
             Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+                let node = self.machine.region()[rigid];
                 Ok(self.stated_class(node)? == Some(Class::Proposition))
             }
             other @ (Value::Sort(..)
@@ -487,14 +469,13 @@ impl<'s> Converting<'s> {
     /// The class the sort that ends the declared type of a member writes,
     /// where the member is applied to all it takes.
     pub(super) fn stated_class(&mut self, node: RigidNode) -> Rule<Option<Class>> {
-        let declared =
-            self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
+        let declared = self.machine.declared_type(self.writer, node.mention())?;
         let result = match node.arguments() {
             None => declared,
             Some(arguments) => {
                 let mut telescope = self.telescope(declared)?;
                 for position in 0..arguments.count() {
-                    let argument = self.state().region().argument(arguments, position);
+                    let argument = self.machine.region().argument(arguments, position);
                     self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
                 }
                 self.result(&telescope)?
@@ -523,8 +504,8 @@ impl<'s> Converting<'s> {
             return Ok(false);
         }
         for position in 0..left.count().min(count) {
-            let one = self.state().region().argument(left, position);
-            let other = self.state().region().argument(right, position);
+            let one = self.machine.region().argument(left, position);
+            let other = self.machine.region().argument(right, position);
             let (one, other) = (
                 one.ok_or(Wrong::malformed())?,
                 other.ok_or(Wrong::malformed())?,
@@ -536,19 +517,6 @@ impl<'s> Converting<'s> {
         Ok(true)
     }
 
-    /// Whether a field of a `type` is used once, at variables for its
-    /// parameters: those `parameters` gave.
-    pub(crate) fn fields_used_once(
-        &mut self,
-        former: Global,
-        parameters: Option<&crate::types::telescope::Telescope>,
-    ) -> Rule<bool> {
-        let mention = self.state_mut().by_rule(former)?;
-        let arguments = parameters.map(|telescope| self.given(telescope));
-        let class = self.class_by_fields(RigidNode::new(mention, arguments))?;
-        Ok(class.used_once != Answer::No)
-    }
-
     /// The class a value held `tracked` is read at: a `ghost type` is read
     /// by its fields there, which may hold a token.
     // tidy(as_it_stands): a type handed to the walk, whose shape of a type that waits
@@ -556,11 +524,11 @@ impl<'s> Converting<'s> {
     fn class_under_tracked(&mut self, type_: Value) -> Rule<TypeClass> {
         let weak = self.weak_head(type_)?;
         // A type not known yet is read by the walk, whose class answers it.
-        if let Some(node) = weak.as_it_stands().member_applied(self.state().region())
+        if let Some(node) = weak.as_it_stands().member_applied(self.machine.region())
             && self.stated_class(node)? == Some(Class::Ghost)
             && let Some(_) = self
-                .state()
-                .declaration(self.work(), node.global())
+                .machine
+                .declaration(self.writer, node.global())
                 .and_then(Declaration::former)
         {
             return self.nested(|check| check.class_by_fields(node));
@@ -629,7 +597,7 @@ impl<'s> Converting<'s> {
     // as the local it is where it is one
     pub fn held_local(&mut self, local: Local) -> Rule<Held> {
         let mut chain = vec![local];
-        while let Some(from) = self.state().region()[chain[chain.len() - 1]]
+        while let Some(from) = self.machine.region()[chain[chain.len() - 1]]
             .origin()
             .taken_from()
             .and_then(|from| from.as_it_stands().local())
@@ -641,7 +609,7 @@ impl<'s> Converting<'s> {
         }
         let mut held = Held::Linear;
         for &local in chain.iter().rev() {
-            let node = self.state().region()[local];
+            let node = self.machine.region()[local];
             held = match node.origin() {
                 Origin::Bound(Holding::Erased)
                 | Origin::Field {
@@ -682,15 +650,13 @@ impl<'s> Converting<'s> {
     pub fn declared_erased(&mut self, type_: Value) -> Rule<bool> {
         let settled = self.settled_head(type_)?;
         let mut type_ = settled.value();
-        if let Some(former) = settled.member_applied(self.state().region()) {
-            let declared =
-                self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
+        if let Some(former) = settled.member_applied(self.machine.region()) {
+            let declared = self.machine.declared_type(self.writer, former.mention())?;
             if let Some(closure) = self.settled_head(declared)?.function_type() {
                 let mut telescope = self.telescope_of(closure)?;
                 self.open_binders(&mut telescope)?;
                 let arguments = Some(self.given(&telescope));
-                type_ =
-                    self.evaluating(|machine, work| machine.member_at(work, former.at(arguments)))?;
+                type_ = self.machine.member_at(self.writer, former.at(arguments))?;
             }
         }
         match self.class_of(type_) {
@@ -720,44 +686,8 @@ impl<'s> Converting<'s> {
         let Some(closure) = type_.as_it_stands().function_type() else {
             return self.walk(&mut ClassOf { least }, type_);
         };
-        let node = self.state().region()[closure];
+        let node = self.machine.region()[closure];
         Ok(kind_class(self.kind_of_class(node)?))
-    }
-
-    /// The kind of a function type that states none: erased where its
-    /// result is a type, or is `ghost` with no binder declared of a type
-    /// known to be used once, and one that runs otherwise. A function
-    /// with no `->` states that it runs.
-    ///
-    /// `least` says whether a `type` that lacks constructors is read at
-    /// the least class (`counted_class`).
-    // tidy(as_it_stands): a result not known yet is read by the class, which the walk answers
-    pub(crate) fn kind_found(
-        &mut self,
-        binders: &[(Option<Class>, Value)],
-        result: Value,
-        least: bool,
-    ) -> Rule<Kind> {
-        let result = self.weak_head(result)?;
-        // A result not known yet is read by the class, which answers it.
-        if result.as_it_stands().sort_parts().is_some() {
-            return Ok(Kind::Erased);
-        }
-        let class = self.counted_class(result, least)?;
-        if class.in_program != Answer::No || class.used_once != Answer::No {
-            return Ok(Kind::Runs);
-        }
-        for &(mark, type_) in binders {
-            if mark == Some(Class::Tracked)
-                || self
-                    .counted_class(type_, least)?
-                    .marked(mark)
-                    .known_used_once()
-            {
-                return Ok(Kind::Runs);
-            }
-        }
-        Ok(Kind::Erased)
     }
 
     /// The binders of a function type that write `= _` and that no call
@@ -778,12 +708,12 @@ impl<'s> Converting<'s> {
     pub fn defaults_no_call_finds(&mut self, function_type: Value) -> Rule<Vec<BinderAt>> {
         let mut telescope = self.telescope(function_type)?;
         let signs = self.signature(&telescope)?;
-        let closure = self.closure_of(&telescope);
+        let closure = self.machine.region()[telescope.closure()];
         let given = telescope.given() as usize;
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state_mut().values().local(type_);
+            let variable = self.machine.values().local(type_);
             self.give(&mut telescope, variable)?;
             binders.push((variable, type_));
         }
@@ -808,15 +738,15 @@ impl<'s> Converting<'s> {
                 ) => true,
                 luminus_values::value::Blocking::OnAVariable(
                     luminus_values::value::StuckOn::Neutral(neutral),
-                ) => self.state().region()[neutral].head().local().is_some(),
+                ) => self.machine.region()[neutral].head().local().is_some(),
                 luminus_values::value::Blocking::Whole
                 | luminus_values::value::Blocking::OnAnUnknown
                 | luminus_values::value::Blocking::Suspended => false,
             };
             // A key is given at each call that is compiled.
             let key = self
-                .state()
-                .binder(self.work(), closure, given + position)?
+                .machine
+                .binder(self.writer, closure, given + position)?
                 .constant;
             let answered = open
                 || key
@@ -924,7 +854,7 @@ impl<'s> Property<'s> for ClassOf {
 
     fn leaf(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         type_: Value,
         shape: Shape,
     ) -> Rule<Option<TypeClass>> {
@@ -932,7 +862,7 @@ impl<'s> Property<'s> for ClassOf {
             Shape::Unknown(unknown) => Err(Refusal::Stuck(unknown)),
             Shape::Sort => Ok(Some(TypeClass::GHOST)),
             Shape::Function(closure) => {
-                let node = check.state().region()[closure];
+                let node = check.machine.region()[closure];
                 let kind = check.kind_of_class(node)?;
                 // A function that runs is code, of class `free`, whatever
                 // its result: its value is an address, and a value used
@@ -1005,7 +935,7 @@ impl<'s> Property<'s> for ClassOf {
 
     // A field held `tracked` reads a `ghost type` by its fields, as a
     // binder held so does (`held`).
-    fn part(&mut self, check: &mut Converting<'s>, part: &WalkPart) -> Rule<TypeClass> {
+    fn part(&mut self, check: &mut Converting<'_, 's>, part: &WalkPart) -> Rule<TypeClass> {
         let read = if part.mark == Some(Class::Tracked) {
             check.class_under_tracked(part.type_)?
         } else {
@@ -1029,7 +959,7 @@ impl<'s> Property<'s> for ClassOf {
     // A `type` that is used once and needs a tag is in the program.
     fn of_former(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         node: RigidNode,
         mut class: TypeClass,
     ) -> Rule<TypeClass> {
@@ -1055,5 +985,101 @@ impl<'s> Property<'s> for ClassOf {
     // instance.
     fn by_answer(&self, class: TypeClass) -> bool {
         class.in_program != Answer::Maybe && class.used_once != Answer::Maybe
+    }
+}
+
+/// What of `class.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait ClassForRules<'s> {
+    /// Whether two binders of one type, marked `left` and `right`, are
+    /// one binder (`language/theory.md`, The class: a function type
+    /// carries the marks of its binders): the same mark, or two that hold
+    /// the value alike at every instance of the class. So `(b: free u64)`
+    /// is `(b: u64)`, `(x: tracked T)` with `T: tracked Type` is `(x: T)`,
+    /// and `(x: linear T)` with `T: Type` is not.
+    ///
+    /// # Errors
+    ///
+    /// What the class refuses, and the unknown it waits on.
+    fn marks_one(
+        &mut self,
+        left: Option<Class>,
+        right: Option<Class>,
+        type_: Value,
+    ) -> Result<bool, Refusal>;
+    /// Whether a field of a `type` is used once, at variables for its
+    /// parameters: those `parameters` gave.
+    fn fields_used_once(
+        &mut self,
+        former: Global,
+        parameters: Option<&crate::types::telescope::Telescope>,
+    ) -> Rule<bool>;
+    /// The kind of a function type that states none: erased where its
+    /// result is a type, or is `ghost` with no binder declared of a type
+    /// known to be used once, and one that runs otherwise. A function
+    /// with no `->` states that it runs.
+    ///
+    /// `least` says whether a `type` that lacks constructors is read at
+    /// the least class (`counted_class`).
+    fn kind_found(
+        &mut self,
+        binders: &[(Option<Class>, Value)],
+        result: Value,
+        least: bool,
+    ) -> Rule<Kind>;
+}
+
+impl<'s> ClassForRules<'s> for Converting<'_, 's> {
+    fn marks_one(
+        &mut self,
+        left: Option<Class>,
+        right: Option<Class>,
+        type_: Value,
+    ) -> Result<bool, Refusal> {
+        if left == right {
+            return Ok(true);
+        }
+        Ok(held_alike(left, right, self.class_of(type_)?))
+    }
+
+    fn fields_used_once(
+        &mut self,
+        former: Global,
+        parameters: Option<&crate::types::telescope::Telescope>,
+    ) -> Rule<bool> {
+        let mention = self.machine.by_rule(former)?;
+        let arguments = parameters.map(|telescope| self.given(telescope));
+        let class = self.class_by_fields(RigidNode::new(mention, arguments))?;
+        Ok(class.used_once != Answer::No)
+    }
+
+    // tidy(as_it_stands): a result not known yet is read by the class, which the walk answers
+    fn kind_found(
+        &mut self,
+        binders: &[(Option<Class>, Value)],
+        result: Value,
+        least: bool,
+    ) -> Rule<Kind> {
+        let result = self.weak_head(result)?;
+        // A result not known yet is read by the class, which answers it.
+        if result.as_it_stands().sort_parts().is_some() {
+            return Ok(Kind::Erased);
+        }
+        let class = self.counted_class(result, least)?;
+        if class.in_program != Answer::No || class.used_once != Answer::No {
+            return Ok(Kind::Runs);
+        }
+        for &(mark, type_) in binders {
+            if mark == Some(Class::Tracked)
+                || self
+                    .counted_class(type_, least)?
+                    .marked(mark)
+                    .known_used_once()
+            {
+                return Ok(Kind::Runs);
+            }
+        }
+        Ok(Kind::Erased)
     }
 }

@@ -9,7 +9,10 @@
 
 use crate::kernel::layer::Typing;
 use crate::value::{Elimination, Local, Neutral, Value};
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::MentionsForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::Measure;
 use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
@@ -131,8 +134,9 @@ impl<'s> Typing<'s> {
                     }
                 }
                 Value::Rigid(_) => {
-                    let read = self.weak_head(value)?.as_it_stands();
+                    let read = self.converting().weak_head(value)?.as_it_stands();
                     return match self
+                        .converting()
                         .known_member_of(read)?
                         .map(|(known, _, given)| (known, given))
                     {
@@ -168,30 +172,35 @@ impl<'s> Typing<'s> {
     // entries of the statement are filled (`take_mentions`) and the reading cannot wait: a member
     // that plays a role is declared before it is mentioned
     fn waited_of(&mut self, value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
-        let read = self.weak_head(value)?.as_it_stands();
+        let read = self.converting().weak_head(value)?.as_it_stands();
         let Some((luminus_terms::Known::Waited { .. }, global, arguments)) =
-            self.known_member_of(read)?
+            self.converting().known_member_of(read)?
         else {
             return Ok(Passed::Other);
         };
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
+        let Some(closure) = self
+            .converting()
+            .weak_head(type_)?
+            .as_it_stands()
+            .function_type()
+        else {
             return Ok(Passed::Other);
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         let mut obligations = None;
         while telescope.given() < telescope.count() {
             let position = telescope.given() as usize;
-            let binder = self.parameter(&telescope)?;
-            let read = self.weak_head(binder)?.as_it_stands();
+            let binder = self.converting().parameter(&telescope)?;
+            let read = self.converting().weak_head(binder)?.as_it_stands();
             if let Some((luminus_terms::Known::Obligations { .. }, _, _)) =
-                self.known_member_of(read)?
+                self.converting().known_member_of(read)?
             {
                 obligations = Some(position);
                 break;
             }
             let argument = *arguments.get(position).ok_or(Wrong::malformed())?;
-            self.give(&mut telescope, argument)?;
+            self.converting().give(&mut telescope, argument)?;
         }
         let (Some(obligations), Some(&signals)) = (obligations, arguments.first()) else {
             return Ok(Passed::Other);
@@ -202,7 +211,9 @@ impl<'s> Typing<'s> {
         };
         let mut sought = |met: luminus_conversion::mentions::Met| matches!(met, luminus_conversion::mentions::Met::Local(local) if parameters.contains(&local));
         let mut walk = luminus_conversion::mentions::Walk::new(&mut sought);
-        if self.mentions(&mut walk, signals, false)? != luminus_conversion::mentions::Mentions::No {
+        if self.converting().mentions(&mut walk, signals, false)?
+            != luminus_conversion::mentions::Mentions::No
+        {
             return Ok(Passed::Other);
         }
         Ok(Passed::Waited(position))
@@ -227,15 +238,16 @@ impl<'s> Typing<'s> {
         };
         for (position, &parameter) in parameters.iter().enumerate() {
             let type_ = self.local_type(parameter);
-            let read = self.weak_head(type_)?.as_it_stands();
-            let Some((luminus_terms::Known::Effects, _, given)) = self.known_member_of(read)?
+            let read = self.converting().weak_head(type_)?.as_it_stands();
+            let Some((luminus_terms::Known::Effects, _, given)) =
+                self.converting().known_member_of(read)?
             else {
                 continue;
             };
             let [trace] = given[..] else {
                 continue;
             };
-            if self.converts_as_it_stands(done, trace)? {
+            if self.converting().converts_as_it_stands(done, trace)? {
                 return Ok(Passed::Progressed(position as u32));
             }
         }
@@ -266,8 +278,9 @@ impl<'s> Typing<'s> {
                     None => return Ok(Passed::Other),
                 },
                 Value::Rigid(_) => {
-                    let read = self.weak_head(value)?.as_it_stands();
+                    let read = self.converting().weak_head(value)?.as_it_stands();
                     return match self
+                        .converting()
                         .known_member_of(read)?
                         .map(|(known, _, given)| (known, given))
                     {

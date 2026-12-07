@@ -65,9 +65,9 @@
 //! noted (`Region::met`), and the one maker of "apart" or of a refutation answers blocked where its
 //! reading met one (`different_after`, `Failure::refuted`)
 
+use crate::rules_only::NumberLayersForRules;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
 use luminus_terms::Stating;
@@ -167,9 +167,9 @@ enum Written {
     Other,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     fn symbol(&self, global: Global) -> Symbol {
-        self.state().block_of(global).map_or_else(
+        self.machine.block_of(global).map_or_else(
             || Symbol::in_work(global.member()),
             |block| Symbol::of(block, global.member()),
         )
@@ -184,7 +184,7 @@ impl<'s> Converting<'s> {
     /// The tree of the left sides on a member, of the rules with no
     /// condition or of those with one.
     fn tree_of(&self, global: Global, conditional: bool) -> Option<&'s Node> {
-        let in_force = self.work_kept().rules_of_computation();
+        let in_force = self.work.rules_of_computation();
         if !in_force.any() {
             return None;
         }
@@ -202,8 +202,8 @@ impl<'s> Converting<'s> {
         match value {
             Value::Local(_) | Value::Neutral(_) => true,
             Value::Rigid(rigid) => {
-                let global = self.state().region()[rigid].global();
-                self.evaluating(|machine, work| machine.has_no_body(work, global))
+                let global = self.machine.region()[rigid].global();
+                self.machine.has_no_body(self.writer, global)
             }
             Value::Sort(..)
             | Value::Constructed(_)
@@ -235,7 +235,7 @@ impl<'s> Converting<'s> {
                     tree,
                 ))
             };
-        if let Some(node) = value.as_it_stands().application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             return rigid_call(self, value, node, Vec::new());
         }
         let mut neutral = match value {
@@ -254,18 +254,18 @@ impl<'s> Converting<'s> {
             | Value::Over(_)
             | Value::Literal(_) => return None,
         };
-        let head = self.state().region()[neutral].head();
-        let called = self.state().region().member_called(head)?;
+        let head = self.machine.region()[neutral].head();
+        let called = self.machine.region().member_called(head)?;
         let tree = self.tree_of(called.global(), conditional)?;
         let mut eliminations = Vec::new();
         loop {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             match (node.of(), node.elimination(), node.head()) {
                 (None, Some(elimination), Head::Member(rigid)) => {
                     // A member alone is called by the elimination nearest
                     // it, as a call of one the machine computes stands.
                     if let (None, Some(arguments)) = (
-                        self.state().region()[rigid].arguments(),
+                        self.machine.region()[rigid].arguments(),
                         elimination.arguments(),
                     ) {
                         eliminations.reverse();
@@ -280,11 +280,11 @@ impl<'s> Converting<'s> {
                     }
                     eliminations.push(elimination);
                     eliminations.reverse();
-                    let member = self.state().region()[rigid];
+                    let member = self.machine.region()[rigid];
                     return rigid_call(self, Value::Rigid(rigid), member, eliminations);
                 }
                 (Some(of), Some(elimination), Head::Definition(_)) => {
-                    let below = self.state().region()[of];
+                    let below = self.machine.region()[of];
                     if let (None, Some(arguments)) = (below.of(), elimination.arguments())
                         && below.elimination().is_none()
                     {
@@ -314,21 +314,20 @@ impl<'s> Converting<'s> {
     /// constructor, a former or a declared member at its arguments, and
     /// a definition applied that nothing eliminates.
     fn symbol_of(&mut self, value: Value) -> Written {
-        if let Some(unknown) = self.state().flexible(value) {
+        if let Some(unknown) = self.machine.flexible(value) {
             return Written::Unknown(unknown);
         }
         // A number and a list are written with the constructor they
         // stand for.
-        let Ok(value) = self.evaluating(|machine, work| machine.constructor_form(work, value))
-        else {
+        let Ok(value) = self.machine.constructor_form(self.writer, value) else {
             return Written::Other;
         };
-        if let Some(node) = value.as_it_stands().application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             return Written::Applied(self.symbol(node.global()), node.given());
         }
         match value {
             Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 let (Some(of), Some(arguments), Some(mention)) = (
                     node.of(),
                     node.elimination().and_then(Elimination::arguments),
@@ -337,7 +336,7 @@ impl<'s> Converting<'s> {
                     return Written::Other;
                 };
                 let global = mention.global();
-                let below = self.state().region()[of];
+                let below = self.machine.region()[of];
                 if below.of().is_none() && below.elimination().is_none() {
                     Written::Applied(self.symbol(global), arguments)
                 } else {
@@ -365,22 +364,18 @@ impl<'s> Converting<'s> {
     /// is written. O(the layers, each costing its words).
     fn closed_number(&mut self, value: Value) -> Result<Written, Wrong> {
         if let Some(literal) = value.as_it_stands().literal()
-            && let Some((_, negative, magnitude)) = self.state().region()[literal].word()
+            && let Some((_, negative, magnitude)) = self.machine.region()[literal].word()
         {
-            let words = self.state().region().words(magnitude).to_vec();
+            let words = self.machine.region().words(magnitude).to_vec();
             return Ok(Written::Number(negative, words));
         }
-        if self
-            .evaluating(|machine, work| machine.layer(work, value))
-            .of()
-            .is_none()
-        {
+        if self.machine.layer(self.writer, value).of().is_none() {
             return Ok(Written::Other);
         }
         let form = self.natural_form(value)?;
         Ok(match form.rest() {
             None => Written::Number(false, form.closed().clone()),
-            Some(rest) => match self.state().flexible(rest) {
+            Some(rest) => match self.machine.flexible(rest) {
                 Some(unknown) => Written::Unknown(unknown),
                 None => Written::Other,
             },
@@ -424,8 +419,8 @@ impl<'s> Converting<'s> {
             }
             let mut at = start;
             loop {
-                self.state_mut().step()?;
-                at = self.evaluating(|machine, work| machine.force(work, at))?;
+                self.machine.step()?;
+                at = self.machine.force(self.writer, at)?;
                 if !node.numbers.is_empty() {
                     match self.closed_number(at)? {
                         Written::Unknown(unknown) => {
@@ -456,7 +451,7 @@ impl<'s> Converting<'s> {
                             let mut below = rest.to_vec();
                             for position in (0..arguments.count()).rev() {
                                 let argument = self
-                                    .state()
+                                    .machine
                                     .region()
                                     .argument(arguments, position)
                                     .ok_or(Wrong::malformed())?;
@@ -501,7 +496,7 @@ impl<'s> Converting<'s> {
         };
         let mut todo = Vec::with_capacity(call.arguments.count() as usize);
         for position in (0..call.arguments.count()).rev() {
-            let argument = self.state().region().argument(call.arguments, position);
+            let argument = self.machine.region().argument(call.arguments, position);
             todo.push(argument.ok_or(Wrong::malformed())?);
         }
         let (mut bound, mut waits) = (Vec::new(), None);
@@ -557,7 +552,7 @@ impl<'s> Converting<'s> {
         };
         let mut todo = Vec::with_capacity(call.arguments.count() as usize);
         for position in (0..call.arguments.count()).rev() {
-            let argument = self.state().region().argument(call.arguments, position);
+            let argument = self.machine.region().argument(call.arguments, position);
             todo.push(argument.ok_or(Wrong::malformed())?);
         }
         let (mut bound, mut waits, mut every) = (Vec::new(), None, Some(Vec::new()));
@@ -577,39 +572,6 @@ impl<'s> Converting<'s> {
             }
         }
         Ok(matched)
-    }
-
-    /// The lemma of a rule as the block in work mentions it, whose
-    /// reading the two sides are read in. None where the block in work
-    /// does not state the rule.
-    pub(crate) fn rule_lemma(&mut self, rule: &'s Arc<Rule>) -> Result<Option<Mention>, Wrong> {
-        let (lemma, member) = rule.lemma();
-        let Some((_, lemma)) = self.stated_mention(Stating::Rule, Some((lemma, member)))? else {
-            return Ok(None);
-        };
-        let Some(neutral) = lemma.as_it_stands().neutral() else {
-            return Err(Wrong::NoRule);
-        };
-        let Some(lemma) = self.state().region()[neutral].head().definition() else {
-            return Err(Wrong::NoRule);
-        };
-        Ok(Some(lemma))
-    }
-
-    /// The environment of a closed term under these values, the first
-    /// outermost.
-    pub(crate) fn frame_of<V: Copy + Into<Value>>(&mut self, values: &[V]) -> Environment {
-        let given = self.state_mut().values().reserve(values.len());
-        for (position, &value) in values.iter().enumerate() {
-            self.state_mut()
-                .values()
-                .give(given, position as u32, value);
-        }
-        let frame = self
-            .state_mut()
-            .values()
-            .frame_over(Environment::EMPTY, given);
-        Environment::of(Environment::EMPTY, frame, values.len() as u32)
     }
 
     /// The reading and the environment of the two sides of a rule at the
@@ -647,7 +609,8 @@ impl<'s> Converting<'s> {
             return Ok(Reading::None);
         };
         let left = self
-            .evaluating(|machine, work| machine.evaluate(work, instance, rule.lhs, environment))?;
+            .machine
+            .evaluate(self.writer, instance, rule.lhs, environment)?;
         match self.calls_one(call.call, left)? {
             Conversion::Equal => {}
             Conversion::Apart(_) => return Ok(Reading::None),
@@ -659,11 +622,13 @@ impl<'s> Converting<'s> {
             }
         }
         let right = rule.right()?;
-        let mut value =
-            self.evaluating(|machine, work| machine.evaluate(work, instance, right, environment))?;
+        let mut value = self
+            .machine
+            .evaluate(self.writer, instance, right, environment)?;
         for elimination in &call.eliminations {
             value = self
-                .evaluating(|machine, work| machine.eliminate_value(work, value, *elimination))?;
+                .machine
+                .eliminate_value(self.writer, value, *elimination)?;
         }
         Ok(Reading::Read(value))
     }
@@ -673,7 +638,7 @@ impl<'s> Converting<'s> {
     fn calls_one(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
         let start = self.reading_starts();
         let different = |check: &mut Self| check.different_since(start, left, right);
-        let region = self.state().region();
+        let region = self.machine.region();
         if let Some(left) = left.as_it_stands().application(region) {
             let Some(right) = right.as_it_stands().application(region) else {
                 return Ok(different(self));
@@ -682,7 +647,7 @@ impl<'s> Converting<'s> {
             else {
                 return Ok(different(self));
             };
-            if !self.state().same_global(left.global(), right.global()) {
+            if !self.machine.same_global(left.global(), right.global()) {
                 return Ok(different(self));
             }
             let answer = self.arguments_compared(left_given, right_given)?;
@@ -728,8 +693,8 @@ impl<'s> Converting<'s> {
     /// none is in force on the head none reads any level. O(1) where no
     /// rule is in force; otherwise O(log32 of the blocks with rules).
     pub(super) fn rules_on_head(&self, neutral: Neutral) -> bool {
-        let head = self.state().region()[neutral].head();
-        let Some(called) = self.state().region().member_called(head) else {
+        let head = self.machine.region()[neutral].head();
+        let Some(called) = self.machine.region().member_called(head) else {
             return false;
         };
         let global = called.global();
@@ -769,17 +734,17 @@ impl<'s> Converting<'s> {
         let mut asked: Option<Neutral> = None;
         let mut first = true;
         loop {
-            self.state_mut().step()?;
-            at = self.evaluating(|machine, work| machine.force(work, at))?;
+            self.machine.step()?;
+            at = self.machine.force(self.writer, at)?;
             let known = match at.as_it_stands().neutral() {
                 Some(neutral) => {
-                    let node = self.state().region()[neutral];
+                    let node = self.machine.region()[neutral];
                     (first && below)
                         || asked.is_some_and(|asked| {
                             node.of() == Some(asked)
-                                && self.state().region()[asked].elimination().is_some()
+                                && self.machine.region()[asked].elimination().is_some()
                         })
-                        || self.evaluating(|machine, work| machine.waits(work, neutral, true))
+                        || self.machine.waits(self.writer, neutral, true)
                 }
                 None => false,
             };
@@ -793,12 +758,12 @@ impl<'s> Converting<'s> {
             }
             let next = match at {
                 Value::Neutral(neutral) => {
-                    let node = self.state().region()[neutral];
-                    let through = self.evaluating(|machine, work| {
-                        machine
-                            .values()
-                            .kept_through(neutral, |unknown| work.solution(unknown).is_none())
-                    });
+                    let node = self.machine.region()[neutral];
+                    let writer = &*self.writer;
+                    let through = self
+                        .machine
+                        .values()
+                        .kept_through(neutral, |unknown| writer.solution(unknown).is_none());
                     match (node.unfolded(), through) {
                         (Some(unfolded), _) => Some(unfolded),
                         (None, Some(through)) => {
@@ -809,9 +774,11 @@ impl<'s> Converting<'s> {
                             let inside = Value::Neutral(of);
                             match self.nested(|check| check.read_until(inside, None, true))? {
                                 OnTheWay::Read(read) => {
-                                    let read = self.evaluating(|machine, work| {
-                                        machine.eliminate_value(work, read, elimination)
-                                    })?;
+                                    let read = self.machine.eliminate_value(
+                                        self.writer,
+                                        read,
+                                        elimination,
+                                    )?;
                                     return Ok(OnTheWay::Read(read));
                                 }
                                 OnTheWay::Ended(Some(ended)) => asked = Some(ended),
@@ -823,14 +790,12 @@ impl<'s> Converting<'s> {
                         // and one that read a refinement ended keeps it no
                         // more (`Region::keep_step`): it is taken again, so
                         // the way goes on to where the value waits.
-                        (None, None) => {
-                            self.evaluating(|machine, work| machine.unfolded(work, neutral))?
-                        }
+                        (None, None) => self.machine.unfolded(self.writer, neutral)?,
                     }
                 }
                 // A value a refinement gave is read as one: what is found
                 // through it rests on the refinements in force.
-                Value::Local(local) => self.state_mut().opened_local(local),
+                Value::Local(local) => self.machine.opened_local(local),
                 Value::Sort(..)
                 | Value::FunctionType(_)
                 | Value::Function(_)
@@ -860,7 +825,7 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn rule_read(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        match self.evaluating(|machine, work| machine.force(work, value))? {
+        match self.machine.force(self.writer, value)? {
             Value::Neutral(neutral) => self.rule_step_where_stuck(neutral),
             rigid @ (Value::Rigid(_) | Value::Constructed(_)) => {
                 Ok(match self.rule_step(rigid)? {
@@ -891,9 +856,8 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let value = Value::Neutral(neutral);
-        let weak = self.nested(|check| {
-            Ok::<_, Wrong>(check.evaluating(|machine, work| machine.weak_head(work, value))?)
-        })?;
+        let weak =
+            self.nested(|check| Ok::<_, Wrong>(check.machine.weak_head(check.writer, value)?))?;
         if !self.is_stuck(weak) {
             return Ok(None);
         }
@@ -901,5 +865,43 @@ impl<'s> Converting<'s> {
             Reading::Read(read) => Ok(Some(read)),
             Reading::None | Reading::Waits(_) => Ok(None),
         }
+    }
+}
+
+/// What of `rules_of_computation.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait RulesOfComputationForRules<'s> {
+    /// The lemma of a rule as the block in work mentions it, whose
+    /// reading the two sides are read in. None where the block in work
+    /// does not state the rule.
+    fn rule_lemma(&mut self, rule: &'s Arc<Rule>) -> Result<Option<Mention>, Wrong>;
+    /// The environment of a closed term under these values, the first
+    /// outermost.
+    fn frame_of<V: Copy + Into<Value>>(&mut self, values: &[V]) -> Environment;
+}
+
+impl<'s> RulesOfComputationForRules<'s> for Converting<'_, 's> {
+    fn rule_lemma(&mut self, rule: &'s Arc<Rule>) -> Result<Option<Mention>, Wrong> {
+        let (lemma, member) = rule.lemma();
+        let Some((_, lemma)) = self.stated_mention(Stating::Rule, Some((lemma, member)))? else {
+            return Ok(None);
+        };
+        let Some(neutral) = lemma.as_it_stands().neutral() else {
+            return Err(Wrong::NoRule);
+        };
+        let Some(lemma) = self.machine.region()[neutral].head().definition() else {
+            return Err(Wrong::NoRule);
+        };
+        Ok(Some(lemma))
+    }
+
+    fn frame_of<V: Copy + Into<Value>>(&mut self, values: &[V]) -> Environment {
+        let given = self.machine.values().reserve(values.len());
+        for (position, &value) in values.iter().enumerate() {
+            self.machine.values().give(given, position as u32, value);
+        }
+        let frame = self.machine.values().frame_over(Environment::EMPTY, given);
+        Environment::of(Environment::EMPTY, frame, values.len() as u32)
     }
 }

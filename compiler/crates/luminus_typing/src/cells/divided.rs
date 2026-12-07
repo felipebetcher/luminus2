@@ -40,12 +40,14 @@
 //! O(the arguments of its former).
 
 use crate::cells::fields::FieldAt;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::TypeOfWaitingForRules;
 
 use crate::cells::fields::FieldCell;
 use crate::kernel::layer::Typing;
 use crate::value::Value;
 use luminus_conversion::addresses::AddressStep;
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -105,10 +107,11 @@ impl Typing<'_> {
     /// at a place of its own; `Cut` otherwise. O(the arguments of the
     /// former).
     pub(super) fn family<const N: usize>(&mut self, family: Value) -> Rule<Family<N>> {
-        let Some((locals, body)) = self.opened_function(family)? else {
+        let Some((locals, body)) = self.converting().opened_function(family)? else {
             return Err(Wrong::Cut.into());
         };
         let Some(node) = self
+            .converting()
             .settled_head(body)?
             .member_applied(self.state().region())
         else {
@@ -131,7 +134,7 @@ impl Typing<'_> {
                 .region()
                 .argument(arguments, place)
                 .ok_or(Wrong::malformed())?;
-            let Some(local) = self.settled_head(argument)?.local() else {
+            let Some(local) = self.converting().settled_head(argument)?.local() else {
                 continue;
             };
             for (at, &binder) in sought.iter().enumerate() {
@@ -156,7 +159,7 @@ impl Typing<'_> {
     /// instance. O(1).
     pub(super) fn of_access(&self, shelled: Shelled) -> bool {
         matches!(
-            self.known_name(shelled.former),
+            self.state().known(self.work(), shelled.former),
             Some(luminus_terms::Known::Former {
                 memory: Some(luminus_terms::Memory::Access),
                 ..
@@ -173,6 +176,7 @@ impl Typing<'_> {
         token: Value,
     ) -> Rule<[Value; N]> {
         let Some(rigid) = self
+            .converting()
             .settled_head(token)?
             .member_applied(self.state().region())
         else {
@@ -196,7 +200,7 @@ impl Typing<'_> {
         let whole: [Value; N] = read.try_into().map_err(|_| Wrong::malformed())?;
         let run = self.state_mut().run_of(&whole);
         let applied = self.evaluating(|machine, work| machine.applied(work, family.family, run))?;
-        if !self.converts_as_it_stands(applied, token)? {
+        if !self.converting().converts_as_it_stands(applied, token)? {
             return Err(Wrong::Cut.into());
         }
         Ok(whole)
@@ -215,7 +219,7 @@ impl Typing<'_> {
     pub(super) fn divided_fields(&mut self, of: Value) -> Rule<Vec<(FieldAt, FieldCell)>> {
         let Some(frame) = self.frame(of)? else {
             // A type that waits on an unknown waits on it here.
-            self.settled_head(of)?;
+            self.converting().settled_head(of)?;
             return Err(Wrong::NotARecord.into());
         };
         let mut fields = Vec::new();
@@ -250,7 +254,8 @@ impl Typing<'_> {
         piece: Value,
     ) -> Rule<()> {
         let [type_, address, part] = self.divided_whole(divided, piece)?;
-        let Some((of, AddressStep::Field(number))) = self.address_step(address)? else {
+        let Some((of, AddressStep::Field(number))) = self.converting().address_step(address)?
+        else {
             return Err(Wrong::Cut.into());
         };
         if number != field {

@@ -44,6 +44,7 @@ use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Node, OperationForm};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Nesting, Typed};
 
 /// The error of a form the compiler does not build yet (LUS9004), with
@@ -180,7 +181,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
 /// walked, and an unknown of some sort stands for its term
 /// (`steps.rs`). Any other type is the part as walked. O(1).
 fn sort_waits(check: &mut Walking<'_>, node: Node, typed: Typed) -> Stopping<Typed> {
-    let Some(on) = check.waits_on(typed.type_())? else {
+    let Some(on) = check.converting().waits_on(typed.type_())? else {
         return Ok(typed);
     };
     let expected = check.any_type()?;

@@ -31,7 +31,8 @@
 //! Time: the goal, the reading and the check of the certificate. Space:
 //! the problem read.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::arithmetic::Certificate;
 
@@ -166,14 +167,17 @@ impl<'s> Typing<'s> {
     /// of arithmetic read with them (`read_hole`).
     fn closed_read(&mut self, goal: Value, locals: u32) -> Result<ClosedRead, Refusal> {
         let Closed { hypotheses, proved } = self.closed_binders(goal, locals)?;
-        Ok(match self.judgment_goal(proved)? {
+        Ok(match self.converting().judgment_goal(proved)? {
             Some((judgment, part)) => ClosedRead::Judged {
                 judgment,
                 part,
                 hypotheses,
             },
             None => ClosedRead::Arithmetic {
-                reading: self.read_hole(&hypotheses, proved)?.map(Box::new),
+                reading: self
+                    .converting()
+                    .read_hole(&hypotheses, proved)?
+                    .map(Box::new),
                 hypotheses: hypotheses.len(),
             },
         })
@@ -207,24 +211,24 @@ impl<'s> Typing<'s> {
     /// The binders of a closed goal opened, each a new variable: the types
     /// of those past the first `locals`, the hypotheses, and the result.
     fn closed_binders(&mut self, goal: Value, locals: u32) -> Result<Closed, Refusal> {
-        let Some(closure) = self.settled_head(goal)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(goal)?.function_type() else {
             return Err(Wrong::malformed().into());
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         if telescope.count() < locals {
             return Err(Wrong::malformed().into());
         }
         let mut types = Vec::with_capacity((telescope.count() - locals) as usize);
         for place in 0..telescope.count() {
-            let type_ = self.parameter(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
             if place >= locals {
                 types.push(type_);
             }
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
         Ok(Closed {
             hypotheses: types,
-            proved: self.result(&telescope)?,
+            proved: self.converting().result(&telescope)?,
         })
     }
 
@@ -244,6 +248,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Option<Vec<usize>>, Refusal> {
         let mut read = Vec::new();
         let holds = self
+            .converting()
             .judge_type(
                 judgment,
                 part,
@@ -260,7 +265,7 @@ impl<'s> Typing<'s> {
         }
         // What the walk is trusted to prove, computed where it can be.
         if holds {
-            self.definition_agrees(judgment, part)?;
+            self.converting().definition_agrees(judgment, part)?;
         }
         let places = (0..types.len()).filter(|&place| places[place]).collect();
         Ok(holds.then_some(places))

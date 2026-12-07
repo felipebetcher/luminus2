@@ -16,8 +16,14 @@
 //! tidy(as_it_stands): the shape of a value as it stands, one level deep: the reading whoever
 //! writes a value back reads it through (`quote.rs`), which writes an unknown as itself
 
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::Aside;
+use luminus_conversion::layer::HoldsConversionKept;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::ConstructorsForRules;
+use luminus_conversion::rules_only::EqualityForRules;
+use luminus_conversion::rules_only::HeldForRules;
+use luminus_conversion::rules_only::OpenedForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
@@ -722,7 +728,7 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn shape(&mut self, value: Value) -> Result<Shaped<'s>, Wrong> {
-        let value = self.force(value)?;
+        let value = self.converting().force(value)?;
         if let Some(node) = value
             .as_it_stands()
             .constructor_applied(self.state().region())
@@ -743,7 +749,8 @@ impl<'s> Typing<'s> {
             Value::Tuple(tuple) => Shape::Tuple(self.state().region()[tuple].fields()),
             Value::Local(local) => Shape::Local(local),
             Value::Unknown(flexible) => {
-                let (unknown, environment) = self.flexible_shape(flexible);
+                let flexible = self.state().region()[flexible];
+                let (unknown, environment) = (flexible.unknown(), flexible.environment());
                 Shape::Unknown {
                     unknown,
                     environment,
@@ -771,7 +778,7 @@ impl<'s> Typing<'s> {
         &mut self,
         value: Value,
     ) -> Result<Option<Value>, luminus_work::run::Wrong> {
-        let value = self.force(value)?;
+        let value = self.converting().force(value)?;
         Ok(self.state().sized_cells(value))
     }
 
@@ -786,11 +793,11 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn constructor_written(&mut self, value: Value) -> Result<Value, luminus_work::run::Wrong> {
-        let mut weak = self.weak_head(value)?;
+        let mut weak = self.converting().weak_head(value)?;
         while let Some(neutral) = weak.as_it_stands().neutral()
-            && let Some(step) = self.held_step(neutral, true)?
+            && let Some(step) = self.converting().held_step(neutral, true)?
         {
-            weak = self.weak_head(step)?;
+            weak = self.converting().weak_head(step)?;
         }
         Ok(self.evaluating(|machine, work| machine.constructor_form(work, weak))?)
     }
@@ -854,7 +861,8 @@ impl<'s> Typing<'s> {
             head: match node.head() {
                 Head::Local(local) => HeadShape::Local(local),
                 Head::Unknown(flexible) => {
-                    let (unknown, environment) = self.flexible_shape(flexible);
+                    let flexible = self.state().region()[flexible];
+                    let (unknown, environment) = (flexible.unknown(), flexible.environment());
                     HeadShape::Unknown {
                         unknown,
                         environment,
@@ -921,7 +929,7 @@ impl<'s> Typing<'s> {
         arguments: &[Value],
     ) -> Result<Option<Value>, Wrong> {
         // A member applied of every kind is called again.
-        let forced = self.force(value)?;
+        let forced = self.converting().force(value)?;
         let Some(node) = forced.as_it_stands().application(self.state().region()) else {
             return Ok(None);
         };
@@ -929,7 +937,7 @@ impl<'s> Typing<'s> {
             Some(held) if held.count() as usize == arguments.len() => {}
             _ => return Ok(None),
         }
-        let arguments = self.values(arguments);
+        let arguments = self.converting().values(arguments);
         Ok(Some(self.evaluating(|machine, work| {
             machine.member_at(
                 work,
@@ -971,11 +979,11 @@ impl<'s> Typing<'s> {
     /// `NotAFunction` where the value is neither, and the unknown it waits
     /// on.
     pub fn open(&mut self, value: Value) -> Result<Telescope, Refusal> {
-        match self.settled_forced(value)?.head() {
+        match self.converting().settled_forced(value)?.head() {
             SettledHead::FunctionType(closure)
             | SettledHead::Function(closure)
-            | SettledHead::TupleType(closure) => Ok(self.telescope_of(closure)?),
-            SettledHead::Over(over) => Ok(self.over_telescope(over)?),
+            | SettledHead::TupleType(closure) => Ok(self.converting().telescope_of(closure)?),
+            SettledHead::Over(over) => Ok(self.converting().over_telescope(over)?),
             SettledHead::Sort(..)
             | SettledHead::Rigid(_)
             | SettledHead::Constructed(_)
@@ -993,8 +1001,8 @@ impl<'s> Typing<'s> {
     ///
     /// `ArgumentCount` where every binder has a value.
     pub fn binder_shape(&mut self, telescope: &Telescope) -> Result<BinderShape, Wrong> {
-        let binder = self.next_binder(telescope)?;
-        let closure = self.closure_of(telescope);
+        let binder = self.converting().next_binder(telescope)?;
+        let closure = self.state().region()[telescope.closure()];
         let name = binder
             .name
             .map(|name| self.state().text(self.work(), closure, name).to_owned());
@@ -1017,7 +1025,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Undeclared` where the member has no type yet.
     pub fn declared_type_of(&mut self, target: Target) -> luminus_work::run::Rule<Value> {
-        if self.keeps_facts() {
+        if self.conversion_kept().keeps_facts() {
             let site = self.member_site(target)?;
             self.enter_erased();
             let type_ = self.mention_type(target, site);
@@ -1043,6 +1051,7 @@ impl<'s> Typing<'s> {
         let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         if self
+            .converting()
             .weak_head(type_)?
             .as_it_stands()
             .function_type()
@@ -1050,9 +1059,9 @@ impl<'s> Typing<'s> {
         {
             return Ok(type_);
         }
-        let mut telescope = self.telescope(type_)?;
+        let mut telescope = self.converting().telescope(type_)?;
         self.open_binders(&mut telescope)?;
-        Ok(self.result(&telescope)?)
+        Ok(self.converting().result(&telescope)?)
     }
 
     /// The first binder not given of a telescope whose type is, at its
@@ -1070,15 +1079,15 @@ impl<'s> Typing<'s> {
     ) -> Result<Option<(usize, Unknown)>, Wrong> {
         let mut telescope = self.telescope_anew(telescope)?;
         for position in telescope.given() as usize..telescope.count() as usize {
-            let type_ = self.parameter(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
             // The unknown the binder's type waits on is the answer.
-            match self.settled_head(type_) {
+            match self.converting().settled_head(type_) {
                 Ok(_) => {}
                 Err(Refusal::Stuck(unknown)) => return Ok(Some((position, unknown))),
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             }
             let variable = self.new_variable(type_);
-            self.give(&mut telescope, variable)?;
+            self.converting().give(&mut telescope, variable)?;
         }
         Ok(None)
     }
@@ -1092,7 +1101,7 @@ impl<'s> Typing<'s> {
         &self,
         telescope: &Telescope,
     ) -> Result<Vec<Option<String>>, Wrong> {
-        let closure = self.closure_of(telescope);
+        let closure = self.state().region()[telescope.closure()];
         (0..telescope.count() as usize)
             .map(|position| {
                 let binder = self.state().binder(self.work(), closure, position)?;
@@ -1130,7 +1139,7 @@ impl<'s> Typing<'s> {
         if telescope.given() != telescope.count() {
             return Err(Wrong::ArgumentCount);
         }
-        let node = self.closure_of(telescope);
+        let node = self.state().region()[telescope.closure()];
         let (_, _, Some(term)) = self.state().shape(self.work(), node)? else {
             return Err(Wrong::malformed());
         };
@@ -1152,7 +1161,7 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn application(&mut self, value: Value) -> Result<Option<Application>, Wrong> {
-        let forced = self.force(value)?;
+        let forced = self.converting().force(value)?;
         let (function, arguments) = match forced.as_it_stands().application(self.state().region()) {
             Some(node) => {
                 let Some(arguments) = node.arguments() else {
@@ -1211,7 +1220,7 @@ impl<'s> Typing<'s> {
     pub fn at_path(&mut self, mut value: Value, path: &[Step]) -> Result<Value, Wrong> {
         for step in path {
             value = match step {
-                Step::Unfold => self.weak_head(value)?,
+                Step::Unfold => self.converting().weak_head(value)?,
                 Step::Function | Step::Argument(_) => {
                     let (function, mut arguments) =
                         self.application(value)?.ok_or(Wrong::malformed())?;
@@ -1243,7 +1252,7 @@ impl<'s> Typing<'s> {
             return Ok(new);
         };
         if let Step::Unfold = step {
-            let unfolded = self.weak_head(value)?;
+            let unfolded = self.converting().weak_head(value)?;
             return self.nested(|check| check.replaced(unfolded, rest, new));
         }
         let (mut function, mut arguments) = self.application(value)?.ok_or(Wrong::malformed())?;
@@ -1254,7 +1263,7 @@ impl<'s> Typing<'s> {
             Step::Unfold | Step::Function => &mut function,
         };
         *at = self.nested(|check| check.replaced(*at, rest, new))?;
-        let arguments = self.values(&arguments);
+        let arguments = self.converting().values(&arguments);
         Ok(self.evaluating(|machine, work| machine.applied(work, function, arguments))?)
     }
 
@@ -1418,7 +1427,7 @@ impl<'s> Typing<'s> {
         };
         let value = match self.state().lookup(environment, index)? {
             Value::Local(local) => {
-                let head = self.weak_head(Value::Local(local))?;
+                let head = self.converting().weak_head(Value::Local(local))?;
                 return Ok(self
                     .evaluating(|machine, work| machine.taken(work, head))?
                     .is_some()
@@ -1438,7 +1447,7 @@ impl<'s> Typing<'s> {
             | Value::Literal(_)) => value,
         };
         // A value of a constructor is taken apart as it stands.
-        let head = self.weak_head(value)?;
+        let head = self.converting().weak_head(value)?;
         if head.as_it_stands().local().is_some()
             || self
                 .evaluating(|machine, work| machine.taken(work, head))?
@@ -1728,12 +1737,13 @@ impl<'s> Typing<'s> {
                 let mut parameters = Vec::new();
                 if let Some(names) = names {
                     let mut telescope = self
+                        .converting()
                         .telescope(type_)
                         .map_err(luminus_work::run::Refusal::where_nothing_waits)?;
                     for name in names {
-                        let parameter = self.parameter(&telescope)?;
+                        let parameter = self.converting().parameter(&telescope)?;
                         let variable = self.state_mut().values().local(parameter);
-                        self.give(&mut telescope, variable)?;
+                        self.converting().give(&mut telescope, variable)?;
                         self.give_value(&mut reader.sequence, variable)?;
                         parameters.push((name, variable));
                     }
@@ -1754,7 +1764,7 @@ impl<'s> Typing<'s> {
                 let value = self.evaluating(|machine, work| {
                     machine.evaluate(work, closure.instance(), value.term(), inside)
                 })?;
-                let value = self.force(value)?;
+                let value = self.converting().force(value)?;
                 if value.as_it_stands().tuple().is_some() {
                     // A tuple has no type to be found by, so it is not
                     // written as the value a statement opens.
@@ -1767,12 +1777,13 @@ impl<'s> Typing<'s> {
                     return Ok(Some(StatementShape::Fields));
                 }
                 let mut record = self
+                    .converting()
                     .record_of(value)?
                     .filter(|record| record.fields() as usize == names.len());
                 let mut bindings = Vec::with_capacity(names.len());
                 for field in 0..names.len() {
                     let type_ = match record.as_mut().and_then(|record| record.telescope.as_mut()) {
-                        Some(telescope) => self.parameter(telescope)?,
+                        Some(telescope) => self.converting().parameter(telescope)?,
                         None => Value::sort(None),
                     };
                     let projected = self
@@ -1781,7 +1792,7 @@ impl<'s> Typing<'s> {
                     if let Some(telescope) =
                         record.as_mut().and_then(|record| record.telescope.as_mut())
                     {
-                        self.give(telescope, binding)?;
+                        self.converting().give(telescope, binding)?;
                     }
                     bindings.push(binding);
                 }
@@ -1843,7 +1854,7 @@ impl<'s> Typing<'s> {
                 machine.evaluate(work, closure.instance(), scrutinee, inside)
             })?,
         };
-        let value = self.force(value)?;
+        let value = self.converting().force(value)?;
         if let Some((number, given)) =
             self.evaluating(|machine, work| machine.taken(work, value))?
         {
@@ -1912,8 +1923,9 @@ impl<'s> Typing<'s> {
         let names: Vec<Option<String>> = names.into_iter().map(|name| text(self, name)).collect();
         // The fields of the constructor at the type of the
         // value, where that type is found.
-        let mut telescope = match self.matched_type(value)? {
+        let mut telescope = match self.converting().matched_type(value)? {
             Some(type_) => match self
+                .converting()
                 .weak_head(type_)?
                 .as_it_stands()
                 .member_applied(self.state().region())
@@ -1924,7 +1936,7 @@ impl<'s> Typing<'s> {
                         former.mention(),
                         constructor,
                     ) {
-                        Some(mention) => self.fields_of(former, mention)?.0,
+                        Some(mention) => self.converting().fields_of(former, mention)?.0,
                         None => None,
                     }
                 }
@@ -1935,13 +1947,13 @@ impl<'s> Typing<'s> {
         let mut bindings = Vec::with_capacity(names.len());
         for _ in 0..names.len() - hypotheses.len() {
             let type_ = match &telescope {
-                Some(telescope) => self.parameter(telescope)?,
+                Some(telescope) => self.converting().parameter(telescope)?,
                 None => Value::sort(None),
             };
             let variable = self.state_mut().values().local(type_);
             self.give_value(&mut reader.sequence, variable)?;
             if let Some(telescope) = &mut telescope {
-                self.give(telescope, variable)?;
+                self.converting().give(telescope, variable)?;
             }
             bindings.push(variable);
         }
@@ -2029,8 +2041,8 @@ impl<'s> Typing<'s> {
     /// for it: a given default is its value under the values given so
     /// far, computed when first asked. O(1).
     pub(crate) fn default_of(&mut self, telescope: &Telescope) -> Result<DefaultShape, Wrong> {
-        let closure = self.closure_of(telescope);
-        Ok(match self.next_binder(telescope)?.default {
+        let closure = self.state().region()[telescope.closure()];
+        Ok(match self.converting().next_binder(telescope)?.default {
             Default::Written => DefaultShape::Written,
             Default::Found => DefaultShape::Found,
             Default::Given(term) => DefaultShape::Given(self.evaluating(|machine, work| {

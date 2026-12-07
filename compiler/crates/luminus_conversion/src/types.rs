@@ -21,3 +21,17 @@ pub mod mentions;
 pub mod telescope;
 mod type_of_waiting;
 pub mod walk;
+
+// What the rules above run of these modules (`crate::rules_only`).
+pub use built::BuiltForRules;
+pub use calls::CallsForRules;
+pub use class::ClassForRules;
+pub use constructors::ConstructorsForRules;
+pub use equality::EqualityForRules;
+pub use judgment::JudgmentForRules;
+pub use kinds::KindsForRules;
+pub use known::KnownForRules;
+pub use mentions::MentionsForRules;
+pub use telescope::TelescopeForRules;
+pub use type_of_waiting::TypeOfWaitingForRules;
+pub use walk::WalkForRules;

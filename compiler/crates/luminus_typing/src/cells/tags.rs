@@ -29,6 +29,7 @@
 //! Time: O(1) beside the comparisons of its parts, and, for a shell,
 //! the layout of `T`.
 
+use luminus_conversion::layer::HoldsConverting;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::WrittenPrimitive;
 use luminus_work::layer::HoldsWork;
@@ -68,7 +69,9 @@ impl<'s> Typing<'s> {
                 Some([of, _, content, .., family]) => {
                     // Only the cut of an access is known to leave the tag
                     // in the cell (`model/README.md`).
-                    if !self.shell_of_access(family)? || self.tag_bytes(of)? != TagBytes::Outside {
+                    if !self.shell_of_access(family)?
+                        || self.converting().tag_bytes(of)? != TagBytes::Outside
+                    {
                         return Err(Wrong::Tag.into());
                     }
                     (of, content)
@@ -172,7 +175,7 @@ impl Parts for Tag {
                 // the value is a name, a path or a constructor: of any
                 // other no branch could say which constructor the cell
                 // holds.
-                let weak = check.weak_head(value)?;
+                let weak = check.converting().weak_head(value)?;
                 let constructor =
                     check.evaluating(|machine, work| machine.constructor_of(work, weak))?;
                 if constructor.is_none() && check.state().region().path_of(weak).is_none() {

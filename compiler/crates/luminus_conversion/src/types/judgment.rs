@@ -152,8 +152,16 @@
 //! part. Space: the `type`s and `match`es being read and read to their
 //! end, and what was read.
 
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::EqualityForRules;
+use crate::rules_only::KindsForRules;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::LayoutForRules;
+use crate::rules_only::MentionsForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::TelescopeForRules;
+use crate::rules_only::WalkForRules;
 use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
-use luminus_work::layer::HoldsWork;
 
 use crate::enumerations::{Bool, BoundForm};
 use crate::types::class::Answer;
@@ -280,7 +288,7 @@ struct Judging<'a, 'f> {
     comparing: bool,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The judgment of a goal: `J(X)` with `J` a known name of a
     /// judgment, and `X`. None for any other type. The goal is read a
     /// step at a time, so a call of a definition stated a judgment
@@ -310,19 +318,19 @@ impl<'s> Converting<'s> {
     pub fn judgment_at(&mut self, head: Value) -> Result<Option<Asked>, Wrong> {
         match head {
             Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+                let node = self.machine.region()[rigid];
                 match self.known_name(node.global()).and_then(Judgment::of) {
                     Some(judgment) => self.judgment_of(judgment, node.arguments()),
                     None => Ok(None),
                 }
             }
             Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 if let (Some(mention), Some(of), Some(arguments)) = (
                     node.head().definition(),
                     node.of(),
                     node.elimination().and_then(Elimination::arguments),
-                ) && self.state().region()[of].elimination().is_none()
+                ) && self.machine.region()[of].elimination().is_none()
                     && let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of)
                 {
                     return self.judgment_of(judgment, Some(arguments));
@@ -353,7 +361,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let part = self
-            .state()
+            .machine
             .region()
             .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
@@ -402,9 +410,9 @@ impl<'s> Converting<'s> {
             keeps: false,
             comparing,
         };
-        let made = self.walking.made.len();
+        let made = self.kept.walking.made.len();
         let found = self.walk(&mut judging, type_);
-        self.walking.made.truncate(made);
+        self.kept.walking.made.truncate(made);
         found
     }
 
@@ -446,9 +454,9 @@ impl<'s> Converting<'s> {
             keeps: true,
             comparing: false,
         };
-        let made = self.walking.made.len();
+        let made = self.kept.walking.made.len();
         let found = self.walk(&mut judging, type_);
-        self.walking.made.truncate(made);
+        self.kept.walking.made.truncate(made);
         Ok(found?.is_none())
     }
 
@@ -475,9 +483,10 @@ impl<'s> Converting<'s> {
             keeps: false,
             comparing: false,
         };
-        let made = self.walking.made.len();
+        let made = self.kept.walking.made.len();
         let found = self.walk(&mut judging, type_);
         let inside: Vec<Local> = self
+            .kept
             .walking
             .made
             .split_off(made)
@@ -589,17 +598,17 @@ impl<'s> Converting<'s> {
     fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Value>> {
         let mut facts = Vec::new();
         while let Some(frame) = environment.frame() {
-            let node = self.state().region()[frame];
+            let node = self.machine.region()[frame];
             for position in 0..environment.visible() {
                 let Some(local) = self
-                    .state()
+                    .machine
                     .region()
                     .frame_value(frame, position)
                     .and_then(|value| value.as_it_stands().local())
                 else {
                     continue;
                 };
-                let type_ = self.state().region()[local].type_();
+                let type_ = self.machine.region()[local].type_();
                 let mut work: Vec<(Value, Value, Vec<Global>)> =
                     vec![(Value::Local(local), type_, Vec::new())];
                 while let Some((value, type_, mut inside)) = work.pop() {
@@ -615,7 +624,7 @@ impl<'s> Converting<'s> {
                     if let Some(constructor) = record.constructor.map(|node| node.global()) {
                         if inside
                             .iter()
-                            .any(|&met| self.state().same_global(met, constructor))
+                            .any(|&met| self.machine.same_global(met, constructor))
                         {
                             continue;
                         }
@@ -627,8 +636,7 @@ impl<'s> Converting<'s> {
                     };
                     for field in 0..fields {
                         let field_type = self.parameter(&telescope)?;
-                        let field_value =
-                            self.evaluating(|machine, work| machine.project(work, value, field))?;
+                        let field_value = self.machine.project(self.writer, value, field)?;
                         self.give(&mut telescope, field_value)?;
                         work.push((field_value, field_type, inside.clone()));
                     }
@@ -660,7 +668,7 @@ impl<'s> Converting<'s> {
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let local = self.state_mut().values().local(type_);
+            let local = self.machine.values().local(type_);
             self.give(&mut telescope, local)?;
             binders.push(local);
         }
@@ -702,7 +710,7 @@ impl<'s> Converting<'s> {
         let mut telescope = self.telescope(fact)?;
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let local = self.state_mut().values().local(type_);
+            let local = self.machine.values().local(type_);
             self.give(&mut telescope, local)?;
         }
         let result = self.result(&telescope)?;
@@ -737,9 +745,7 @@ impl<'s> Converting<'s> {
                 let Some(neutral) = head.as_it_stands().neutral() else {
                     return Ok(None);
                 };
-                let Some(call) =
-                    check.evaluating(|machine, work| machine.computed_call(work, neutral))
-                else {
+                let Some(call) = check.machine.computed_call(check.writer, neutral) else {
                     return Ok(None);
                 };
                 if !matches!(
@@ -751,8 +757,8 @@ impl<'s> Converting<'s> {
                     return Ok(None);
                 }
                 Ok(Some((
-                    check.state().operand(&call, 0)?,
-                    check.state().operand(&call, 1)?,
+                    check.machine.operand(&call, 0)?,
+                    check.machine.operand(&call, 1)?,
                 )))
             })?;
         let (low, high) = match read {
@@ -760,7 +766,7 @@ impl<'s> Converting<'s> {
             GoalHead::Waits(_) | GoalHead::Result(_) => return Ok(None),
         };
         let low = self.weak_head(low)?;
-        let layer = self.evaluating(|machine, work| machine.layer(work, low));
+        let layer = self.machine.layer(self.writer, low);
         let low = match layer.of() {
             Some(_) => match layer.rest() {
                 Some(rest) => self.weak_head(rest)?,
@@ -768,7 +774,7 @@ impl<'s> Converting<'s> {
             },
             None => low,
         };
-        let Some(node) = low.as_it_stands().member_applied(self.state().region()) else {
+        let Some(node) = low.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(None);
         };
         let (Some(Known::Depth { .. }), Some(arguments)) =
@@ -780,7 +786,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let of = self
-            .state()
+            .machine
             .region()
             .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
@@ -815,10 +821,10 @@ impl<'s> Converting<'s> {
                 };
             }
             let target = check.settled_head(target)?;
-            let region = check.state().region();
+            let region = check.machine.region();
             if let Some(one) = pattern.application(region)
                 && let Some(other) = target.application(region)
-                && check.state().same_global(one.global(), other.global())
+                && check.machine.same_global(one.global(), other.global())
             {
                 let none = Arguments::NONE;
                 let (one, other) = (
@@ -850,8 +856,8 @@ impl<'s> Converting<'s> {
         }
         for position in 0..pattern.count() {
             let (Some(one), Some(other)) = (
-                self.state().region().argument(pattern, position),
-                self.state().region().argument(target, position),
+                self.machine.region().argument(pattern, position),
+                self.machine.region().argument(target, position),
             ) else {
                 return Err(Wrong::malformed().into());
             };
@@ -875,8 +881,8 @@ impl<'s> Converting<'s> {
         found: &mut [Option<Value>],
     ) -> Rule<Option<bool>> {
         let (one, other) = (
-            self.state().region()[pattern],
-            self.state().region()[target],
+            self.machine.region()[pattern],
+            self.machine.region()[target],
         );
         let (Some(head), Some(other_head)) = (one.head().local(), other.head().local()) else {
             return Ok(None);
@@ -941,49 +947,10 @@ impl<'s> Converting<'s> {
             keeps: false,
             comparing: false,
         };
-        let made = self.walking.made.len();
+        let made = self.kept.walking.made.len();
         let found = self.walk(&mut judging, type_);
-        self.walking.made.truncate(made);
+        self.kept.walking.made.truncate(made);
         found
-    }
-
-    /// The first field of a constructor of the `type`s of a block whose
-    /// type mentions a former of its thread, which no field may
-    /// (LUS4025): the constructor and the number of the field among its
-    /// binders. A field held at `ghost` holds no token. Each field is read
-    /// once, at the parameters of its `type` as variables. O(the parts of
-    /// the fields).
-    ///
-    /// # Errors
-    ///
-    /// The unknown a field waits on, and the bound of the check.
-    pub(crate) fn stored_of_its_thread(
-        &mut self,
-        formers: &[Member],
-    ) -> Rule<Option<(Member, u32)>> {
-        let root = self.state().root();
-        for &former in formers {
-            let mention = self.evaluating(|machine, work| {
-                machine.mention_of(work, root, Target::Own(former), None)
-            })?;
-            let (node, parameters) = self.at_variables(mention)?;
-            for of in self.state().constructor_mentions(self.work(), mention) {
-                let (Some(mut telescope), _) = self.fields_of(node, of)? else {
-                    continue;
-                };
-                let mut field = parameters.len() as u32;
-                while telescope.given() < telescope.count() {
-                    let mark = self.next_binder(&telescope)?.mark;
-                    let type_ = self.parameter(&telescope)?;
-                    if mark != Some(Class::Ghost) && self.mentions_of_its_thread(type_)?.is_some() {
-                        return Ok(Some((of.global().member(), field)));
-                    }
-                    self.bind(&mut telescope)?;
-                    field += 1;
-                }
-            }
-        }
-        Ok(None)
     }
 
     /// Whether a type that waits is of sort `proposition`.
@@ -1007,7 +974,7 @@ impl<'s> Converting<'s> {
             return Ok(fact);
         }
         let arguments = self.values(values);
-        Ok(self.evaluating(|machine, work| machine.applied(work, fact, arguments))?)
+        Ok(self.machine.applied(self.writer, fact, arguments)?)
     }
 }
 
@@ -1030,7 +997,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // tidy(decides judgment_one_value): the walk at a sort and a function type
     fn leaf(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         type_: Value,
         shape: Shape,
     ) -> Rule<Option<Judged>> {
@@ -1063,7 +1030,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
             // A function type that runs holds no token; an erased or a
             // tracked one reaches what its binders and its result reach.
             Shape::Function(closure) if judgment == Judgment::Depth => {
-                let node = check.state().region()[closure];
+                let node = check.machine.region()[closure];
                 if check.kind_read(node)? == Kind::Runs {
                     holds
                 } else {
@@ -1131,7 +1098,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // number; one held at `ghost` holds no token, so nothing of a thread.
     // tidy(decides judgment_one_value): a match that names every judgment: each walks the type of a
     // part, but where the part is erased
-    fn part(&mut self, check: &mut Converting<'s>, part: &Part) -> Rule<Judged> {
+    fn part(&mut self, check: &mut Converting<'_, 's>, part: &Part) -> Rule<Judged> {
         let erased = matches!(part.mark, Some(Class::Ghost | Class::Tracked));
         match self.judgment {
             Judgment::NoSize if erased => Ok(None),
@@ -1156,14 +1123,14 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // constructors of a `type`
     fn constructors_read(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         node: RigidNode,
     ) -> Rule<Option<Vec<bool>>> {
         match self.judgment {
             Judgment::NoSize | Judgment::Plain => {
                 let count = check
-                    .state()
-                    .constructor_mentions(check.work(), node.mention())
+                    .machine
+                    .constructor_mentions(check.writer, node.mention())
                     .len();
                 let read = match check.constructors_laid(node, Waiting::MayBeBuilt)? {
                     Some(ConstructorsLaid::Alone(alone)) => {
@@ -1209,9 +1176,9 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // A record met again inside its own fields has no value, and so not
     // one; every other judgment holds there, coinductively.
     // tidy(decides judgment_one_value): a record met again in its own fields has no value
-    fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Result<Judged, Wrong> {
+    fn cycle(&self, check: &mut Converting<'_, 's>, node: RigidNode) -> Result<Judged, Wrong> {
         Ok((self.judgment == Judgment::OneValue)
-            .then(|| check.evaluating(|machine, work| machine.member_at(work, node)))
+            .then(|| check.machine.member_at(check.writer, node))
             .transpose()?)
     }
 
@@ -1244,7 +1211,7 @@ impl<'s> Judging<'_, '_> {
     /// itself.
     // tidy(decides type_of_waiting): the sort of a type that waits
     // tidy(decides judgment_one_value): the walk at a type that waits, by its sort
-    fn waiting(&mut self, check: &mut Converting<'s>, type_: Value) -> Rule<Option<Judged>> {
+    fn waiting(&mut self, check: &mut Converting<'_, 's>, type_: Value) -> Rule<Option<Judged>> {
         if self.open {
             return Ok(Some(None));
         }
@@ -1306,7 +1273,7 @@ impl<'s> Judging<'_, '_> {
     /// the first fact over parameters whose result bounds it
     /// (`fact_answering`), which the walk reads.
     // tidy(decides fact_asked): the walk of a `depth` asks a part nothing computes
-    fn bound_of_part(&mut self, check: &mut Converting<'s>, part: Value) -> Rule<Bound> {
+    fn bound_of_part(&mut self, check: &mut Converting<'_, 's>, part: Value) -> Rule<Bound> {
         let Some(read) = check.fact_answering(FactAsked::Depth(part), self.facts)? else {
             return Ok(Bound::Part(part));
         };
@@ -1334,7 +1301,7 @@ impl<'s> Judging<'_, '_> {
     /// walk enters where it gives data, and otherwise by its class.
     fn declared(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         type_: Value,
         node: RigidNode,
     ) -> Rule<Option<Judged>> {
@@ -1360,7 +1327,7 @@ impl<'s> Judging<'_, '_> {
     /// otherwise the first part that fails.
     fn premises_hold(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         premises: crate::types::known::Premises,
         type_: Value,
     ) -> Rule<Option<Judged>> {
@@ -1394,12 +1361,12 @@ impl<'s> Judging<'_, '_> {
     // tidy(decides fact_asked): the walk asks a premise of an instance
     fn premise(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         premise: Value,
         type_: Value,
     ) -> Rule<Judged> {
         if self.comparing {
-            check.state_mut().values().assume();
+            check.machine.values().assume();
             return Ok(None);
         }
         if self.premises == Premises::Owed {
@@ -1432,7 +1399,7 @@ impl<'s> Judging<'_, '_> {
     // tidy(decides judgment_one_value): the walk at a `type`, one value only where it is a record
     fn former(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         type_: Value,
         node: RigidNode,
     ) -> Rule<Option<Judged>> {
@@ -1474,7 +1441,7 @@ impl<'s> Judging<'_, '_> {
     /// and hold no token, so no mask: an `Invariant` reaches nothing.
     fn reach_of_declared(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         node: RigidNode,
     ) -> Rule<Option<Judged>> {
         let facts = matches!(
@@ -1483,19 +1450,18 @@ impl<'s> Judging<'_, '_> {
         );
         let enters = if facts { Some(None) } else { None };
         let Some((_, _, _, _, Some(position), _)) = check
-            .state()
-            .declaration(check.work(), node.global())
+            .machine
+            .declaration(check.writer, node.global())
             .and_then(Declaration::external)
         else {
             return Ok(enters);
         };
         let arguments = node.given();
         let values: Vec<Value> = (0..arguments.count())
-            .map(|position| check.state().region().argument(arguments, position))
+            .map(|position| check.machine.region().argument(arguments, position))
             .collect::<Option<_>>()
             .ok_or(Wrong::malformed())?;
-        let declared =
-            check.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
+        let declared = check.machine.declared_type(check.writer, node.mention())?;
         let bound = *values
             .get(usize::from(position))
             .ok_or(Wrong::malformed())?;
@@ -1503,12 +1469,12 @@ impl<'s> Judging<'_, '_> {
             DepthBinder::Natural => self.bounds.push(Bound::Number(bound)),
             DepthBinder::Bound => {
                 let bound = check.weak_head(bound)?;
-                let taken = check.evaluating(|machine, work| machine.taken(work, bound))?;
+                let taken = check.machine.taken(check.writer, bound)?;
                 match taken.map(|(number, fields)| (BoundForm::of_number(number), fields)) {
                     Some((Some(BoundForm::Top), _)) => self.bounds.push(Bound::Top),
                     Some((Some(BoundForm::At), fields)) if fields.count() == 1 => {
                         let at = check
-                            .state()
+                            .machine
                             .region()
                             .argument(fields, 0)
                             .ok_or(Wrong::malformed())?;
@@ -1516,8 +1482,7 @@ impl<'s> Judging<'_, '_> {
                     }
                     Some(_) => return Err(Wrong::malformed().into()),
                     None => {
-                        let whole =
-                            check.evaluating(|machine, work| machine.member_at(work, node))?;
+                        let whole = check.machine.member_at(check.writer, node)?;
                         self.bounds.push(Bound::Part(whole));
                     }
                 }
@@ -1538,7 +1503,7 @@ pub enum DepthBinder {
     Bound,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// What the binder at `position` of a former of type `declared` is
     /// of, given the arguments before it, or variables where there are
     /// none (admission). O(the binders before it).
@@ -1572,7 +1537,7 @@ impl<'s> Converting<'s> {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// That what the definition of a judgment of memory computes at a type
     /// agrees with its walk, where the walk holds: `Plain(T)` gives a
     /// `Valid` at `T`, which holds `whole(layout(T)) == .Yes`, and
@@ -1607,15 +1572,16 @@ impl<'s> Converting<'s> {
         let Some((_, reader)) = self.stated_mention(stating, None)? else {
             return Ok(());
         };
-        let layout = self.evaluating(|machine, work| machine.member_at(work, layout))?;
-        let arguments = self.state_mut().run_of(&[type_]);
-        let laid = self.evaluating(|machine, work| machine.applied(work, layout, arguments))?;
-        let arguments = self.state_mut().run_of(&[laid]);
-        let computed = self.evaluating(|machine, work| machine.applied(work, reader, arguments))?;
+        let layout = self.machine.member_at(self.writer, layout)?;
+        let arguments = self.machine.run_of(&[type_]);
+        let laid = self.machine.applied(self.writer, layout, arguments)?;
+        let arguments = self.machine.run_of(&[laid]);
+        let computed = self.machine.applied(self.writer, reader, arguments)?;
         let computed = self.weak_head(computed)?;
         let agrees = match judgment {
             Judgment::Plain => self
-                .evaluating(|machine, work| machine.constructor_of(work, computed))?
+                .machine
+                .constructor_of(self.writer, computed)?
                 .is_none_or(|node| node.number() == Bool::Yes.number()),
             Judgment::NoSize => self
                 .closed_natural(computed)?
@@ -1631,5 +1597,50 @@ impl<'s> Converting<'s> {
             true => Ok(()),
             false => Err(Wrong::JudgedAgainstDefinition),
         }
+    }
+}
+
+/// What of `judgment.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait JudgmentForRules<'s> {
+    /// The first field of a constructor of the `type`s of a block whose
+    /// type mentions a former of its thread, which no field may
+    /// (LUS4025): the constructor and the number of the field among its
+    /// binders. A field held at `ghost` holds no token. Each field is read
+    /// once, at the parameters of its `type` as variables. O(the parts of
+    /// the fields).
+    ///
+    /// # Errors
+    ///
+    /// The unknown a field waits on, and the bound of the check.
+    fn stored_of_its_thread(&mut self, formers: &[Member]) -> Rule<Option<(Member, u32)>>;
+}
+
+impl<'s> JudgmentForRules<'s> for Converting<'_, 's> {
+    fn stored_of_its_thread(&mut self, formers: &[Member]) -> Rule<Option<(Member, u32)>> {
+        let root = self.machine.root();
+        for &former in formers {
+            let mention = self
+                .machine
+                .mention_of(self.writer, root, Target::Own(former), None)?;
+            let (node, parameters) = self.at_variables(mention)?;
+            for of in self.machine.constructor_mentions(self.writer, mention) {
+                let (Some(mut telescope), _) = self.fields_of(node, of)? else {
+                    continue;
+                };
+                let mut field = parameters.len() as u32;
+                while telescope.given() < telescope.count() {
+                    let mark = self.next_binder(&telescope)?.mark;
+                    let type_ = self.parameter(&telescope)?;
+                    if mark != Some(Class::Ghost) && self.mentions_of_its_thread(type_)?.is_some() {
+                        return Ok(Some((of.global().member(), field)));
+                    }
+                    self.bind(&mut telescope)?;
+                    field += 1;
+                }
+            }
+        }
+        Ok(None)
     }
 }

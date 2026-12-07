@@ -104,6 +104,7 @@ use luminus_checker_tokens::stages::{
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_reduced::TypeSource;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 use luminus_rules::terms::Read as _;
 
@@ -407,7 +408,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     let (at, unknown) = (entry.place, entry.unknown);
     // The value of a place is the part's, of the type the part has.
     let part = match entry.role {
-        Purpose::Part => check.entry_type(unknown),
+        Purpose::Part => check.converting().entry_type(unknown),
         Purpose::Place { of } => Some(of),
         Purpose::Late
         | Purpose::Hole
@@ -439,7 +440,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                 // A type expected that is an unknown at its head gives none.
                 let typed = match expected {
                     Some(expected) => {
-                        let weak = check.weak_head(expected)?;
+                        let weak = check.converting().weak_head(expected)?;
                         weak.as_it_stands().unknown().is_none().then_some(expected)
                     }
                     None => None,

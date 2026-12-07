@@ -14,7 +14,8 @@ use crate::kernel::termination::bodies::BodyBegun;
 use crate::kernel::termination::bodies::Caller;
 use crate::kernel::termination::bodies::LabelEntry;
 use crate::value::{Local, Value};
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::KnownForRules;
 use luminus_structures::Part;
 use luminus_terms::Member;
 use luminus_work::layer::HoldsWork;
@@ -310,14 +311,14 @@ impl<'s> Typing<'s> {
         // not ask of its argument, and no program names `held` (it is not
         // public, LUS1004), so one filled with it is a fault of the rules.
         for function in std::mem::take(&mut self.recursion.held_owed) {
-            let callee = match self.settled_forced(function) {
+            let callee = match self.converting().settled_forced(function) {
                 Ok(callee) => callee,
                 // Still open: the statement says what nothing filled.
                 Err(Refusal::Stuck(_)) => continue,
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             };
             if let Some(rigid) = callee.member_applied(self.state().region())
-                && self.known_name(rigid.global()) == Some(luminus_terms::Known::Held)
+                && self.converting().known_name(rigid.global()) == Some(luminus_terms::Known::Held)
             {
                 return Err(Wrong::HeldThroughUnknown);
             }

@@ -30,50 +30,17 @@
 //! static cell, which the search reads as in doubt, never apart
 
 use crate::layer::Converting;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Known;
 use luminus_terms::Stating;
 use luminus_values::value::FieldAt;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
-    /// `pack(T, item)` (`packs`) or `unpack(T, item)` of the former of
-    /// `former`, as a value: through the member the block states it read
-    /// (`Check::stated_mention`), checked to be stated so. None where it states
-    /// none. O(1) beside evaluating the mention.
-    pub(crate) fn packing(
-        &mut self,
-        former: RigidNode,
-        packs: bool,
-        type_: Value,
-        item: Value,
-    ) -> Result<Option<Value>, Wrong> {
-        let global = former.global();
-        let Some(of) = self.state().block_of(global) else {
-            return Ok(None);
-        };
-        let Some((_, read)) =
-            self.stated_mention(Stating::Packing { packs }, Some((of, global.member())))?
-        else {
-            return Ok(None);
-        };
-        let run = self.state_mut().run_of(&[type_, item]);
-        Ok(Some(self.evaluating(|machine, work| {
-            machine.eliminate_value(work, read, crate::value::Elimination::Apply(run))
-        })?))
-    }
-
-    /// The address a field address is of, and the number of its field;
-    /// none for any other value (`address_step`).
-    pub(crate) fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
-        Ok(match self.address_step(address)? {
-            Some((of, AddressStep::Field(at))) => Some((of, at)),
-            _ => None,
-        })
-    }
-
+impl<'s> Converting<'_, 's> {
     /// The one reader of a step of an address (`language/tokens.md`,
     /// Cutting and mending): the address it is a step of, and the step.
     /// The address of a field is its elimination
@@ -98,7 +65,7 @@ impl<'s> Converting<'s> {
         let at = self.read_through(address)?;
         let at = self.weak_head(at)?;
         if let Some(neutral) = at.as_it_stands().neutral() {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             let step = match node.elimination() {
                 Some(crate::value::Elimination::Address(_, crate::value::Addressed::Field(at))) => {
                     AddressStep::Field(at)
@@ -242,15 +209,15 @@ impl<'s> Converting<'s> {
         if let Some(node) = self
             .weak_head(root)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         {
             if self.known_name(node.global()) == Some(Known::StaticAddress) {
                 return Ok(Some(Allocation::ReadOnly));
             }
             if node.given().count() == 0
                 && self
-                    .state()
-                    .declaration(self.work(), node.global())
+                    .machine
+                    .declaration(self.writer, node.global())
                     .and_then(luminus_terms::Declaration::static_cell)
                     .is_some()
             {
@@ -260,7 +227,7 @@ impl<'s> Converting<'s> {
         let Some(local) = root.as_it_stands().local() else {
             return Ok(None);
         };
-        let Some(from) = self.state().region()[local].origin().taken_from() else {
+        let Some(from) = self.machine.region()[local].origin().taken_from() else {
             return Ok(None);
         };
         // The value `cell` gave, a local of its statement: a tuple one of
@@ -268,7 +235,7 @@ impl<'s> Converting<'s> {
         let Some(of) = from.as_it_stands().local() else {
             return Ok(None);
         };
-        let type_ = self.state().region()[of].type_();
+        let type_ = self.machine.region()[of].type_();
         let Some(closure) = self.weak_head(type_)?.as_it_stands().tuple_type() else {
             return Ok(None);
         };
@@ -277,17 +244,17 @@ impl<'s> Converting<'s> {
             let field_type = self.parameter(&telescope)?;
             let read = self.weak_head(field_type)?.as_it_stands();
             if self.known_head_of(read) == Some(Known::Frame)
-                && let Some(rigid) = read.member_applied(self.state().region())
+                && let Some(rigid) = read.member_applied(self.machine.region())
                 && let Some(arguments) = rigid.arguments()
                 && let Some(marked) = arguments
                     .count()
                     .checked_sub(1)
-                    .and_then(|last| self.state().region().argument(arguments, last))
+                    .and_then(|last| self.machine.region().argument(arguments, last))
                 && self.converts_as_it_stands(marked, root)?
             {
                 return Ok(Some(Allocation::Frame(of)));
             }
-            let value = self.evaluating(|machine, work| machine.project(work, from, field))?;
+            let value = self.machine.project(self.writer, from, field)?;
             self.give(&mut telescope, value)?;
         }
         Ok(None)
@@ -308,7 +275,7 @@ impl<'s> Converting<'s> {
         Ok(match (self.allocation(one)?, self.allocation(other)?) {
             (Some(Allocation::Frame(one)), Some(Allocation::Frame(other))) => one != other,
             (Some(Allocation::Static(one)), Some(Allocation::Static(other))) => {
-                !self.state().same_global(one, other)
+                !self.machine.same_global(one, other)
             }
             (Some(Allocation::ReadOnly), Some(Allocation::ReadOnly)) | (None, _) | (_, None) => {
                 false
@@ -321,11 +288,11 @@ impl<'s> Converting<'s> {
     /// plays it (`language/values.md`, `memory.static`), as it stands.
     /// O(1).
     pub fn is_the_static_cell(&mut self, function: Value) -> Result<bool, Wrong> {
-        let function = self.evaluating(|machine, work| machine.force(work, function))?;
+        let function = self.machine.force(self.writer, function)?;
         Ok(
             match function
                 .as_it_stands()
-                .member_applied(self.state().region())
+                .member_applied(self.machine.region())
             {
                 Some(node) => {
                     node.arguments().is_none()
@@ -352,7 +319,7 @@ impl<'s> Converting<'s> {
         let Some(node) = self
             .weak_head(address)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -361,22 +328,20 @@ impl<'s> Converting<'s> {
         }
         let global = node.global();
         let Some((_, call)) = self
-            .state()
-            .declaration(self.work(), global)
+            .machine
+            .declaration(self.writer, global)
             .and_then(luminus_terms::Declaration::static_cell)
         else {
             return Ok(None);
         };
         // Read where the mention reads the member, as its declared type is.
         let mention = node.mention();
-        let call = self.evaluating(|machine, work| {
-            machine.evaluate(
-                work,
-                mention.reading(),
-                call,
-                crate::value::Environment::EMPTY,
-            )
-        })?;
+        let call = self.machine.evaluate(
+            self.writer,
+            mention.reading(),
+            call,
+            crate::value::Environment::EMPTY,
+        )?;
         self.static_called(call)
     }
 
@@ -390,8 +355,8 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn static_called(&mut self, value: Value) -> Result<Option<(Value, Value)>, Wrong> {
-        let value = self.evaluating(|machine, work| machine.force(work, value))?;
-        let Some(node) = value.as_it_stands().member_applied(self.state().region()) else {
+        let value = self.machine.force(self.writer, value)?;
+        let Some(node) = value.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(None);
         };
         if self.known_name(node.global()) != Some(Known::StaticCell) {
@@ -400,7 +365,7 @@ impl<'s> Converting<'s> {
         let Some(arguments) = node.arguments().filter(|given| given.count() == 2) else {
             return Ok(None);
         };
-        let region = self.state().region();
+        let region = self.machine.region();
         let (Some(held), Some(content)) =
             (region.argument(arguments, 0), region.argument(arguments, 1))
         else {
@@ -415,12 +380,12 @@ impl<'s> Converting<'s> {
     /// (`language/memory.md`, The number of an address). None for any
     /// other value. O(1).
     fn moved_from(&mut self, at: Value) -> Result<Option<Value>, Wrong> {
-        let Some((call, field)) = self.state().field_of_call(at) else {
+        let Some((call, field)) = self.machine.field_of_call(at) else {
             return Ok(None);
         };
         let Some(node) = Value::Rigid(call.member())
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -431,7 +396,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         Ok(self
-            .state()
+            .machine
             .region()
             .argument(call.arguments(), WITH_ADDRESS_ADDRESS))
     }
@@ -439,7 +404,7 @@ impl<'s> Converting<'s> {
     /// A call of `at_offset` or of `retype`, read through, with its
     /// arguments; none for any other value. O(the arguments).
     fn address_call(&mut self, at: Value) -> Result<Option<(Known, Vec<Value>)>, Wrong> {
-        let Some(node) = at.as_it_stands().member_applied(self.state().region()) else {
+        let Some(node) = at.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(None);
         };
         let Some(arguments) = node.arguments() else {
@@ -453,7 +418,7 @@ impl<'s> Converting<'s> {
         let mut values = Vec::with_capacity(arguments.count() as usize);
         for place in 0..arguments.count() {
             values.push(
-                self.state()
+                self.machine
                     .region()
                     .argument(arguments, place)
                     .ok_or(Wrong::malformed())?,
@@ -518,3 +483,56 @@ pub const WITH_ADDRESS_BINDERS: u32 = 5;
 pub const WITH_ADDRESS_ADDRESS: u32 = 1;
 pub const WITH_ADDRESS_TO: u32 = 0;
 const RETYPE_ADDRESS: usize = 2;
+
+/// What of `addresses.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait AddressesForRules<'s> {
+    /// `pack(T, item)` (`packs`) or `unpack(T, item)` of the former of
+    /// `former`, as a value: through the member the block states it read
+    /// (`Check::stated_mention`), checked to be stated so. None where it states
+    /// none. O(1) beside evaluating the mention.
+    fn packing(
+        &mut self,
+        former: RigidNode,
+        packs: bool,
+        type_: Value,
+        item: Value,
+    ) -> Result<Option<Value>, Wrong>;
+    /// The address a field address is of, and the number of its field;
+    /// none for any other value (`address_step`).
+    fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong>;
+}
+
+impl<'s> AddressesForRules<'s> for Converting<'_, 's> {
+    fn packing(
+        &mut self,
+        former: RigidNode,
+        packs: bool,
+        type_: Value,
+        item: Value,
+    ) -> Result<Option<Value>, Wrong> {
+        let global = former.global();
+        let Some(of) = self.machine.block_of(global) else {
+            return Ok(None);
+        };
+        let Some((_, read)) =
+            self.stated_mention(Stating::Packing { packs }, Some((of, global.member())))?
+        else {
+            return Ok(None);
+        };
+        let run = self.machine.run_of(&[type_, item]);
+        Ok(Some(self.machine.eliminate_value(
+            self.writer,
+            read,
+            crate::value::Elimination::Apply(run),
+        )?))
+    }
+
+    fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
+        Ok(match self.address_step(address)? {
+            Some((of, AddressStep::Field(at))) => Some((of, at)),
+            _ => None,
+        })
+    }
+}

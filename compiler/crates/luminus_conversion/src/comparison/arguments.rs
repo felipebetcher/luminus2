@@ -18,9 +18,10 @@ use crate::comparison::readings::Trial;
 use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
+use crate::rules_only::KindsForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::value::{Arguments, Closure, Environment, Value};
 use luminus_terms::{Kinded, Term};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// What is done once the arguments of two runs are compared.
@@ -77,7 +78,7 @@ pub(super) struct TelescopesRest<A> {
     pub(super) answer: Conversion<A>,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Compares the first `count` arguments of two runs, but those at
     /// the positions `skipped` says are declared of a proposition: a
     /// proof given there is never computed. `then` says what comes of
@@ -211,9 +212,9 @@ impl<'s> Converting<'s> {
         mode: Mode,
         fit: bool,
     ) -> Answer<Step<A>> {
-        let (left, right) = (self.state().region()[left], self.state().region()[right]);
-        let (left_kind, count, left_result) = self.state().shape(self.work(), left)?;
-        let (right_kind, right_count, right_result) = self.state().shape(self.work(), right)?;
+        let (left, right) = (self.machine.region()[left], self.machine.region()[right]);
+        let (left_kind, count, left_result) = self.machine.shape(self.writer, left)?;
+        let (right_kind, right_count, right_result) = self.machine.shape(self.writer, right)?;
         if count != right_count {
             return Ok(Step::Answer(self.different()));
         }
@@ -227,8 +228,8 @@ impl<'s> Converting<'s> {
             (left, right) => left != right,
         };
         let frames = [
-            self.state_mut().values().frame(left.environment(), count),
-            self.state_mut().values().frame(right.environment(), count),
+            self.machine.values().frame(left.environment(), count),
+            self.machine.values().frame(right.environment(), count),
         ];
         let rest = BindersRest {
             left,
@@ -267,11 +268,11 @@ impl<'s> Converting<'s> {
         if rest.position < rest.count {
             let mut types = [Value::sort(None); 2];
             for (side, closure) in [rest.left, rest.right].into_iter().enumerate() {
-                let binder = self.state().binder(self.work(), closure, rest.position)?;
+                let binder = self.machine.binder(self.writer, closure, rest.position)?;
                 let inside = self.binders_inside(&rest, side, rest.position);
-                types[side] = self.evaluating(|machine, work| {
-                    machine.evaluate(work, closure.instance(), binder.type_, inside)
-                })?;
+                types[side] =
+                    self.machine
+                        .evaluate(self.writer, closure.instance(), binder.type_, inside)?;
             }
             rest.type_ = types[0];
             let mode = rest.mode;
@@ -297,9 +298,9 @@ impl<'s> Converting<'s> {
             .enumerate()
         {
             let inside = self.binders_inside(&rest, side, rest.count);
-            results[side] = self.evaluating(|machine, work| {
-                machine.evaluate(work, closure.instance(), result, inside)
-            })?;
+            results[side] =
+                self.machine
+                    .evaluate(self.writer, closure.instance(), result, inside)?;
         }
         let (mode, fit) = (rest.mode, rest.fit);
         rests.push(Rest::Binders(rest));
@@ -329,51 +330,45 @@ impl<'s> Converting<'s> {
         right: Closure,
         mode: Mode,
     ) -> Answer<Step<A>> {
-        let (left, right) = (self.state().region()[left], self.state().region()[right]);
-        let (_, count, Some(left_body)) = self.state().shape(self.work(), left)? else {
+        let (left, right) = (self.machine.region()[left], self.machine.region()[right]);
+        let (_, count, Some(left_body)) = self.machine.shape(self.writer, left)? else {
             return Err(Wrong::malformed());
         };
-        let (_, right_count, Some(right_body)) = self.state().shape(self.work(), right)? else {
+        let (_, right_count, Some(right_body)) = self.machine.shape(self.writer, right)? else {
             return Err(Wrong::malformed());
         };
         if count != right_count {
             return Ok(Step::Answer(self.different()));
         }
-        let left_frame = self.state_mut().values().frame(left.environment(), count);
-        let right_frame = self.state_mut().values().frame(right.environment(), count);
+        let left_frame = self.machine.values().frame(left.environment(), count);
+        let right_frame = self.machine.values().frame(right.environment(), count);
         for position in 0..count {
-            let binder = self.state().binder(self.work(), left, position)?;
-            let type_ = self.evaluating(|machine, work| {
-                machine.evaluate(
-                    work,
-                    left.instance(),
-                    binder.type_,
-                    Environment::of(left.environment(), left_frame, position as u32),
-                )
-            })?;
-            let local = self.state_mut().values().local(type_);
+            let binder = self.machine.binder(self.writer, left, position)?;
+            let type_ = self.machine.evaluate(
+                self.writer,
+                left.instance(),
+                binder.type_,
+                Environment::of(left.environment(), left_frame, position as u32),
+            )?;
+            let local = self.machine.values().local(type_);
             for frame in [left_frame, right_frame] {
-                self.state_mut()
+                self.machine
                     .values()
                     .give_in_frame(frame, position as u32, local);
             }
         }
-        let left_body = self.evaluating(|machine, work| {
-            machine.evaluate(
-                work,
-                left.instance(),
-                left_body,
-                Environment::of(left.environment(), left_frame, count as u32),
-            )
-        })?;
-        let right_body = self.evaluating(|machine, work| {
-            machine.evaluate(
-                work,
-                right.instance(),
-                right_body,
-                Environment::of(right.environment(), right_frame, count as u32),
-            )
-        })?;
+        let left_body = self.machine.evaluate(
+            self.writer,
+            left.instance(),
+            left_body,
+            Environment::of(left.environment(), left_frame, count as u32),
+        )?;
+        let right_body = self.machine.evaluate(
+            self.writer,
+            right.instance(),
+            right_body,
+            Environment::of(right.environment(), right_frame, count as u32),
+        )?;
         Ok(Step::Ask {
             left: left_body,
             right: right_body,
@@ -470,7 +465,7 @@ impl<'s> Converting<'s> {
         position: u32,
     ) -> Answer<[Value; 2]> {
         let value = |arguments: Arguments| {
-            self.state()
+            self.machine
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())

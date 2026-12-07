@@ -22,6 +22,7 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_checker_asking::token_requests::{computed, headed, is_open, matching};
+use luminus_rules::HoldsConverting;
 
 /// The tokens of a head in scope, innermost first: those no use on the
 /// path to here spent, and those spent with where. `function`, the value
@@ -405,7 +406,7 @@ pub(crate) fn argument_of(
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    Ok(check.argument_at(arguments, position as u32)?)
+    Ok(check.converting().argument_at(arguments, position as u32)?)
 }
 
 /// Two arguments compared.

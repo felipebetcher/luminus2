@@ -44,7 +44,9 @@
 //! each declared address with those before it. Space: the telescopes and
 //! the addresses.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Kind, Known};
 use luminus_values::enumerations::BoundForm;
@@ -94,20 +96,25 @@ impl Typing<'_> {
     /// Where a type is one of the three of `main`, the first thread its
     /// `Mask` binder names, where it has one.
     pub(super) fn main_entered(&mut self, type_: Value) -> Rule<Option<Option<Global>>> {
-        if self.settled_head(type_)?.function_type().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .function_type()
+            .is_none()
+        {
             return Ok(None);
         }
-        let mut telescope = self.telescope(type_)?;
+        let mut telescope = self.converting().telescope(type_)?;
         if telescope.count() == 0 || telescope.kind() != Some(Kind::Runs) {
             return Ok(None);
         }
-        let given = self.parameter(&telescope)?;
-        self.bind(&mut telescope)?;
+        let given = self.converting().parameter(&telescope)?;
+        self.converting().bind(&mut telescope)?;
         // `Effects(.Nil)`: the empty list, its first constructor.
         let Some([done]) = self.known_at::<1>(given, Known::Effects)? else {
             return Ok(None);
         };
-        if !self.is_empty_list(done)? {
+        if !self.converting().is_empty_list(done)? {
             return Ok(None);
         }
         let mut stage = Entered::Effects;
@@ -115,7 +122,7 @@ impl Typing<'_> {
         let mut addresses: Vec<Global> = Vec::new();
         let mut cells: Vec<Global> = Vec::new();
         while telescope.given() < telescope.count() {
-            let given = self.parameter(&telescope)?;
+            let given = self.converting().parameter(&telescope)?;
             let Some((next, named)) = self.entered_binder(given, first)? else {
                 return Ok(None);
             };
@@ -144,9 +151,9 @@ impl Typing<'_> {
                 Binder::Owed => {}
             }
             stage = next;
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
-        let result = self.result(&telescope)?;
+        let result = self.converting().result(&telescope)?;
         let fits = if self.known_at::<0>(result, Known::Exited)?.is_some()
             || self.effects_back(result)?
         {
@@ -176,8 +183,8 @@ impl Typing<'_> {
         };
         Ok(match (known, &given[..]) {
             (Known::Mask { first: thread, .. }, [at, bound]) => {
-                let thread = self.companion(global, thread)?;
-                let bound = self.weak_head(*bound)?;
+                let thread = self.converting().companion(global, thread)?;
+                let bound = self.converting().weak_head(*bound)?;
                 let top = self.evaluating(|machine, work| machine.constructor_of(work, bound))?;
                 (self.is_mention_of(*at, thread)?
                     && top.is_some_and(|top| top.number() == BoundForm::Top.number()))
@@ -185,7 +192,8 @@ impl Typing<'_> {
             }
             (Known::Obligations { .. }, [thread, owed]) => match first {
                 Some(first)
-                    if self.is_mention_of(*thread, first)? && self.is_empty_list(*owed)? =>
+                    if self.is_mention_of(*thread, first)?
+                        && self.converting().is_empty_list(*owed)? =>
                 {
                     Some((Entered::Obligations, Binder::Owed))
                 }
@@ -205,10 +213,11 @@ impl Typing<'_> {
                 },
                 [_, at, content, part],
             ) => {
-                let Some((_, starts)) = self.cell_of_static_memory(*at)? else {
+                let Some((_, starts)) = self.converting().cell_of_static_memory(*at)? else {
                     return Ok(None);
                 };
                 let Some(cell) = self
+                    .converting()
                     .settled_head(*at)?
                     .member_applied(self.state().region())
                 else {
@@ -216,7 +225,7 @@ impl Typing<'_> {
                 };
                 let cell = cell.global();
                 let started = match self.content_value(*content)? {
-                    Some(Some(value)) => self.converts_as_it_stands(value, starts)?,
+                    Some(Some(value)) => self.converting().converts_as_it_stands(value, starts)?,
                     _ => false,
                 };
                 (started && self.is_whole(type_, *part)?)
@@ -238,7 +247,7 @@ impl Typing<'_> {
                 ..
             },
             given,
-        )) = self.known_applied(type_)?
+        )) = self.converting().known_applied(type_)?
         else {
             return Ok(None);
         };
@@ -246,7 +255,7 @@ impl Typing<'_> {
             return Ok(None);
         };
         if !matches!(
-            self.allocation(at)?,
+            self.converting().allocation(at)?,
             Some(luminus_conversion::addresses::Allocation::Static(_))
         ) {
             return Ok(None);
@@ -267,6 +276,7 @@ impl Typing<'_> {
     /// which typed it.
     fn declared_address(&mut self, value: Value) -> Rule<Option<Global>> {
         let Some(rigid) = self
+            .converting()
             .settled_head(value)?
             .member_applied(self.state().region())
         else {
@@ -285,7 +295,7 @@ impl Typing<'_> {
             return Ok(None);
         }
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        Ok(match self.known_applied(declared)? {
+        Ok(match self.converting().known_applied(declared)? {
             Some((
                 Known::Former {
                     memory: Some(luminus_terms::Memory::Pointer),
@@ -300,6 +310,7 @@ impl Typing<'_> {
     /// Whether a value is the mention of a member with no argument.
     fn is_mention_of(&mut self, value: Value, global: Global) -> Rule<bool> {
         let Some(rigid) = self
+            .converting()
             .settled_head(value)?
             .member_applied(self.state().region())
         else {
@@ -366,6 +377,7 @@ impl Typing<'_> {
     /// arguments.
     fn known_with_global(&mut self, value: Value) -> Rule<Option<(Known, Global, Vec<Value>)>> {
         let Some(rigid) = self
+            .converting()
             .settled_head(value)?
             .member_applied(self.state().region())
         else {
@@ -373,6 +385,7 @@ impl Typing<'_> {
         };
         let global = rigid.global();
         Ok(self
+            .converting()
             .known_applied(value)?
             .map(|(known, given)| (known, global, given)))
     }
@@ -380,7 +393,12 @@ impl Typing<'_> {
     /// Whether a type is `(effects: Effects(_))`: a tuple whose last field
     /// is `Effects` at a list, each field before it a `List(Event)`.
     fn effects_back(&mut self, type_: Value) -> Rule<bool> {
-        if self.settled_head(type_)?.tuple_type().is_none() {
+        if self
+            .converting()
+            .settled_head(type_)?
+            .tuple_type()
+            .is_none()
+        {
             return Ok(false);
         }
         let mut telescope = self.open(type_)?;
@@ -388,23 +406,23 @@ impl Typing<'_> {
             return Ok(false);
         };
         for _ in 0..last {
-            let field = self.parameter(&telescope)?;
+            let field = self.converting().parameter(&telescope)?;
             let Some([item]) = self.known_at::<1>(field, Known::List)? else {
                 return Ok(false);
             };
             if self.known_at::<0>(item, Known::Event)?.is_none() {
                 return Ok(false);
             }
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
-        let field = self.parameter(&telescope)?;
+        let field = self.converting().parameter(&telescope)?;
         Ok(self.known_at::<1>(field, Known::Effects)?.is_some())
     }
 
     /// The arguments of a value that is `known` applied to `N` of them, at
     /// its weak head; none for any other value.
     fn known_at<const N: usize>(&mut self, value: Value, known: Known) -> Rule<Option<[Value; N]>> {
-        Ok(match self.known_applied(value)? {
+        Ok(match self.converting().known_applied(value)? {
             Some((found, arguments)) if found == known => arguments.try_into().ok(),
             _ => None,
         })

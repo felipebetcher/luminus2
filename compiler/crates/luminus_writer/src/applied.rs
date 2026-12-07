@@ -40,7 +40,11 @@
 //! which compares two type values by their handles first; a function
 //! written back costs its term. Space: the arguments of the value made.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::CallsForRules;
+use luminus_conversion::rules_only::ConstructorsForRules;
+use luminus_conversion::rules_only::EqualityForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Target as Import;
@@ -179,15 +183,15 @@ impl<'s> Writing<'s> {
         if !call {
             return Ok((function, type_));
         }
-        let Some(closure) = self.settled_head(type_)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Err(Wrong::ArgumentCount.into());
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         for value in values {
             self.given_waiting(&mut telescope, *value, waits)?;
         }
-        let result = self.call_result(function, &telescope)?;
-        let arguments = self.values(values);
+        let result = self.converting().call_result(function, &telescope)?;
+        let arguments = self.converting().values(values);
         let value = self.evaluating(|machine, work| machine.applied(work, function, arguments))?;
         Ok((value, result))
     }
@@ -221,12 +225,12 @@ impl<'s> Writing<'s> {
     /// `TupleUnexpected` where the type is no tuple type, and the unknown
     /// its head waits on.
     pub fn tuple_fields(&mut self, tuple_type: Value) -> Result<RecordFields, Refusal> {
-        let Some(closure) = self.settled_head(tuple_type)?.tuple_type() else {
+        let Some(closure) = self.converting().settled_head(tuple_type)?.tuple_type() else {
             return Err(Wrong::TupleUnexpected.into());
         };
         Ok(RecordFields {
             of: RecordOf::Tuple,
-            telescope: Some(self.telescope_of(closure)?),
+            telescope: Some(self.converting().telescope_of(closure)?),
             given: Vec::new(),
         })
     }
@@ -244,7 +248,11 @@ impl<'s> Writing<'s> {
         of: Value,
         number: ConstructorNumber,
     ) -> Result<Option<RecordFields>, Refusal> {
-        let Some(former) = self.settled_head(of)?.member_applied(self.state().region()) else {
+        let Some(former) = self
+            .converting()
+            .settled_head(of)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         let Some(constructor) =
@@ -253,7 +261,7 @@ impl<'s> Writing<'s> {
         else {
             return Ok(None);
         };
-        let (telescope, _) = self.fields_of(former, constructor)?;
+        let (telescope, _) = self.converting().fields_of(former, constructor)?;
         Ok(Some(RecordFields {
             of: RecordOf::Constructor {
                 former,
@@ -275,7 +283,7 @@ impl<'s> Writing<'s> {
     pub fn next_record_field(&mut self, record: &RecordFields) -> Result<Option<Value>, Refusal> {
         match &record.telescope {
             Some(telescope) if telescope.given() < telescope.count() => {
-                Ok(Some(self.parameter(telescope)?))
+                Ok(Some(self.converting().parameter(telescope)?))
             }
             Some(_) | None => Ok(None),
         }
@@ -328,7 +336,7 @@ impl<'s> Writing<'s> {
         }
         let value = match (&record.of, &record.telescope) {
             (RecordOf::Tuple, _) => {
-                let fields = self.values(&record.given);
+                let fields = self.converting().values(&record.given);
                 self.state_mut().values().tuple(fields)
             }
             // A constructor with no binder is its value, at no run: what
@@ -419,9 +427,9 @@ impl<'s> Writing<'s> {
         value: Value,
         waits: &mut Waits,
     ) -> Result<(), Refusal> {
-        let binder = self.parameter(telescope)?;
+        let binder = self.converting().parameter(telescope)?;
         self.fitted_waiting(value, binder, waits)?;
-        Ok(self.give(telescope, value)?)
+        Ok(self.converting().give(telescope, value)?)
     }
 
     fn fitted_waiting(
@@ -430,7 +438,7 @@ impl<'s> Writing<'s> {
         binder: Value,
         waits: &mut Waits,
     ) -> Result<(), Refusal> {
-        let forced = self.force(value)?;
+        let forced = self.converting().force(value)?;
         match forced {
             // A tuple nests as deep as its fields do: a level of the stack
             // for each.
@@ -440,7 +448,7 @@ impl<'s> Writing<'s> {
             // A type fits a binder of a sort, and only one: a binder whose
             // type is not known yet waits on it.
             Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => {
-                let settled = self.settled_head(binder)?;
+                let settled = self.converting().settled_head(binder)?;
                 return match settled.sort_parts() {
                     Some(_) => Ok(()),
                     None => self.unfitted(forced, settled.value()),
@@ -473,13 +481,18 @@ impl<'s> Writing<'s> {
         waits: &mut Waits,
     ) -> Result<(), Refusal> {
         // A type not known yet is checked as the rules check it, below.
-        let Some(closure) = self.weak_head(binder)?.as_it_stands().tuple_type() else {
+        let Some(closure) = self
+            .converting()
+            .weak_head(binder)?
+            .as_it_stands()
+            .tuple_type()
+        else {
             // A type of one value whose head waits, as a `match` whose
             // every branch is a tuple type: the tuple is checked as the
             // rules check it.
             return self.written_fitted(tuple, binder);
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         for field in 0..telescope.count() {
             let value = self.field_of(tuple, field)?;
             self.given_waiting(&mut telescope, value, waits)?;

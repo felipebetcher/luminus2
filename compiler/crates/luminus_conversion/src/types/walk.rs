@@ -104,10 +104,16 @@
 //! the stack of what is being read.
 
 use crate::layer::Aside as _;
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::EqualityForRules;
+use crate::rules_only::MentionsForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::ReadingsForRules;
+use crate::rules_only::RefiningForRules;
+use crate::rules_only::TelescopeForRules;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Class, ConstructorNumber, Declaration, Polarities, Polarity};
-use luminus_work::layer::HoldsWork;
 
 use crate::layer::Converting;
 use crate::types::class::TypeClass;
@@ -124,7 +130,7 @@ use luminus_work::run::{Budget, Refusal, Wrong};
 type Shaped = (Value, Shape);
 
 /// What reads each part of a type, and says whether the walk is done.
-type EachPart<'e, 's> = dyn FnMut(&mut Converting<'s>, Part) -> Rule<bool> + 'e;
+type EachPart<'e, 's> = dyn FnMut(&mut Converting<'_, 's>, Part) -> Rule<bool> + 'e;
 
 /// A variable the walk made, and the one made before at its field that it
 /// stands for.
@@ -260,15 +266,15 @@ pub(crate) struct Walking {
 luminus_structures::field_setting!(
     /// The heads an answer leaned on, for the extent of a walk
     /// (`luminus_structures`, `setting.rs`).
-    Leaning(luminus_structures::Heads) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
-    |check| &mut check.converting().walking.heads
+    Leaning(luminus_structures::Heads) for ['s, L: crate::layer::HoldsConverting<'s>] L,
+    |check| &mut check.converting().kept.walking.heads
 );
 
 luminus_structures::field_setting!(
     /// Whether the answers of two arguments are being compared, for the
     /// extent of a walk (`luminus_structures`, `setting.rs`).
-    Comparing(bool) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
-    |check| &mut check.converting().walking.comparing
+    Comparing(bool) for ['s, L: crate::layer::HoldsConverting<'s>] L,
+    |check| &mut check.converting().kept.walking.comparing
 );
 
 impl Default for Walking {
@@ -308,7 +314,11 @@ pub trait Property<'s> {
     /// # Errors
     ///
     /// What making the value of the `type` refuses.
-    fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Result<Self::Answer, Wrong> {
+    fn cycle(
+        &self,
+        check: &mut Converting<'_, 's>,
+        node: RigidNode,
+    ) -> Result<Self::Answer, Wrong> {
         let _ = (check, node);
         Ok(self.assumed())
     }
@@ -328,7 +338,7 @@ pub trait Property<'s> {
     /// What the rules it reads refuse.
     fn leaf(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         type_: Value,
         shape: Shape,
     ) -> Rule<Option<Self::Answer>>;
@@ -345,7 +355,7 @@ pub trait Property<'s> {
     /// What the rules it reads refuse.
     fn constructors_read(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         node: RigidNode,
     ) -> Rule<Option<Vec<bool>>> {
         let _ = (check, node);
@@ -358,7 +368,7 @@ pub trait Property<'s> {
     /// # Errors
     ///
     /// What the walk of the part refuses.
-    fn part(&mut self, check: &mut Converting<'s>, part: &Part) -> Rule<Self::Answer>
+    fn part(&mut self, check: &mut Converting<'_, 's>, part: &Part) -> Rule<Self::Answer>
     where
         Self: Sized,
     {
@@ -389,7 +399,7 @@ pub trait Property<'s> {
     /// What the rules it reads refuse.
     fn of_former(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         node: RigidNode,
         fields: Self::Answer,
     ) -> Rule<Self::Answer> {
@@ -447,7 +457,7 @@ pub trait Property<'s> {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The shape of a type at its weak head, and the type there.
     ///
     /// # Errors
@@ -455,7 +465,7 @@ impl<'s> Converting<'s> {
     /// `NotAType` for what is no type.
     pub(crate) fn shape_of(&mut self, type_: Value) -> Rule<Shaped> {
         let type_ = self.weak_head(type_)?;
-        if let Some(unknown) = self.state().flexible(type_) {
+        if let Some(unknown) = self.machine.flexible(type_) {
             return Ok((type_, Shape::Unknown(unknown)));
         }
         let shape = match type_ {
@@ -464,8 +474,8 @@ impl<'s> Converting<'s> {
             Value::Over(_) => Shape::Row,
             Value::TupleType(closure) => Shape::Tuple(closure),
             Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                match self.state().declaration(self.work(), node.global()) {
+                let node = self.machine.region()[rigid];
+                match self.machine.declaration(self.writer, node.global()) {
                     Some(Declaration::Former { .. }) => Shape::Former(node),
                     Some(Declaration::External { polarities, .. }) => {
                         Shape::Declared(node, polarities)
@@ -477,7 +487,7 @@ impl<'s> Converting<'s> {
             }
             Value::Constructed(_) => return Err(Wrong::NotAType.into()),
             Value::Neutral(neutral)
-                if self.state().region()[neutral]
+                if self.machine.region()[neutral]
                     .elimination()
                     .and_then(Elimination::case)
                     .is_some() =>
@@ -506,12 +516,12 @@ impl<'s> Converting<'s> {
     fn each_part(&mut self, shape: Shape, each: &mut EachPart<'_, 's>) -> Rule<bool> {
         match shape {
             Shape::Function(closure) => {
-                let node = self.state().region()[closure];
+                let node = self.machine.region()[closure];
                 let mut telescope = self.telescope_of(closure)?;
                 while telescope.given() < telescope.count() {
                     let mark = self.next_binder(&telescope)?.mark;
                     let type_ = self.parameter(&telescope)?;
-                    let variable = self.state_mut().values().local(type_);
+                    let variable = self.machine.values().local(type_);
                     let part = Part {
                         type_,
                         polarity: Polarity::Negative,
@@ -542,8 +552,8 @@ impl<'s> Converting<'s> {
             }
             Shape::Former(node) => {
                 let constructors = self
-                    .state()
-                    .constructor_mentions(self.work(), node.mention());
+                    .machine
+                    .constructor_mentions(self.writer, node.mention());
                 for (number, constructor) in
                     ConstructorNumber::each(constructors.len()).zip(constructors)
                 {
@@ -561,13 +571,12 @@ impl<'s> Converting<'s> {
                 if given.count() == 0 {
                     return Ok(false);
                 }
-                let declared =
-                    self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
+                let declared = self.machine.declared_type(self.writer, node.mention())?;
                 let mut telescope = self.telescope(declared)?;
                 for position in 0..given.count() {
                     let binder = self.parameter(&telescope)?;
                     let value = self
-                        .state()
+                        .machine
                         .region()
                         .argument(given, position)
                         .ok_or(Wrong::malformed())?;
@@ -610,9 +619,9 @@ impl<'s> Converting<'s> {
         of: Option<(Global, ConstructorNumber)>,
         each: &mut EachPart<'_, 's>,
     ) -> Rule<bool> {
-        let chosen = self.walking.chosen.len();
+        let chosen = self.kept.walking.chosen.len();
         let done = self.each_field_chosen(telescope, of, each);
-        self.walking.chosen.truncate(chosen);
+        self.kept.walking.chosen.truncate(chosen);
         done
     }
 
@@ -627,8 +636,8 @@ impl<'s> Converting<'s> {
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state_mut().values().local(type_);
-            self.walking.chosen.push(variable);
+            let variable = self.machine.values().local(type_);
+            self.kept.walking.chosen.push(variable);
             let part = Part {
                 type_,
                 polarity: Polarity::Contained,
@@ -644,20 +653,6 @@ impl<'s> Converting<'s> {
             self.give(&mut telescope, variable)?;
         }
         Ok(false)
-    }
-
-    /// The answer of a property of a type.
-    ///
-    /// # Errors
-    ///
-    /// The unknown the type waits on, `NotAType` for what is no type,
-    /// what the property refuses, and the bound of the check.
-    pub(crate) fn walk<P: Property<'s>>(
-        &mut self,
-        property: &mut P,
-        type_: Value,
-    ) -> Rule<P::Answer> {
-        self.walk_from(property, type_)
     }
 
     /// Whether a value names a field a walk in work bound, or a piece of
@@ -678,10 +673,10 @@ impl<'s> Converting<'s> {
         // A local with a value is read through it.
         let (mut chosen, mut other) = (false, unknown);
         for local in met {
-            if self.state().region()[local].value().is_some() {
+            if self.machine.region()[local].value().is_some() {
                 continue;
             }
-            if self.walking.chosen.contains(&local) {
+            if self.kept.walking.chosen.contains(&local) {
                 chosen = true;
             } else {
                 other = true;
@@ -708,9 +703,9 @@ impl<'s> Converting<'s> {
     /// reads of it then is only the least so far (`Least`), and the read
     /// is noted here, the one place that tells. O(1).
     pub(super) fn known_by_type_alone(&mut self, member: Global) -> bool {
-        let own = self.state().own(member);
+        let own = self.machine.own(member);
         if own {
-            crate::value::Least::new(()).noted(self.state_mut().values());
+            crate::value::Least::new(()).noted(self.machine.values());
         }
         own
     }
@@ -722,25 +717,26 @@ impl<'s> Converting<'s> {
         let asked = property.asked();
         let keeps = property.kept(property.assumed()).is_some();
         if keeps
-            && self.limits().tuning.shortcuts.walked
+            && self.work.limits().tuning.shortcuts.walked
             && let Some(kept) = {
-                let (memos, work) = self.memos_and_writer();
+                let (memos, work) = (&mut self.kept.memos, &*self.writer);
                 memos
                     .walked
                     .get((asked, type_), |unknown| work.solution(unknown).is_none())
             }
             && let Some(answer) = property.unkept(kept.answer(), type_)
         {
-            self.state_mut().values().answer(kept);
+            self.machine.values().answer(kept);
             return Ok(answer);
         }
-        let depth = self.walking.inside.len();
+        let depth = self.kept.walking.inside.len();
         let answer = self.nested(|check| check.walk_shape(property, type_, shape))?;
-        if let Some(settled) = self.walking.heads.leave(depth)
+        if let Some(settled) = self.kept.walking.heads.leave(depth)
             && let Some(kept) = property.kept(answer)
         {
             let reads = self.reads_since(start);
-            self.conversion_memos
+            self.kept
+                .memos
                 .walked
                 .keep_settled((asked, type_), kept, reads, settled);
         }
@@ -781,24 +777,25 @@ impl<'s> Converting<'s> {
         property: &mut P,
         node: RigidNode,
     ) -> Rule<P::Answer> {
-        if let Standing::Least(least) = self.state().former_standing(node.global()) {
-            least.noted(self.state_mut().values());
+        if let Standing::Least(least) = self.machine.former_standing(node.global()) {
+            least.noted(self.machine.values());
         }
         let asked = property.asked();
         // The reading of the same `type` nearest the mention, and how many
         // readings of it are open.
         let mut nearest = None;
         let mut open: u64 = 0;
-        for at in 0..self.walking.inside.len() {
-            let (met, Inside::Former(global, arguments, made)) = self.walking.inside[at] else {
+        for at in 0..self.kept.walking.inside.len() {
+            let (met, Inside::Former(global, arguments, made)) = self.kept.walking.inside[at]
+            else {
                 continue;
             };
-            if met != asked || !self.state().same_global(global, node.global()) {
+            if met != asked || !self.machine.same_global(global, node.global()) {
                 continue;
             }
             match self.walked_again(property, arguments, made, node)? {
                 Again::Read => {
-                    self.walking.heads.lean_on(at);
+                    self.kept.walking.heads.lean_on(at);
                     return Ok(property.cycle(self, node)?);
                 }
                 again @ (Again::Within | Again::Other) => nearest = Some((arguments, again)),
@@ -808,7 +805,7 @@ impl<'s> Converting<'s> {
         let Some((above, again)) = nearest else {
             return self.read_former(property, node);
         };
-        if open >= u64::from(self.limits().unfoldings) {
+        if open >= u64::from(self.work.limits().unfoldings) {
             return Err(Wrong::Bound(Budget::Unfoldings).into());
         }
         if again == Again::Other
@@ -828,15 +825,16 @@ impl<'s> Converting<'s> {
         node: RigidNode,
     ) -> Rule<P::Answer> {
         let asked = property.asked();
-        let depth = self.walking.inside.len();
-        let made = self.walking.made.len();
-        self.walking
+        let depth = self.kept.walking.inside.len();
+        let made = self.kept.walking.made.len();
+        self.kept
+            .walking
             .inside
             .push((asked, Inside::Former(node.global(), node.given(), made)));
         let fields = self.walk_parts(property, Shape::Former(node));
-        self.walking.inside.truncate(depth);
+        self.kept.walking.inside.truncate(depth);
         // What leaned on this `type` alone is answered here.
-        let _ = self.walking.heads.leave(depth);
+        let _ = self.kept.walking.heads.leave(depth);
         property.of_former(self, node, fields?)
     }
 
@@ -856,17 +854,16 @@ impl<'s> Converting<'s> {
         above: Arguments,
         node: RigidNode,
     ) -> Rule<Option<P::Answer>> {
-        let parameters = self.state().parameters(self.work(), node.global())?;
+        let parameters = self.machine.parameters(self.writer, node.global())?;
         let now = node.given();
-        let declared =
-            self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
+        let declared = self.machine.declared_type(self.writer, node.mention())?;
         let mut telescope = self.telescope(declared)?;
-        let first = self.walking.any.len();
+        let first = self.kept.walking.any.len();
         let mut given = Vec::with_capacity(now.count() as usize);
         for position in 0..now.count() {
             let argument = |check: &Self, arguments: Arguments| {
                 check
-                    .state()
+                    .machine
                     .region()
                     .argument(arguments, position)
                     .ok_or(Wrong::malformed())
@@ -877,8 +874,8 @@ impl<'s> Converting<'s> {
                 continue;
             }
             let type_ = self.parameter(&telescope)?;
-            let made: Vec<Local> = self.walking.any[first..].to_vec();
-            let new = match self.state().region().argument(above, position) {
+            let made: Vec<Local> = self.kept.walking.any[first..].to_vec();
+            let new = match self.machine.region().argument(above, position) {
                 Some(above) => {
                     self.stands_at_any(above)
                         || (self.settled_head(type_)?.sort_parts().is_none()
@@ -888,8 +885,8 @@ impl<'s> Converting<'s> {
                 None => false,
             };
             let value = if new {
-                let variable = self.state_mut().values().local(type_);
-                self.walking.any.push(variable);
+                let variable = self.machine.values().local(type_);
+                self.kept.walking.any.push(variable);
                 Value::Local(variable)
             } else {
                 below
@@ -897,13 +894,13 @@ impl<'s> Converting<'s> {
             self.give(&mut telescope, value)?;
             given.push(value);
         }
-        if self.walking.any.len() == first {
+        if self.kept.walking.any.len() == first {
             return Ok(None);
         }
         let arguments = self.values(&given);
         let general = node.at(Some(arguments));
         let answer = self.nested(|check| check.read_former(property, general));
-        self.walking.any.truncate(first);
+        self.kept.walking.any.truncate(first);
         Ok(Some(answer?))
     }
 
@@ -914,7 +911,7 @@ impl<'s> Converting<'s> {
         value
             .as_it_stands()
             .local()
-            .is_some_and(|local| self.walking.any.contains(&local))
+            .is_some_and(|local| self.kept.walking.any.contains(&local))
     }
 
     /// The answer the parts of a shape give. A `type` is read
@@ -931,8 +928,8 @@ impl<'s> Converting<'s> {
             return Ok(whole);
         };
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), node.mention());
+            .machine
+            .constructor_mentions(self.writer, node.mention());
         let read = property.constructors_read(self, node)?;
         let mut sum: Option<P::Answer> = None;
         for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
@@ -969,7 +966,7 @@ impl<'s> Converting<'s> {
         if property.records()
             && let Some(variable) = part.variable
         {
-            self.walking.made.push((variable, part.place));
+            self.kept.walking.made.push((variable, part.place));
         }
         if !property.enters(&part) {
             return Ok(false);
@@ -993,26 +990,26 @@ impl<'s> Converting<'s> {
         type_: Value,
         neutral: Neutral,
     ) -> Rule<P::Answer> {
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let Some(elimination) = node.elimination() else {
             return Err(Wrong::malformed().into());
         };
         let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
-        let closure = self.state().region()[stopped];
+        let closure = self.machine.region()[stopped];
         let asked = property.asked();
-        let again = self.walking.inside.iter().any(|&(met, inside)| {
+        let again = self.kept.walking.inside.iter().any(|&(met, inside)| {
             met == asked
                 && matches!(inside, Inside::Case(other, at)
-                    if at == cursor && self.state().same_term(other, closure))
+                    if at == cursor && self.machine.same_term(other, closure))
         });
         let former = match node.eliminated() {
             Some(scrutinee) => match self.matched_type(scrutinee)? {
                 Some(scrutinee_type) => self
                     .weak_head(scrutinee_type)?
                     .as_it_stands()
-                    .member_applied(self.state().region())
+                    .member_applied(self.machine.region())
                     .map(|former| (scrutinee, former)),
                 None => None,
             },
@@ -1034,9 +1031,9 @@ impl<'s> Converting<'s> {
         // constructors of a `type` are.
         let chosen = self.names_chosen(scrutinee)?;
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
-        let case = self.state().case_arms(self.work(), closure, cursor)?;
+            .machine
+            .constructor_mentions(self.writer, former.mention());
+        let case = self.machine.case_arms(self.writer, closure, cursor)?;
         let mut arms: Vec<(Picked, Vec<Local>)> = Vec::new();
         for (number, _) in case.named {
             let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
@@ -1047,7 +1044,8 @@ impl<'s> Converting<'s> {
                 .map(|field| field.0)
                 .collect();
             if property.records() {
-                self.walking
+                self.kept
+                    .walking
                     .made
                     .extend(bound.iter().map(|&variable| (variable, None)));
             }
@@ -1056,20 +1054,21 @@ impl<'s> Converting<'s> {
         if let Some(default) = case.default {
             arms.push((Picked::Default(default), Vec::new()));
         }
-        self.walking
+        self.kept
+            .walking
             .inside
             .push((asked, Inside::Case(closure, cursor)));
         let mut whole: Option<P::Answer> = None;
         let mut outcome = Ok(());
         for (arm, bound) in arms {
-            let before = self.state().region().refined();
+            let before = self.machine.region().refined();
             if let (Some(local), Picked::Constructor(_, value)) = (variable, arm) {
                 self.refine_local(local, value);
             }
             // The pieces of a value chosen are chosen.
-            let pieces = self.walking.chosen.len();
+            let pieces = self.kept.walking.chosen.len();
             if chosen {
-                self.walking.chosen.extend(bound.iter().copied());
+                self.kept.walking.chosen.extend(bound.iter().copied());
             }
             let branch = self.branch_answer(property, (elimination, closure), arm, bound.len());
             // An arm that is the same case again is, over a value whoever
@@ -1086,7 +1085,7 @@ impl<'s> Converting<'s> {
                 Ok(Arm::Read(answer)) => Ok(answer),
                 Err(refusal) => Err(refusal),
             };
-            self.walking.chosen.truncate(pieces);
+            self.kept.walking.chosen.truncate(pieces);
             self.refine_to(before);
             match branch {
                 Ok(answer) => {
@@ -1105,7 +1104,7 @@ impl<'s> Converting<'s> {
                 }
             }
         }
-        self.walking.inside.pop();
+        self.kept.walking.inside.pop();
         match outcome {
             // An arm read outside the refinement it is checked under,
             // where the scrutinee is no variable, may hold a value whose
@@ -1137,20 +1136,24 @@ impl<'s> Converting<'s> {
         let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
-        let branch = self.evaluating(|machine, work| match arm {
+        let branch = match arm {
             Picked::Constructor(number, value) => {
-                machine.case_taken(work, (stopped, cursor), (number, fields), value)
+                self.machine
+                    .case_taken(self.writer, (stopped, cursor), (number, fields), value)
             }
-            Picked::Default(default) => machine.enter_branch(work, closure, default, &[]),
-        })?;
+            Picked::Default(default) => {
+                self.machine
+                    .enter_branch(self.writer, closure, default, &[])
+            }
+        }?;
         let branch = self.weak_head(branch)?;
         if let Some(neutral) = branch.as_it_stands().neutral()
-            && let Some((inner, at)) = self.state().region()[neutral]
+            && let Some((inner, at)) = self.machine.region()[neutral]
                 .elimination()
                 .and_then(Elimination::case)
         {
-            let inner = self.state().region()[inner];
-            if at == cursor && self.state().same_term(inner, closure) {
+            let inner = self.machine.region()[inner];
+            if at == cursor && self.machine.same_term(inner, closure) {
                 return Ok(Arm::Again(branch));
             }
         }
@@ -1173,7 +1176,7 @@ impl<'s> Converting<'s> {
         if property.records() && self.renamed_alike(before, node, made)? {
             return Ok(Again::Read);
         }
-        let parameters = self.state().parameters(self.work(), node.global())?;
+        let parameters = self.machine.parameters(self.writer, node.global())?;
         let now = node.given();
         let count = before.count().min(parameters);
         if count != now.count().min(parameters) {
@@ -1181,7 +1184,7 @@ impl<'s> Converting<'s> {
         }
         let argument = |check: &Self, arguments: Arguments, position: u32| {
             check
-                .state()
+                .machine
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())
@@ -1211,7 +1214,7 @@ impl<'s> Converting<'s> {
         if within {
             return Ok(Again::Within);
         }
-        if self.walking.comparing {
+        if self.kept.walking.comparing {
             return Ok(Again::Other);
         }
         for (above, below) in differ {
@@ -1241,22 +1244,22 @@ impl<'s> Converting<'s> {
     /// new `y` at each reading, is read twice and no more.
     /// O(the variables made since, and the arguments).
     fn renamed_alike(&mut self, before: Arguments, node: RigidNode, opened: usize) -> Rule<bool> {
-        let parameters = self.state().parameters(self.work(), node.global())?;
+        let parameters = self.machine.parameters(self.writer, node.global())?;
         let now = node.given();
         let mut arguments = Vec::with_capacity(now.count().min(parameters) as usize);
         for position in 0..now.count().min(parameters) {
-            let argument = self.state().region().argument(now, position);
+            let argument = self.machine.region().argument(now, position);
             arguments.push(argument.ok_or(Wrong::malformed())?);
         }
-        let opened = opened.min(self.walking.made.len());
+        let opened = opened.min(self.kept.walking.made.len());
         // The variables made since that what is met now names, each with
         // the one made before at the same place. What is met is read as
         // written, past an unknown it holds (`names_any_through`): an
         // unknown was made before the walk, so no solution of it names a
         // variable the walk made.
         let mut renamed: Vec<Renamed> = Vec::new();
-        for at in opened..self.walking.made.len() {
-            let (local, place) = self.walking.made[at];
+        for at in opened..self.kept.walking.made.len() {
+            let (local, place) = self.kept.walking.made[at];
             let Some(place) = place else {
                 continue;
             };
@@ -1267,7 +1270,7 @@ impl<'s> Converting<'s> {
             if !named {
                 continue;
             }
-            let earlier = self.walking.made[..opened]
+            let earlier = self.kept.walking.made[..opened]
                 .iter()
                 .rev()
                 .find(|(_, at)| at.is_some_and(|at| self.same_place(at, place)));
@@ -1298,8 +1301,8 @@ impl<'s> Converting<'s> {
         let defining = crate::layer::Refined::Defining(&defined);
         let alike = luminus_structures::setting::with(self, defining, |check| {
             for &(local, earlier) in &renamed {
-                let type_ = check.state().region()[local].type_();
-                let earlier_type = check.state().region()[earlier].type_();
+                let type_ = check.machine.region()[local].type_();
+                let earlier_type = check.machine.region()[earlier].type_();
                 if !check.conversion(type_, earlier_type)?.is_equal() {
                     return Ok(false);
                 }
@@ -1314,10 +1317,10 @@ impl<'s> Converting<'s> {
     fn same_place(&self, one: Place, other: Place) -> bool {
         match (one, other) {
             (Place::Field(former, constructor, field), Place::Field(other, its, number)) => {
-                (constructor, field) == (its, number) && self.state().same_global(former, other)
+                (constructor, field) == (its, number) && self.machine.same_global(former, other)
             }
             (Place::Binder(one, number), Place::Binder(other, its)) => {
-                number == its && self.state().same_term(one, other)
+                number == its && self.machine.same_term(one, other)
             }
             (Place::Field(..), Place::Binder(..)) | (Place::Binder(..), Place::Field(..)) => false,
         }
@@ -1336,12 +1339,12 @@ impl<'s> Converting<'s> {
         // answer, which this answers for.
         let alone = (Leaning(luminus_structures::Heads::new()), Comparing(true));
         let outside = property.comparing(true);
-        let mark = self.state().region().finality_mark();
+        let mark = self.machine.region().finality_mark();
         let (found, leaned) = luminus_structures::setting::with(self, alone, |check| {
             let found = check.walk(property, argument);
-            (found, check.walking.heads.leaned())
+            (found, check.kept.walking.heads.leaned())
         });
-        let rests = self.state_mut().values().take_not_final(mark) || leaned;
+        let rests = self.machine.values().take_not_final(mark) || leaned;
         property.comparing(outside);
         match found {
             Ok(answer) if !rests && property.by_answer(answer) => Ok(Some(answer)),
@@ -1358,15 +1361,15 @@ impl<'s> Converting<'s> {
     fn occurs_within(&mut self, part: Value, whole: Value) -> Rule<bool> {
         let mut work = vec![whole];
         while let Some(at) = work.pop() {
-            self.state_mut().step()?;
+            self.machine.step()?;
             if self.conversion(part, at)?.is_equal() {
                 return Ok(true);
             }
             let at = self.weak_head(at)?;
-            if let Some(node) = at.as_it_stands().application(self.state().region()) {
+            if let Some(node) = at.as_it_stands().application(self.machine.region()) {
                 let given = node.given();
                 for position in 0..given.count() {
-                    let argument = self.state().region().argument(given, position);
+                    let argument = self.machine.region().argument(given, position);
                     work.push(argument.ok_or(Wrong::malformed())?);
                 }
                 continue;
@@ -1408,4 +1411,23 @@ enum Picked {
 enum Arm<A> {
     Read(A),
     Again(Value),
+}
+
+/// What of `walk.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait WalkForRules<'s> {
+    /// The answer of a property of a type.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, `NotAType` for what is no type,
+    /// what the property refuses, and the bound of the check.
+    fn walk<P: Property<'s>>(&mut self, property: &mut P, type_: Value) -> Rule<P::Answer>;
+}
+
+impl<'s> WalkForRules<'s> for Converting<'_, 's> {
+    fn walk<P: Property<'s>>(&mut self, property: &mut P, type_: Value) -> Rule<P::Answer> {
+        self.walk_from(property, type_)
+    }
 }

@@ -79,6 +79,7 @@
 //! and cases only where the goal is not proved. Space: the hypotheses and
 //! the proof.
 
+use luminus_rules::HoldsConverting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::ConstructorNumber;
 use std::rc::Rc;
@@ -789,7 +790,7 @@ impl Goal<'_> {
                 type_,
             )? == luminus_checker_asking::shapes::Kind::FunctionType
             {
-                let weak = check.weak_head(type_)?;
+                let weak = check.converting().weak_head(type_)?;
                 return self.under_binders(check, weak, within, whole);
             }
             // A goal in work further out, in this scope, is that
@@ -816,19 +817,19 @@ impl Goal<'_> {
         mut within: Within,
         whole: Whole,
     ) -> Stopping<Answer> {
-        let mut telescope = check.telescope(type_)?;
-        let kind = check.telescope_kind(&telescope)?;
-        let signs = check.signature(&telescope)?;
+        let mut telescope = check.converting().telescope(type_)?;
+        let kind = check.converting().telescope_kind(&telescope)?;
+        let signs = check.converting().signature(&telescope)?;
         let mut binders = Vec::with_capacity(telescope.count() as usize);
         for position in 0..telescope.count() as usize {
-            let binder = check.parameter(&telescope)?;
+            let binder = check.converting().parameter(&telescope)?;
             let local = check.proof_binder(binder);
             luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
             within.hypotheses.push((Value::Local(local), binder));
             let mark = signs.get(position).and_then(|sign| sign.mark);
             binders.push((local, ProofPart::Value(binder), mark));
         }
-        let result = check.result(&telescope)?;
+        let result = check.converting().result(&telescope)?;
         let as_type = check.as_type(type_)?;
         let part = self.branch(as_type, within);
         let bounded = part.within().is_some_and(|within| within.bounded);
@@ -1423,11 +1424,11 @@ pub(crate) fn proved(
     decider: Option<(Role, Decider)>,
     when: When,
 ) -> Stopping<Asked> {
-    let start = check.reading_starts();
+    let start = check.converting().reading_starts();
     let asked = proved_from(check, goal, decider, when, start)?;
     Ok(match asked.answer {
         Answer::Fails(Failure::Refuted(_)) if when != When::Last => {
-            match check.met_unsolved(start, Some(goal.hole())) {
+            match check.converting().met_unsolved(start, Some(goal.hole())) {
                 Some(on) => Asked {
                     answer: Answer::Waits(on),
                     of_head: None,
@@ -1473,7 +1474,12 @@ fn proved_from(
     // A failure that read an unknown not solved yet is no answer yet:
     // the hole waits on it (`proved`), and is asked again once it is
     // solved. Cases are asked of an answer.
-    if when != When::Last && check.met_unsolved(start, Some(goal.hole())).is_some() {
+    if when != When::Last
+        && check
+            .converting()
+            .met_unsolved(start, Some(goal.hole()))
+            .is_some()
+    {
         return Ok(Asked {
             answer,
             of_head: None,
@@ -1593,11 +1599,11 @@ fn opened<'g>(
     let read = check.read_goal_head(
         whole,
         &mut |check, function| {
-            let mut telescope = check.telescope(function)?;
-            let signs = check.signature(&telescope)?;
+            let mut telescope = check.converting().telescope(function)?;
+            let signs = check.converting().signature(&telescope)?;
             let mut binders = Vec::with_capacity(telescope.count() as usize);
             for position in 0..telescope.count() as usize {
-                let type_ = check.parameter(&telescope)?;
+                let type_ = check.converting().parameter(&telescope)?;
                 let local = check.proof_binder(type_);
                 luminus_checker_asking::unify::give_fitted(
                     check,
@@ -1610,7 +1616,7 @@ fn opened<'g>(
             // A function type to a function type is a function to a
             // function: each its own run of binders.
             parameters.push(binders);
-            result = check.result(&telescope)?;
+            result = check.converting().result(&telescope)?;
             Ok::<_, Stop>(Some(result))
         },
         &mut played_at,
@@ -1691,7 +1697,11 @@ fn asked(
     // the closure read every one, and a decider of a goal form asks this
     // of its goal first (`Goal::hypothesis_of`).
     if matches!(answer, Answer::NotMine)
-        && check.found_in_scope(goal.type_()).refused_as_none()? == Some(true)
+        && check
+            .converting()
+            .found_in_scope(goal.type_())
+            .refused_as_none()?
+            == Some(true)
         && let Some(proof) = goal.hypothesis_of(check, goal.type_())?
     {
         return Ok(Answer::Proved(Proof::value(proof)));
@@ -1847,8 +1857,8 @@ fn one_constructor_built<'s>(
     let target = check.rules.import(block, constructor);
     let (_, declared) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let binders = match check.settled_head(declared)?.function_type() {
-        Some(_) => check.telescope(declared)?.count() as usize,
+    let binders = match check.converting().settled_head(declared)?.function_type() {
+        Some(_) => check.converting().telescope(declared)?.count() as usize,
         None => 0,
     };
     let Some(parameters) = binders.checked_sub(fields.len()) else {
@@ -1859,7 +1869,7 @@ fn one_constructor_built<'s>(
         let Some(arguments) = arguments else {
             return Ok(Err(Answer::NotMine));
         };
-        given.push(check.argument_at(arguments, position as u32)?);
+        given.push(check.converting().argument_at(arguments, position as u32)?);
     }
     given.extend_from_slice(fields);
     let (value, built) = luminus_checker_asking::unify::applied(
@@ -1878,7 +1888,7 @@ fn one_constructor_built<'s>(
     let mut at_goal = Vec::new();
     if let Some(arguments) = arguments {
         for position in 0..arguments.count() {
-            at_goal.push(check.argument_at(arguments, position)?);
+            at_goal.push(check.converting().argument_at(arguments, position)?);
         }
     }
     let (_, sort) = luminus_checker_asking::unify::applied(
@@ -2258,7 +2268,7 @@ enum Danger {
 
 /// What a proof is to a hole. O(the proof).
 fn danger(check: &mut Searching<'_>, proof: Value, hole: Unknown) -> Stopping<Danger> {
-    let held = check.unknowns_left(proof)?;
+    let held = check.converting().unknowns_left(proof)?;
     if held.contains(&hole) {
         return Ok(Danger::Holds);
     }
@@ -2287,7 +2297,7 @@ fn does_not_fit(
     failed: Message,
 ) -> Stop {
     let literal = check.state.statement().digits(written).to_owned();
-    let closed = match check.numeric(type_) {
+    let closed = match check.converting().numeric(type_) {
         Ok(Numeric::Fixed {
             signed: Some(signed),
             bits: Some(bits),

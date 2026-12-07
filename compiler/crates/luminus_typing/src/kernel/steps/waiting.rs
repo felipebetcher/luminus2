@@ -7,7 +7,10 @@
 //! rule held.
 
 use crate::kernel::layer::Typing;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConversionKept;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::UndecidedForRules;
 use luminus_conversion::undecided::Blocked;
 use luminus_conversion::undecided::Comparison;
 use luminus_conversion::undecided::Conversion;
@@ -62,18 +65,21 @@ impl<S> Waiting<S> {
     where
         S: GoesOn,
     {
-        check.answered_where_asked(&self.comparison)?;
-        let levels = check.levels_mark();
+        check.converting().answered_where_asked(&self.comparison)?;
+        let levels = check.conversion_kept().levels_mark();
         match check.pairs_again(self.blocked)? {
             Conversion::Equal => Ok((self.rule.go_on(check)?, None)),
             Conversion::Blocked(left) => {
-                let waits_on = check.first_waits_on(left);
+                let waits_on = check.converting().first_waits_on(left);
                 let owed = check.owe(self.comparison, waits_on);
                 Ok((self.rule.go_on(check)?, Some(owed)))
             }
             apart @ Conversion::Apart(_) => {
-                let refused = check.levels_refused_since(levels);
-                let refusal = match check.fitted_after(self.comparison, apart, refused) {
+                let refused = check.conversion_kept().levels_refused_since(levels);
+                let refusal = match check
+                    .converting()
+                    .fitted_after(self.comparison, apart, refused)
+                {
                     Err(refusal) => refusal,
                     Ok(()) => Wrong::malformed().into(),
                 };
@@ -96,8 +102,8 @@ impl<S> Waiting<S> {
     where
         S: GoesOn,
     {
-        check.answered_where_asked(&self.comparison)?;
-        let refusal = check.refusal_of(self.blocked);
+        check.converting().answered_where_asked(&self.comparison)?;
+        let refusal = check.converting().refusal_of(self.blocked);
         self.rule.refused(check, refusal)
     }
 
@@ -115,7 +121,7 @@ impl<S> Waiting<S> {
     where
         S: GoesOn,
     {
-        check.answered_where_asked(&self.comparison)?;
+        check.converting().answered_where_asked(&self.comparison)?;
         check.owe_told(self.comparison, None, None);
         self.rule.go_on(check)
     }
@@ -164,7 +170,7 @@ impl<T> Fitted<T> {
         let owed = waiting
             .iter()
             .map(|&(blocked, comparison)| {
-                let waits_on = check.first_waits_on(blocked);
+                let waits_on = check.converting().first_waits_on(blocked);
                 Some(check.owe(comparison, waits_on).index())
             })
             .collect();
@@ -213,8 +219,8 @@ impl<T> Fitted<T> {
         let of_values = self.of_values;
         let mut owed = Vec::with_capacity(self.waiting.len());
         for ((blocked, comparison), row) in self.waiting.into_iter().zip(self.owed) {
-            check.answered_where_asked(&comparison)?;
-            let levels = check.levels_mark();
+            check.converting().answered_where_asked(&comparison)?;
+            let levels = check.conversion_kept().levels_mark();
             match check.pairs_again(blocked)? {
                 Conversion::Equal => {
                     if let Some(row) = row {
@@ -223,7 +229,7 @@ impl<T> Fitted<T> {
                     owed.push(None);
                 }
                 Conversion::Blocked(left) => {
-                    let waits_on = check.first_waits_on(left);
+                    let waits_on = check.converting().first_waits_on(left);
                     let handle = match row.and_then(|row| check.owed_handle(row, waits_on)) {
                         Some(handle) => handle,
                         None => check.owe(comparison, waits_on),
@@ -231,7 +237,7 @@ impl<T> Fitted<T> {
                     owed.push(Some(handle));
                 }
                 apart @ Conversion::Apart(_) => {
-                    let refused = check.levels_refused_since(levels);
+                    let refused = check.conversion_kept().levels_refused_since(levels);
                     return Err(Self::refused(check, comparison, apart, of_values, refused));
                 }
             }
@@ -249,17 +255,17 @@ impl<T> Fitted<T> {
     pub fn settled<'s>(self, check: &mut Typing<'s>) -> Result<T, Refusal> {
         let of_values = self.of_values;
         for ((blocked, comparison), row) in self.waiting.into_iter().zip(self.owed) {
-            check.answered_where_asked(&comparison)?;
-            let levels = check.levels_mark();
+            check.converting().answered_where_asked(&comparison)?;
+            let levels = check.conversion_kept().levels_mark();
             match check.pairs_again(blocked)? {
                 Conversion::Equal => {
                     if let Some(row) = row {
                         check.discharge(row);
                     }
                 }
-                Conversion::Blocked(left) => return Err(check.refusal_of(left)),
+                Conversion::Blocked(left) => return Err(check.converting().refusal_of(left)),
                 apart @ Conversion::Apart(_) => {
-                    let refused = check.levels_refused_since(levels);
+                    let refused = check.conversion_kept().levels_refused_since(levels);
                     return Err(Self::refused(check, comparison, apart, of_values, refused));
                 }
             }
@@ -276,7 +282,10 @@ impl<T> Fitted<T> {
         of_values: bool,
         levels_refused: bool,
     ) -> Refusal {
-        match check.fitted_after(comparison, apart, levels_refused) {
+        match check
+            .converting()
+            .fitted_after(comparison, apart, levels_refused)
+        {
             Err(refusal) if of_values && refusal.is_mismatch() => refusal.unfitted(),
             Err(refusal) => refusal,
             Ok(()) => Wrong::malformed().into(),
@@ -348,9 +357,9 @@ impl<'s> Typing<'s> {
     pub fn asked_again(&mut self, pair: &Undecided) -> Result<Conversion, Wrong> {
         Self::as_asked(self, pair, |check| {
             if pair.fit {
-                check.conversion_fit(pair.left, pair.right)
+                check.converting().conversion_fit(pair.left, pair.right)
             } else {
-                check.conversion(pair.left, pair.right)
+                check.converting().conversion(pair.left, pair.right)
             }
         })
     }
@@ -366,9 +375,9 @@ impl<'s> Typing<'s> {
     /// At the bound of the check, and for a value no typed term has.
     fn pairs_again(&mut self, blocked: Blocked) -> Result<Conversion, Wrong> {
         let mut answer = Conversion::Equal;
-        for pair in self.blocked_pairs(blocked) {
+        for pair in self.converting().blocked_pairs(blocked) {
             let again = self.asked_again(&pair)?;
-            answer = self.and(answer, again);
+            answer = self.converting().and(answer, again);
             if matches!(answer, Conversion::Apart(_)) {
                 return Ok(answer);
             }

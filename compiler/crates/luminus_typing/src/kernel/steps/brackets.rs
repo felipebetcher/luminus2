@@ -16,7 +16,9 @@ use crate::kernel::termination::bodies::Body;
 use crate::kernel::typed::Typed;
 use crate::value::Environment;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConversionKept;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::RefiningForRules;
 use luminus_conversion::undecided::Comparison;
 use luminus_conversion::undecided::Undecided;
 use luminus_count::for_rules::{CountingForRules, SubjectForRules};
@@ -90,14 +92,17 @@ impl<'s> Typing<'s> {
         inside: impl FnOnce(&mut D) -> T,
     ) -> T {
         let check = driver.check();
-        let from = (check.work().environment_now(), check.refinement());
+        let from = (
+            check.work().environment_now(),
+            check.converting().refinement(),
+        );
         // The scope of the entry, or the top of the block.
         let detached = match unknown {
             Some(unknown) => check.work_mut().detach_into(unknown),
             None => check.work_mut().detach(Depth::OUTERMOST),
         };
         check.work_mut().stand_in(Fresh::NEW, environment);
-        check.refine_to(refined);
+        check.converting().refine_to(refined);
         let opened = check.bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
@@ -106,7 +111,7 @@ impl<'s> Typing<'s> {
         // inside took back, as the writer stood before.
         check.work_mut().attach(detached);
         check.work_mut().stand_in(Fresh::NEW, from.0);
-        check.refine_to(from.1);
+        check.converting().refine_to(from.1);
         answer
     }
 }
@@ -144,7 +149,7 @@ impl<'s> Typing<'s> {
             let stood = self.static_at_value_since(entry.event());
             self.definition_computed(computed, stood);
             let cell = match stood {
-                true => self.static_called(computed).ok().flatten(),
+                true => self.converting().static_called(computed).ok().flatten(),
                 false => None,
             };
             match cell {
@@ -215,7 +220,7 @@ impl<'s> Typing<'s> {
         let cell = match (stood, value) {
             (true, Some(value)) => {
                 self.definition_computed(value, true);
-                self.static_called(value).ok().flatten()
+                self.converting().static_called(value).ok().flatten()
             }
             _ => None,
         };
@@ -266,7 +271,7 @@ impl<'s> Typing<'s> {
         Later {
             count: self.count_stood(),
             stood: self.stood(),
-            refined: self.refinement(),
+            refined: self.converting().refinement(),
             attempt: self.work_kept().attempt_now(),
         }
     }
@@ -299,8 +304,8 @@ impl<'s> Typing<'s> {
     fn resume_begins(&mut self, later: &Later) -> Result<Resuming, Wrong> {
         self.work_kept().alive(later.attempt)?;
         let aside = self.stand_where(later.stood)?;
-        let refined = self.refinement();
-        self.refine_to(later.refined);
+        let refined = self.converting().refinement();
+        self.converting().refine_to(later.refined);
         let count = self.count_resumes(&later.count);
         let around = self.raised();
         Ok(Resuming {
@@ -336,7 +341,7 @@ impl<'s> Typing<'s> {
         let new_value_stands = self.position_here().new_value_stands();
         self.count_resumed(count);
         self.stand_back(aside);
-        self.refine_to(refined);
+        self.converting().refine_to(refined);
         let members = self.undecided_since(around).to_vec();
         let verdict = self.verdict_since(around);
         let gave = self.walk_gave(verdict, members, new_value_stands);
@@ -545,13 +550,13 @@ impl<'s> Typing<'s> {
     ) -> T {
         let check = driver.check();
         if pair.levels_aside {
-            check.comparisons_levels_aside(true);
+            check.conversion_kept_mut().comparisons_levels_aside(true);
         }
         let opened = check.bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
         if check.bracket_closes(opened) && pair.levels_aside {
-            check.comparisons_levels_aside(false);
+            check.conversion_kept_mut().comparisons_levels_aside(false);
         }
         answer
     }
@@ -563,12 +568,12 @@ impl<'s> Typing<'s> {
     /// O(1) beside `inside`.
     pub fn at_last<D: Driver<'s>, T>(driver: &mut D, inside: impl FnOnce(&mut D) -> T) -> T {
         let check = driver.check();
-        let around = check.comparing_at_last(true);
+        let around = check.conversion_kept_mut().comparing_at_last(true);
         let opened = check.bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
         if check.bracket_closes(opened) {
-            check.comparing_at_last(around);
+            check.conversion_kept_mut().comparing_at_last(around);
         }
         answer
     }
@@ -590,13 +595,13 @@ impl<'s> Typing<'s> {
     ) -> Result<T, Wrong> {
         let check = driver.check();
         check.work_kept().alive(comparison.attempt())?;
-        let around = check.refinement();
-        check.refine_to(comparison.refined());
+        let around = check.converting().refinement();
+        check.converting().refine_to(comparison.refined());
         let opened = check.bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
         if check.bracket_closes(opened) {
-            check.refine_to(around);
+            check.converting().refine_to(around);
         }
         Ok(answer)
     }

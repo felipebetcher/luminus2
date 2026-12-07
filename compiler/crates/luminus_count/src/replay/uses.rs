@@ -60,7 +60,8 @@ use crate::log::{Event, Fault, SubjectKind};
 use crate::paths::fills;
 use crate::value::{Local, Origin, Value};
 use luminus_conversion::class::Held;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_structures::Map;
 use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
@@ -935,19 +936,19 @@ impl Uses {
         if entry.first_child.is_none() {
             return Ok(Some(Vec::new()));
         }
-        let Some(mut record) = check.record(type_)? else {
+        let Some(mut record) = check.converting().record(type_)? else {
             return Ok(Some(Vec::new()));
         };
         for field in 0..record.fields() {
             let Some(telescope) = &mut record.telescope else {
                 break;
             };
-            let mark = check.next_binder(telescope)?.mark;
-            let field_type = check.parameter(telescope)?;
+            let mark = check.converting().next_binder(telescope)?.mark;
+            let field_type = check.converting().parameter(telescope)?;
             let projected =
                 check.evaluating(|machine, work| machine.project(work, value, field))?;
-            check.give(telescope, projected)?;
-            let field_held = check.held(mark, field_type, held)?;
+            check.converting().give(telescope, projected)?;
+            let field_held = check.converting().held(mark, field_type, held)?;
             if !field_held.once() {
                 continue;
             }
@@ -968,18 +969,18 @@ impl Uses {
 impl<'s> Counting<'s> {
     /// Whether a record has a field used once other than one field.
     fn leaves_a_part(&mut self, whole: Value, read: u32) -> Rule<bool> {
-        let Some(mut record) = self.record(whole)? else {
+        let Some(mut record) = self.converting().record(whole)? else {
             return Ok(false);
         };
         for field in 0..record.fields() {
             let Some(telescope) = &mut record.telescope else {
                 break;
             };
-            let mark = self.next_binder(telescope)?.mark;
-            let type_ = self.parameter(telescope)?;
+            let mark = self.converting().next_binder(telescope)?.mark;
+            let type_ = self.converting().parameter(telescope)?;
             let variable = self.state_mut().values().local(type_);
-            self.give(telescope, variable)?;
-            if field != read && self.held(mark, type_, Held::Linear)?.once() {
+            self.converting().give(telescope, variable)?;
+            if field != read && self.converting().held(mark, type_, Held::Linear)?.once() {
                 return Ok(true);
             }
         }

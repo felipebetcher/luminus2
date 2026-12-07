@@ -21,3 +21,11 @@ pub mod unify;
 pub mod values_of;
 mod waiting;
 mod written;
+
+// What the rules above run of these modules (`crate::rules_only`).
+pub use level::LevelForRules;
+pub use opened::OpenedForRules;
+pub use questions::QuestionsForRules;
+pub use readings::ReadingsForRules;
+pub use undecided::UndecidedForRules;
+pub use values_of::ValuesOfForRules;

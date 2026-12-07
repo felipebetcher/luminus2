@@ -12,6 +12,7 @@ use crate::kernel::layer::Typing;
 use crate::value::Closure;
 use crate::value::Global;
 use crate::value::Value;
+use luminus_conversion::layer::HoldsConverting;
 use luminus_count::action::Ran;
 use luminus_count::action::Reason;
 use luminus_count::for_rules::CountingForRules;
@@ -94,7 +95,7 @@ impl<'s> Typing<'s> {
             Kind::Tracked => return Ok((Verdict::NoTerm, false)),
             Kind::Runs => {}
         }
-        if self.takes_or_gives_used_once(function_type)? {
+        if self.converting().takes_or_gives_used_once(function_type)? {
             // A call through a function value of such a type mentions an
             // action, whatever the value.
             self.reason(Reason::Own, Some(true));

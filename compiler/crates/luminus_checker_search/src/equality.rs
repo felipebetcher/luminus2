@@ -170,6 +170,7 @@ use luminus_decide::closure::{
     By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
 };
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::HoldsConverting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::terms::{Member, Read as _, Target as Import};
@@ -364,13 +365,13 @@ pub(crate) fn empty_type(check: &mut Searching<'_>) -> Stopping<Option<Value>> {
 /// (LUS3002 where it is not proved); not mine for any other goal.
 pub(crate) fn closure(check: &mut Searching<'_>, goal: &deciders::Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
-    if let Some(on) = check.unknown_read(type_, &[])? {
+    if let Some(on) = check.converting().unknown_read(type_, &[])? {
         return Ok(match on == goal.hole() {
             true => Answer::NotMine,
             false => Answer::Waits(on),
         });
     }
-    let opened = match check.equal_sides(type_)? {
+    let opened = match check.converting().equal_sides(type_)? {
         Some([of, left, right]) => Opened {
             goal: Goal::Equal { of, left, right },
         },
@@ -463,7 +464,9 @@ pub(crate) fn of_atoms(
     let hypotheses = &held.hypotheses().to_vec();
     let mut equations = Vec::new();
     for &(proof, type_) in hypotheses {
-        if check.unknown_read(type_, &[])?.is_none() && check.equal_sides(type_)?.is_some() {
+        if check.converting().unknown_read(type_, &[])?.is_none()
+            && check.converting().equal_sides(type_)?.is_some()
+        {
             equations.push((proof, type_));
         }
     }
@@ -498,7 +501,7 @@ pub(crate) fn of_atoms(
         nodes.push(node);
     }
     for &atom in fractions {
-        if let Some(type_) = check.type_of_waiting(atom)? {
+        if let Some(type_) = check.converting().type_of_waiting(atom)? {
             let node = intern(check, reader, atom, type_)?;
             exchange.atom_read(node);
         }
@@ -506,7 +509,7 @@ pub(crate) fn of_atoms(
     // The products, quotients and remainders read, each of its type.
     let mut read_calls = Vec::with_capacity(calls.len());
     for &call in calls {
-        if let Some(type_) = check.type_of_waiting(call)? {
+        if let Some(type_) = check.converting().type_of_waiting(call)? {
             let node = intern(check, reader, call, type_)?;
             if !read_calls.contains(&node) {
                 read_calls.push(node);
@@ -1072,7 +1075,7 @@ fn stepped_there(
     else {
         return Ok(false);
     };
-    Ok(check.rule_read(value)?.is_some())
+    Ok(check.converting().rule_read(value)?.is_some())
 }
 
 /// The lemmas of the library a proof is written with; none where the
@@ -1179,7 +1182,7 @@ fn read_scope(
     // rules with a condition meet as written.
     let mut sides = asked_of.to_vec();
     for &(_, type_) in hypotheses {
-        if let Some([_, left, right]) = check.equal_sides(type_)? {
+        if let Some([_, left, right]) = check.converting().equal_sides(type_)? {
             sides.extend([left, right]);
         }
     }
@@ -1292,8 +1295,10 @@ fn search(
     // one proposition, whatever builds them: there `Equal` is `Unit`
     // (`Check::values_at`), which the rules read `.Reflexivity` at.
     if let Goal::Equal { of, left, right } = opened.goal
-        && (matches!(check.values_at(of)?, Some(luminus_rules::ValuesAt::One))
-            || check.converts_with_parts_open(left, right)?)
+        && (matches!(
+            check.converting().values_at(of)?,
+            Some(luminus_rules::ValuesAt::One)
+        ) || check.converts_with_parts_open(left, right)?)
     {
         return Ok(Searched::Found(
             Vec::new(),
@@ -1586,7 +1591,9 @@ impl Exchange {
             return Ok(interpreted);
         }
         let read = &reader.nodes[node.0 as usize];
-        let interpreted = check.read_as_more_than_an_atom(read.type_, read.value)?;
+        let interpreted = check
+            .converting()
+            .read_as_more_than_an_atom(read.type_, read.value)?;
         self.interpreted.insert(node, interpreted);
         Ok(interpreted)
     }
@@ -1645,7 +1652,7 @@ impl Exchange {
 /// `Integer`, a fraction type.
 fn is_number_type(check: &mut Searching<'_>, type_: Value) -> Stopping<bool> {
     Ok(matches!(
-        check.numeric(type_).refused_as_none()?,
+        check.converting().numeric(type_).refused_as_none()?,
         Some(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
     ))
 }
@@ -1977,7 +1984,7 @@ pub(crate) fn holds_equal(
     value: Value,
     nodes: &Map<Value, Node>,
 ) -> Stopping<bool> {
-    let value = check.force(value)?;
+    let value = check.converting().force(value)?;
     if let Some(&other) = nodes.get(&value) {
         return Ok(reader.closure.equal(node, other));
     }
@@ -2011,8 +2018,8 @@ pub(crate) fn holds_equal(
     };
     let mut argument_nodes = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
-        let argument = check.argument_at(arguments, position)?;
-        let argument = check.force(argument)?;
+        let argument = check.converting().argument_at(arguments, position)?;
+        let argument = check.converting().force(argument)?;
         let Some(&argument) = nodes.get(&argument) else {
             return Ok(false);
         };
@@ -2062,10 +2069,10 @@ fn given_after(
     // and a lemma of several facts gives one.
     let mut work = vec![(proof, type_, Vec::new())];
     while let Some((proof, type_, inside)) = work.pop() {
-        if check.unknown_read(type_, &[])?.is_some() {
+        if check.converting().unknown_read(type_, &[])?.is_some() {
             continue;
         }
-        if let Some([of, left, right]) = check.equal_sides(type_)? {
+        if let Some([of, left, right]) = check.converting().equal_sides(type_)? {
             let left = intern(check, reader, left, of)?;
             let right = intern(check, reader, right, of)?;
             if left != right {
@@ -2078,8 +2085,8 @@ fn given_after(
             }
             continue;
         }
-        if let Some(equation) = check.negated(type_)? {
-            if let Some([of, left, right]) = check.equal_sides(equation)? {
+        if let Some(equation) = check.converting().negated(type_)? {
+            if let Some([of, left, right]) = check.converting().equal_sides(equation)? {
                 let left = intern(check, reader, left, of)?;
                 let right = intern(check, reader, right, of)?;
                 reader.closure.difference(left, right);
@@ -2124,7 +2131,7 @@ fn given_after(
             continue;
         };
         for field in 0..fields.count {
-            let field_type = check.parameter(&telescope)?;
+            let field_type = check.converting().parameter(&telescope)?;
             let field_value = check.field_of(proof, field as u32)?;
             luminus_checker_asking::unify::give_fitted(check, &mut telescope, field_value)?;
             work.push((field_value, field_type, inside.clone()));
@@ -2138,36 +2145,41 @@ fn given_after(
 /// `.C` at new variables for its fields. With no field it is a
 /// difference, read as one.
 fn exclusion(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<[Value; 3]>> {
-    if check.settled_head(type_)?.function_type().is_none() {
+    if check
+        .converting()
+        .settled_head(type_)?
+        .function_type()
+        .is_none()
+    {
         return Ok(None);
     }
-    let mut telescope = check.telescope(type_)?;
+    let mut telescope = check.converting().telescope(type_)?;
     let count = telescope.count() as usize;
     if count < 2 {
         return Ok(None);
     }
     let mut fields = Vec::with_capacity(count - 1);
     for _ in 1..count {
-        fields.push(check.bind(&mut telescope)?);
+        fields.push(check.converting().bind(&mut telescope)?);
     }
-    let equation = check.parameter(&telescope)?;
-    let Some([of, scrutinee, call]) = check.equal_sides(equation)? else {
+    let equation = check.converting().parameter(&telescope)?;
+    let Some([of, scrutinee, call]) = check.converting().equal_sides(equation)? else {
         return Ok(None);
     };
     // Of a `type` with an index, the equation is of the tuples of the
     // indices and the value: the scrutinee and the constructor are the
     // last fields.
-    let [of, scrutinee, call] = match check.settled_head(of)?.tuple_type() {
+    let [of, scrutinee, call] = match check.converting().settled_head(of)?.tuple_type() {
         Some(_) => match indexed_last(check, [of, scrutinee, call])? {
             Some(last) => last,
             None => return Ok(None),
         },
         None => [of, scrutinee, call],
     };
-    check.bind(&mut telescope)?;
-    let result = check.result(&telescope)?;
+    check.converting().bind(&mut telescope)?;
+    let result = check.converting().result(&telescope)?;
     if !matches!(
-        check.known_head(result)?,
+        check.converting().known_head(result)?,
         Some(luminus_rules::terms::Known::Empty)
     ) {
         return Ok(None);
@@ -2185,7 +2197,11 @@ fn exclusion(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<[Value;
         return Ok(None);
     };
     for (position, field) in fields.iter().enumerate() {
-        if check.argument_at(arguments, (parameters + position) as u32)? != Value::from(*field) {
+        if check
+            .converting()
+            .argument_at(arguments, (parameters + position) as u32)?
+            != Value::from(*field)
+        {
             return Ok(None);
         }
     }
@@ -2208,7 +2224,7 @@ fn indexed_last(
         let value = check.field_of(left, field as u32)?;
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
     }
-    let type_ = check.parameter(&telescope)?;
+    let type_ = check.converting().parameter(&telescope)?;
     let last = last as u32;
     Ok(Some([
         type_,
@@ -2283,7 +2299,7 @@ fn intern_level<'s>(
 fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -> Stopping<()> {
     let mut work = vec![value];
     while let Some(value) = work.pop() {
-        let value = check.read_through(value)?;
+        let value = check.converting().read_through(value)?;
         if !reader.written.insert(value) {
             continue;
         }
@@ -2310,11 +2326,13 @@ fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -
             }
         };
         for position in 0..arguments.count() {
-            work.push(check.argument_at(arguments, position)?);
+            work.push(check.converting().argument_at(arguments, position)?);
         }
         // A number the arithmetic reads by its operation stays its call
         // already (`computed`).
-        if !check.has_conditional_rule(value) || check.is_number_operation(value)? {
+        if !check.converting().has_conditional_rule(value)
+            || check.converting().is_number_operation(value)?
+        {
             continue;
         }
         let Some(type_) = check.type_of_value(value)? else {
@@ -2327,9 +2345,15 @@ fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -
         // it, its call as written no term of the problem there: read so,
         // it named splits of numbers the cases did not end
         // (`tests/memory/cells.lus`, `stepped`).
-        let start = check.reading_starts();
+        let start = check.converting().reading_starts();
         let opened = computed(check, value)?;
-        if check.rests_on(start).refined || check.settled_forced(opened)?.neutral().is_some() {
+        if check.converting().rests_on(start).refined
+            || check
+                .converting()
+                .settled_forced(opened)?
+                .neutral()
+                .is_some()
+        {
             continue;
         }
         let computed = intern(check, reader, value, type_)?;
@@ -2471,7 +2495,7 @@ fn call_node(
     if let Some((block, member, arguments)) = applied {
         let values = match arguments {
             Some(arguments) => (0..arguments.count())
-                .map(|position| check.argument_at(arguments, position))
+                .map(|position| check.converting().argument_at(arguments, position))
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
@@ -2481,9 +2505,9 @@ fn call_node(
         {
             let mut nodes = Vec::with_capacity(values.len());
             if !values.is_empty() {
-                let mut telescope = check.telescope(callee_type)?;
+                let mut telescope = check.converting().telescope(callee_type)?;
                 for &argument in &values {
-                    let argument_type = check.parameter(&telescope)?;
+                    let argument_type = check.converting().parameter(&telescope)?;
                     nodes.push(intern(check, reader, argument, argument_type)?);
                     luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument)?;
                 }
@@ -2562,24 +2586,26 @@ fn without_body<'s>(
 // tidy(decides shape): decided equality: a value computed as far as it goes, a literal or a
 // variable
 fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
-    let mut at = check.read_through(value)?;
+    let mut at = check.converting().read_through(value)?;
     let mut last_call = None;
     let mut operation = None;
     loop {
         match at {
             Value::Neutral(neutral) if called(check, neutral).is_some() => {
                 last_call = Some(at);
-                if operation.is_none() && check.is_number_operation(at)? {
+                if operation.is_none() && check.converting().is_number_operation(at)? {
                     operation = Some(at);
                 }
                 // A call that is stuck is read by a rule of computation on
                 // it before it is opened, as conversion reads it.
-                if let Some(next) = check.rule_read(at)? {
-                    at = check.read_through(next)?;
+                if let Some(next) = check.converting().rule_read(at)? {
+                    at = check.converting().read_through(next)?;
                     continue;
                 }
                 match check.unfold(neutral)? {
-                    Some(next) if check.force(next)? != at => at = check.force(next)?,
+                    Some(next) if check.converting().force(next)? != at => {
+                        at = check.converting().force(next)?
+                    }
                     _ => break,
                 }
             }
@@ -2587,13 +2613,13 @@ fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
                 // One step, so that a call it opens to is met; a step that
                 // gives the same stuck value again is none.
                 if let Some(next) = check.unfold(neutral)? {
-                    let next = check.force(next)?;
+                    let next = check.converting().force(next)?;
                     if !same_stuck(check, at, next) {
                         at = next;
                         continue;
                     }
                 }
-                let weak = check.weak_head(at)?;
+                let weak = check.converting().weak_head(at)?;
                 if weak == at {
                     break;
                 }
@@ -2601,11 +2627,11 @@ fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
             }
             Value::Local(local) => {
                 // A binding is its value.
-                if let Some(next) = check.local_value(local) {
-                    at = check.read_through(next)?;
+                if let Some(next) = check.converting().local_value(local) {
+                    at = check.converting().read_through(next)?;
                     continue;
                 }
-                let weak = check.weak_head(at)?;
+                let weak = check.converting().weak_head(at)?;
                 if weak == at {
                     break;
                 }
@@ -2614,7 +2640,7 @@ fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
             // A call of a declared member is read by a rule of
             // computation on its head, as conversion reads it.
             Value::Rigid(_) | Value::Constructed(_) => {
-                let weak = check.weak_head(at)?;
+                let weak = check.converting().weak_head(at)?;
                 if weak == at {
                     break;
                 }
@@ -2718,7 +2744,7 @@ fn eta<'s>(
         }
         None => return Ok(None),
     };
-    if check.is_proposition(type_)? {
+    if check.converting().is_proposition(type_)? {
         return Ok(None);
     }
     let mut values = Vec::with_capacity(fields.count);
@@ -2735,7 +2761,7 @@ fn eta<'s>(
         let mut nodes = Vec::with_capacity(values.len());
         if let Some(mut telescope) = fields.telescope {
             for &field in &values {
-                let field_type = check.parameter(&telescope)?;
+                let field_type = check.converting().parameter(&telescope)?;
                 nodes.push(intern(check, reader, field, field_type)?);
                 luminus_checker_asking::unify::give_fitted(check, &mut telescope, field)?;
             }
@@ -2812,8 +2838,8 @@ fn tuple_node<'s>(
     let mut nodes = Vec::with_capacity(fields.count);
     if let Some(mut telescope) = fields.telescope {
         for position in 0..fields.count {
-            let field = check.argument_at(arguments, position as u32)?;
-            let field_type = check.parameter(&telescope)?;
+            let field = check.converting().argument_at(arguments, position as u32)?;
+            let field_type = check.converting().parameter(&telescope)?;
             nodes.push(intern(check, reader, field, field_type)?);
             luminus_checker_asking::unify::give_fitted(check, &mut telescope, field)?;
         }
@@ -2890,7 +2916,7 @@ fn seen_node<'s>(
     let inner = intern(check, reader, list, list_type)?;
     let node = reader.closure.apply(head, &[inner]);
     if node.0 as usize == reader.nodes.len() {
-        let value = check.force(value)?;
+        let value = check.converting().force(value)?;
         reader.nodes.push(Read {
             value,
             type_,
@@ -2923,8 +2949,8 @@ fn tuple_head(
     let mut locals = Vec::with_capacity(count);
     if let Some(mut telescope) = fields.telescope {
         for _ in 0..count {
-            types.push(check.parameter(&telescope)?);
-            locals.push(check.bind(&mut telescope)?);
+            types.push(check.converting().parameter(&telescope)?);
+            locals.push(check.converting().bind(&mut telescope)?);
         }
     }
     let mut positions = Vec::with_capacity(count);
@@ -2932,7 +2958,10 @@ fn tuple_head(
     for position in 0..count {
         let mut read_later = false;
         for later in &types[position + 1..] {
-            if check.names_any_through(*later, &[locals[position]], &[])? {
+            if check
+                .converting()
+                .names_any_through(*later, &[locals[position]], &[])?
+            {
                 read_later = true;
                 break;
             }
@@ -2940,12 +2969,16 @@ fn tuple_head(
         let number = is_asked_of_the_arithmetic(check, types[position])?;
         positions.push(if read_later {
             Position::Fixed
-        } else if check.is_proposition(types[position])? {
+        } else if check.converting().is_proposition(types[position])? {
             Position::Skipped
         } else {
             Position::Compared { number }
         });
-        taken_apart.push(!check.names_any_through(types[position], &locals[..position], &[])?);
+        taken_apart.push(!check.converting().names_any_through(
+            types[position],
+            &locals[..position],
+            &[],
+        )?);
     }
     let of = reader.formers.len() as u32 + reader.tuples.len() as u32 + (1 << 30);
     let head = reader.closure.head(HeadForm {
@@ -2990,7 +3023,7 @@ fn field_node<'s>(
         (None, HeadShape::Member(member)) => member,
         _ => return Ok(None),
     };
-    let Some(subject_type) = check.type_of_waiting(subject)? else {
+    let Some(subject_type) = check.converting().type_of_waiting(subject)? else {
         return Ok(None);
     };
     let Some(head) = field_head(check, reader, field, subject_type)? else {
@@ -3034,12 +3067,14 @@ fn field_head(
     let mut locals = Vec::new();
     let mut reads_value = false;
     for at in 0..fields.count {
-        let binder_type = check.parameter(&telescope)?;
+        let binder_type = check.converting().parameter(&telescope)?;
         if at == field as usize {
-            reads_value = check.names_any_through(binder_type, &locals, &[])?;
+            reads_value = check
+                .converting()
+                .names_any_through(binder_type, &locals, &[])?;
             break;
         }
-        locals.push(check.bind(&mut telescope)?);
+        locals.push(check.converting().bind(&mut telescope)?);
     }
     let position = if reads_value {
         Position::Fixed
@@ -3151,7 +3186,7 @@ fn indices_read(
     parameters: usize,
     of: Value,
 ) -> Stopping<Vec<Node>> {
-    let of = check.weak_head(of)?;
+    let of = check.converting().weak_head(of)?;
     let Some((mentioned, Some(arguments))) = luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -3172,11 +3207,11 @@ fn indices_read(
     let Some(former_type) = check.head_type(of)? else {
         return Ok(Vec::new());
     };
-    let mut telescope = check.telescope(former_type)?;
+    let mut telescope = check.converting().telescope(former_type)?;
     let mut nodes = Vec::with_capacity(arguments.count() as usize - parameters);
     for position in 0..arguments.count() {
-        let argument = check.argument_at(arguments, position)?;
-        let type_ = check.parameter(&telescope)?;
+        let argument = check.converting().argument_at(arguments, position)?;
+        let type_ = check.converting().parameter(&telescope)?;
         if position as usize >= parameters {
             nodes.push(intern(check, reader, argument, type_)?);
         }
@@ -3200,13 +3235,18 @@ fn read_head<'s>(
     let mut types = Vec::new();
     let mut locals = Vec::new();
     let mut result = type_;
-    if check.settled_head(type_)?.function_type().is_some() {
-        let mut telescope = check.telescope(type_)?;
+    if check
+        .converting()
+        .settled_head(type_)?
+        .function_type()
+        .is_some()
+    {
+        let mut telescope = check.converting().telescope(type_)?;
         for _ in 0..telescope.count() {
-            types.push(check.parameter(&telescope)?);
-            locals.push(check.bind(&mut telescope)?);
+            types.push(check.converting().parameter(&telescope)?);
+            locals.push(check.converting().bind(&mut telescope)?);
         }
-        result = check.result(&telescope)?;
+        result = check.converting().result(&telescope)?;
     }
     // A constructor: its type, its number and how many of its binders are
     // the parameters of its type.
@@ -3239,10 +3279,12 @@ fn read_head<'s>(
     let mut propositions = Vec::with_capacity(types.len());
     let mut fixed = Vec::with_capacity(types.len());
     for (position, type_) in types.iter().enumerate() {
-        propositions.push(check.is_proposition(*type_)?);
+        propositions.push(check.converting().is_proposition(*type_)?);
         fixed.push(match constructor {
             Some((_, _, parameters)) if indexed => position < parameters,
-            _ => check.names_any_through(result, &[locals[position]], &[])?,
+            _ => check
+                .converting()
+                .names_any_through(result, &[locals[position]], &[])?,
         });
     }
     let mut positions = Vec::with_capacity(types.len());
@@ -3250,7 +3292,10 @@ fn read_head<'s>(
     let mut reads = vec![Vec::new(); types.len()];
     for position in 0..types.len() {
         for later in position + 1..types.len() {
-            if check.names_any_through(types[later], &[locals[position]], &[])? {
+            if check
+                .converting()
+                .names_any_through(types[later], &[locals[position]], &[])?
+            {
                 dependents[position].push(later);
                 if !fixed[position] {
                     reads[later].push(position as u32);
@@ -3279,7 +3324,7 @@ fn read_head<'s>(
     // member to the closure, which neither takes it apart nor tells it
     // from another, since every two proofs are one.
     let values = match constructor {
-        Some(_) => match check.values_at(result)? {
+        Some(_) => match check.converting().values_at(result)? {
             Some(luminus_rules::ValuesAt::Former(values)) => Some(values),
             Some(luminus_rules::ValuesAt::One) | None => None,
         },
@@ -3302,7 +3347,11 @@ fn read_head<'s>(
             for at in 0..types.len() {
                 let apart = by_constructors
                     && at >= parameters
-                    && !check.names_any_through(types[at], &locals[parameters..at], &[])?;
+                    && !check.converting().names_any_through(
+                        types[at],
+                        &locals[parameters..at],
+                        &[],
+                    )?;
                 taken_apart.push(apart);
             }
             Some(Constructor {
@@ -3348,14 +3397,21 @@ fn arguments_cast(
         return Ok(None);
     };
     let value_of = |reader: &Reader, at: Node| reader.nodes[at.0 as usize].value;
-    let mut from = check.telescope(left_callee)?;
-    let mut to = check.telescope(right_callee)?;
+    let mut from = check.converting().telescope(left_callee)?;
+    let mut to = check.converting().telescope(right_callee)?;
     let mut casts = Vec::new();
     for (position, kind) in positions.iter().enumerate() {
         let (one, other) = (left_arguments[position], right_arguments[position]);
-        let (from_type, to_type) = (check.parameter(&from)?, check.parameter(&to)?);
+        let (from_type, to_type) = (
+            check.converting().parameter(&from)?,
+            check.converting().parameter(&to)?,
+        );
         if matches!(kind, Position::Cast { .. }) && one != other {
-            let Some(value) = check.cast_opened(from_type, to_type, value_of(reader, one))? else {
+            let Some(value) =
+                check
+                    .converting()
+                    .cast_opened(from_type, to_type, value_of(reader, one))?
+            else {
                 return Ok(None);
             };
             casts.push((position as u32, intern(check, reader, value, to_type)?));
@@ -3776,9 +3832,9 @@ fn congruence_of_tuple(
     // proofs of one proposition are one.
     let right_values: Vec<Value> = right_arguments.iter().map(|&at| value_of(at)).collect();
     let mut right_types = Vec::with_capacity(right_values.len());
-    let mut telescope = check.telescope(callee_type)?;
+    let mut telescope = check.converting().telescope(callee_type)?;
     for &argument in &right_values {
-        right_types.push(check.parameter(&telescope)?);
+        right_types.push(check.converting().parameter(&telescope)?);
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument)?;
     }
     let mut equalities = Vec::with_capacity(fields.len());
@@ -3879,7 +3935,7 @@ fn congruence_of_fields(
     let written = written_with_constructor(check, left_value)?;
     let of = match (callee.kind, reader.nodes[left.0 as usize].callee) {
         (Calls::Constructor { .. }, Some(constructor)) if written => {
-            let mut telescope = check.telescope(constructor)?;
+            let mut telescope = check.converting().telescope(constructor)?;
             for &argument in left_arguments {
                 luminus_checker_asking::unify::give_fitted(
                     check,
@@ -3887,7 +3943,7 @@ fn congruence_of_fields(
                     value_of(argument),
                 )?;
             }
-            check.result(&telescope)?
+            check.converting().result(&telescope)?
         }
         _ => reader.nodes[left.0 as usize].type_,
     };
@@ -3992,7 +4048,7 @@ fn congruence_of_field(
 /// unfolds at its arguments, and a constructor of a proposition or of a
 /// quotient.
 fn head_alone(check: &mut Searching<'_>, call: Value, import: Import) -> Stopping<Value> {
-    if let Some(neutral) = check.settled_forced(call)?.neutral()
+    if let Some(neutral) = check.converting().settled_forced(call)?.neutral()
         && let Some(of) = check.neutral(neutral).of
     {
         return Ok(Value::Neutral(of));
@@ -4034,7 +4090,7 @@ fn congruence_of_call(
 ) -> Stopping<Part> {
     let held = check.proof_name();
     let whole = (differing.len() > 1).then(|| check.proof_name());
-    let mut telescope = check.telescope(callee)?;
+    let mut telescope = check.converting().telescope(callee)?;
     // The binders of the tuple held, and of what differs; each kept
     // argument named in a function by a step that reads its field.
     let mut kept: Vec<luminus_rules::PartBinder> = Vec::new();
@@ -4043,7 +4099,7 @@ fn congruence_of_call(
     let mut apart: Vec<luminus_rules::PartBinder> = Vec::new();
     let mut call = Vec::with_capacity(arguments.len());
     for (position, &argument) in arguments.iter().enumerate() {
-        let type_ = check.parameter(&telescope)?;
+        let type_ = check.converting().parameter(&telescope)?;
         let variable = check.proof_binder(type_);
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::Local(variable))?;
         match differing.iter().position(|&at| at == position) {
@@ -4071,7 +4127,7 @@ fn congruence_of_call(
             }
         }
     }
-    let result = Part::Value(check.result(&telescope)?);
+    let result = Part::Value(check.converting().result(&telescope)?);
     let over = match (whole, apart.as_slice()) {
         (None, [(_, type_, _)]) => type_.clone(),
         (None | Some(_), _) => Part::TupleType {
@@ -4232,7 +4288,7 @@ pub(crate) fn refuted_by_scope(check: &mut Searching<'_>, motive: Value) -> Stop
     check.nested(|check| {
         let (mut value, mut part, mut type_) = (value, Part::Value(value), type_);
         'tuples: loop {
-            let weak = check.weak_head(type_)?;
+            let weak = check.converting().weak_head(type_)?;
             let called = luminus_checker_asking::shapes::called(
                 check,
                 luminus_checker_asking::shapes::Stands::AsItStands,
@@ -4257,11 +4313,11 @@ pub(crate) fn refuted_by_scope(check: &mut Searching<'_>, motive: Value) -> Stop
                 return Ok(None);
             };
             for field in 0..fields.count as u32 {
-                let field_type = check.parameter(&telescope)?;
+                let field_type = check.converting().parameter(&telescope)?;
                 let field_value = check.field_of(value, field)?;
                 luminus_checker_asking::unify::give_fitted(check, &mut telescope, field_value)?;
                 let never = matches!(
-                    check.built(field_type).refused_as_none()?,
+                    check.converting().built(field_type).refused_as_none()?,
                     Some(luminus_rules::Built::Never)
                 );
                 if never {
@@ -4348,15 +4404,15 @@ fn excluded_equality(
     fields: &[Value],
     proof: usize,
 ) -> Stopping<Part> {
-    let mut telescope = check.telescope(exclusion.type_)?;
+    let mut telescope = check.converting().telescope(exclusion.type_)?;
     for &field in fields {
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, field)?;
     }
-    let equation = check.parameter(&telescope)?;
-    let Some([of, left, right]) = check.equal_sides(equation)? else {
+    let equation = check.converting().parameter(&telescope)?;
+    let Some([of, left, right]) = check.converting().equal_sides(equation)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    if check.settled_head(of)?.tuple_type().is_none() {
+    if check.converting().settled_head(of)?.tuple_type().is_none() {
         return Ok(Part::Step(proof));
     }
     let Some((signs, _)) = luminus_checker_report::printer::field_signs(check, of)? else {
@@ -4365,7 +4421,7 @@ fn excluded_equality(
     let mut tuple = signs.telescope.ok_or(luminus_rules::Wrong::malformed())?;
     let mut equalities = Vec::with_capacity(signs.count);
     for field in 0..signs.count.saturating_sub(1) as u32 {
-        let type_ = check.parameter(&tuple)?;
+        let type_ = check.converting().parameter(&tuple)?;
         let (one, other) = (check.field_of(left, field)?, check.field_of(right, field)?);
         luminus_checker_asking::unify::give_fitted(check, &mut tuple, one)?;
         let (one_node, other_node) = (

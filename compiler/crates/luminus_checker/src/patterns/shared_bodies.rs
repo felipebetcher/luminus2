@@ -35,6 +35,7 @@ use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::empty;
 use luminus_names::names::Constructor;
 use luminus_reduced::{Head, Name, Node, Pattern};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Arm, BinderPart, DefaultPart, Expected, Fresh, Nesting, Typed, Value, Wrong};
 use luminus_structures::Map;
@@ -390,7 +391,10 @@ impl Rows {
                     let typed =
                         luminus_checker_tokens::checked::unknown_type(check, at_node(body))?;
                     let value = check.value(&typed)?;
-                    let inner = check.waits_on(value)?.ok_or(Wrong::malformed())?;
+                    let inner = check
+                        .converting()
+                        .waits_on(value)?
+                        .ok_or(Wrong::malformed())?;
                     let rebinding =
                         luminus_checker_asking::heads::Rebinding::standing_for(stands_for.clone());
                     crate::meetings::decision::read_under(
@@ -507,7 +511,7 @@ impl Rows {
                             let held = Self::held(&rows, &numbers, Arm::Constructor(number));
                             let signs = match check.fields_at(type_, number)? {
                                 Some(telescope) => {
-                                    let all = check.signature(&telescope)?;
+                                    let all = check.converting().signature(&telescope)?;
                                     all[telescope.given() as usize..].to_vec()
                                 }
                                 None => Vec::new(),

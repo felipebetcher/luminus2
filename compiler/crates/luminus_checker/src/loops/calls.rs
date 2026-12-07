@@ -14,6 +14,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{CheckAsked, Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// A call of a loop: its written variables and what it carries at their
@@ -193,7 +194,7 @@ fn waited_at<'s>(
         }
         let local = standing(check, handed)?;
         let type_ = check.local_type(local);
-        let type_ = check.weak_head(type_)?;
+        let type_ = check.converting().weak_head(type_)?;
         let is_obligations = match luminus_checker_asking::shapes::called(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,

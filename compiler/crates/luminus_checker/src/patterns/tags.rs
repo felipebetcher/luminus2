@@ -18,6 +18,7 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_diagnostics::{Diagnostic, Value as Named};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Fresh, TagBytes, TagPart, Typed, Value};
 
 use crate::walk::layer::Walking;
@@ -56,7 +57,7 @@ pub(super) fn in_cell(
     // away, nor where the layout is not known (`language/memory.md`, A
     // variant in a cell).
     if check.shell_parts(held.type_)?.is_some() {
-        match check.tag_bytes(of)? {
+        match check.converting().tag_bytes(of)? {
             TagBytes::Outside => {}
             TagBytes::Niche => return Err(in_niche(check, node, of)?),
             TagBytes::Unknown => {
@@ -132,7 +133,7 @@ fn token_at(
 /// it is, and there is no edit. O(the names of the file) to find the
 /// statement.
 fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
-    let weak = check.weak_head(of)?;
+    let weak = check.converting().weak_head(of)?;
     let (block, member) = match luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,

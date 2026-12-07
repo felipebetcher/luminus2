@@ -23,12 +23,12 @@ use crate::comparison::machine::Step;
 use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
+use crate::rules_only::KnownForRules;
 use crate::value::{ListItems, LiteralNode, Value};
 use luminus_terms::Known;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A pair one of whose values is a number in binary or a list
     /// (`numbers.rs`); none where the pair is compared as any other.
     ///
@@ -46,7 +46,7 @@ impl<'s> Converting<'s> {
         mode: Mode,
     ) -> Answer<Option<Step<A>>> {
         let node = |check: &Self, value| match value {
-            Value::Literal(literal) => Some(check.state().region()[literal]),
+            Value::Literal(literal) => Some(check.machine.region()[literal]),
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
@@ -83,8 +83,8 @@ impl<'s> Converting<'s> {
                     }),
                 ) => {
                     let same = left_negative == right_negative
-                        && *self.state().region().words(left_magnitude)
-                            == *self.state().region().words(right_magnitude);
+                        && *self.machine.region().words(left_magnitude)
+                            == *self.machine.region().words(right_magnitude);
                     Some(Step::Answer(self.equal_if(same)))
                 }
                 (
@@ -121,41 +121,39 @@ impl<'s> Converting<'s> {
                             },
                         ..
                     }),
-                ) if *self.state().region().words(left_count)
-                    == *self.state().region().words(right_count) =>
+                ) if *self.machine.region().words(left_count)
+                    == *self.machine.region().words(right_count) =>
                 {
-                    let (left_items, right_items) = self.evaluating(|machine, _| {
-                        Ok::<_, Wrong>((
-                            machine.run_of(&[left_item]),
-                            machine.run_of(&[right_item]),
-                        ))
-                    })?;
+                    let (left_items, right_items) = Ok::<_, Wrong>((
+                        self.machine.run_of(&[left_item]),
+                        self.machine.run_of(&[right_item]),
+                    ))?;
                     Some(self.compare_calls(rests, left_items, right_items, mode, None)?)
                 }
                 (Some(LiteralNode::List { .. }), Some(LiteralNode::List { .. })) => Some(pair(
-                    self.evaluating(|machine, work| machine.constructor_form(work, left))?,
-                    self.evaluating(|machine, work| machine.constructor_form(work, right))?,
+                    self.machine.constructor_form(self.writer, left)?,
+                    self.machine.constructor_form(self.writer, right)?,
                 )),
                 (Some(LiteralNode::List { .. }), None)
                     if right
                         .as_it_stands()
-                        .constructor_applied(self.state().region())
+                        .constructor_applied(self.machine.region())
                         .is_some() =>
                 {
                     Some(pair(
-                        self.evaluating(|machine, work| machine.constructor_form(work, left))?,
+                        self.machine.constructor_form(self.writer, left)?,
                         right,
                     ))
                 }
                 (None, Some(LiteralNode::List { .. }))
                     if left
                         .as_it_stands()
-                        .constructor_applied(self.state().region())
+                        .constructor_applied(self.machine.region())
                         .is_some() =>
                 {
                     Some(pair(
                         left,
-                        self.evaluating(|machine, work| machine.constructor_form(work, right))?,
+                        self.machine.constructor_form(self.writer, right)?,
                     ))
                 }
                 _ => None,
@@ -179,7 +177,7 @@ impl<'s> Converting<'s> {
         // A value that waits against a number above it, with nothing
         // dropped and no unknown to solve, is another value.
         let waits = |check: &Self, value: Value| {
-            value.as_it_stands().literal().is_none() && check.state().flexible(value).is_none()
+            value.as_it_stands().literal().is_none() && check.machine.flexible(value).is_none()
         };
         Ok(Some(
             if !dropped
@@ -223,17 +221,17 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let held = self
-            .state()
+            .machine
             .region()
             .argument(array_given, 0)
             .ok_or(Wrong::malformed())?;
         let of = self
-            .state()
+            .machine
             .region()
             .argument(list_given, 0)
             .ok_or(Wrong::malformed())?;
-        let of = self.evaluating(|machine, work| machine.force(work, of))?;
-        let content = if self.state().flexible(of).is_some() {
+        let of = self.machine.force(self.writer, of)?;
+        let content = if self.machine.flexible(of).is_some() {
             match self.library_applied(
                 luminus_work::stated::StatedRow::Alone(Known::Content),
                 Known::Content,

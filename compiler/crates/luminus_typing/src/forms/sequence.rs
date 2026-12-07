@@ -22,7 +22,9 @@ use crate::kernel::steps::waiting::Waiting;
 use crate::kernel::termination::holds::Holding;
 use crate::kernel::typed::{Expected, Typed};
 use crate::value::{Environment, Local, Value};
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::RefiningForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_count::log::{Given, Obligation, Raised, Subject, SubjectKind};
@@ -393,7 +395,7 @@ impl<'s> SequenceEnds {
         for opened in sequence.opened.drain(..).rev() {
             match opened {
                 Opened::Taking(taking) => held.extend(check.take_ends(taking).map(|held| *held)),
-                Opened::Refined(before) => check.refine_to(before),
+                Opened::Refined(before) => check.converting().refine_to(before),
                 Opened::Label(frame) => {
                     let ended = check.label_frame_ends(frame);
                     closed = closed.and(ended);
@@ -545,13 +547,15 @@ impl<'s> Typing<'s> {
         // expected of the sequence is then a proposition.
         // A type that waits on an unknown is asked when it is known.
         let expected = match sequence.expected() {
-            Some(expected) if self.waits_on(expected.type_())?.is_none() => Some(expected.type_()),
+            Some(expected) if self.converting().waits_on(expected.type_())?.is_none() => {
+                Some(expected.type_())
+            }
             _ => None,
         };
-        let of_proof = self.is_proposition(value_type)?;
+        let of_proof = self.converting().is_proposition(value_type)?;
         let into_data = of_proof
             && match expected {
-                Some(expected) => !self.is_proposition(expected)?,
+                Some(expected) => !self.converting().is_proposition(expected)?,
                 None => false,
             };
         self.room_in(&mut sequence.names, count);
@@ -565,7 +569,7 @@ impl<'s> Typing<'s> {
         // defined as their constructor to the end of the sequence: a
         // path of it then reads what a branch learns of its names
         // (`language/syntax.md`, Refinement).
-        let variable = match self.settled_forced(whole)?.head() {
+        let variable = match self.converting().settled_forced(whole)?.head() {
             SettledHead::Local(local)
                 if self.state().region()[local].value().is_none() && record.telescope.is_some() =>
             {
@@ -589,9 +593,12 @@ impl<'s> Typing<'s> {
             let Some(telescope) = &mut record.telescope else {
                 return Err(Wrong::malformed().into());
             };
-            let mark = self.next_binder(telescope)?.mark;
-            let type_ = self.parameter(telescope)?;
-            if of_proof && (into_data || expected.is_none()) && !self.is_proposition(type_)? {
+            let mark = self.converting().next_binder(telescope)?.mark;
+            let type_ = self.converting().parameter(telescope)?;
+            if of_proof
+                && (into_data || expected.is_none())
+                && !self.converting().is_proposition(type_)?
+            {
                 if into_data {
                     return Err(Wrong::Fault(luminus_work::run::FaultKind::DataOutOfProof).into());
                 }
@@ -612,7 +619,7 @@ impl<'s> Typing<'s> {
             let Some(telescope) = &mut record.telescope else {
                 return Err(Wrong::malformed().into());
             };
-            self.give(telescope, binding)?;
+            self.converting().give(telescope, binding)?;
             bindings.push(binding);
             named.push(self.named_in(sequence, name));
             match variable {
@@ -628,7 +635,7 @@ impl<'s> Typing<'s> {
             });
         }
         if let (Some(local), Some(telescope)) = (variable, &record.telescope) {
-            let given = self.given(telescope);
+            let given = self.converting().given(telescope);
             let built = match record.constructor {
                 Some(constructor) => self.evaluating(|machine, work| {
                     machine.member_at(
@@ -639,7 +646,7 @@ impl<'s> Typing<'s> {
                 None => self.state_mut().values().tuple(given),
             };
             let before = self.state().region().refined();
-            self.refine_local(local, built);
+            self.converting().refine_local(local, built);
             sequence.opened.push(Opened::Refined(before));
         }
         Ok(bindings)

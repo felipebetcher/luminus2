@@ -15,6 +15,7 @@ use crate::meetings::opened::{opened_at, opened_type};
 use crate::walk::layer::Walking;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 
 /// Where the `match` at `node`, whose ends meet, is on a variable: the
@@ -168,7 +169,7 @@ pub(super) fn read_back(
         luminus_checker_state::unknowns::Purpose::Made,
     )?;
     let hole = check.value(&hole)?;
-    let Some(unknown) = check.waits_on(hole)? else {
+    let Some(unknown) = check.converting().waits_on(hole)? else {
         return Ok(None);
     };
     let cases = luminus_rules::ProofPart::Cases {
@@ -184,7 +185,7 @@ pub(super) fn read_back(
         .solve_proof(unknown, &[], &[], &cases)?
         .refused_as_none()?
     {
-        Some(()) => Ok(Some(check.force(hole)?)),
+        Some(()) => Ok(Some(check.converting().force(hole)?)),
         None => Ok(None),
     }
 }

@@ -99,8 +99,11 @@
 //! for where a call of it inside its opening is met. Space: the answers
 //! kept for each `type`, each definition and each join point met.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::layer::{Aside, Gives};
+use luminus_conversion::rules_only::ConstructorsForRules;
+use luminus_conversion::rules_only::MentionsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::{Branch, ConstructorNumber, Declaration, Member, Polarity, Target};
 use luminus_work::layer::HoldsWork;
 
@@ -202,7 +205,7 @@ impl<'s> Check<'s> {
             let mention = self.evaluating(|machine, work| {
                 machine.mention_of(work, root, Target::Own(former), None)
             })?;
-            let (node, parameters) = self.at_variables(mention)?;
+            let (node, parameters) = self.converting().at_variables(mention)?;
             let broken = self.constructors_stand(&mut reading, node, parameters.len() as u32)?;
             if broken.is_some() {
                 return Ok(broken);
@@ -233,23 +236,24 @@ impl<'s> Check<'s> {
             .state()
             .constructor_mentions(self.work(), node.mention())
         {
-            let (mut telescope, declared) = self.fields_of(node, of)?;
+            let (mut telescope, declared) = self.converting().fields_of(node, of)?;
             if let Some(telescope) = &mut telescope {
                 let mut field = parameters;
                 while telescope.given() < telescope.count() {
-                    let type_ = self.parameter(telescope)?;
+                    let type_ = self.converting().parameter(telescope)?;
                     if !self.strictly(reading, type_)? {
                         return Ok(Some((of.global().member(), Some(field))));
                     }
-                    self.bind(telescope)?;
+                    self.converting().bind(telescope)?;
                     field += 1;
                 }
             }
             let result = match &telescope {
-                Some(telescope) => self.result(telescope)?,
+                Some(telescope) => self.converting().result(telescope)?,
                 None => declared,
             };
             let Some(result) = self
+                .converting()
                 .settled_head(result)?
                 .member_applied(self.state().region())
             else {
@@ -286,7 +290,7 @@ impl<'s> Check<'s> {
         if choosing {
             walk = walk.through_every_type();
         }
-        match self.mentions(&mut walk, value, false)? {
+        match self.converting().mentions(&mut walk, value, false)? {
             Mentions::No => {}
             Mentions::Waits(unknown) => return Err(Refusal::Stuck(unknown)),
             Mentions::Somewhere | Mentions::UnderConstructors => return Ok(true),
@@ -331,7 +335,7 @@ impl<'s> Check<'s> {
                 // A function is read as a function type: what a definition
                 // gives may be a family of types, which a call applies.
                 Value::FunctionType(closure) | Value::Function(closure) => {
-                    let mut telescope = check.telescope_of(closure)?;
+                    let mut telescope = check.converting().telescope_of(closure)?;
                     let stopped = check.over_binders(&mut telescope, |check, _, binder| {
                         Ok::<_, Refusal>(match check.occurs(reading, binder, false)? {
                             true => Gives::Stops(()),
@@ -341,11 +345,11 @@ impl<'s> Check<'s> {
                     if stopped.is_some() {
                         return Ok(false);
                     }
-                    let result = check.result(&telescope)?;
+                    let result = check.converting().result(&telescope)?;
                     check.strictly(reading, result)
                 }
                 Value::TupleType(closure) => {
-                    let mut telescope = check.telescope_of(closure)?;
+                    let mut telescope = check.converting().telescope_of(closure)?;
                     let not_strict = check.over_binders(&mut telescope, |check, _, field| {
                         Ok::<_, Refusal>(match check.strictly(reading, field)? {
                             true => Gives::Variable,
@@ -698,8 +702,9 @@ impl<'s> Check<'s> {
             return Err(Wrong::malformed().into());
         };
         let node = self.state().region()[closure];
-        let former = match self.matched_type(scrutinee)? {
+        let former = match self.converting().matched_type(scrutinee)? {
             Some(type_) => self
+                .converting()
                 .settled_head(type_)?
                 .member_applied(self.state().region()),
             None => None,
@@ -720,7 +725,7 @@ impl<'s> Check<'s> {
                 _ => false,
             };
             let mut walk = Walk::new(&mut met).values_only();
-            let mentions = self.mentions_term(&mut walk, motive)?;
+            let mentions = self.converting().mentions_term(&mut walk, motive)?;
             mentions != Mentions::No
                 || globals.iter().any(|global| {
                     global.source().is_work() && reading.block.contains(&global.member())
@@ -746,7 +751,7 @@ impl<'s> Check<'s> {
         // conversion reads it: no other arm is of a value it can be, and
         // what an arm reads of the scrutinee's type is that constructor's.
         if !chooses && !again && !in_cell {
-            let weak = self.weak_head(scrutinee)?;
+            let weak = self.converting().weak_head(scrutinee)?;
             if let Some((number, fields)) =
                 self.evaluating(|machine, work| machine.taken(work, weak))?
             {
@@ -777,7 +782,9 @@ impl<'s> Check<'s> {
         let mut arms: Vec<Result<(ConstructorNumber, usize, Value), Branch>> = Vec::new();
         for (number, _) in case.named {
             let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
-            let constructed = self.constructed(former, constructor, node.environment())?;
+            let constructed =
+                self.converting()
+                    .constructed(former, constructor, node.environment())?;
             arms.push(Ok((number, constructed.fields.len(), constructed.value)));
         }
         arms.extend(case.default.map(Err));
@@ -832,7 +839,7 @@ impl<'s> Check<'s> {
         };
         let (read, variables) = match former {
             Some(mention) => {
-                let (node, variables) = self.at_variables(mention)?;
+                let (node, variables) = self.converting().at_variables(mention)?;
                 (Read::Constructors(node), variables)
             }
             None => match self.body_at_variables(callee)? {
@@ -916,15 +923,15 @@ impl<'s> Check<'s> {
                 }
             }
         };
-        let Some(closure) = self.settled_head(function)?.function() else {
+        let Some(closure) = self.converting().settled_head(function)?.function() else {
             return Ok(None);
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         let mut variables = Vec::with_capacity(telescope.count() as usize);
         while telescope.given() < telescope.count() {
-            variables.push(self.bind(&mut telescope)?);
+            variables.push(self.converting().bind(&mut telescope)?);
         }
-        Ok(Some((self.result(&telescope)?, variables)))
+        Ok(Some((self.converting().result(&telescope)?, variables)))
     }
 
     /// Whether the body of a definition, with each parameter a variable,

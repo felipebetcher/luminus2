@@ -83,7 +83,11 @@
 //! tidy(as_it_stands): whether a lemma states a rule, asked where its block is admitted, over types
 //! with no unknown left
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::ConstructorsForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::RefiningForRules;
+use luminus_conversion::rules_only::RulesOfComputationForRules;
 use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
@@ -808,20 +812,20 @@ type Asked<'s, T> = Result<T, Refusal>;
 impl<'s> Writing<'s> {
     /// A rule at a new variable for each parameter of its lemma.
     fn rule_opened(&mut self, rule: &'s Arc<Rule>) -> Asked<'s, Opened> {
-        let lemma = self.rule_lemma(rule)?.ok_or(Wrong::NoRule)?;
+        let lemma = self.converting().rule_lemma(rule)?.ok_or(Wrong::NoRule)?;
         let instance = lemma.reading();
         let mut variables = Vec::new();
         if rule.binders > 0 {
             let type_ = self.evaluating(|machine, work| machine.declared_type(work, lemma))?;
-            let mut telescope = self.telescope(type_)?;
+            let mut telescope = self.converting().telescope(type_)?;
             if telescope.count() != rule.binders {
                 return Err(Wrong::NoRule.into());
             }
             for _ in 0..rule.binders {
-                variables.push(self.bind(&mut telescope)?);
+                variables.push(self.converting().bind(&mut telescope)?);
             }
         }
-        let environment = self.frame_of(&variables);
+        let environment = self.converting().frame_of(&variables);
         Ok(Opened {
             instance,
             environment,
@@ -896,9 +900,10 @@ impl<'s> Writing<'s> {
             // The condition of an equation is a proposition; that of a
             // rule of a goal is a goal too, erased: a proposition or of
             // class `ghost`, as `Filled(v)`.
-            let goal = self.is_proposition(type_)?
+            let goal = self.converting().is_proposition(type_)?
                 || (rule.of_a_goal()
-                    && self.class_of(type_)? == luminus_conversion::class::TypeClass::GHOST);
+                    && self.converting().class_of(type_)?
+                        == luminus_conversion::class::TypeClass::GHOST);
             if !goal {
                 return Ok(Some(RuleRefused::ConditionNoGoal(condition)));
             }
@@ -982,7 +987,7 @@ impl<'s> Writing<'s> {
             // an argument was opened, the call stays, at the arguments
             // opened: a call that does not compute, which a rule may read,
             // and which its opening would hide from the rule.
-            let weak = self.weak_head(unfolded)?;
+            let weak = self.converting().weak_head(unfolded)?;
             if let Some(waiting) = weak.as_it_stands().neutral() {
                 let node = self.state().region()[waiting];
                 if let Some(local) = node.head().local()
@@ -1091,7 +1096,7 @@ impl<'s> Writing<'s> {
                     &mut splits,
                 )?;
                 let value = self.evaluating(|machine, work| machine.less(work, value, at.2))?;
-                self.refine_local(local, value);
+                self.converting().refine_local(local, value);
             }
             let right = inner.right()?;
             let by_inner = self.evaluating(|machine, work| {
@@ -1113,9 +1118,9 @@ impl<'s> Writing<'s> {
             })?;
             // A lemma is asked once its statement ends, over types with
             // no unknown left: the join solves nothing.
-            Ok(self.conversion(by_inner, by_host)? == Conversion::Equal)
+            Ok(self.converting().conversion(by_inner, by_host)? == Conversion::Equal)
         })();
-        self.refine_to(before);
+        self.converting().refine_to(before);
         joined
     }
 
@@ -1140,7 +1145,7 @@ impl<'s> Writing<'s> {
                 let right = self.evaluating(|machine, work| {
                     machine.evaluate(work, opened.instance, right, opened.environment)
                 })?;
-                return Ok(self.conversion(computed, right)? == Conversion::Equal);
+                return Ok(self.converting().conversion(computed, right)? == Conversion::Equal);
             }
             Computed::Splits(local) => local,
         };
@@ -1151,6 +1156,7 @@ impl<'s> Writing<'s> {
             .ok_or(Wrong::malformed())?;
         let type_ = self.state().region()[local].type_();
         let Some(former) = self
+            .converting()
             .weak_head(type_)?
             .as_it_stands()
             .member_applied(self.state().region())
@@ -1172,7 +1178,7 @@ impl<'s> Writing<'s> {
             .constructor_mentions(self.work(), former.mention())
         {
             let before = self.state().region().refined();
-            let fits = self.fit::<Refusal>(
+            let fits = self.converting().fit::<Refusal>(
                 former,
                 constructor,
                 type_,
@@ -1184,7 +1190,7 @@ impl<'s> Writing<'s> {
                 Ok(None) => Ok(true),
                 Err(refusal) => Err(refusal),
             };
-            self.refine_to(before);
+            self.converting().refine_to(before);
             if !joined? {
                 joins = false;
                 break;

@@ -13,6 +13,7 @@ use luminus_checker_asking::addresses::*;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 
@@ -138,7 +139,7 @@ fn of_two_allocations(check: &mut Tokens<'_>, one: Value, other: Value) -> Stopp
     let others = linked_roots(check, other)?;
     for &one in &ones {
         for &other in &others {
-            if check.of_two_allocations(one, other)? {
+            if check.converting().of_two_allocations(one, other)? {
                 return Ok(true);
             }
         }
@@ -374,8 +375,8 @@ fn view_relation(
         return Err(luminus_rules::Wrong::malformed().into());
     }
     for position in 0..asked.count() {
-        let one = check.argument_at(asked, position)?;
-        let other = check.argument_at(held, position)?;
+        let one = check.converting().argument_at(asked, position)?;
+        let other = check.converting().argument_at(held, position)?;
         if !check.converts_where_it_stands(one, other)? {
             return Ok(Relation::Doubt(
                 "one cell viewed at other values".to_string(),
@@ -471,8 +472,8 @@ impl Numbers<'_, '_> {
     /// proved, orders them as any other does. None where either is open.
     fn closed_order(&mut self, one: Value, other: Value) -> Stopping<Option<std::cmp::Ordering>> {
         let (Some(one), Some(other)) = (
-            self.check.closed_natural(one)?,
-            self.check.closed_natural(other)?,
+            self.check.converting().closed_natural(one)?,
+            self.check.converting().closed_natural(other)?,
         ) else {
             return Ok(None);
         };
@@ -566,7 +567,7 @@ impl Numbers<'_, '_> {
         if self.check.converts_where_it_stands(high, low)? {
             return luminus_checker_asking::library::natural_value(self.check, self.node, &[]);
         }
-        if let Some(words) = self.check.linear_difference(high, low)? {
+        if let Some(words) = self.check.converting().linear_difference(high, low)? {
             return luminus_checker_asking::library::natural_value(self.check, self.node, &words);
         }
         let difference = self.check.state.needed(

@@ -34,130 +34,16 @@ use crate::arithmetic::reader::Source;
 use crate::arithmetic::reader::Unread;
 use crate::enumerations::{IntegerForm, NaturalForm};
 use crate::layer::{Aside, Converting};
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::value::{Global, Value};
 use luminus_structures::Integer;
 use luminus_terms::{FractionLaw, Known, Operation};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
-    /// Whether a member computes what a function read by its rule is: at
-    /// each operand of the `Integer` `.NonNegative(n)` or `.Negative(n)`,
-    /// and of the `Natural` `.Zero` or `.Successor(n)`, `n` a new
-    /// variable, its call, opened through its definition and read without
-    /// its own rule, is the polynomial the rule gives of the operands, or
-    /// for the order the fact. Every number is one of the two, so these
-    /// cases fix the function; where the operands are constructors their
-    /// signs are known, and the rule is one polynomial. O(the cases, each
-    /// a reading).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub(crate) fn stated_by_reading(
-        &mut self,
-        global: Global,
-        operation: Operation,
-        number: Global,
-    ) -> Result<bool, Wrong> {
-        // The `Integer` with its `Natural`, or the `Natural` alone.
-        let (natural, integer, system) = match self.known_name(number) {
-            Some(Known::Integer { natural }) => match self.companion(number, natural) {
-                Ok(natural) => (natural, number, Sort::Integer),
-                Err(_) => return Ok(false),
-            },
-            Some(Known::Natural) => (number, number, Sort::Natural),
-            _ => return Ok(false),
-        };
-        if (operation, system) == (Operation::Difference, Sort::Natural) {
-            return self.stated_guarded_difference(global, natural);
-        }
-        let Some(sorts) = sorts(operation, system) else {
-            return Ok(false);
-        };
-        let integer = self.state_mut().bare(integer)?;
-        let natural = self.state_mut().bare(natural)?;
-        for case in 0..1u32 << sorts.len() {
-            let mut reader = Reader::new(Some(global));
-            let mut values = Vec::with_capacity(sorts.len());
-            let mut read = Vec::with_capacity(sorts.len());
-            for (position, sort) in sorts.iter().enumerate() {
-                // The first constructor of its sort where the bit of the
-                // position is clear, the second where it is set.
-                let second = (case >> position) & 1 == 1;
-                // Each constructor but zero has one field, a `Natural`.
-                let (former, constructor, field) = match (sort, second) {
-                    (Sort::Natural, false) => (natural, NaturalForm::Zero.number(), false),
-                    (Sort::Natural, true) => (natural, NaturalForm::Successor.number(), true),
-                    (_, false) => (integer, IntegerForm::NonNegative.number(), true),
-                    (_, true) => (integer, IntegerForm::Negative.number(), true),
-                };
-                let arguments = if field {
-                    let variable =
-                        Value::from(self.state_mut().values().local(Value::Rigid(natural)));
-                    self.state_mut().run_of(&[variable])
-                } else {
-                    self.state_mut().run_of(&[])
-                };
-                let former = self.state().region()[former];
-                let value = self.evaluating(|machine, work| {
-                    machine.constructed(work, former, constructor, arguments)
-                })?;
-                match self.read_number(&mut reader, value, *sort)? {
-                    Ok(polynomial) => read.push(polynomial),
-                    Err(Unread) => return Ok(false),
-                }
-                values.push(value);
-            }
-            let member = self.state_mut().defined(global)?;
-            let arguments = self.state_mut().run_of(&values);
-            let call = self.evaluating(|machine, work| machine.applied(work, member, arguments))?;
-            let holds = match operation {
-                Operation::LessOrEqual { .. } => {
-                    let mut fact = read[1].clone();
-                    add(&mut fact, read[0].clone(), &Integer::from(-1));
-                    let fact = reader.form(fact);
-                    let always = never_negative(&fact);
-                    let never = always_negative(&fact);
-                    match self.proposition(&mut reader, call)? {
-                        Ok(Said::Facts(found)) => found == [fact],
-                        Ok(Said::Holds) => always,
-                        Ok(Said::Empty) => never,
-                        _ => false,
-                    }
-                }
-                Operation::Sum
-                | Operation::Difference
-                | Operation::SignedDifference { .. }
-                | Operation::Negation
-                | Operation::Product { .. }
-                | Operation::Half
-                | Operation::Quotient
-                | Operation::Remainder
-                | Operation::FlooredQuotient
-                | Operation::Modulo
-                | Operation::Minimum
-                | Operation::Maximum
-                | Operation::Inverse
-                | Operation::PowerOfTwo { .. }
-                | Operation::QuotientCount
-                | Operation::RemainderCount
-                | Operation::Less => {
-                    let rule = interpret(&mut reader, operation, system, read);
-                    match self.read_number(&mut reader, call, result_sort(operation, system))? {
-                        // A product is one unknown in either.
-                        Ok(found) => reader.form(found) == reader.form(rule),
-                        Err(Unread) => false,
-                    }
-                }
-            };
-            if !holds {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
+impl<'s> Converting<'_, 's> {
     /// Whether a member is the difference of the `Natural` that holds the
     /// proof that its second operand is at most its first: of two
     /// binders of the `Natural` and a third its guard, which is read as
@@ -172,8 +58,8 @@ impl<'s> Converting<'s> {
         global: Global,
         natural: Global,
     ) -> Result<bool, Wrong> {
-        let of_type = Value::Rigid(self.state_mut().bare(natural)?);
-        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let of_type = Value::Rigid(self.machine.bare(natural)?);
+        let type_ = self.machine.type_by_rule(self.writer, global)?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(false);
         };
@@ -242,6 +128,422 @@ impl<'s> Converting<'s> {
         )))
     }
 
+    /// The tops and the bottoms of new variables of a fraction type, read
+    /// at their sorts, and the variables: what a function or an order of
+    /// it is checked at.
+    #[expect(clippy::type_complexity, reason = "the parts of each variable")]
+    // tidy(decides opened_value): a value read as a variable of a fraction type
+    fn fraction_variables(
+        &mut self,
+        reader: &mut Reader,
+        global: Global,
+        of: Global,
+        count: u32,
+    ) -> Result<Option<(Vec<Value>, Vec<(Polynomial, Polynomial)>, Value)>, Wrong> {
+        let Some((former, top, bottom, signed)) = self.fraction_parts(of)? else {
+            return Ok(None);
+        };
+        let number = if signed { Sort::Integer } else { Sort::Natural };
+        let of_type = Value::Rigid(self.machine.bare(former)?);
+        let type_ = self.machine.type_by_rule(self.writer, global)?;
+        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.count() < count {
+            return Ok(None);
+        }
+        let mut values = Vec::new();
+        let mut parts = Vec::new();
+        for _ in 0..count {
+            let binder = self.parameter(&telescope)?;
+            if !self.converts_as_it_stands(binder, of_type)? {
+                return Ok(None);
+            }
+            let value = Value::from(self.bind(&mut telescope)?);
+            let top_value = self.member_called(top, &[value])?;
+            let bottom_value = self.member_called(bottom, &[value])?;
+            let (Ok(top_read), Ok(bottom_read)) = (
+                self.read_number(reader, top_value, number)?,
+                self.read_number(reader, bottom_value, Sort::Natural)?,
+            ) else {
+                return Ok(None);
+            };
+            values.push(value);
+            parts.push((top_read, bottom_read));
+        }
+        // The binders after them, as the proof a quotient is given, are
+        // new variables that nothing reads.
+        let mut given = values.clone();
+        given.extend(
+            self.open_binders(&mut telescope)?
+                .into_iter()
+                .map(|(_, variable)| Value::from(variable)),
+        );
+        let call = self.member_called(global, &given)?;
+        // The body at the variables, one step opened.
+        let Some(opened) = self.opened_value(call)? else {
+            return Ok(None);
+        };
+        let opened = self.machine.force(self.writer, opened)?;
+        Ok(Some((values, parts, opened)))
+    }
+
+    /// Reads the binder after the values of a guarded function, at them,
+    /// as a fact the reading made: whether it says something.
+    fn guard_said(
+        &mut self,
+        reader: &mut Reader,
+        global: Global,
+        values: &[Value],
+    ) -> Result<bool, Wrong> {
+        let type_ = self.machine.type_by_rule(self.writer, global)?;
+        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
+            return Ok(false);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        for &value in values {
+            self.give(&mut telescope, value)?;
+        }
+        let guard = self.parameter(&telescope)?;
+        let source = std::mem::replace(&mut reader.source, Source::Made);
+        let said = self.proposition(reader, guard)?;
+        let read = match said {
+            Ok(said) => {
+                reader.say(said);
+                true
+            }
+            Err(Unread) => false,
+        };
+        reader.source = source;
+        Ok(read)
+    }
+
+    /// Whether a member is the negation of a fraction type: at each
+    /// constructor of the type over new variables for its fields, the top
+    /// of its result is the negated top of the value and its bottom the
+    /// same bottom. Every value is written with a constructor, so these
+    /// fix the ratio. O(the constructors, each a reading).
+    fn stated_negation(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
+        let Some((former, top, bottom, signed)) = self.fraction_parts(of)? else {
+            return Ok(false);
+        };
+        let number = if signed { Sort::Integer } else { Sort::Natural };
+        let mut reader = Reader::new(Some(global));
+        if telescope_count(self, global)? != 1
+            || self
+                .fraction_variables(&mut reader, global, of, 1)?
+                .is_none()
+        {
+            return Ok(false);
+        }
+        let former = self.machine.bare(former)?;
+        let former = self.machine.region()[former];
+        for constructor in self
+            .machine
+            .constructor_mentions(self.writer, former.mention())
+        {
+            let (telescope, _) = self.fields_of(former, constructor)?;
+            let mut fields = Vec::new();
+            if let Some(mut telescope) = telescope {
+                fields.extend(
+                    self.open_binders(&mut telescope)?
+                        .into_iter()
+                        .map(|(_, variable)| Value::from(variable)),
+                );
+            }
+            let arguments = (!fields.is_empty()).then(|| self.machine.run_of(&fields));
+            let value = self.machine.member_at(
+                self.writer,
+                crate::value::RigidNode::new(constructor, arguments),
+            )?;
+            let negated = self.member_called(global, &[value])?;
+            let mut reader = Reader::new(Some(global));
+            let mut read = |check: &mut Self, member, at, sort| {
+                let called = check.member_called(member, &[at])?;
+                Ok::<_, Wrong>(check.read_number(&mut reader, called, sort)?.ok())
+            };
+            let (Some(top_value), Some(bottom_value), Some(top_negated), Some(bottom_negated)) = (
+                read(self, top, value, number)?,
+                read(self, bottom, value, Sort::Natural)?,
+                read(self, top, negated, number)?,
+                read(self, bottom, negated, Sort::Natural)?,
+            ) else {
+                return Ok(false);
+            };
+            let mut negation = constant(Integer::ZERO);
+            add(&mut negation, top_value, &Integer::from(-1));
+            if reader.form(top_negated) != reader.form(negation)
+                || reader.form(bottom_negated) != reader.form(bottom_value)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether a member is the difference of a fraction type: its body, at
+    /// two new variables, is the sum of the type at the first and the
+    /// negation of the type at the second. O(1) past opening the body.
+    fn stated_difference(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
+        if telescope_count(self, global)? != 2 {
+            return Ok(false);
+        }
+        let mut reader = Reader::new(Some(global));
+        let Some((values, _, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
+            return Ok(false);
+        };
+        let stated = |check: &mut Self, value, is: fn(Operation) -> bool| {
+            check.stated_call(&reader, value, is, of)
+        };
+        let Some(sum) = stated(self, opened, |found| found == Operation::Sum)? else {
+            return Ok(false);
+        };
+        let [first, second] = sum[..] else {
+            return Ok(false);
+        };
+        let Some(negation) = stated(self, second, |found| found == Operation::Negation)? else {
+            return Ok(false);
+        };
+        let [negated] = negation[..] else {
+            return Ok(false);
+        };
+        Ok(self.converts_as_it_stands(first, values[0])?
+            && self.converts_as_it_stands(negated, values[1])?)
+    }
+
+    /// The operands of a value that is a call of a member stated a
+    /// function of the fraction type of the member `of`. O(1).
+    fn stated_call(
+        &mut self,
+        reader: &Reader,
+        value: Value,
+        is: fn(Operation) -> bool,
+        of: Global,
+    ) -> Result<Option<Vec<Value>>, Wrong> {
+        let Some(neutral) = self
+            .machine
+            .force(self.writer, value)?
+            .as_it_stands()
+            .neutral()
+        else {
+            return Ok(None);
+        };
+        let Some((called, operands)) = self.defined_call(reader, neutral)? else {
+            return Ok(None);
+        };
+        let Some(Known::Operation {
+            operation: found,
+            of: stated,
+        }) = self.known_name(called)
+        else {
+            return Ok(None);
+        };
+        let stated = self.companion(called, stated)?;
+        Ok((is(found) && self.machine.same_global(stated, of)).then_some(operands))
+    }
+
+    /// Whether a member is the quotient of a fraction type with a sign: of
+    /// two values and the proof that the second is not zero, its body is
+    /// the product of the type at the first and its inverse at the second.
+    /// O(1) past opening the body.
+    fn stated_signed_quotient(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
+        let mut reader = Reader::new(Some(global));
+        if telescope_count(self, global)? != 3 {
+            return Ok(false);
+        }
+        let Some((values, _, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
+            return Ok(false);
+        };
+        let product = |found| matches!(found, Operation::Product { .. });
+        let Some(product) = self.stated_call(&reader, opened, product, of)? else {
+            return Ok(false);
+        };
+        let [first, second] = product[..] else {
+            return Ok(false);
+        };
+        let inverse = |found| found == Operation::Inverse;
+        let Some(inverse) = self.stated_call(&reader, second, inverse, of)? else {
+            return Ok(false);
+        };
+        let [inverted] = inverse[..] else {
+            return Ok(false);
+        };
+        Ok(self.converts_as_it_stands(first, values[0])?
+            && self.converts_as_it_stands(inverted, values[1])?)
+    }
+
+    /// Whether a member is the inverse of a fraction type with a sign: at
+    /// each constructor over new variables for its fields, one whose top
+    /// is zero aside, the value is a field of another fraction type, or its
+    /// negation, and the result the same constructor over the inverse of
+    /// that type at the field. Every value is written with a constructor,
+    /// so these fix the inverse wherever the value is not zero, the only
+    /// place a quotient reads it. O(the constructors, each a reading).
+    fn stated_signed_inverse(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
+        let Some((former, top, bottom, _)) = self.fraction_parts(of)? else {
+            return Ok(false);
+        };
+        let mut reader = Reader::new(Some(global));
+        if telescope_count(self, global)? != 1
+            || self
+                .fraction_variables(&mut reader, global, of, 1)?
+                .is_none()
+        {
+            return Ok(false);
+        }
+        let former = self.machine.bare(former)?;
+        let former = self.machine.region()[former];
+        for constructor in self
+            .machine
+            .constructor_mentions(self.writer, former.mention())
+        {
+            let (telescope, _) = self.fields_of(former, constructor)?;
+            let mut types = Vec::new();
+            let mut fields = Vec::new();
+            if let Some(mut telescope) = telescope {
+                for (type_, variable) in self.open_binders(&mut telescope)? {
+                    types.push(type_);
+                    fields.push(Value::from(variable));
+                }
+            }
+            let arguments = (!fields.is_empty()).then(|| self.machine.run_of(&fields));
+            let value = self.machine.member_at(
+                self.writer,
+                crate::value::RigidNode::new(constructor, arguments),
+            )?;
+            let mut reader = Reader::new(Some(global));
+            // A value whose top is zero is where no quotient reads it.
+            let value_top = self.member_called(top, &[value])?;
+            if let Ok(read) = self.read_number(&mut reader, value_top, Sort::Integer)?
+                && reader.form(read).is_constant()
+            {
+                continue;
+            }
+            let ([field_type], [field]) = (types.as_slice(), fields.as_slice()) else {
+                return Ok(false);
+            };
+            let (field_type, field) = (*field_type, *field);
+            // The fraction type of the field, by the inverse the result
+            // names.
+            let inverted = self.member_called(global, &[value])?;
+            let inverted = self.weak_head(inverted)?;
+            let Some(result) = inverted
+                .as_it_stands()
+                .constructor_applied(self.machine.region())
+            else {
+                return Ok(false);
+            };
+            if !self
+                .machine
+                .same_global(result.global(), constructor.global())
+            {
+                return Ok(false);
+            }
+            let given = result.fields();
+            if given.count() != 1 {
+                return Ok(false);
+            }
+            let inner = self
+                .machine
+                .region()
+                .argument(given, 0)
+                .ok_or(Wrong::malformed())?;
+            let Some(neutral) = self
+                .machine
+                .force(self.writer, inner)?
+                .as_it_stands()
+                .neutral()
+            else {
+                return Ok(false);
+            };
+            let Some((called, operands)) = self.defined_call(&reader, neutral)? else {
+                return Ok(false);
+            };
+            let Some(Known::Operation {
+                operation: Operation::Inverse,
+                of: inner_of,
+            }) = self.known_name(called)
+            else {
+                return Ok(false);
+            };
+            let inner_of = self.companion(called, inner_of)?;
+            let Some((inner_former, inner_top, inner_bottom, inner_signed)) =
+                self.fraction_parts(inner_of)?
+            else {
+                return Ok(false);
+            };
+            let inner_type = Value::Rigid(self.machine.bare(inner_former)?);
+            let [argument] = operands[..] else {
+                return Ok(false);
+            };
+            if inner_signed
+                || !self.converts_as_it_stands(field_type, inner_type)?
+                || !self.converts_as_it_stands(argument, field)?
+            {
+                return Ok(false);
+            }
+            // The value is the field, or its negation, by its top and its
+            // bottom.
+            let mut read = |check: &mut Self, member, at, sort| {
+                let called = check.member_called(member, &[at])?;
+                Ok::<_, Wrong>(check.read_number(&mut reader, called, sort)?.ok())
+            };
+            let (Some(top_value), Some(bottom_value), Some(top_field), Some(bottom_field)) = (
+                read(self, top, value, Sort::Integer)?,
+                read(self, bottom, value, Sort::Natural)?,
+                read(self, inner_top, field, Sort::Natural)?,
+                read(self, inner_bottom, field, Sort::Natural)?,
+            ) else {
+                return Ok(false);
+            };
+            if reader.form(bottom_value) != reader.form(bottom_field.clone()) {
+                return Ok(false);
+            }
+            let (top_value, top_field) = (reader.form(top_value), reader.form(top_field));
+            if top_value != top_field && top_value != top_field.negated() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// How many binders the declared type of a member has; zero for one that
+/// is no function type.
+fn telescope_count<'s>(check: &mut Converting<'_, 's>, global: Global) -> Result<usize, Wrong> {
+    let type_ = check.machine.type_by_rule(check.writer, global)?;
+    Ok(
+        match check.weak_head(type_)?.as_it_stands().function_type() {
+            Some(closure) => check.telescope_of(closure)?.count() as usize,
+            None => 0,
+        },
+    )
+}
+
+/// What of `stated_laws.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait StatedLawsForRules<'s> {
+    /// Whether a member computes what a function read by its rule is: at
+    /// each operand of the `Integer` `.NonNegative(n)` or `.Negative(n)`,
+    /// and of the `Natural` `.Zero` or `.Successor(n)`, `n` a new
+    /// variable, its call, opened through its definition and read without
+    /// its own rule, is the polynomial the rule gives of the operands, or
+    /// for the order the fact. Every number is one of the two, so these
+    /// cases fix the function; where the operands are constructors their
+    /// signs are known, and the rule is one polynomial. O(the cases, each
+    /// a reading).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    fn stated_by_reading(
+        &mut self,
+        global: Global,
+        operation: Operation,
+        number: Global,
+    ) -> Result<bool, Wrong>;
     /// Whether a member states a law of the fraction type `of`, read by
     /// the reading itself: at new variables for its binders, each binder
     /// that is a fact and its result say what the law says of the top, the
@@ -251,20 +553,151 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    // tidy(decides spine_step): a binding of a fraction type, no spine
-    pub(crate) fn stated_law(
+    fn stated_law(&mut self, global: Global, law: FractionLaw, of: Global) -> Result<bool, Wrong>;
+    /// Whether a member is the function of a fraction type its rule says:
+    /// its body, at new variables, is `fraction` of the cross products of
+    /// the rule (`luminus_terms`, `Operation`). O(one reading of
+    /// its body).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    fn stated_fraction_function(
         &mut self,
         global: Global,
-        law: FractionLaw,
+        function: Operation,
         of: Global,
+    ) -> Result<bool, Wrong>;
+    /// Whether a member is an order of a fraction type: its body, at two
+    /// new variables, says the cross products are in that order
+    /// (`luminus_terms`, `Operation::Less`, `Operation::LessOrEqual`).
+    /// O(one reading of its
+    /// body).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    fn stated_fraction_order(
+        &mut self,
+        global: Global,
+        strict: bool,
+        of: Global,
+    ) -> Result<bool, Wrong>;
+}
+
+impl<'s> StatedLawsForRules<'s> for Converting<'_, 's> {
+    fn stated_by_reading(
+        &mut self,
+        global: Global,
+        operation: Operation,
+        number: Global,
     ) -> Result<bool, Wrong> {
+        // The `Integer` with its `Natural`, or the `Natural` alone.
+        let (natural, integer, system) = match self.known_name(number) {
+            Some(Known::Integer { natural }) => match self.companion(number, natural) {
+                Ok(natural) => (natural, number, Sort::Integer),
+                Err(_) => return Ok(false),
+            },
+            Some(Known::Natural) => (number, number, Sort::Natural),
+            _ => return Ok(false),
+        };
+        if (operation, system) == (Operation::Difference, Sort::Natural) {
+            return self.stated_guarded_difference(global, natural);
+        }
+        let Some(sorts) = sorts(operation, system) else {
+            return Ok(false);
+        };
+        let integer = self.machine.bare(integer)?;
+        let natural = self.machine.bare(natural)?;
+        for case in 0..1u32 << sorts.len() {
+            let mut reader = Reader::new(Some(global));
+            let mut values = Vec::with_capacity(sorts.len());
+            let mut read = Vec::with_capacity(sorts.len());
+            for (position, sort) in sorts.iter().enumerate() {
+                // The first constructor of its sort where the bit of the
+                // position is clear, the second where it is set.
+                let second = (case >> position) & 1 == 1;
+                // Each constructor but zero has one field, a `Natural`.
+                let (former, constructor, field) = match (sort, second) {
+                    (Sort::Natural, false) => (natural, NaturalForm::Zero.number(), false),
+                    (Sort::Natural, true) => (natural, NaturalForm::Successor.number(), true),
+                    (_, false) => (integer, IntegerForm::NonNegative.number(), true),
+                    (_, true) => (integer, IntegerForm::Negative.number(), true),
+                };
+                let arguments = if field {
+                    let variable = Value::from(self.machine.values().local(Value::Rigid(natural)));
+                    self.machine.run_of(&[variable])
+                } else {
+                    self.machine.run_of(&[])
+                };
+                let former = self.machine.region()[former];
+                let value =
+                    self.machine
+                        .constructed(self.writer, former, constructor, arguments)?;
+                match self.read_number(&mut reader, value, *sort)? {
+                    Ok(polynomial) => read.push(polynomial),
+                    Err(Unread) => return Ok(false),
+                }
+                values.push(value);
+            }
+            let member = self.machine.defined(global)?;
+            let arguments = self.machine.run_of(&values);
+            let call = self.machine.applied(self.writer, member, arguments)?;
+            let holds = match operation {
+                Operation::LessOrEqual { .. } => {
+                    let mut fact = read[1].clone();
+                    add(&mut fact, read[0].clone(), &Integer::from(-1));
+                    let fact = reader.form(fact);
+                    let always = never_negative(&fact);
+                    let never = always_negative(&fact);
+                    match self.proposition(&mut reader, call)? {
+                        Ok(Said::Facts(found)) => found == [fact],
+                        Ok(Said::Holds) => always,
+                        Ok(Said::Empty) => never,
+                        _ => false,
+                    }
+                }
+                Operation::Sum
+                | Operation::Difference
+                | Operation::SignedDifference { .. }
+                | Operation::Negation
+                | Operation::Product { .. }
+                | Operation::Half
+                | Operation::Quotient
+                | Operation::Remainder
+                | Operation::FlooredQuotient
+                | Operation::Modulo
+                | Operation::Minimum
+                | Operation::Maximum
+                | Operation::Inverse
+                | Operation::PowerOfTwo { .. }
+                | Operation::QuotientCount
+                | Operation::RemainderCount
+                | Operation::Less => {
+                    let rule = interpret(&mut reader, operation, system, read);
+                    match self.read_number(&mut reader, call, result_sort(operation, system))? {
+                        // A product is one unknown in either.
+                        Ok(found) => reader.form(found) == reader.form(rule),
+                        Err(Unread) => false,
+                    }
+                }
+            };
+            if !holds {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    // tidy(decides spine_step): a binding of a fraction type, no spine
+    fn stated_law(&mut self, global: Global, law: FractionLaw, of: Global) -> Result<bool, Wrong> {
         let fraction = of;
         let Some((former, top, bottom, signed)) = self.fraction_parts(fraction)? else {
             return Ok(false);
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
-        let of_type = Value::Rigid(self.state_mut().bare(former)?);
-        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let of_type = Value::Rigid(self.machine.bare(former)?);
+        let type_ = self.machine.type_by_rule(self.writer, global)?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(false);
         };
@@ -404,77 +837,8 @@ impl<'s> Converting<'s> {
         })
     }
 
-    /// The tops and the bottoms of new variables of a fraction type, read
-    /// at their sorts, and the variables: what a function or an order of
-    /// it is checked at.
-    #[expect(clippy::type_complexity, reason = "the parts of each variable")]
-    // tidy(decides opened_value): a value read as a variable of a fraction type
-    fn fraction_variables(
-        &mut self,
-        reader: &mut Reader,
-        global: Global,
-        of: Global,
-        count: u32,
-    ) -> Result<Option<(Vec<Value>, Vec<(Polynomial, Polynomial)>, Value)>, Wrong> {
-        let Some((former, top, bottom, signed)) = self.fraction_parts(of)? else {
-            return Ok(None);
-        };
-        let number = if signed { Sort::Integer } else { Sort::Natural };
-        let of_type = Value::Rigid(self.state_mut().bare(former)?);
-        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
-            return Ok(None);
-        };
-        let mut telescope = self.telescope_of(closure)?;
-        if telescope.count() < count {
-            return Ok(None);
-        }
-        let mut values = Vec::new();
-        let mut parts = Vec::new();
-        for _ in 0..count {
-            let binder = self.parameter(&telescope)?;
-            if !self.converts_as_it_stands(binder, of_type)? {
-                return Ok(None);
-            }
-            let value = Value::from(self.bind(&mut telescope)?);
-            let top_value = self.member_called(top, &[value])?;
-            let bottom_value = self.member_called(bottom, &[value])?;
-            let (Ok(top_read), Ok(bottom_read)) = (
-                self.read_number(reader, top_value, number)?,
-                self.read_number(reader, bottom_value, Sort::Natural)?,
-            ) else {
-                return Ok(None);
-            };
-            values.push(value);
-            parts.push((top_read, bottom_read));
-        }
-        // The binders after them, as the proof a quotient is given, are
-        // new variables that nothing reads.
-        let mut given = values.clone();
-        given.extend(
-            self.open_binders(&mut telescope)?
-                .into_iter()
-                .map(|(_, variable)| Value::from(variable)),
-        );
-        let call = self.member_called(global, &given)?;
-        // The body at the variables, one step opened.
-        let Some(opened) = self.opened_value(call)? else {
-            return Ok(None);
-        };
-        let opened = self.evaluating(|machine, work| machine.force(work, opened))?;
-        Ok(Some((values, parts, opened)))
-    }
-
-    /// Whether a member is the function of a fraction type its rule says:
-    /// its body, at new variables, is `fraction` of the cross products of
-    /// the rule (`luminus_terms`, `Operation`). O(one reading of
-    /// its body).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
     // tidy(decides spine_step): a binding of a fraction type, no spine
-    pub(crate) fn stated_fraction_function(
+    fn stated_fraction_function(
         &mut self,
         global: Global,
         function: Operation,
@@ -536,7 +900,7 @@ impl<'s> Converting<'s> {
         let [made_top, made_bottom] = operands[..] else {
             return Ok(false);
         };
-        if !self.state().same_global(called, fraction) {
+        if !self.machine.same_global(called, fraction) {
             return Ok(false);
         }
         let (Ok(made_top), Ok(made_bottom)) = (
@@ -593,331 +957,7 @@ impl<'s> Converting<'s> {
             && reader.form(made_bottom) == reader.form(expected_bottom))
     }
 
-    /// Reads the binder after the values of a guarded function, at them,
-    /// as a fact the reading made: whether it says something.
-    fn guard_said(
-        &mut self,
-        reader: &mut Reader,
-        global: Global,
-        values: &[Value],
-    ) -> Result<bool, Wrong> {
-        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
-            return Ok(false);
-        };
-        let mut telescope = self.telescope_of(closure)?;
-        for &value in values {
-            self.give(&mut telescope, value)?;
-        }
-        let guard = self.parameter(&telescope)?;
-        let source = std::mem::replace(&mut reader.source, Source::Made);
-        let said = self.proposition(reader, guard)?;
-        let read = match said {
-            Ok(said) => {
-                reader.say(said);
-                true
-            }
-            Err(Unread) => false,
-        };
-        reader.source = source;
-        Ok(read)
-    }
-
-    /// Whether a member is the negation of a fraction type: at each
-    /// constructor of the type over new variables for its fields, the top
-    /// of its result is the negated top of the value and its bottom the
-    /// same bottom. Every value is written with a constructor, so these
-    /// fix the ratio. O(the constructors, each a reading).
-    fn stated_negation(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
-        let Some((former, top, bottom, signed)) = self.fraction_parts(of)? else {
-            return Ok(false);
-        };
-        let number = if signed { Sort::Integer } else { Sort::Natural };
-        let mut reader = Reader::new(Some(global));
-        if telescope_count(self, global)? != 1
-            || self
-                .fraction_variables(&mut reader, global, of, 1)?
-                .is_none()
-        {
-            return Ok(false);
-        }
-        let former = self.state_mut().bare(former)?;
-        let former = self.state().region()[former];
-        for constructor in self
-            .state()
-            .constructor_mentions(self.work(), former.mention())
-        {
-            let (telescope, _) = self.fields_of(former, constructor)?;
-            let mut fields = Vec::new();
-            if let Some(mut telescope) = telescope {
-                fields.extend(
-                    self.open_binders(&mut telescope)?
-                        .into_iter()
-                        .map(|(_, variable)| Value::from(variable)),
-                );
-            }
-            let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
-            let value = self.evaluating(|machine, work| {
-                machine.member_at(work, crate::value::RigidNode::new(constructor, arguments))
-            })?;
-            let negated = self.member_called(global, &[value])?;
-            let mut reader = Reader::new(Some(global));
-            let mut read = |check: &mut Self, member, at, sort| {
-                let called = check.member_called(member, &[at])?;
-                Ok::<_, Wrong>(check.read_number(&mut reader, called, sort)?.ok())
-            };
-            let (Some(top_value), Some(bottom_value), Some(top_negated), Some(bottom_negated)) = (
-                read(self, top, value, number)?,
-                read(self, bottom, value, Sort::Natural)?,
-                read(self, top, negated, number)?,
-                read(self, bottom, negated, Sort::Natural)?,
-            ) else {
-                return Ok(false);
-            };
-            let mut negation = constant(Integer::ZERO);
-            add(&mut negation, top_value, &Integer::from(-1));
-            if reader.form(top_negated) != reader.form(negation)
-                || reader.form(bottom_negated) != reader.form(bottom_value)
-            {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    /// Whether a member is the difference of a fraction type: its body, at
-    /// two new variables, is the sum of the type at the first and the
-    /// negation of the type at the second. O(1) past opening the body.
-    fn stated_difference(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
-        if telescope_count(self, global)? != 2 {
-            return Ok(false);
-        }
-        let mut reader = Reader::new(Some(global));
-        let Some((values, _, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
-            return Ok(false);
-        };
-        let stated = |check: &mut Self, value, is: fn(Operation) -> bool| {
-            check.stated_call(&reader, value, is, of)
-        };
-        let Some(sum) = stated(self, opened, |found| found == Operation::Sum)? else {
-            return Ok(false);
-        };
-        let [first, second] = sum[..] else {
-            return Ok(false);
-        };
-        let Some(negation) = stated(self, second, |found| found == Operation::Negation)? else {
-            return Ok(false);
-        };
-        let [negated] = negation[..] else {
-            return Ok(false);
-        };
-        Ok(self.converts_as_it_stands(first, values[0])?
-            && self.converts_as_it_stands(negated, values[1])?)
-    }
-
-    /// The operands of a value that is a call of a member stated a
-    /// function of the fraction type of the member `of`. O(1).
-    fn stated_call(
-        &mut self,
-        reader: &Reader,
-        value: Value,
-        is: fn(Operation) -> bool,
-        of: Global,
-    ) -> Result<Option<Vec<Value>>, Wrong> {
-        let Some(neutral) = self
-            .evaluating(|machine, work| machine.force(work, value))?
-            .as_it_stands()
-            .neutral()
-        else {
-            return Ok(None);
-        };
-        let Some((called, operands)) = self.defined_call(reader, neutral)? else {
-            return Ok(None);
-        };
-        let Some(Known::Operation {
-            operation: found,
-            of: stated,
-        }) = self.known_name(called)
-        else {
-            return Ok(None);
-        };
-        let stated = self.companion(called, stated)?;
-        Ok((is(found) && self.state().same_global(stated, of)).then_some(operands))
-    }
-
-    /// Whether a member is the quotient of a fraction type with a sign: of
-    /// two values and the proof that the second is not zero, its body is
-    /// the product of the type at the first and its inverse at the second.
-    /// O(1) past opening the body.
-    fn stated_signed_quotient(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
-        let mut reader = Reader::new(Some(global));
-        if telescope_count(self, global)? != 3 {
-            return Ok(false);
-        }
-        let Some((values, _, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
-            return Ok(false);
-        };
-        let product = |found| matches!(found, Operation::Product { .. });
-        let Some(product) = self.stated_call(&reader, opened, product, of)? else {
-            return Ok(false);
-        };
-        let [first, second] = product[..] else {
-            return Ok(false);
-        };
-        let inverse = |found| found == Operation::Inverse;
-        let Some(inverse) = self.stated_call(&reader, second, inverse, of)? else {
-            return Ok(false);
-        };
-        let [inverted] = inverse[..] else {
-            return Ok(false);
-        };
-        Ok(self.converts_as_it_stands(first, values[0])?
-            && self.converts_as_it_stands(inverted, values[1])?)
-    }
-
-    /// Whether a member is the inverse of a fraction type with a sign: at
-    /// each constructor over new variables for its fields, one whose top
-    /// is zero aside, the value is a field of another fraction type, or its
-    /// negation, and the result the same constructor over the inverse of
-    /// that type at the field. Every value is written with a constructor,
-    /// so these fix the inverse wherever the value is not zero, the only
-    /// place a quotient reads it. O(the constructors, each a reading).
-    fn stated_signed_inverse(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
-        let Some((former, top, bottom, _)) = self.fraction_parts(of)? else {
-            return Ok(false);
-        };
-        let mut reader = Reader::new(Some(global));
-        if telescope_count(self, global)? != 1
-            || self
-                .fraction_variables(&mut reader, global, of, 1)?
-                .is_none()
-        {
-            return Ok(false);
-        }
-        let former = self.state_mut().bare(former)?;
-        let former = self.state().region()[former];
-        for constructor in self
-            .state()
-            .constructor_mentions(self.work(), former.mention())
-        {
-            let (telescope, _) = self.fields_of(former, constructor)?;
-            let mut types = Vec::new();
-            let mut fields = Vec::new();
-            if let Some(mut telescope) = telescope {
-                for (type_, variable) in self.open_binders(&mut telescope)? {
-                    types.push(type_);
-                    fields.push(Value::from(variable));
-                }
-            }
-            let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
-            let value = self.evaluating(|machine, work| {
-                machine.member_at(work, crate::value::RigidNode::new(constructor, arguments))
-            })?;
-            let mut reader = Reader::new(Some(global));
-            // A value whose top is zero is where no quotient reads it.
-            let value_top = self.member_called(top, &[value])?;
-            if let Ok(read) = self.read_number(&mut reader, value_top, Sort::Integer)?
-                && reader.form(read).is_constant()
-            {
-                continue;
-            }
-            let ([field_type], [field]) = (types.as_slice(), fields.as_slice()) else {
-                return Ok(false);
-            };
-            let (field_type, field) = (*field_type, *field);
-            // The fraction type of the field, by the inverse the result
-            // names.
-            let inverted = self.member_called(global, &[value])?;
-            let inverted = self.weak_head(inverted)?;
-            let Some(result) = inverted
-                .as_it_stands()
-                .constructor_applied(self.state().region())
-            else {
-                return Ok(false);
-            };
-            if !self
-                .state()
-                .same_global(result.global(), constructor.global())
-            {
-                return Ok(false);
-            }
-            let given = result.fields();
-            if given.count() != 1 {
-                return Ok(false);
-            }
-            let inner = self
-                .state()
-                .region()
-                .argument(given, 0)
-                .ok_or(Wrong::malformed())?;
-            let Some(neutral) = self
-                .evaluating(|machine, work| machine.force(work, inner))?
-                .as_it_stands()
-                .neutral()
-            else {
-                return Ok(false);
-            };
-            let Some((called, operands)) = self.defined_call(&reader, neutral)? else {
-                return Ok(false);
-            };
-            let Some(Known::Operation {
-                operation: Operation::Inverse,
-                of: inner_of,
-            }) = self.known_name(called)
-            else {
-                return Ok(false);
-            };
-            let inner_of = self.companion(called, inner_of)?;
-            let Some((inner_former, inner_top, inner_bottom, inner_signed)) =
-                self.fraction_parts(inner_of)?
-            else {
-                return Ok(false);
-            };
-            let inner_type = Value::Rigid(self.state_mut().bare(inner_former)?);
-            let [argument] = operands[..] else {
-                return Ok(false);
-            };
-            if inner_signed
-                || !self.converts_as_it_stands(field_type, inner_type)?
-                || !self.converts_as_it_stands(argument, field)?
-            {
-                return Ok(false);
-            }
-            // The value is the field, or its negation, by its top and its
-            // bottom.
-            let mut read = |check: &mut Self, member, at, sort| {
-                let called = check.member_called(member, &[at])?;
-                Ok::<_, Wrong>(check.read_number(&mut reader, called, sort)?.ok())
-            };
-            let (Some(top_value), Some(bottom_value), Some(top_field), Some(bottom_field)) = (
-                read(self, top, value, Sort::Integer)?,
-                read(self, bottom, value, Sort::Natural)?,
-                read(self, inner_top, field, Sort::Natural)?,
-                read(self, inner_bottom, field, Sort::Natural)?,
-            ) else {
-                return Ok(false);
-            };
-            if reader.form(bottom_value) != reader.form(bottom_field.clone()) {
-                return Ok(false);
-            }
-            let (top_value, top_field) = (reader.form(top_value), reader.form(top_field));
-            if top_value != top_field && top_value != top_field.negated() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    /// Whether a member is an order of a fraction type: its body, at two
-    /// new variables, says the cross products are in that order
-    /// (`luminus_terms`, `Operation::Less`, `Operation::LessOrEqual`).
-    /// O(one reading of its
-    /// body).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub(crate) fn stated_fraction_order(
+    fn stated_fraction_order(
         &mut self,
         global: Global,
         strict: bool,
@@ -942,16 +982,4 @@ impl<'s> Converting<'s> {
             Err(Unread) => false,
         })
     }
-}
-
-/// How many binders the declared type of a member has; zero for one that
-/// is no function type.
-fn telescope_count<'s>(check: &mut Converting<'s>, global: Global) -> Result<usize, Wrong> {
-    let type_ = check.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-    Ok(
-        match check.weak_head(type_)?.as_it_stands().function_type() {
-            Some(closure) => check.telescope_of(closure)?.count() as usize,
-            None => 0,
-        },
-    )
 }

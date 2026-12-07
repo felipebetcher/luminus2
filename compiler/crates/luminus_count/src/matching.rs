@@ -7,7 +7,9 @@
 use crate::layer::Counting;
 use crate::value::Environment;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::BuiltForRules;
+use luminus_conversion::rules_only::ConstructorsForRules;
 use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
@@ -24,12 +26,13 @@ impl<'s> Counting<'s> {
         environment: Environment,
     ) -> Result<u32, Refusal> {
         let Some(former) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
             return Err(Wrong::NotAnInductive.into());
         };
-        let built = self.constructors_built(former)?;
+        let built = self.converting().constructors_built(former)?;
         let mut fitting = 0;
         let constructors = self
             .state()
@@ -42,7 +45,13 @@ impl<'s> Counting<'s> {
             let each = luminus_conversion::layer::Refined::ByTheWalk;
             let fits = luminus_structures::setting::with(self, each, |check| {
                 let scrutinee = check.state_mut().values().local(type_);
-                check.fit::<Refusal>(former, constructor, type_, scrutinee.into(), environment)
+                check.converting().fit::<Refusal>(
+                    former,
+                    constructor,
+                    type_,
+                    scrutinee.into(),
+                    environment,
+                )
             });
             fitting += u32::from(fits?.is_some());
         }
@@ -55,11 +64,12 @@ impl<'s> Counting<'s> {
     /// fits and can be built (`fitting`).
     pub(crate) fn tagged(&mut self, type_: Value) -> Result<bool, Refusal> {
         let Some(former) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
             return Ok(false);
         };
-        self.needs_tag(former.global())
+        self.converting().needs_tag(former.global())
     }
 }

@@ -35,8 +35,11 @@ use crate::comparison::machine::Step;
 use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
+use crate::rules_only::EqualityForRules;
+use crate::rules_only::HeldForRules;
+use crate::rules_only::OpenedForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::value::{Arguments, Closure, Value};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// A side of two values that wait, opened for their comparison
@@ -69,7 +72,7 @@ pub(super) struct EtaRest<A> {
     pub(super) answer: Conversion<A>,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A side of two values that wait, opened (`opened_side`), but a
     /// `match` that waits, which stays as it stands: its test is the
     /// weak head that opens it otherwise.
@@ -110,15 +113,15 @@ impl<'s> Converting<'s> {
             if let Some(to) = between {
                 let mut telescope = self.telescope_of(to)?;
                 let count = telescope.count();
-                let given = self.state_mut().values().reserve(count as usize);
+                let given = self.machine.values().reserve(count as usize);
                 for position in 0..count {
                     let variable = self.bind(&mut telescope)?;
-                    self.state_mut().values().give(given, position, variable);
+                    self.machine.values().give(given, position, variable);
                 }
                 return Ok(Step::Pair {
                     before: Conversion::Equal,
-                    left: self.evaluating(|machine, work| machine.applied(work, left, given))?,
-                    right: self.evaluating(|machine, work| machine.applied(work, right, given))?,
+                    left: self.machine.applied(self.writer, left, given)?,
+                    right: self.machine.applied(self.writer, right, given)?,
                     mode,
                     keeps: false,
                 });
@@ -193,7 +196,7 @@ impl<'s> Converting<'s> {
                 return self.compare_with_function(waiting, function, mode);
             }
             Value::Tuple(tuple) => {
-                let fields = self.state().region()[tuple].fields();
+                let fields = self.machine.region()[tuple].fields();
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Step::Answer(self.different()));
                 };
@@ -203,7 +206,7 @@ impl<'s> Converting<'s> {
                 fields
             }
             Value::Rigid(rigid) => {
-                let rigid = self.state().region()[rigid];
+                let rigid = self.machine.region()[rigid];
                 // An equality against a type that waits: what it stands
                 // for, where that is a type of its own.
                 if let Some(equality) = self.equality_of(rigid) {
@@ -229,12 +232,12 @@ impl<'s> Converting<'s> {
                 return Ok(Step::Answer(self.different()));
             }
             Value::Constructed(constructed) => {
-                let node = self.state().region()[constructed];
+                let node = self.machine.region()[constructed];
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Step::Answer(self.different()));
                 };
                 let same = record.constructor.is_some_and(|constructor| {
-                    self.state()
+                    self.machine
                         .same_global(constructor.global(), node.global())
                 });
                 if !same || node.fields().count() != record.fields() {
@@ -275,12 +278,11 @@ impl<'s> Converting<'s> {
     ) -> Answer<Step<A>> {
         let field_pair = |check: &mut Self, rest: &EtaRest<A>, field: u32| -> Answer<[Value; 2]> {
             let written = check
-                .state()
+                .machine
                 .region()
                 .argument(rest.fields, field)
                 .ok_or(Wrong::malformed())?;
-            let projected =
-                check.evaluating(|machine, work| machine.project(work, rest.waiting, field))?;
+            let projected = check.machine.project(check.writer, rest.waiting, field)?;
             Ok([written, projected])
         };
         if let Some(field) = rest.cursor.next() {
@@ -314,13 +316,13 @@ impl<'s> Converting<'s> {
     ) -> Answer<Step<A>> {
         let mut telescope = self.telescope_of(function)?;
         let count = telescope.count();
-        let given = self.state_mut().values().reserve(count as usize);
+        let given = self.machine.values().reserve(count as usize);
         for position in 0..count {
             let variable = self.bind(&mut telescope)?;
-            self.state_mut().values().give(given, position, variable);
+            self.machine.values().give(given, position, variable);
         }
         let body = self.result(&telescope)?;
-        let applied = self.evaluating(|machine, work| machine.applied(work, waiting, given))?;
+        let applied = self.machine.applied(self.writer, waiting, given)?;
         Ok(Step::Pair {
             before: Conversion::Equal,
             left: body,

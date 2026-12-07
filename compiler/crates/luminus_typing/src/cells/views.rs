@@ -31,7 +31,8 @@
 //! Time: O(the binders of `S`) per view and per move, each given a value
 //! and compared once.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, WrittenPrimitive};
 
@@ -82,21 +83,21 @@ impl<'s> Typing<'s> {
     /// `View` where `some` is no tuple type or the binder left out is
     /// not erased.
     pub fn view_binder(&mut self, some: Value, values: &[Value]) -> Rule<Value> {
-        let Some(closure) = self.settled_head(some)?.tuple_type() else {
+        let Some(closure) = self.converting().settled_head(some)?.tuple_type() else {
             return Err(Wrong::View.into());
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         if values.len() >= telescope.count() as usize {
             return Err(Wrong::View.into());
         }
         for &value in values {
-            self.give(&mut telescope, value)?;
+            self.converting().give(&mut telescope, value)?;
         }
         let last = values.len() + 1 == telescope.count() as usize;
-        if !last && self.next_binder(&telescope)?.mark != Some(Class::Ghost) {
+        if !last && self.converting().next_binder(&telescope)?.mark != Some(Class::Ghost) {
             return Err(Wrong::View.into());
         }
-        Ok(self.parameter(&telescope)?)
+        Ok(self.converting().parameter(&telescope)?)
     }
 
     /// The type of the value of a some-type at new variables of the
@@ -109,14 +110,14 @@ impl<'s> Typing<'s> {
         let Some(count) = self.some_type(some)? else {
             return Ok(None);
         };
-        let Some(closure) = self.settled_head(some)?.tuple_type() else {
+        let Some(closure) = self.converting().settled_head(some)?.tuple_type() else {
             return Ok(None);
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         while telescope.given() + 1 < count {
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
-        Ok(Some(self.parameter(&telescope)?))
+        Ok(Some(self.converting().parameter(&telescope)?))
     }
 
     /// The values a view of an address is at, read off it; none where it
@@ -126,11 +127,12 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn view_of(&mut self, address: Value) -> Result<Option<(Value, Vec<Value>)>, Wrong> {
-        let Some((of, AddressStep::View { values })) = self.address_step(address)? else {
+        let Some((of, AddressStep::View { values })) = self.converting().address_step(address)?
+        else {
             return Ok(None);
         };
         let values = (0..values.count())
-            .map(|position| self.argument_at(values, position))
+            .map(|position| self.converting().argument_at(values, position))
             .collect::<Result<_, _>>()?;
         Ok(Some((of, values)))
     }

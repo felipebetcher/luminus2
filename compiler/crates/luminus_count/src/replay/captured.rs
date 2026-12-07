@@ -36,7 +36,8 @@
 //! once, and one comparison for each fact at each such part. Space: those
 //! facts.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::RefiningForRules;
 use luminus_terms::Kind;
 
 use crate::layer::Counting;
@@ -59,7 +60,7 @@ impl<'s> Counting<'s> {
         for capture in captures {
             // Under the refinement it was met under: a branch's variables
             // read as their constructors there.
-            self.refine_to(capture.refinement);
+            self.converting().refine_to(capture.refinement);
             // A capture is judged by the facts in the scope of its
             // environment, found the first time one is asked.
             let mut facts = JudgedFacts::Among(capture.environment, None);
@@ -67,6 +68,7 @@ impl<'s> Counting<'s> {
             if self.kind_value(capture.kind)? == Kind::Erased
                 && let Some(result) = capture.result
                 && self
+                    .converting()
                     .judge_type(
                         Judgment::Objective,
                         result,
@@ -80,6 +82,7 @@ impl<'s> Counting<'s> {
             }
             let type_ = self.captured_type(capture.local, &capture.path)?;
             if self
+                .converting()
                 .judge_type(
                     Judgment::Capturable,
                     type_,

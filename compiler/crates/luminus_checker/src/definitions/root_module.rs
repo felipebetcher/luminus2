@@ -45,6 +45,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_reduced::{FunctionWritten, Name, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 use luminus_rules::terms::{Member, Read};
 
@@ -278,7 +279,7 @@ fn cell_access(
     cell: Value,
     open: Open,
 ) -> Stopping<Option<Value>> {
-    let Some((held, starts)) = check.cell_of_static_memory(cell)? else {
+    let Some((held, starts)) = check.converting().cell_of_static_memory(cell)? else {
         return Ok(None);
     };
     let Some(former) = luminus_checker_asking::library::offered_value(check, Role::Access)? else {
@@ -355,9 +356,9 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
     let Some(declared) = check.type_of_value(former)? else {
         return Ok(None);
     };
-    let mut telescope = check.telescope(declared)?;
+    let mut telescope = check.converting().telescope(declared)?;
     luminus_checker_asking::unify::give_fitted(check, &mut telescope, first)?;
-    let list = check.parameter(&telescope)?;
+    let list = check.converting().parameter(&telescope)?;
     let owed = if nothing {
         let empty = luminus_rules::enumerations::ListForm::Nil.number();
         match luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
@@ -429,7 +430,7 @@ fn pointee(check: &mut Walking<'_>, value: Value) -> Stopping<Option<Value>> {
     let Some(type_) = check.type_of_value(value)? else {
         return Ok(None);
     };
-    Ok(match check.known_applied(type_)? {
+    Ok(match check.converting().known_applied(type_)? {
         Some((
             luminus_rules::terms::Known::Former {
                 memory: Some(luminus_rules::terms::Memory::Pointer),

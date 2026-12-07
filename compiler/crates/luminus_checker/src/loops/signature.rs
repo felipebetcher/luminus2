@@ -19,6 +19,7 @@ use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, st
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::unknown_type;
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{BinderPart, DefaultPart, Typed, Value};
 
 /// The places of a loop's binders (`language/values.md`, `loop`, The
@@ -164,7 +165,7 @@ fn parted<'s>(
             // What the turns add starts as the unit.
             let start = log.map_or(argument, |log| log.unit());
             follows.push(followed(check, written, start, of)?);
-            parts.push(check.settled_head(of)?.sort_parts().is_none());
+            parts.push(check.converting().settled_head(of)?.sort_parts().is_none());
             logs.push(log);
         }
         if parts.iter().any(|&part| part) {
@@ -255,7 +256,7 @@ fn part_unknowns(
     (type_, opened): (Value, Value),
     parted: &Parted<'_>,
 ) -> Stopping<Vec<Option<(luminus_rules::terms::Unknown, Value)>>> {
-    let forced = check.force(type_)?;
+    let forced = check.converting().force(type_)?;
     let Some(declared) = check.head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -299,7 +300,7 @@ fn part_unknowns(
                     .iter()
                     .map(|entry| Value::from(entry.local))
                     .collect();
-                let mut telescope = check.telescope(declared)?;
+                let mut telescope = check.converting().telescope(declared)?;
                 for (at, before) in made.iter().enumerate() {
                     let argument = match before {
                         Some((_, part)) => {
@@ -316,7 +317,7 @@ fn part_unknowns(
                     };
                     luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument)?;
                 }
-                let type_ = check.parameter(&telescope)?;
+                let type_ = check.converting().parameter(&telescope)?;
                 Ok(check.written_typed(type_)?)
             },
         );
@@ -397,7 +398,7 @@ pub(super) fn signature<'s>(
         true => {
             let typed = unknown_type(check, at_node(node))?;
             let value = check.value(&typed)?;
-            check.waits_on(value)?
+            check.converting().waits_on(value)?
         }
         false => None,
     };
@@ -570,6 +571,7 @@ pub(super) fn signature<'s>(
                 let typed = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
                 let value = check.value(&typed)?;
                 let inner = check
+                    .converting()
                     .waits_on(value)?
                     .ok_or(luminus_rules::Wrong::malformed())?;
                 crate::meetings::decision::read_under(

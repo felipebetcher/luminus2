@@ -22,6 +22,7 @@ use luminus_checker_asking::heads::Handed;
 use luminus_checker_state::checker::{CheckAsked, Stop, Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Node, Postfix};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Typed};
 
 /// What a jump is: a call of a loop in work, `name(...)`, or its
@@ -256,7 +257,7 @@ pub(crate) fn jumped<'s>(
         let placeholder =
             crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node))?;
         let value = check.value(&placeholder)?;
-        if let Some(at) = check.waits_on(value)? {
+        if let Some(at) = check.converting().waits_on(value)? {
             luminus_checker_asking::heads::stands(check, head, path, at);
         }
         return Ok(placeholder);

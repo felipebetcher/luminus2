@@ -92,7 +92,15 @@
 //! side that is written.
 
 use crate::layer::Gives;
-use luminus_work::layer::HoldsWork;
+use crate::rules_only::CastForRules;
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::KindsForRules;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::MentionsForRules;
+use crate::rules_only::NumberLayersForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::TelescopeForRules;
+use crate::rules_only::ValuesOfForRules;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_terms::{
@@ -142,7 +150,8 @@ pub struct Equality {
 }
 
 /// The value of a name the rules know, mentioned where an equality is.
-type KnownValue<'a, 's> = dyn Fn(&mut Converting<'s>, luminus_terms::Target) -> Answer<Value> + 'a;
+type KnownValue<'a, 's> =
+    dyn Fn(&mut Converting<'_, 's>, luminus_terms::Target) -> Answer<Value> + 'a;
 
 /// What an `Equal` stands for.
 #[derive(Debug)]
@@ -302,7 +311,7 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
     })
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// What a type that is an `Equal` stands for; none for any other
     /// type, and for an equality that stays as written.
     pub(super) fn row_of_type(&mut self, type_: Value) -> Answer<Option<Row>> {
@@ -313,16 +322,11 @@ impl<'s> Converting<'s> {
         }
     }
 
-    /// What an `Equal` stands for, by the head of the type of its sides.
-    pub(crate) fn row(&mut self, equality: Equality) -> Answer<Option<Row>> {
-        self.nested(|check| check.row_by_head(equality))
-    }
-
     fn row_by_head(&mut self, equality: Equality) -> Answer<Option<Row>> {
         let Some(Known::Equal { unit, empty }) = self.known_name(equality.former.global()) else {
             return Err(Wrong::malformed());
         };
-        let known = |check: &mut Self, target| -> Answer<Value> {
+        let known = |check: &mut Converting<'_, 's>, target| -> Answer<Value> {
             let global = check.companion(equality.former.global(), target)?;
             check.known_value(global, equality.former.mention().reading())
         };
@@ -375,7 +379,7 @@ impl<'s> Converting<'s> {
                     .map(Some)
             }
             Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+                let node = self.machine.region()[rigid];
                 // Two closed numbers, and two integers of a fixed type
                 // written out, are equal or not at once: nothing is
                 // taken apart a `.Successor` at a time.
@@ -389,10 +393,10 @@ impl<'s> Converting<'s> {
                     Some(Known::FixedInteger { .. }) => {
                         let word = |check: &mut Self, side| -> Answer<_> {
                             Ok(match check.weak_head(side)? {
-                                Value::Literal(literal) => check.state().region()[literal]
+                                Value::Literal(literal) => check.machine.region()[literal]
                                     .word()
                                     .map(|(_, negative, magnitude)| {
-                                        (negative, check.state().region().words(magnitude).to_vec())
+                                        (negative, check.machine.region().words(magnitude).to_vec())
                                     }),
                                 Value::Sort(..)
                                 | Value::FunctionType(_)
@@ -467,8 +471,8 @@ impl<'s> Converting<'s> {
                 None => answer = None,
             }
             let (one, other) = (
-                self.state_mut().values().local(one),
-                self.state_mut().values().local(other),
+                self.machine.values().local(one),
+                self.machine.values().local(other),
             );
             self.give(&mut left, one)?;
             self.give(&mut right, other)?;
@@ -507,7 +511,7 @@ impl<'s> Converting<'s> {
                     .collect()
             }
             _ => {
-                let region = self.state().region();
+                let region = self.machine.region();
                 let (Some(node), Some(_)) = (
                     left.as_it_stands().member_applied(region),
                     right.as_it_stands().member_applied(region),
@@ -520,7 +524,7 @@ impl<'s> Converting<'s> {
                 }
             }
         };
-        let types = self.state_mut().values().reserve(parts.len());
+        let types = self.machine.values().reserve(parts.len());
         for (position, part) in parts.iter().enumerate() {
             let node = RowNode::Over {
                 former: equality.former,
@@ -530,16 +534,13 @@ impl<'s> Converting<'s> {
                 part: *part,
             };
             let type_ = self.part_type(node)?;
-            self.state_mut()
-                .values()
-                .give(types, position as u32, type_);
+            self.machine.values().give(types, position as u32, type_);
         }
         let (block, tuple) = fields_with_no_name(parts.len());
-        let instance = self.state_mut().reading_of(block)?;
+        let instance = self.machine.reading_of(block)?;
         let Some(closure) = self
-            .evaluating(|machine, work| {
-                machine.evaluate(work, instance, *tuple, Environment::EMPTY)
-            })?
+            .machine
+            .evaluate(self.writer, instance, *tuple, Environment::EMPTY)?
             .as_it_stands()
             .tuple_type()
         else {
@@ -566,20 +567,20 @@ impl<'s> Converting<'s> {
     /// of the two relations. None for a former that is no `type`.
     fn row_of_one_former(&mut self, node: RigidNode) -> Answer<Option<Vec<Part>>> {
         if !self
-            .state()
-            .declaration(self.work(), node.global())
+            .machine
+            .declaration(self.writer, node.global())
             .and_then(Declaration::former)
             .is_some()
         {
             return Ok(None);
         }
-        let parameters = self.state().parameters(self.work(), node.global())?;
+        let parameters = self.machine.parameters(self.writer, node.global())?;
         let indexed = node
             .arguments()
             .is_some_and(|arguments| arguments.count() > parameters);
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), node.mention());
+            .machine
+            .constructor_mentions(self.writer, node.mention());
         let mut parts = Vec::new();
         for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
             let fields = self
@@ -611,7 +612,7 @@ impl<'s> Converting<'s> {
                 let given = self.given(&telescope);
                 self.part_past_its_binders(node, Some(given))
             }
-            Some(_) => Ok(Value::Over(self.state_mut().values().row(node))),
+            Some(_) => Ok(Value::Over(self.machine.values().row(node))),
             None => self.part_past_its_binders(node, None),
         }
     }
@@ -674,7 +675,7 @@ impl<'s> Converting<'s> {
                 let given = given.ok_or(Wrong::malformed())?;
                 let value = |check: &Self, position| {
                     check
-                        .state()
+                        .machine
                         .region()
                         .argument(given, position)
                         .ok_or(Wrong::malformed())
@@ -701,10 +702,10 @@ impl<'s> Converting<'s> {
                 Ok(Some(self.telescope_of(closure)?))
             }
             (Value::Rigid(rigid), Some(number)) => {
-                let node = self.state().region()[rigid];
+                let node = self.machine.region()[rigid];
                 let constructor = self
-                    .state()
-                    .constructor_mention(self.work(), node.mention(), number)
+                    .machine
+                    .constructor_mention(self.writer, node.mention(), number)
                     .ok_or(Wrong::malformed())?;
                 Ok(self.fields_of(node, constructor)?.0)
             }
@@ -733,7 +734,7 @@ impl<'s> Converting<'s> {
                 let Some(node) = self
                     .weak_head(left)?
                     .as_it_stands()
-                    .member_applied(self.state().region())
+                    .member_applied(self.machine.region())
                 else {
                     return Err(Wrong::malformed());
                 };
@@ -742,8 +743,7 @@ impl<'s> Converting<'s> {
                 };
                 let equivalent = self.companion(node.global(), related.equivalent)?;
                 let mention = self.mentioned_here(equivalent, node.mention().reading())?;
-                let declared =
-                    self.evaluating(|machine, work| machine.declared_type(work, mention))?;
+                let declared = self.machine.declared_type(self.writer, mention)?;
                 let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
                     return Err(Wrong::malformed());
                 };
@@ -771,7 +771,7 @@ impl<'s> Converting<'s> {
             return Ok(());
         };
         for position in one.given()..values.count() {
-            let value = self.state().region().argument(values, position);
+            let value = self.machine.region().argument(values, position);
             let value = value.ok_or(Wrong::malformed())?;
             let (before, after) = (self.parameter(one)?, self.parameter(other)?);
             let seen = if self.one_shape_as_written(before, after)? {
@@ -791,15 +791,15 @@ impl<'s> Converting<'s> {
         let Some(node) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Err(Wrong::malformed());
         };
         let constructor = self
-            .state()
-            .constructor_mention(self.work(), node.mention(), number)
+            .machine
+            .constructor_mention(self.writer, node.mention(), number)
             .ok_or(Wrong::malformed())?;
-        Ok(self.evaluating(|machine, work| machine.declared_type(work, constructor))?)
+        Ok(self.machine.declared_type(self.writer, constructor)?)
     }
 
     /// The equation of the indices a constructor holds (Fordism, TOPLAS
@@ -811,22 +811,21 @@ impl<'s> Converting<'s> {
     /// it, which is their conjunction. O(the indices).
     fn index_equation(&mut self, former: RigidNode, type_: Value, result: Value) -> Answer<Value> {
         let (type_, result) = (self.weak_head(type_)?, self.weak_head(result)?);
-        let region = self.state().region();
+        let region = self.machine.region();
         let (Some(of_type), Some(of_result)) = (
             type_.as_it_stands().member_applied(region),
             result.as_it_stands().member_applied(region),
         ) else {
             return Err(Wrong::malformed());
         };
-        let parameters = self.state().parameters(self.work(), of_type.global())?;
+        let parameters = self.machine.parameters(self.writer, of_type.global())?;
         let (Some(at), Some(given)) = (of_type.arguments(), of_result.arguments()) else {
             return Err(Wrong::malformed());
         };
         if at.count() != given.count() {
             return Err(Wrong::malformed());
         }
-        let declared =
-            self.evaluating(|machine, work| machine.declared_type(work, of_type.mention()))?;
+        let declared = self.machine.declared_type(self.writer, of_type.mention())?;
         let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
             return Err(Wrong::malformed());
         };
@@ -868,7 +867,7 @@ impl<'s> Converting<'s> {
         let Some(node) = self
             .weak_head(quotient)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Err(Wrong::malformed());
         };
@@ -882,7 +881,7 @@ impl<'s> Converting<'s> {
                 let Some(from) = self
                     .weak_head(from)?
                     .as_it_stands()
-                    .member_applied(self.state().region())
+                    .member_applied(self.machine.region())
                 else {
                     return Err(Wrong::malformed());
                 };
@@ -906,20 +905,20 @@ impl<'s> Converting<'s> {
         let equivalent = self.companion(node.global(), related.equivalent)?;
         let arguments = self.values(&arguments);
         let mention = self.mentioned_here(equivalent, node.mention().reading())?;
-        Ok(self.evaluating(|machine, work| {
-            machine.member_at(work, RigidNode::new(mention, Some(arguments)))
-        })?)
+        Ok(self
+            .machine
+            .member_at(self.writer, RigidNode::new(mention, Some(arguments)))?)
     }
 
     /// The tuple type of propositions with no names: their conjunction.
     fn conjunction(&mut self, parts: &[Value]) -> Answer<Value> {
         let (block, function) = conjunction(parts.len());
-        let instance = self.state_mut().reading_of(block)?;
-        let function = self.evaluating(|machine, work| {
-            machine.evaluate(work, instance, *function, Environment::EMPTY)
-        })?;
+        let instance = self.machine.reading_of(block)?;
+        let function =
+            self.machine
+                .evaluate(self.writer, instance, *function, Environment::EMPTY)?;
         let given = self.values(parts);
-        Ok(self.evaluating(|machine, work| machine.applied(work, function, given))?)
+        Ok(self.machine.applied(self.writer, function, given)?)
     }
 
     /// The row of an equality at a `type`, by how its two sides are
@@ -932,8 +931,8 @@ impl<'s> Converting<'s> {
         empty: luminus_terms::Target,
     ) -> Answer<Option<Row>> {
         let Some((_, parameters, _)) = self
-            .state()
-            .declaration(self.work(), type_.global())
+            .machine
+            .declaration(self.writer, type_.global())
             .and_then(Declaration::former)
         else {
             return Ok(None);
@@ -941,7 +940,8 @@ impl<'s> Converting<'s> {
         let written = |check: &mut Self, side| -> Answer<Option<(ConstructorNumber, Arguments)>> {
             let side = check.weak_head(side)?;
             Ok(check
-                .evaluating(|machine, work| machine.constructor_of(work, side))?
+                .machine
+                .constructor_of(check.writer, side)?
                 .map(|node| (node.number(), node.fields())))
         };
         let (left, right) = (
@@ -949,8 +949,8 @@ impl<'s> Converting<'s> {
             written(self, equality.right)?,
         );
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), type_.mention());
+            .machine
+            .constructor_mentions(self.writer, type_.mention());
         // Two values are one by their constructors, or by a relation.
         let by_constructors = match self.values_of(type_.global()) {
             ValuesOf::ByConstructors(evidence) => evidence,
@@ -960,13 +960,13 @@ impl<'s> Converting<'s> {
                 };
                 let value = |check: &Self, fields: Arguments| {
                     check
-                        .state()
+                        .machine
                         .region()
                         .argument(fields, 0)
                         .ok_or(Wrong::malformed())
                 };
                 let values = [value(self, left)?, value(self, right)?];
-                let of = self.evaluating(|machine, work| machine.member_at(work, type_))?;
+                let of = self.machine.member_at(self.writer, type_)?;
                 let row = self.classes_one(of, values, None)?;
                 return Ok(Some(Row::Type(row)));
             }
@@ -1036,7 +1036,7 @@ impl<'s> Converting<'s> {
     ) -> Answer<Row> {
         let (mut left, mut right) = (telescopes(self)?, telescopes(self)?);
         let fields = count - parameters;
-        let types = self.state_mut().values().reserve(fields as usize);
+        let types = self.machine.values().reserve(fields as usize);
         for field in 0..fields {
             let (before, after) = (self.parameter(&left)?, self.parameter(&right)?);
             let one = self.field_of_side(sides[0], field)?;
@@ -1051,7 +1051,7 @@ impl<'s> Converting<'s> {
                 self.cast_value(before, after, one)
             };
             let equal = self.equal_at(former, after, seen, other)?;
-            self.state_mut().values().give(types, field, equal);
+            self.machine.values().give(types, field, equal);
             self.give(&mut left, one)?;
             self.give(&mut right, other)?;
         }
@@ -1066,13 +1066,11 @@ impl<'s> Converting<'s> {
     fn field_of_side(&mut self, side: Side, field: u32) -> Answer<Value> {
         match side {
             Side::Written(fields) => self
-                .state()
+                .machine
                 .region()
                 .argument(fields, field)
                 .ok_or(Wrong::malformed()),
-            Side::Fields(value) => {
-                Ok(self.evaluating(|machine, work| machine.project(work, value, field))?)
-            }
+            Side::Fields(value) => Ok(self.machine.project(self.writer, value, field)?),
         }
     }
 
@@ -1095,8 +1093,8 @@ impl<'s> Converting<'s> {
         }
         Ok(match type_ {
             Value::FunctionType(closure) => {
-                let node = self.state().region()[closure];
-                let (_, count, _) = self.state().shape(self.work(), node)?;
+                let node = self.machine.region()[closure];
+                let (_, count, _) = self.machine.shape(self.writer, node)?;
                 // Where the kind is not found yet the equality stays as
                 // written.
                 match self.kind_read(node) {
@@ -1106,13 +1104,13 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::TupleType(closure) => {
-                let node = self.state().region()[closure];
-                Some(TypeHead::Tuple(self.state().shape(self.work(), node)?.1))
+                let node = self.machine.region()[closure];
+                Some(TypeHead::Tuple(self.machine.shape(self.writer, node)?.1))
             }
             Value::Rigid(rigid) => {
-                let global = self.state().region()[rigid].global();
+                let global = self.machine.region()[rigid].global();
                 let block = self
-                    .state()
+                    .machine
                     .block_of(global)
                     .map_or(0, |block| Arc::as_ptr(block) as usize);
                 Some(TypeHead::Former(block, global.member()))
@@ -1139,10 +1137,10 @@ impl<'s> Converting<'s> {
     /// block was admitted with that shape (`known.rs`). None where the
     /// block states none.
     fn row_of_numbers(&mut self, equality: Equality, of: Value) -> Answer<Option<Row>> {
-        let Some(node) = of.as_it_stands().member_applied(self.state().region()) else {
+        let Some(node) = of.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(None);
         };
-        let Some(fixed) = self.state().block_of(node.global()) else {
+        let Some(fixed) = self.machine.block_of(node.global()) else {
             return Ok(None);
         };
         let signed = match self.numeric(of) {
@@ -1174,14 +1172,14 @@ impl<'s> Converting<'s> {
         let given = node.arguments().ok_or(Wrong::malformed())?;
         let mut keys = Vec::with_capacity(3);
         for position in u32::from(!signed)..given.count() {
-            let key = self.state().region().argument(given, position);
+            let key = self.machine.region().argument(given, position);
             keys.push(key.ok_or(Wrong::malformed())?);
         }
         let mut number = |check: &mut Self, side| {
             keys.push(side);
             let arguments = check.values(&keys);
             keys.pop();
-            check.evaluating(|machine, work| machine.applied(work, reads, arguments))
+            check.machine.applied(check.writer, reads, arguments)
         };
         let (left, right) = (number(self, equality.left)?, number(self, equality.right)?);
         Ok(Some(Row::Type(self.equal_at(
@@ -1204,18 +1202,18 @@ impl<'s> Converting<'s> {
     /// instance, and where the number system waits, as on a sign not
     /// known.
     fn row_of_view(&mut self, equality: Equality, of: Value) -> Answer<Option<Row>> {
-        let Some(node) = of.as_it_stands().member_applied(self.state().region()) else {
+        let Some(node) = of.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(None);
         };
         if !self
-            .state()
-            .declaration(self.work(), node.global())
+            .machine
+            .declaration(self.writer, node.global())
             .and_then(Declaration::external)
             .is_some()
         {
             return Ok(None);
         }
-        let Some(block) = self.state().block_of(node.global()) else {
+        let Some(block) = self.machine.block_of(node.global()) else {
             return Ok(None);
         };
         let Some((read, instance)) =
@@ -1230,10 +1228,10 @@ impl<'s> Converting<'s> {
         // The instance at the arguments of the former, and its type,
         // `View(T, N)`.
         let mention = match instance {
-            Value::Rigid(rigid) => self.state().region()[rigid].mention(),
+            Value::Rigid(rigid) => self.machine.region()[rigid].mention(),
             Value::Neutral(neutral) => {
-                let head = self.state().region()[neutral].head();
-                match self.state().region().member_called(head) {
+                let head = self.machine.region()[neutral].head();
+                match self.machine.region().member_called(head) {
                     Some(mention) => mention,
                     None => return Err(Wrong::malformed()),
                 }
@@ -1250,7 +1248,7 @@ impl<'s> Converting<'s> {
             | Value::Over(_)
             | Value::Literal(_) => return Err(Wrong::malformed()),
         };
-        let mut type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
+        let mut type_ = self.machine.declared_type(self.writer, mention)?;
         let view = if given.count() > 0 {
             let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
                 return Err(Wrong::malformed());
@@ -1261,14 +1259,14 @@ impl<'s> Converting<'s> {
                 self.give(&mut telescope, argument)?;
             }
             type_ = self.result(&telescope)?;
-            self.evaluating(|machine, work| machine.applied(work, instance, given))?
+            self.machine.applied(self.writer, instance, given)?
         } else {
             instance
         };
         let Some(trait_) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -1283,10 +1281,10 @@ impl<'s> Converting<'s> {
         ) {
             return Ok(None);
         }
-        let number = self.evaluating(|machine, work| machine.project(work, view, 0))?;
+        let number = self.machine.project(self.writer, view, 0)?;
         let of_side = |check: &mut Self, side| {
             let arguments = check.values(&[side]);
-            check.evaluating(|machine, work| machine.applied(work, number, arguments))
+            check.machine.applied(check.writer, number, arguments)
         };
         let (left, right) = (
             of_side(self, equality.left)?,
@@ -1304,12 +1302,12 @@ impl<'s> Converting<'s> {
     /// left)`.
     fn both_ways(&mut self, left: Value, right: Value) -> Answer<Value> {
         let (block, function) = both_ways();
-        let instance = self.state_mut().reading_of(block)?;
-        let function = self.evaluating(|machine, work| {
-            machine.evaluate(work, instance, *function, Environment::EMPTY)
-        })?;
+        let instance = self.machine.reading_of(block)?;
+        let function =
+            self.machine
+                .evaluate(self.writer, instance, *function, Environment::EMPTY)?;
         let given = self.values(&[left, right]);
-        Ok(self.evaluating(|machine, work| machine.applied(work, function, given))?)
+        Ok(self.machine.applied(self.writer, function, given)?)
     }
 
     /// Whether a `type` reaches itself through the types of its fields.
@@ -1318,33 +1316,32 @@ impl<'s> Converting<'s> {
         let mut seen: Vec<Global> = Vec::new();
         let mut work = vec![former];
         while let Some(at) = work.pop() {
-            self.state_mut().step()?;
-            for constructor in self.state().constructor_globals(self.work(), at) {
-                let declared =
-                    self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
+            self.machine.step()?;
+            for constructor in self.machine.constructor_globals(self.writer, at) {
+                let declared = self.machine.type_by_rule(self.writer, constructor)?;
                 let mut met = Vec::new();
                 self.mentioned_globals(declared, &mut met)?;
                 for global in met {
                     if !self
-                        .state()
-                        .declaration(self.work(), global)
+                        .machine
+                        .declaration(self.writer, global)
                         .and_then(Declaration::former)
                         .is_some()
                     {
                         continue;
                     }
                     // The result of a constructor mentions its own type.
-                    if self.state().same_global(global, at)
+                    if self.machine.same_global(global, at)
                         && !self.field_mentions(constructor, at)?
                     {
                         continue;
                     }
-                    if self.state().same_global(global, former) {
+                    if self.machine.same_global(global, former) {
                         return Ok(true);
                     }
                     if !seen
                         .iter()
-                        .any(|other| self.state().same_global(*other, global))
+                        .any(|other| self.machine.same_global(*other, global))
                     {
                         seen.push(global);
                         work.push(global);
@@ -1357,7 +1354,7 @@ impl<'s> Converting<'s> {
 
     /// Whether the type of a field of a constructor mentions a member.
     fn field_mentions(&mut self, constructor: Global, sought: Global) -> Answer<bool> {
-        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
+        let declared = self.machine.type_by_rule(self.writer, constructor)?;
         let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
             return Ok(false);
         };
@@ -1368,7 +1365,7 @@ impl<'s> Converting<'s> {
             self.mentioned_globals(type_, &mut met)?;
             if met
                 .iter()
-                .any(|global| self.state().same_global(*global, sought))
+                .any(|global| self.machine.same_global(*global, sought))
             {
                 return Ok(true);
             }
@@ -1417,12 +1414,12 @@ impl<'s> Converting<'s> {
         // no fact to it, read as it stands. The stages ask again where its
         // statement ends (`luminus_checker_tokens`, `stages.rs`).
         let type_ = self.weak_head(type_)?;
-        let Some(former) = type_.as_it_stands().member_applied(self.state().region()) else {
+        let Some(former) = type_.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(false);
         };
         if !self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(self.writer, former.global())
             .and_then(Declaration::external)
             .is_some()
         {
@@ -1431,8 +1428,7 @@ impl<'s> Converting<'s> {
         if self.stated_class(former)? != Some(luminus_terms::Class::Ghost) {
             return Ok(false);
         }
-        let declared =
-            self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
+        let declared = self.machine.declared_type(self.writer, former.mention())?;
         let Some(closure) = self.settled_head(declared)?.function_type() else {
             return Ok(false);
         };
@@ -1471,8 +1467,8 @@ impl<'s> Converting<'s> {
         if class != crate::types::class::TypeClass::GHOST {
             return Ok(false);
         }
-        match settled.member_applied(self.state().region()) {
-            Some(former) => match self.state().declaration(self.work(), former.global()) {
+        match settled.member_applied(self.machine.region()) {
+            Some(former) => match self.machine.declaration(self.writer, former.global()) {
                 Some(Declaration::External { .. }) => self.is_fact(type_),
                 Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
                 _ => Ok(false),
@@ -1485,14 +1481,13 @@ impl<'s> Converting<'s> {
     /// binder of its former that is no type. O(its binders).
     fn stated_of_values(&mut self, former: RigidNode) -> Result<bool, Wrong> {
         if self
-            .state()
-            .constructor_mentions(self.work(), former.mention())
+            .machine
+            .constructor_mentions(self.writer, former.mention())
             .is_empty()
         {
             return Ok(true);
         }
-        let type_ =
-            self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
+        let type_ = self.machine.declared_type(self.writer, former.mention())?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(false);
         };
@@ -1541,23 +1536,11 @@ impl<'s> Converting<'s> {
         Ok(self.record(type_)?.and_then(|record| record.telescope))
     }
 
-    /// A type as an `Equal` at all its arguments; none for any other.
-    /// O(1) beside bringing the type to its head.
-    ///
-    /// # Errors
-    ///
-    /// The wait where the head of the type is not known yet, and the bound
-    /// of the check.
-    pub(crate) fn equality(&mut self, type_: Value) -> Rule<Option<Equality>> {
-        let settled = self.settled_head(type_)?;
-        Ok(self.equality_read(settled))
-    }
-
     /// A head read as an `Equal` at all its arguments: of a `Settled`
     /// head, or of a value read as it stands by a reader that says so.
     /// O(1).
     pub(crate) fn equality_read(&self, head: impl Into<AsItStands>) -> Option<Equality> {
-        let rigid = head.into().member_applied(self.state().region())?;
+        let rigid = head.into().member_applied(self.machine.region())?;
         self.equality_of(rigid)
     }
 
@@ -1567,7 +1550,7 @@ impl<'s> Converting<'s> {
         if !self.is_known(node.global(), |known| matches!(known, Known::Equal { .. })) {
             return None;
         }
-        let value = |position| self.state().region().argument(arguments, position);
+        let value = |position| self.machine.region().argument(arguments, position);
         Some(Equality {
             former: node.at(None),
             of: value(0)?,
@@ -1575,13 +1558,52 @@ impl<'s> Converting<'s> {
             right: value(2)?,
         })
     }
+}
 
+/// What of `equality.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait EqualityForRules<'s> {
+    /// What an `Equal` stands for, by the head of the type of its sides.
+    fn row(&mut self, equality: Equality) -> Answer<Option<Row>>;
+    /// A type as an `Equal` at all its arguments; none for any other.
+    /// O(1) beside bringing the type to its head.
+    ///
+    /// # Errors
+    ///
+    /// The wait where the head of the type is not known yet, and the bound
+    /// of the check.
+    fn equality(&mut self, type_: Value) -> Rule<Option<Equality>>;
     /// `Equal(of, left, right)`, of the former another equality is of.
     ///
     /// # Errors
     ///
     /// `Malformed` where the former is no `type` of three binders.
-    pub(crate) fn equal_at(
+    fn equal_at(
+        &mut self,
+        former: RigidNode,
+        of: Value,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, Wrong>;
+    /// A run of values of the region.
+    fn values(&mut self, values: &[Value]) -> Arguments;
+    /// Refuses unless a type is an `Equal` of two given sides, in either
+    /// order, levels aside.
+    fn proves_equal(&mut self, proved: Value, left: Value, right: Value) -> Rule<()>;
+}
+
+impl<'s> EqualityForRules<'s> for Converting<'_, 's> {
+    fn row(&mut self, equality: Equality) -> Answer<Option<Row>> {
+        self.nested(|check| check.row_by_head(equality))
+    }
+
+    fn equality(&mut self, type_: Value) -> Rule<Option<Equality>> {
+        let settled = self.settled_head(type_)?;
+        Ok(self.equality_read(settled))
+    }
+
+    fn equal_at(
         &mut self,
         former: RigidNode,
         of: Value,
@@ -1589,21 +1611,20 @@ impl<'s> Converting<'s> {
         right: Value,
     ) -> Result<Value, Wrong> {
         let arguments = self.values(&[of, left, right]);
-        Ok(self.evaluating(|machine, work| machine.member_at(work, former.at(Some(arguments))))?)
+        Ok(self
+            .machine
+            .member_at(self.writer, former.at(Some(arguments)))?)
     }
 
-    /// A run of values of the region.
-    pub(crate) fn values(&mut self, values: &[Value]) -> Arguments {
-        let run = self.state_mut().values().reserve(values.len());
+    fn values(&mut self, values: &[Value]) -> Arguments {
+        let run = self.machine.values().reserve(values.len());
         for (position, value) in values.iter().enumerate() {
-            self.state_mut().values().give(run, position as u32, *value);
+            self.machine.values().give(run, position as u32, *value);
         }
         run
     }
 
-    /// Refuses unless a type is an `Equal` of two given sides, in either
-    /// order, levels aside.
-    pub(crate) fn proves_equal(&mut self, proved: Value, left: Value, right: Value) -> Rule<()> {
+    fn proves_equal(&mut self, proved: Value, left: Value, right: Value) -> Rule<()> {
         if let Some(unknown) = self.waits_on(proved)? {
             return Err(Refusal::Stuck(unknown));
         }

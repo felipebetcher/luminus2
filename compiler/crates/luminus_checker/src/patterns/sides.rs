@@ -17,6 +17,7 @@ use luminus_checker_tokens::motives::{motive_read_off, stated};
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Name, Node, Pattern};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Arm, Next, RestStep, Wrong};
 
 impl Rows {
@@ -270,7 +271,7 @@ impl Rows {
         let places = self.places.len();
         let signs = match check.fields_at(type_, taken)? {
             Some(telescope) => {
-                let all = check.signature(&telescope)?;
+                let all = check.converting().signature(&telescope)?;
                 all[telescope.given() as usize..].to_vec()
             }
             None => Vec::new(),

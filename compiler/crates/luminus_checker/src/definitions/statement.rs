@@ -24,6 +24,7 @@ use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{At, Export, Failure, Found, Gives, NotChecked, Stands};
 use luminus_reduced::{Declaring, Name, Node, StatementForm};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Acts, Declaration, Kind, Known, Member, Read};
 use luminus_rules::{Value, Wrong};
 use std::sync::Arc;
@@ -37,7 +38,7 @@ use std::sync::Arc;
 pub(crate) fn decide_by_type(check: &mut Walking<'_>, member: Member, type_: Value) {
     let decided = match check.acts_by_type(type_) {
         Ok(true) => Some(true),
-        Ok(false) => match check.telescope(type_) {
+        Ok(false) => match check.converting().telescope(type_) {
             Ok(telescope) if telescope.kind() == Some(Kind::Erased) => Some(false),
             _ => None,
         },
@@ -740,13 +741,15 @@ fn state_instance(
     let read = check.read_goal_head(
         declared,
         &mut |check, function| {
-            let mut telescope = check.telescope(function)?;
+            let mut telescope = check.converting().telescope(function)?;
             for _ in 0..telescope.count() {
-                check.bind(&mut telescope)?;
+                check.converting().bind(&mut telescope)?;
             }
-            Ok::<_, luminus_checker_state::checker::Stop>(Some(check.result(&telescope)?))
+            Ok::<_, luminus_checker_state::checker::Stop>(Some(
+                check.converting().result(&telescope)?,
+            ))
         },
-        &mut |check, head| Ok(check.judgment_at(head)?),
+        &mut |check, head| Ok(check.converting().judgment_at(head)?),
     )?;
     let type_ = match read {
         luminus_rules::GoalHead::Stopped(_, at_judgment) => at_judgment,

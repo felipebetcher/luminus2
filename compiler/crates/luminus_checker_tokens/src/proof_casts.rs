@@ -52,6 +52,7 @@ use luminus_checker_asking::parts::asked;
 use luminus_checker_asking::woken::fits;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_node};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::Kind;
 use luminus_rules::{
@@ -192,7 +193,7 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
 /// to in front (`named_proofs`), or bound with that type where the `ap`
 /// reads it (`cast_over`).
 fn proved(check: &mut Tokens<'_>, proof: Value, equation: [Value; 3]) -> Stopping<Typed> {
-    match check.force(proof)?.blocking() {
+    match check.converting().force(proof)?.blocking() {
         luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Local(local))
             if check.state.locals().contains_key(&local) =>
         {
@@ -231,7 +232,7 @@ fn equation_in_scope(
     of: Option<Value>,
 ) -> Stopping<Option<Equation>> {
     for (proof, type_) in luminus_checker_asking::unify::equations_of_sides(check, (one, other))? {
-        let Some([stated, left, right]) = check.equal_sides(type_)? else {
+        let Some([stated, left, right]) = check.converting().equal_sides(type_)? else {
             continue;
         };
         if let Some(of) = of
@@ -419,7 +420,10 @@ fn differing(
     // `Grid(b)` is `Grid(a)` against `Grid(b)`, and no equation of two
     // functions is asked.
     for _ in 0..u8::from(types) * 2 {
-        let opened = (check.weak_head(one)?, check.weak_head(other)?);
+        let opened = (
+            check.converting().weak_head(one)?,
+            check.converting().weak_head(other)?,
+        );
         let opens = opened != (one, other);
         if !(opens && heads_differ(check, (one, other))?)
             && check.nested(|check| arguments(check, node, (one, other), path, pairs))?
@@ -458,18 +462,18 @@ fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value)) -> Stoppin
 fn gives_a_sort(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
     let mut at = type_;
     loop {
-        let settled = check.settled_head(at)?;
+        let settled = check.converting().settled_head(at)?;
         if settled.sort_parts().is_some() {
             return Ok(true);
         }
         if settled.function_type().is_none() {
             return Ok(false);
         }
-        let mut telescope = check.telescope(at)?;
+        let mut telescope = check.converting().telescope(at)?;
         for _ in 0..telescope.count() {
-            check.bind(&mut telescope)?;
+            check.converting().bind(&mut telescope)?;
         }
-        at = check.result(&telescope)?;
+        at = check.converting().result(&telescope)?;
     }
 }
 
@@ -519,28 +523,28 @@ fn arguments(
     // The type of each binder under the arguments expected, and whether
     // the type of a later binder or the result reads it.
     let mut types = Vec::with_capacity(asked.len());
-    let mut telescope = check.telescope(type_)?;
+    let mut telescope = check.converting().telescope(type_)?;
     for argument in &asked {
-        types.push(check.parameter(&telescope)?);
+        types.push(check.converting().parameter(&telescope)?);
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, *argument)?;
     }
-    let mut open = check.telescope(type_)?;
+    let mut open = check.converting().telescope(type_)?;
     let mut binders = Vec::with_capacity(asked.len());
     let mut opened_types = Vec::with_capacity(asked.len());
     for _ in &asked {
-        opened_types.push(check.parameter(&open)?);
-        let local = check.bind(&mut open)?;
+        opened_types.push(check.converting().parameter(&open)?);
+        let local = check.converting().bind(&mut open)?;
         binders.push(local);
     }
-    let result = check.result(&open)?;
+    let result = check.converting().result(&open)?;
     for (position, (&one, &other)) in given.iter().zip(&asked).enumerate() {
         if check.converts_where_it_stands(one, other)? {
             continue;
         }
         let binder = [binders[position]];
-        let mut read = check.names_any_through(result, &binder, &[])?;
+        let mut read = check.converting().names_any_through(result, &binder, &[])?;
         for later in &opened_types[position + 1..] {
-            read = read || check.names_any_through(*later, &binder, &[])?;
+            read = read || check.converting().names_any_through(*later, &binder, &[])?;
         }
         if read {
             return Ok(false);
@@ -631,8 +635,8 @@ pub(crate) fn planned_where_equal(
         // sides, and the family of the cast keeps it; one of a type of one
         // value, as the hole of a premise of the cut that made a piece,
         // changes no comparison (`Check::unknown_read`).
-        if check.unknown_read(from_side, &[])?.is_some()
-            || check.unknown_read(to_side, &[])?.is_some()
+        if check.converting().unknown_read(from_side, &[])?.is_some()
+            || check.converting().unknown_read(to_side, &[])?.is_some()
         {
             return Ok(None);
         }
@@ -675,7 +679,7 @@ pub(crate) fn planned_where_equal(
 pub(crate) fn named_proofs(check: &mut Tokens<'_>, node: Node, casts: &mut [Cast]) -> Stopping<()> {
     for (of, (one, other), _, proof, _) in casts.iter_mut() {
         let given = *proof;
-        match check.force(given)?.blocking() {
+        match check.converting().force(given)?.blocking() {
             luminus_rules::Blocking::Whole => {}
             luminus_rules::Blocking::OnAVariable(_)
             | luminus_rules::Blocking::OnAnUnknown
@@ -745,7 +749,9 @@ pub(crate) fn solved_beside(
     found: Value,
     expected: Value,
 ) -> Stopping<bool> {
-    if check.unknown_read(found, &[])?.is_none() && check.unknown_read(expected, &[])?.is_none() {
+    if check.converting().unknown_read(found, &[])?.is_none()
+        && check.converting().unknown_read(expected, &[])?.is_none()
+    {
         return Ok(true);
     }
     let tried = attempt(check, |check| {
@@ -790,15 +796,15 @@ fn beside(
         && given.count() == asked.count()
     {
         for position in 0..given.count() {
-            let one = check.argument_at(given, position)?;
-            let other = check.argument_at(asked, position)?;
-            if let Some(pairs) = check.blocked_beside(one, other)? {
+            let one = check.converting().argument_at(given, position)?;
+            let other = check.converting().argument_at(asked, position)?;
+            if let Some(pairs) = check.converting().blocked_beside(one, other)? {
                 blocked.push(pairs);
             }
         }
         return Ok(());
     }
-    if let Some(pairs) = check.blocked_beside(found, expected)? {
+    if let Some(pairs) = check.converting().blocked_beside(found, expected)? {
         blocked.push(pairs);
     }
     Ok(())

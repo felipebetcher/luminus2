@@ -21,8 +21,12 @@ use crate::kernel::layer::Typing;
 use crate::kernel::steps::parts::{PartAt, PartStep, Parts};
 use crate::kernel::typed::Typed;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::known::TokenHead;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::AddressesForRules;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Known, Operation, WrittenPrimitive};
@@ -95,7 +99,7 @@ impl<'s> Typing<'s> {
         };
         let Some(frame) = self.frame_from(of, value, constructor, &[])? else {
             // A type that waits on an unknown waits on it here.
-            self.settled_head(of)?;
+            self.converting().settled_head(of)?;
             return Err(Wrong::NotARecord.into());
         };
         let Some(fresh) = self.frame_of_constructor(of, frame.constructor)? else {
@@ -133,7 +137,7 @@ impl<'s> Typing<'s> {
             // A field held `tracked` comes out of the cut, read as every
             // binder is held, a type whose class only its sort bounds
             // counted at that bound (`Converting::held`).
-            let tracked = self.held(
+            let tracked = self.converting().held(
                 binder.mark,
                 binder.type_,
                 luminus_conversion::class::Held::Linear,
@@ -154,7 +158,7 @@ impl<'s> Typing<'s> {
                 field,
                 type_: binder.type_,
                 value: binder.local,
-                single: self.one_value_type(binder.type_)?,
+                single: self.converting().one_value_type(binder.type_)?,
                 scaled,
             });
         }
@@ -180,7 +184,7 @@ impl<'s> Typing<'s> {
                     FieldCell::Mentions => self.cell_stands(of, field, cell_type)?,
                     FieldCell::None => return Err(Wrong::Cut.into()),
                 }
-                let Some((record, named)) = self.address_of_field(address)? else {
+                let Some((record, named)) = self.converting().address_of_field(address)? else {
                     return Err(Wrong::Cut.into());
                 };
                 if named != field {
@@ -204,9 +208,10 @@ impl<'s> Typing<'s> {
                 scaled: Some(position),
                 ..
             } => {
-                let (Some((own, own_arguments)), Some((given, given_arguments))) =
-                    (self.token_call(type_)?, self.token_call(stated)?)
-                else {
+                let (Some((own, own_arguments)), Some((given, given_arguments))) = (
+                    self.converting().token_call(type_)?,
+                    self.converting().token_call(stated)?,
+                ) else {
                     return Err(Wrong::Cut.into());
                 };
                 if own_arguments.count() != given_arguments.count() {
@@ -261,17 +266,18 @@ impl<'s> Typing<'s> {
     /// former) past the lookup of its instance, and O(the fields of `r`)
     /// for a spine.
     fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
-        let Some((head, arguments)) = self.token_call(type_)? else {
+        let Some((head, arguments)) = self.converting().token_call(type_)? else {
             return Ok(None);
         };
         match head {
             TokenHead::Former(node) => {
                 let declared =
                     self.evaluating(|machine, work| machine.type_by_rule(work, node.global()))?;
-                let Some((position, _)) = self.part_binder(declared)? else {
+                let Some((position, _)) = self.converting().part_binder(declared)? else {
                     return Ok(None);
                 };
                 if self
+                    .converting()
                     .instance_premises(luminus_conversion::judgment::Judgment::Splits, node)?
                     .is_none()
                 {
@@ -280,6 +286,7 @@ impl<'s> Typing<'s> {
                 Ok(Some(position))
             }
             TokenHead::Spine(function) => Ok(self
+                .converting()
                 .fractional_at_field(function, arguments)?
                 .map(|(position, _)| position)),
         }
@@ -289,7 +296,7 @@ impl<'s> Typing<'s> {
     /// the member stated to be the product of `Part`, at `outer` and
     /// `inner`.
     fn is_part_product(&mut self, value: Value, outer: Value, inner: Value) -> Rule<bool> {
-        let Some(neutral) = self.settled_forced(value)?.neutral() else {
+        let Some(neutral) = self.converting().settled_forced(value)?.neutral() else {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
@@ -301,7 +308,7 @@ impl<'s> Typing<'s> {
             return Ok(false);
         };
         if !matches!(
-            self.operation_of(mention.global())?,
+            self.converting().operation_of(mention.global())?,
             Some((Operation::Product { .. }, Some(Known::Fraction { .. })))
         ) || arguments.count() != 2
         {
@@ -317,8 +324,8 @@ impl<'s> Typing<'s> {
             .region()
             .argument(arguments, 1)
             .ok_or(Wrong::malformed())?;
-        Ok(self.converts_as_it_stands(first, outer)?
-            && self.converts_as_it_stands(second, inner)?)
+        Ok(self.converting().converts_as_it_stands(first, outer)?
+            && self.converting().converts_as_it_stands(second, inner)?)
     }
 
     /// Checks that a type stated for the shell of a cut is the shell of
@@ -381,17 +388,17 @@ impl<'s> Typing<'s> {
     fn cut_through_stands(&mut self, stated: Value, token: Value, divided: Divided) -> Rule<()> {
         let whole = self.divided_whole(divided, token)?;
         let fields = self.divided_fields(whole[0])?;
-        let Some(closure) = self.settled_head(stated)?.tuple_type() else {
+        let Some(closure) = self.converting().settled_head(stated)?.tuple_type() else {
             return Err(Wrong::Cut.into());
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         if telescope.count() as usize != fields.len() {
             return Err(Wrong::Cut.into());
         }
         for field in fields {
-            let binder = self.parameter(&telescope)?;
+            let binder = self.converting().parameter(&telescope)?;
             self.divided_piece(divided, whole, field, binder)?;
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
         Ok(())
     }
@@ -403,7 +410,7 @@ impl<'s> Typing<'s> {
     /// instance, or of the family of the instance of `Shelled` it is cut
     /// through (`divided.rs`).
     fn cut_stands(&mut self, stated: Value, access: Value, through: Option<Shelled>) -> Rule<()> {
-        let Some(closure) = self.settled_head(stated)?.tuple_type() else {
+        let Some(closure) = self.converting().settled_head(stated)?.tuple_type() else {
             return Err(Wrong::Cut.into());
         };
         // A cut whose shell keeps a constructor is the start of it: of the
@@ -430,22 +437,22 @@ impl<'s> Typing<'s> {
             return Err(Wrong::Cut.into());
         }
         let derived = self.cut_pieces(of, content, kept, whole)?;
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         if telescope.count() as usize != derived.len() + 1 {
             return Err(Wrong::Cut.into());
         }
         let mut named = Vec::new();
         for piece in derived {
-            let binder = self.parameter(&telescope)?;
+            let binder = self.converting().parameter(&telescope)?;
             self.piece_stands(binder, piece, family, [of, at, part])?;
-            let local = self.bind(&mut telescope)?;
+            let local = self.converting().bind(&mut telescope)?;
             // A token is named at the type of its piece, which a cut below
             // the whole scales.
             if let Piece::Token { single: false, .. } = piece {
                 named.push((binder, local.into()));
             }
         }
-        let shell = self.parameter(&telescope)?;
+        let shell = self.converting().parameter(&telescope)?;
         self.shell_stands(shell, parts, &named)
     }
 
@@ -456,11 +463,11 @@ impl<'s> Typing<'s> {
         &mut self,
         closure: crate::value::Closure,
     ) -> Rule<(Option<ConstructorNumber>, Shelled)> {
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         while telescope.given() + 1 < telescope.count() {
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
-        let shell = self.parameter(&telescope)?;
+        let shell = self.converting().parameter(&telescope)?;
         let Some([.., kept, family]) = self.shell_parts(shell)? else {
             return Err(Wrong::Cut.into());
         };
@@ -567,7 +574,7 @@ impl<'s> Typing<'s> {
         self.fits_alone(shell_part, part)?;
         let kept = self.kept_constructor(kept)?;
         let whole = self.is_whole(access, part)?;
-        let same = self.converts_as_it_stands(content, held)?;
+        let same = self.converting().converts_as_it_stands(content, held)?;
         if !same && !whole {
             return Err(Wrong::Mend.into());
         }
@@ -632,12 +639,12 @@ impl<'s> Typing<'s> {
         } = expected
         {
             let token = self.value(given)?;
-            let mut holds = self.converts_as_it_stands(token, value)?;
+            let mut holds = self.converting().converts_as_it_stands(token, value)?;
             if !holds
                 && let Some(&(_, (old, name))) = mending.known.iter().find(|(at, _)| *at == field)
             {
-                holds = self.converts_as_it_stands(value, old)?
-                    && self.converts_as_it_stands(token, name)?;
+                holds = self.converting().converts_as_it_stands(value, old)?
+                    && self.converting().converts_as_it_stands(token, name)?;
             }
             if !holds {
                 return Err(Wrong::Mend.into());
@@ -1316,7 +1323,7 @@ impl Typing<'_> {
     /// `NotForgettable`, the unknown the class waits on, and the bound
     /// of the check.
     pub fn forgettable(&mut self, content: Value) -> Rule<()> {
-        let class = self.class_of(content)?;
+        let class = self.converting().class_of(content)?;
         if class.in_program == luminus_conversion::class::Answer::Yes
             && class.used_once == luminus_conversion::class::Answer::No
         {

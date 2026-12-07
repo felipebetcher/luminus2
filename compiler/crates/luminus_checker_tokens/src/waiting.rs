@@ -145,6 +145,7 @@ use crate::layer::Tokens;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{PlaceOfMoves, Waiting, Waits};
 use luminus_names::names::At;
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Typed};
 
@@ -511,7 +512,7 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
     for position in depth..check.state.scope().len() {
         let local = check.state.scope()[position].local;
         let type_ = check.local_type(local);
-        if check.logs.rests.contains(&local) && check.waits_on(type_)?.is_some() {
+        if check.logs.rests.contains(&local) && check.converting().waits_on(type_)?.is_some() {
             left.push(held_local(check, local)?);
         }
     }
@@ -521,10 +522,14 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
 /// The first field of the tuple type of the statement reserved for
 /// moves, where it is known: the type of the binder of the request.
 fn asked_at_binder(check: &mut Tokens<'_>, expected: Expected) -> Stopping<Option<Value>> {
-    let weak = check.weak_head(expected.type_())?;
+    let weak = check.converting().weak_head(expected.type_())?;
     let telescope = check.open(weak)?;
-    let first = check.parameter(&telescope)?;
-    Ok(check.waits_on(first)?.is_none().then_some(first))
+    let first = check.converting().parameter(&telescope)?;
+    Ok(check
+        .converting()
+        .waits_on(first)?
+        .is_none()
+        .then_some(first))
 }
 
 /// What a deferred request takes of its token once its part compares:
@@ -682,7 +687,7 @@ pub(crate) fn blocking(
 ) -> Stopping<Option<(Unknown, Option<Held>)>> {
     for claim in holding(check).into_iter().rev() {
         let Some(theirs) = read(check, claim.type_)? else {
-            if check.waits_on(claim.type_)?.is_some() {
+            if check.converting().waits_on(claim.type_)?.is_some() {
                 return Ok(Some((claim.until, claim.token)));
             }
             continue;
@@ -752,7 +757,7 @@ pub(crate) fn claimed_by_type(
     // Only a type that waits on a default: one a part fixes, as the
     // environment of a lambda (`luminus_checker`, `environment.rs`), is fixed by that part,
     // which the requests inside it are walked in.
-    let Some(on) = check.waits_on(type_)? else {
+    let Some(on) = check.converting().waits_on(type_)? else {
         return Ok(());
     };
     let defaulted = luminus_checker_state::checker::unknowns(check)
@@ -985,7 +990,7 @@ fn place_type(check: &mut Tokens<'_>, first: Value, at: At) -> Stopping<Expected
     let left = crate::checked::unknown_type(check, at)?;
     let left_type = check.value(&left)?;
     check.given_up(left);
-    if let Some(left) = check.waits_on(left_type)? {
+    if let Some(left) = check.converting().waits_on(left_type)? {
         luminus_checker_state::checker::unknowns(check)
             .entry_mut(left)
             .role = luminus_checker_state::unknowns::Purpose::Left;

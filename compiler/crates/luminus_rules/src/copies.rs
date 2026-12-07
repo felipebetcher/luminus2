@@ -55,7 +55,12 @@
 //! one entry of the work list for each part waiting to be walked.
 
 use luminus_conversion::checked::ComputedArgument;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::CheckedForRules;
+use luminus_conversion::rules_only::ConstructorsForRules;
+use luminus_conversion::rules_only::LayoutForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 use luminus_work::layer::HoldsWork;
@@ -211,7 +216,7 @@ impl<'s> Check<'s> {
                 crossed: Vec::new(),
             });
         }
-        let layout = self.layout_member()?;
+        let layout = self.converting().layout_member()?;
         let layout = layout
             .map(|node| self.evaluating(|machine, work| machine.member_at(work, node)))
             .transpose()?;
@@ -244,6 +249,7 @@ impl<'s> Check<'s> {
     ) -> Result<Copied, Wrong> {
         let layout = match layout {
             Some(layout) => self
+                .converting()
                 .settled_head(layout)
                 .map_err(Refusal::where_nothing_waits)?
                 .member_applied(self.state().region())
@@ -308,7 +314,7 @@ impl<'s> Check<'s> {
                     (Some(left), Some(right)) => {
                         // A copy walked before is looked up, which solves
                         // nothing: conversion alone.
-                        if self.conversion(*left, *right)? != Conversion::Equal {
+                        if self.converting().conversion(*left, *right)? != Conversion::Equal {
                             continue 'copies;
                         }
                     }
@@ -349,33 +355,35 @@ impl<'s> Check<'s> {
                 .closure(ClosureNode::new(instance, body, Environment::EMPTY));
         // The binders, each at the copy and as declared, where its class
         // may differ.
-        let mut telescope = self.telescope_of(closure)?;
-        let mut declared = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
+        let mut declared = self.converting().telescope_of(closure)?;
         // The declared type, given what the body's binders are given: its
         // result at the copy.
         let stated = self.evaluating(|machine, work| machine.declared_type(work, copy.mention))?;
-        let Some(stated) = self.settled_head(stated)?.function_type() else {
+        let Some(stated) = self.converting().settled_head(stated)?.function_type() else {
             return Err(Wrong::malformed().into());
         };
-        let mut signature = self.telescope_of(stated)?;
+        let mut signature = self.converting().telescope_of(stated)?;
         let mut erased = Vec::new();
         for value in &copy.values {
-            let binder = self.next_binder(&telescope)?;
-            let type_ = self.parameter(&telescope)?;
+            let binder = self.converting().next_binder(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
             match value {
                 Some(value) => {
-                    self.give(&mut telescope, *value)?;
-                    self.give(&mut signature, *value)?;
-                    self.bind(&mut declared)?;
+                    self.converting().give(&mut telescope, *value)?;
+                    self.converting().give(&mut signature, *value)?;
+                    self.converting().bind(&mut declared)?;
                 }
                 None => {
-                    let held = self.held(binder.mark, type_, Held::Linear)?;
-                    let as_declared = self.parameter(&declared)?;
-                    let was = self.held(binder.mark, as_declared, Held::Linear)?;
+                    let held = self.converting().held(binder.mark, type_, Held::Linear)?;
+                    let as_declared = self.converting().parameter(&declared)?;
+                    let was = self
+                        .converting()
+                        .held(binder.mark, as_declared, Held::Linear)?;
                     let local = self.state_mut().values().local(type_);
-                    self.give(&mut telescope, local)?;
-                    self.give(&mut signature, local)?;
-                    self.bind(&mut declared)?;
+                    self.converting().give(&mut telescope, local)?;
+                    self.converting().give(&mut signature, local)?;
+                    self.converting().bind(&mut declared)?;
                     match held {
                         Held::Ghost | Held::Tracked => {
                             if matches!(was, Held::Linear | Held::Free) {
@@ -393,9 +401,9 @@ impl<'s> Check<'s> {
         }
         // The result, which the copy gives back, has a layout where it is
         // in the program at the copy.
-        let result = self.result(&signature)?;
+        let result = self.converting().result(&signature)?;
         if matches!(
-            self.held(None, result, Held::Linear)?,
+            self.converting().held(None, result, Held::Linear)?,
             Held::Linear | Held::Free
         ) && let Some(fails) = self.laid_out(layout, result)?
         {
@@ -596,18 +604,18 @@ impl<'s> Check<'s> {
             part.term,
             part.environment,
         ));
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         while telescope.given() < telescope.count() {
-            let mark = self.next_binder(&telescope)?.mark;
-            let type_ = self.parameter(&telescope)?;
+            let mark = self.converting().next_binder(&telescope)?.mark;
+            let type_ = self.converting().parameter(&telescope)?;
             if matches!(
-                self.held(mark, type_, Held::Linear)?,
+                self.converting().held(mark, type_, Held::Linear)?,
                 Held::Linear | Held::Free
             ) && let Some(fails) = self.laid_out(layout, type_)?
             {
                 return Ok(Some(fails));
             }
-            self.bind(&mut telescope)?;
+            self.converting().bind(&mut telescope)?;
         }
         let Some((_, _, body)) = self
             .state()
@@ -676,12 +684,12 @@ impl<'s> Check<'s> {
         let named = self.definition_named(head)?;
         // As it stands: an unknown at the head is read by its type
         // below, as every head that is no function.
-        let weak = self.weak_head(head)?.as_it_stands();
+        let weak = self.converting().weak_head(head)?.as_it_stands();
         let mention = named.or(weak
             .application(self.state().region())
             .map(|node| node.mention()));
         let telescope = match weak.value() {
-            Value::Function(closure) => Some(self.telescope_of(closure)?),
+            Value::Function(closure) => Some(self.converting().telescope_of(closure)?),
             other @ (Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Rigid(_)
@@ -698,10 +706,10 @@ impl<'s> Check<'s> {
                     Some(mention) => {
                         Some(self.evaluating(|machine, work| machine.declared_type(work, mention))?)
                     }
-                    None => self.type_of_waiting(other)?,
+                    None => self.converting().type_of_waiting(other)?,
                 };
                 match type_ {
-                    Some(type_) => match self.telescope(type_) {
+                    Some(type_) => match self.converting().telescope(type_) {
                         Ok(telescope) => Some(telescope),
                         Err(Refusal::Wrong(Wrong::Bound(budget))) => {
                             return Err(Wrong::Bound(budget).into());
@@ -734,7 +742,10 @@ impl<'s> Check<'s> {
         // A parameter of the former of a constructor is given where
         // nothing runs, as the rule of the call gives it.
         let parameters = match mention {
-            Some(mention) => self.constructor_parameters(mention.global())?.unwrap_or(0),
+            Some(mention) => self
+                .converting()
+                .constructor_parameters(mention.global())?
+                .unwrap_or(0),
             None => 0,
         };
         let kind = telescope.kind();
@@ -742,11 +753,11 @@ impl<'s> Check<'s> {
             if telescope.given() >= telescope.count() {
                 break;
             }
-            let binder = self.next_binder(&telescope)?;
-            let type_ = self.parameter(&telescope)?;
+            let binder = self.converting().next_binder(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
             let runs = position as u32 >= parameters;
             let computes = match runs {
-                true => self.computed_argument(kind, &binder, type_)?,
+                true => self.converting().computed_argument(kind, &binder, type_)?,
                 false => ComputedArgument::Held,
             };
             let stuck = match computes {
@@ -761,7 +772,7 @@ impl<'s> Check<'s> {
                 Some(None) => {}
                 None if runs
                     && matches!(
-                        self.held(binder.mark, type_, Held::Linear)?,
+                        self.converting().held(binder.mark, type_, Held::Linear)?,
                         Held::Linear | Held::Free
                     ) =>
                 {
@@ -769,7 +780,7 @@ impl<'s> Check<'s> {
                 }
                 None => {}
             }
-            self.give(&mut telescope, value)?;
+            self.converting().give(&mut telescope, value)?;
         }
         let Some(mention) = mention else {
             return Ok(None);
@@ -800,31 +811,33 @@ impl<'s> Check<'s> {
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let Some(closure) = self.settled_head(type_)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok(None);
         };
-        let mut given = self.telescope_of(closure)?;
-        let mut declared = self.telescope_of(closure)?;
+        let mut given = self.converting().telescope_of(closure)?;
+        let mut declared = self.converting().telescope_of(closure)?;
         for &value in values {
             if given.given() >= given.count() {
                 break;
             }
-            let mark = self.next_binder(&given)?.mark;
-            let at_copy = self.parameter(&given)?;
-            let as_declared = self.parameter(&declared)?;
+            let mark = self.converting().next_binder(&given)?.mark;
+            let at_copy = self.converting().parameter(&given)?;
+            let as_declared = self.converting().parameter(&declared)?;
             if !matches!(mark, Some(Class::Ghost | Class::Tracked))
-                && self.in_program(as_declared)? != Some(luminus_conversion::class::Answer::No)
-                && self.in_program(at_copy)? == Some(luminus_conversion::class::Answer::No)
+                && self.converting().in_program(as_declared)?
+                    != Some(luminus_conversion::class::Answer::No)
+                && self.converting().in_program(at_copy)?
+                    == Some(luminus_conversion::class::Answer::No)
             {
                 return Ok(Some(CopyFails::Erases));
             }
             match value {
-                Some(value) => self.give(&mut given, value)?,
+                Some(value) => self.converting().give(&mut given, value)?,
                 None => {
-                    self.bind(&mut given)?;
+                    self.converting().bind(&mut given)?;
                 }
             }
-            self.bind(&mut declared)?;
+            self.converting().bind(&mut declared)?;
         }
         let Some(call) = layout else {
             return Ok(None);
@@ -860,6 +873,7 @@ impl<'s> Check<'s> {
         let mut types = Vec::with_capacity(names);
         if let (Some(type_), Some(number)) = (scrutinee_type, constructor)
             && let Some(former) = self
+                .converting()
                 .settled_head(type_)?
                 .member_applied(self.state().region())
         {
@@ -867,11 +881,11 @@ impl<'s> Check<'s> {
                 .state()
                 .constructor_mentions(self.work(), former.mention());
             if let Some(&mention) = number.item(&mentions)
-                && let (Some(mut telescope), _) = self.fields_of(former, mention)?
+                && let (Some(mut telescope), _) = self.converting().fields_of(former, mention)?
             {
                 while telescope.given() < telescope.count() && types.len() < fields {
-                    types.push(self.parameter(&telescope)?);
-                    self.bind(&mut telescope)?;
+                    types.push(self.converting().parameter(&telescope)?);
+                    self.converting().bind(&mut telescope)?;
                 }
             }
         }
@@ -931,7 +945,7 @@ impl<'s> Check<'s> {
                             return Ok(Some(CopyFails::Stuck(stuck)));
                         }
                     } else if matches!(
-                        self.held(mark, type_, Held::Linear)?,
+                        self.converting().held(mark, type_, Held::Linear)?,
                         Held::Linear | Held::Free
                     ) {
                         if let Some(fails) = self.laid_out(layout, type_)? {
@@ -978,7 +992,7 @@ impl<'s> Check<'s> {
                     });
                     // A label: its parameters are names of the rest.
                     if let Some(count) = rest {
-                        let mut telescope = match self.telescope(type_) {
+                        let mut telescope = match self.converting().telescope(type_) {
                             Ok(telescope) => Some(telescope),
                             Err(Refusal::Wrong(Wrong::Bound(budget))) => {
                                 return Err(Wrong::Bound(budget).into());
@@ -988,8 +1002,8 @@ impl<'s> Check<'s> {
                         for slot in 0..count {
                             let type_ = match &mut telescope {
                                 Some(telescope) if telescope.given() < telescope.count() => {
-                                    let type_ = self.parameter(telescope)?;
-                                    self.bind(telescope)?;
+                                    let type_ = self.converting().parameter(telescope)?;
+                                    self.converting().bind(telescope)?;
                                     type_
                                 }
                                 _ => Value::sort(None),
@@ -1041,7 +1055,7 @@ impl<'s> Check<'s> {
         parts.push(here(scrutinee));
         let taken =
             self.evaluating(|machine, work| machine.evaluate(work, instance, scrutinee, inside))?;
-        let taken = self.settled_head(taken)?;
+        let taken = self.converting().settled_head(taken)?;
         let count = arms.len() + usize::from(default.is_some()) + usize::from(into.is_some());
         if let Some(local) = taken.local()
             && erased.contains(&local)
@@ -1105,7 +1119,7 @@ impl<'s> Check<'s> {
                 Ok(CaseWalked::Ends(None))
             }
             None => {
-                let type_ = self.matched_type(taken)?;
+                let type_ = self.converting().matched_type(taken)?;
                 for &(number, branch) in arms {
                     let environment =
                         self.under_new_fields(instance, inside, branch, type_, Some(number))?;

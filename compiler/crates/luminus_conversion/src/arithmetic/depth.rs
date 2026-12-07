@@ -31,16 +31,21 @@ use crate::arithmetic::reader::Sort;
 use crate::arithmetic::reader::StandsFor;
 use crate::arithmetic::reader::Unread;
 use crate::layer::Converting;
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::EqualityForRules;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::TelescopeForRules;
+use crate::rules_only::ValuesOfForRules;
 use crate::types::judgment::{Bound, Reached};
 use crate::value::{Local, Value};
 use luminus_structures::Integer;
 use luminus_terms::Known;
 use luminus_terms::arithmetic::Form;
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether `nodes` reads a value of a type by its constructors: a
     /// `type` that is no proposition and no quotient. Two proofs of one
     /// proposition are one value, and so are two related classes, so
@@ -53,13 +58,13 @@ impl<'s> Converting<'s> {
         let Some(node) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(false);
         };
         if !self
-            .state()
-            .declaration(self.work(), node.global())
+            .machine
+            .declaration(self.writer, node.global())
             .and_then(luminus_terms::Declaration::former)
             .is_some()
             || self.values_of(node.global()).by_constructors().is_none()
@@ -84,7 +89,7 @@ impl<'s> Converting<'s> {
         reader: &mut Reader,
         value: Value,
     ) -> Result<Option<Result<Polynomial, Unread>>, Wrong> {
-        let Some(node) = value.as_it_stands().member_applied(self.state().region()) else {
+        let Some(node) = value.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(None);
         };
         let (Some(Known::Nodes { .. }), Some(arguments)) =
@@ -94,7 +99,7 @@ impl<'s> Converting<'s> {
         };
         let at = |check: &mut Self, position: u32| {
             check
-                .state()
+                .machine
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())
@@ -107,15 +112,15 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let counted = self.weak_head(counted)?;
-        if self.state().flexible(counted).is_some() {
+        if self.machine.flexible(counted).is_some() {
             return Ok(Some(Err(Unread)));
         }
         let nodes_of = |check: &mut Self, type_, value| {
             let run = check.values(&[type_, value]);
-            check.evaluating(|machine, work| machine.member_at(work, node.at(Some(run))))
+            check.machine.member_at(check.writer, node.at(Some(run)))
         };
         // A closed number, or one more than a value, read in one step.
-        let layer = self.evaluating(|machine, work| machine.layer(work, counted));
+        let layer = self.machine.layer(self.writer, counted);
         if layer.of().is_some() {
             let mut read = constant(Integer::from_natural(layer.closed()));
             let rest = match layer.rest() {
@@ -131,28 +136,26 @@ impl<'s> Converting<'s> {
             add(&mut read, rest, &Integer::ONE);
             return Ok(Some(Ok(read)));
         }
-        let Some((number, fields)) =
-            self.evaluating(|machine, work| machine.taken(work, counted))?
-        else {
+        let Some((number, fields)) = self.machine.taken(self.writer, counted)? else {
             return Ok(None);
         };
         let Some(former) = self
             .weak_head(of)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
+            .machine
+            .constructor_mentions(self.writer, former.mention());
         let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
         let mut read = constant(Integer::ONE);
         if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
             for position in 0..fields.count() {
                 let field_type = self.parameter(&telescope)?;
                 let field = self
-                    .state()
+                    .machine
                     .region()
                     .argument(fields, position)
                     .ok_or(Wrong::malformed())?;
@@ -181,7 +184,7 @@ impl<'s> Converting<'s> {
         reader: &mut Reader,
         value: Value,
     ) -> Result<Option<Result<Polynomial, Unread>>, Wrong> {
-        let Some(node) = value.as_it_stands().member_applied(self.state().region()) else {
+        let Some(node) = value.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(None);
         };
         let (Some(Known::Depth { .. }), Some(arguments)) =
@@ -193,7 +196,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let of = self
-            .state()
+            .machine
             .region()
             .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
@@ -219,7 +222,7 @@ impl<'s> Converting<'s> {
                     self.nested(|check| check.read_number(reader, number, Sort::Natural))?
                 }
                 Bound::Part(part) | Bound::Bounded { part, .. } => {
-                    let one = self.state().region().argument(arguments, 0);
+                    let one = self.machine.region().argument(arguments, 0);
                     if bounds_itself(self, one, part)? {
                         if let Bound::Bounded { fact, proved, .. } = bound {
                             let source =
@@ -244,8 +247,7 @@ impl<'s> Converting<'s> {
                         }
                     }
                     let run = self.values(&[part]);
-                    let part_depth = self
-                        .evaluating(|machine, work| machine.member_at(work, node.at(Some(run))))?;
+                    let part_depth = self.machine.member_at(self.writer, node.at(Some(run)))?;
                     self.nested(|check| check.read_number(reader, part_depth, Sort::Natural))?
                 }
             };
@@ -298,7 +300,7 @@ impl<'s> Converting<'s> {
 /// Whether a part `P` reaches is `P` itself, so that `depth(P)` is an
 /// atom.
 fn bounds_itself<'s>(
-    check: &mut Converting<'s>,
+    check: &mut Converting<'_, 's>,
     of: Option<Value>,
     part: Value,
 ) -> Result<bool, Wrong> {

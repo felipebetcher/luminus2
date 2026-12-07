@@ -101,6 +101,7 @@
 
 use luminus_checker_asking::shapes::ConstructorHead;
 use luminus_checker_asking::shapes::Former;
+use luminus_rules::HoldsConverting;
 use luminus_rules::Nesting;
 use luminus_rules::enumerations::DecisionForm;
 use luminus_rules::terms::ConstructorNumber;
@@ -158,7 +159,7 @@ pub(crate) fn split(
     for &split in named {
         match split {
             deciders::Split::Inverted(variable) => {
-                if check.local_value(variable).is_some() {
+                if check.converting().local_value(variable).is_some() {
                     continue;
                 }
                 let type_ = check.local_type(variable);
@@ -344,7 +345,7 @@ fn split_found(
         if seen {
             continue;
         }
-        let Some(type_) = check.matched_type(scrutinee)? else {
+        let Some(type_) = check.converting().matched_type(scrutinee)? else {
             continue;
         };
         let Some(former) = former_of(check, type_)? else {
@@ -447,13 +448,15 @@ fn bounds(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Bounds>> {
     let mut greatest: Option<(Vec<u32>, Value)> = None;
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (type_, Value::Local(variable), number, environment);
-        let Some(words) =
-            luminus_rules::Typing::probing(check, asked, |check, _| match check.weak_head(atom) {
+        let Some(words) = luminus_rules::Typing::probing(check, asked, |check, _| {
+            match check.converting().weak_head(atom) {
                 Ok(value) => check
+                    .converting()
                     .closed_natural(value)
                     .map(|words| words.map(|w| (w, value))),
                 Err(wrong) => Err(wrong),
-            })?
+            }
+        })?
         else {
             continue;
         };
@@ -502,7 +505,7 @@ fn waited_variable(
     check: &mut Searching<'_>,
     value: Value,
 ) -> Stopping<Option<(Local, Value, usize)>> {
-    let weak = check.weak_head(value)?;
+    let weak = check.converting().weak_head(value)?;
     let Some(neutral) = luminus_checker_asking::shapes::stuck(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -519,7 +522,7 @@ fn waited_variable(
     ) else {
         return Ok(None);
     };
-    if check.local_value(variable).is_some() {
+    if check.converting().local_value(variable).is_some() {
         return Ok(None);
     }
     let type_ = check.local_type(variable);
@@ -549,7 +552,7 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
         if !seen.insert(value) {
             continue;
         }
-        let weak = check.weak_head(value)?;
+        let weak = check.converting().weak_head(value)?;
         if weak != value && !seen.insert(weak) {
             continue;
         }
@@ -579,7 +582,7 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                 match shape.elimination {
                     Some(EliminationShape::Case(..)) => match (shape.of, shape.head) {
                         (None, HeadShape::Local(local)) => {
-                            if check.local_value(local).is_none() {
+                            if check.converting().local_value(local).is_none() {
                                 found.push(Waited::Variable(local));
                             }
                         }
@@ -605,9 +608,10 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                                 check.shape(given)?.0.member_applied()
                             {
                                 for position in 0..arguments.count() {
-                                    let argument = check.argument_at(arguments, position)?;
+                                    let argument =
+                                        check.converting().argument_at(arguments, position)?;
                                     if let Some(local) = check.shape(argument)?.0.local()
-                                        && check.local_value(local).is_none()
+                                        && check.converting().local_value(local).is_none()
                                     {
                                         found.push(Waited::Variable(local));
                                     }
@@ -618,7 +622,7 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                     },
                     Some(EliminationShape::Apply(arguments)) => {
                         for position in 0..arguments.count() {
-                            next.push(check.argument_at(arguments, position)?);
+                            next.push(check.converting().argument_at(arguments, position)?);
                         }
                     }
                     _ => {}
@@ -629,13 +633,13 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
             }
             Shape::Rigid(_, Some(arguments)) | Shape::Tuple(arguments) => {
                 for position in 0..arguments.count() {
-                    next.push(check.argument_at(arguments, position)?);
+                    next.push(check.converting().argument_at(arguments, position)?);
                 }
             }
             Shape::Constructed(_, node) => {
                 let arguments = node.arguments();
                 for position in 0..arguments.count() {
-                    next.push(check.argument_at(arguments, position)?);
+                    next.push(check.converting().argument_at(arguments, position)?);
                 }
             }
             Shape::Sort(..)
@@ -732,7 +736,7 @@ fn split_variable(
             // the branch refined it.
             let case = match &answer {
                 Ok(Answer::Fails(Failure::Refuted(_))) => {
-                    let refined = check.weak_head(Value::Local(variable))?;
+                    let refined = check.converting().weak_head(Value::Local(variable))?;
                     Some(luminus_checker_report::printer::printed(check, refined))
                 }
                 _ => None,

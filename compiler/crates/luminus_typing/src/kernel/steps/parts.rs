@@ -50,7 +50,8 @@ use crate::kernel::steps::waiting::GoesOn;
 use crate::kernel::steps::waiting::Waiting;
 use crate::kernel::typed::{Expected, Typed};
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::UndecidedForRules;
 use luminus_terms::Unknown;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
@@ -205,11 +206,11 @@ impl<'s, P: Parts> PartAsking<P> {
     /// The part, its type compared, read and then taken; where the
     /// reading meets an unknown not solved, the step rests on what it met.
     fn read_and_taken(self, check: &mut Typing<'s>, part: Typed) -> Rule<PartStep<P>> {
-        let start = check.reading_starts();
+        let start = check.converting().reading_starts();
         match self.rule.reads(check, &part) {
             Ok(read) => self.rule.taken(check, part, read),
             Err(Refusal::Stuck(on)) => {
-                let mut met = check.rested_on(start);
+                let mut met = check.converting().rested_on(start);
                 if !met.contains(&on) {
                     met.push(on);
                 }
@@ -280,7 +281,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn fits_alone(&mut self, found: Value, expected: Value) -> Rule<()> {
         match self.fit_or_waits(found, expected)? {
             Compared::Holds => Ok(()),
-            Compared::Waits(blocked, _) => Err(self.refusal_of(blocked)),
+            Compared::Waits(blocked, _) => Err(self.converting().refusal_of(blocked)),
         }
     }
 }

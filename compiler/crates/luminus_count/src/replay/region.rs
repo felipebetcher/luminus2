@@ -64,7 +64,8 @@ use crate::layer::Counting;
 use crate::log::{Event, Framed, Instructed};
 use crate::value::Value;
 use luminus_conversion::class::Held;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_terms::{ConstructorNumber, Instruction, Known};
 use luminus_values::enumerations::{InvariantKind, ListForm};
 use luminus_work::layer::HoldsWork;
@@ -157,7 +158,7 @@ impl<'s> Analysis<'s> for Region {
             return Ok(());
         }
         let type_ = check.state().region()[binder.local].type_();
-        let Some((Known::Opened, arguments)) = check.known_applied(type_)? else {
+        let Some((Known::Opened, arguments)) = check.converting().known_applied(type_)? else {
             return Ok(());
         };
         let kind = *arguments.get(1).ok_or(Wrong::malformed())?;
@@ -383,7 +384,7 @@ impl<'s> Counting<'s> {
     /// The number of the constructor a value is at its weak head, and its
     /// fields; none where it is no constructor applied.
     fn applied_constructor(&mut self, value: Value) -> Rule<Option<Applied>> {
-        let head = self.weak_head(value)?;
+        let head = self.converting().weak_head(value)?;
         let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, head))?
         else {
             return Ok(None);
@@ -410,7 +411,10 @@ impl<'s> Counting<'s> {
                 Some((number, fields))
                     if number == ListForm::Prepend.number() && fields.len() == 2 =>
                 {
-                    if self.converts_as_it_stands(fields[0], address)? {
+                    if self
+                        .converting()
+                        .converts_as_it_stands(fields[0], address)?
+                    {
                         return Ok(true);
                     }
                     list = fields[1];

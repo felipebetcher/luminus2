@@ -11,6 +11,11 @@
 use crate::enumerations::BoundForm;
 use crate::layer::Converting;
 use crate::layer::{Aside as _, Gives};
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::SitesForRules;
+use crate::rules_only::TelescopeForRules;
+use crate::rules_only::TypeOfWaitingForRules;
 use crate::value::Arguments;
 use crate::value::AsItStands;
 use crate::value::Elimination;
@@ -31,18 +36,12 @@ use luminus_terms::Read;
 use luminus_terms::Stating;
 use luminus_terms::Target;
 use luminus_terms::Term;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 use std::sync::Arc;
 
-impl<'s> Converting<'s> {
-    /// The known name a member is stated to be. O(1).
-    pub(crate) fn known_name(&self, global: Global) -> Option<Known> {
-        self.state().known(self.work(), global)
-    }
-
+impl<'s> Converting<'_, 's> {
     /// The name the rules know that the former at the head of a type is
     /// stated to be; none for any other type. O(1) past the head.
     ///
@@ -58,102 +57,8 @@ impl<'s> Converting<'s> {
     /// to be: of a `Settled` head, or of a value read as it stands by a
     /// reader that says so. O(1).
     pub fn known_head_of(&self, head: impl Into<AsItStands>) -> Option<Known> {
-        let node = head.into().member_applied(self.state().region())?;
+        let node = head.into().member_applied(self.machine.region())?;
         self.known_name(node.global())
-    }
-
-    /// The place of the part of a former, and its type: its first binder
-    /// of the known `Part`, which the search reads as the part of a token
-    /// too. O(the binders).
-    ///
-    /// # Errors
-    ///
-    /// The bound of the check.
-    pub(crate) fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
-        if self.settled_head(declared)?.function_type().is_none() {
-            return Ok(None);
-        }
-        let mut telescope = self.telescope(declared)?;
-        let part = self.over_binders(&mut telescope, |check, _, binder| {
-            Ok::<_, Refusal>(match check.known_head(binder)? == Some(Known::Part) {
-                true => Gives::Stops(binder),
-                false => Gives::Variable,
-            })
-        })?;
-        Ok(part.map(|binder| (telescope.given(), binder)))
-    }
-
-    /// The premises of the instance of `judgment` at the declared former a
-    /// type is, at its arguments: each judgment its instance asks, and
-    /// the type it asks it of (`Known::Instance`, whose shape gives the
-    /// former's binders first, so the instance is applied to the
-    /// arguments as they stand). None where the block states no instance:
-    /// the former does not have the property. A former of the block in
-    /// work has none, since no block before it can declare one. O(the
-    /// binders of the instance), past evaluating its mention.
-    ///
-    /// # Errors
-    ///
-    /// `NoRule` where the block states another member, `Malformed` where
-    /// the instance is not of that shape, and the bound of the check.
-    // tidy(decides judgment_one_value): a match that names every judgment: which an instance states
-    // premises for
-    pub(crate) fn instance_premises(
-        &mut self,
-        judgment: Judgment,
-        node: RigidNode,
-    ) -> Rule<Option<Premises>> {
-        let former = node.global();
-        let Some(block) = self.state().block_of(former) else {
-            return Ok(None);
-        };
-        let Some((_, instance)) =
-            self.stated_mention(Stating::Instance(judgment), Some((block, former.member())))?
-        else {
-            return Ok(None);
-        };
-        // Its type at the reading the block states it read it under.
-        let mention = match instance {
-            Value::Rigid(rigid) => self.state().region()[rigid].mention(),
-            Value::Neutral(neutral) => {
-                let head = self.state().region()[neutral].head();
-                match self.state().region().member_called(head) {
-                    Some(mention) => mention,
-                    None => return Err(Wrong::malformed().into()),
-                }
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::malformed().into()),
-        };
-        let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let arguments = node.given();
-        // The instance of `Splits` is of `Fractional`, over the former's
-        // binders but its part (`is_instance`).
-        let part = match judgment {
-            Judgment::Splits => {
-                let declared =
-                    self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
-                self.part_binder(declared)?
-                    .map(|(position, _)| position as usize)
-            }
-            Judgment::Objective
-            | Judgment::Capturable
-            | Judgment::NoSize
-            | Judgment::Plain
-            | Judgment::NoMask
-            | Judgment::OneValue
-            | Judgment::Depth => None,
-        };
-        Ok(Some(self.premises_at(type_, arguments, part)?))
     }
 
     /// The premises of an instance of type `type_` at the arguments of
@@ -198,34 +103,6 @@ impl<'s> Converting<'s> {
         Ok(premises)
     }
 
-    /// A token type read at its last call: the declared former it is, or
-    /// the spine it applies, as `A.Owned` of an allocator, and its
-    /// arguments. None for any other type. O(1) past its weak head.
-    ///
-    /// # Errors
-    ///
-    /// The wait where its head waits on an unknown, and the bound.
-    pub(crate) fn token_call(&mut self, type_: Value) -> Rule<Option<(TokenHead, Arguments)>> {
-        let settled = self.settled_head(type_)?;
-        let region = self.state().region();
-        if let Some(node) = settled.member_applied(region) {
-            return Ok(node
-                .arguments()
-                .map(|arguments| (TokenHead::Former(node), arguments)));
-        }
-        let Some(neutral) = settled.neutral() else {
-            return Ok(None);
-        };
-        let node = region[neutral];
-        let (Some(of), Some(arguments)) = (
-            node.of(),
-            node.elimination().and_then(Elimination::arguments),
-        ) else {
-            return Ok(None);
-        };
-        Ok(Some((TokenHead::Spine(Value::Neutral(of)), arguments)))
-    }
-
     /// The instances a record holds at its fields for the formers its
     /// other fields are (`language/tokens.md`, The moves: "A field of a
     /// key record whose type is `Fractional` at a sibling field, as
@@ -250,7 +127,7 @@ impl<'s> Converting<'s> {
         let Some(neutral) = self.settled_head(function)?.neutral() else {
             return Ok(found);
         };
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (Some(projected), Some(record)) = (
             node.elimination().and_then(Elimination::projection),
             node.eliminated(),
@@ -267,7 +144,7 @@ impl<'s> Converting<'s> {
             if field == projected {
                 continue;
             }
-            let value = self.evaluating(|machine, work| machine.project(work, record, field))?;
+            let value = self.machine.project(self.writer, record, field)?;
             let Some(mut type_) = self.type_of_waiting(value)? else {
                 continue;
             };
@@ -280,7 +157,7 @@ impl<'s> Converting<'s> {
             }
             let Some(node) = self
                 .settled_head(type_)?
-                .member_applied(self.state().region())
+                .member_applied(self.machine.region())
             else {
                 continue;
             };
@@ -302,76 +179,6 @@ impl<'s> Converting<'s> {
             }
         }
         Ok(found)
-    }
-
-    /// The instance of `Fractional` of a token that applies a spine `r.f`
-    /// at `arguments`, where a field of `r` is one (`instances_at_field`):
-    /// the place of its part, the first binder of the known `Part` of
-    /// `r.f` (`part_binder`), and its premises at the arguments but the
-    /// part (`premises_at`). So `Splits` holds of the token where they
-    /// hold (`judgment.rs`, `waiting`), and the cut below part 1 scales
-    /// it (`luminus_typing`, `cut_and_mend.rs`, `part_position`), as of a
-    /// declared former by its instance (`instance_premises`). None where
-    /// no field is one. O(the fields of `r`), each read past its binders.
-    ///
-    /// # Errors
-    ///
-    /// The wait where a head read waits on an unknown, and the bound.
-    // tidy(decides type_of_waiting): the type of a projection, for its part, and of the field that
-    // is its instance
-    pub(crate) fn fractional_at_field(
-        &mut self,
-        function: Value,
-        arguments: Arguments,
-    ) -> Rule<Option<(u32, Premises)>> {
-        let Some(declared) = self.type_of_waiting(function)? else {
-            return Ok(None);
-        };
-        let Some((position, _)) = self.part_binder(declared)? else {
-            return Ok(None);
-        };
-        for instance in self.instances_at_field(function)? {
-            if self.known_head(instance.type_)? != Some(Known::Fractional) {
-                continue;
-            }
-            let value = self.evaluating(|machine, work| {
-                machine.project(work, instance.record, instance.field)
-            })?;
-            let Some(type_) = self.type_of_waiting(value)? else {
-                continue;
-            };
-            let premises = self.premises_at(type_, arguments, Some(position as usize))?;
-            return Ok(Some((position, premises)));
-        }
-        Ok(None)
-    }
-
-    /// Whether a member is stated to be `known`, companions aside.
-    pub(crate) fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
-        self.known_name(global).is_some_and(known)
-    }
-
-    /// The operation of a number system a member is stated to be, and
-    /// the name its system is stated to be. O(1).
-    ///
-    /// # Errors
-    ///
-    /// Where the block names its system wrongly.
-    pub(crate) fn operation_of(
-        &mut self,
-        global: Global,
-    ) -> Result<Option<(Operation, Option<Known>)>, Wrong> {
-        let Some(Known::Operation { operation, of }) = self.known_name(global) else {
-            return Ok(None);
-        };
-        let of = self.companion(global, of)?;
-        Ok(Some((operation, self.known_name(of))))
-    }
-
-    /// The member a known name names beside itself: `target` is written
-    /// in the block of `of`.
-    pub(crate) fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
-        Ok(self.evaluating(|machine, work| machine.companion(work, of, target))?)
     }
 
     /// The member the block in work states it read beside its terms in
@@ -399,13 +206,13 @@ impl<'s> Converting<'s> {
         // A member alone: a definition waits as its head until opened.
         // A stated mention evaluated, of a block that stood: its head is a
         // member or a definition, read as it stands.
-        let found = match value.as_it_stands().application(self.state().region()) {
+        let found = match value.as_it_stands().application(self.machine.region()) {
             Some(node) => node.global(),
             None => match value {
                 Value::Neutral(neutral) => {
-                    let node = self.state().region()[neutral];
+                    let node = self.machine.region()[neutral];
                     match (node.head(), node.elimination(), node.of()) {
-                        (Head::Member(rigid), None, _) => self.state().region()[rigid].global(),
+                        (Head::Member(rigid), None, _) => self.machine.region()[rigid].global(),
                         (Head::Definition(mention), None, None) => mention.global(),
                         _ => return Err(Wrong::NoRule),
                     }
@@ -449,7 +256,7 @@ impl<'s> Converting<'s> {
         };
         let same = match (names, named) {
             (Some(names), Some((block, member))) => {
-                self.state()
+                self.machine
                     .block_of(names)
                     .is_some_and(|of| Arc::ptr_eq(of, block))
                     && names.member() == member
@@ -478,20 +285,20 @@ impl<'s> Converting<'s> {
         let member = match (stating, named) {
             (Stating::Rule, named) => named,
             _ => self
-                .work_kept_mut()
+                .work
                 .stated_row(luminus_work::stated::StatedRow::stating(stating, named))?,
         };
         let Some((block, member)) = member else {
             return Ok(None);
         };
-        if let Some(mention) = self.work().stated_read(block, member) {
+        if let Some(mention) = self.writer.stated_read(block, member) {
             return Ok(Some(mention));
         }
         let site = match block.has_levels() {
             true => Some(self.new_site()?),
             false => None,
         };
-        Ok(Some(self.work_mut().state_read(block, member, site)))
+        Ok(Some(self.writer.state_read(block, member, site)))
     }
 
     /// The member a row answers, a known name alone, applied to values,
@@ -513,7 +320,7 @@ impl<'s> Converting<'s> {
         known: Known,
         values: &[Value],
     ) -> Result<Option<Value>, Wrong> {
-        let Some((block, member)) = self.work_kept_mut().stated_row(row)? else {
+        let Some((block, member)) = self.work.stated_row(row)? else {
             return Ok(None);
         };
         if block.known(member) != Some(known) {
@@ -523,9 +330,9 @@ impl<'s> Converting<'s> {
             true => Some(self.new_site()?),
             false => None,
         };
-        let target = self.work_mut().import_at(block, member, site);
-        let root = self.state().root();
-        let mention = self.evaluating(|machine, work| machine.mention(work, root, target, site))?;
+        let target = self.writer.import_at(block, member, site);
+        let root = self.machine.root();
+        let mention = self.machine.mention(self.writer, root, target, site)?;
         Ok(Some(self.applied_to(mention, values)?))
     }
 
@@ -539,23 +346,16 @@ impl<'s> Converting<'s> {
         global: Global,
         at: Instance,
     ) -> Result<crate::value::Mention, Wrong> {
-        let block = match self.state().block_of(global) {
+        let block = match self.machine.block_of(global) {
             Some(block) if block.has_levels() => block,
-            _ => return Ok(self.state_mut().unsited(global, at)?),
+            _ => return Ok(self.machine.unsited(global, at)?),
         };
         let site = self.new_site()?;
-        let target = self
-            .work_mut()
-            .import_at(block, global.member(), Some(site));
-        let root = self.state().root();
-        Ok(self.evaluating(|machine, work| machine.mention_of(work, root, target, Some(site)))?)
-    }
-
-    /// A known former alone, as a value: the mention of it by a rule,
-    /// read under the reading `at` (`State::unsited`).
-    pub(crate) fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong> {
-        let mention = self.state_mut().unsited(global, at)?;
-        Ok(Value::Rigid(self.state_mut().rigid_member(mention)))
+        let target = self.writer.import_at(block, global.member(), Some(site));
+        let root = self.machine.root();
+        Ok(self
+            .machine
+            .mention_of(self.writer, root, target, Some(site))?)
     }
 
     /// The known name at the weak head of a value, with its arguments;
@@ -595,7 +395,7 @@ impl<'s> Converting<'s> {
         &self,
         head: impl Into<AsItStands>,
     ) -> Result<Option<(Known, Global, Vec<Value>)>, Wrong> {
-        let Some(rigid) = head.into().member_applied(self.state().region()) else {
+        let Some(rigid) = head.into().member_applied(self.machine.region()) else {
             return Ok(None);
         };
         let Some(known) = self.known_name(rigid.global()) else {
@@ -605,7 +405,7 @@ impl<'s> Converting<'s> {
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
             arguments.push(
-                self.state()
+                self.machine
                     .region()
                     .argument(given, position)
                     .ok_or(Wrong::malformed())?,
@@ -625,13 +425,12 @@ impl<'s> Converting<'s> {
         // A value is read at its weak head: an argument of a type is
         // suspended until then.
         let value = self.weak_head(value)?;
-        let Some(constructor) =
-            self.evaluating(|machine, work| machine.constructor_of(work, value))?
-        else {
+        let Some(constructor) = self.machine.constructor_of(self.writer, value)? else {
             return Ok(None);
         };
         let former = self
-            .evaluating(|machine, work| machine.former_of(work, constructor.global()))
+            .machine
+            .former_of(self.writer, constructor.global())
             .ok_or(Wrong::malformed())?;
         Ok(self
             .known_name(former)
@@ -650,21 +449,21 @@ impl<'s> Converting<'s> {
     pub(super) fn is_bound(&mut self, type_: Value) -> Rule<bool> {
         let Some(node) = self
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(false);
         };
         if !self
-            .state()
-            .declaration(self.work(), node.global())
+            .machine
+            .declaration(self.writer, node.global())
             .and_then(Declaration::former)
             .is_some()
         {
             return Ok(false);
         }
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), node.mention());
+            .machine
+            .constructor_mentions(self.writer, node.mention());
         // Read through the table of `Bound`, whose role checks the
         // names (`enumerations.rs`).
         if constructors.len() != BoundForm::NAMES.len() {
@@ -730,3 +529,224 @@ type KnownApplied = (Known, Vec<Value>);
 /// A member the block in work states it read, and its mention evaluated
 /// (`Check::stated_mention`).
 type StatedMention = (Global, Value);
+
+/// What of `known.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait KnownForRules<'s> {
+    /// The known name a member is stated to be. O(1).
+    fn known_name(&self, global: Global) -> Option<Known>;
+    /// The place of the part of a former, and its type: its first binder
+    /// of the known `Part`, which the search reads as the part of a token
+    /// too. O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>>;
+    /// The premises of the instance of `judgment` at the declared former a
+    /// type is, at its arguments: each judgment its instance asks, and
+    /// the type it asks it of (`Known::Instance`, whose shape gives the
+    /// former's binders first, so the instance is applied to the
+    /// arguments as they stand). None where the block states no instance:
+    /// the former does not have the property. A former of the block in
+    /// work has none, since no block before it can declare one. O(the
+    /// binders of the instance), past evaluating its mention.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where the block states another member, `Malformed` where
+    /// the instance is not of that shape, and the bound of the check.
+    fn instance_premises(&mut self, judgment: Judgment, node: RigidNode) -> Rule<Option<Premises>>;
+    /// A token type read at its last call: the declared former it is, or
+    /// the spine it applies, as `A.Owned` of an allocator, and its
+    /// arguments. None for any other type. O(1) past its weak head.
+    ///
+    /// # Errors
+    ///
+    /// The wait where its head waits on an unknown, and the bound.
+    fn token_call(&mut self, type_: Value) -> Rule<Option<(TokenHead, Arguments)>>;
+    /// The instance of `Fractional` of a token that applies a spine `r.f`
+    /// at `arguments`, where a field of `r` is one (`instances_at_field`):
+    /// the place of its part, the first binder of the known `Part` of
+    /// `r.f` (`part_binder`), and its premises at the arguments but the
+    /// part (`premises_at`). So `Splits` holds of the token where they
+    /// hold (`judgment.rs`, `waiting`), and the cut below part 1 scales
+    /// it (`luminus_typing`, `cut_and_mend.rs`, `part_position`), as of a
+    /// declared former by its instance (`instance_premises`). None where
+    /// no field is one. O(the fields of `r`), each read past its binders.
+    ///
+    /// # Errors
+    ///
+    /// The wait where a head read waits on an unknown, and the bound.
+    fn fractional_at_field(
+        &mut self,
+        function: Value,
+        arguments: Arguments,
+    ) -> Rule<Option<(u32, Premises)>>;
+    /// Whether a member is stated to be `known`, companions aside.
+    fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool;
+    /// The operation of a number system a member is stated to be, and
+    /// the name its system is stated to be. O(1).
+    ///
+    /// # Errors
+    ///
+    /// Where the block names its system wrongly.
+    fn operation_of(&mut self, global: Global)
+    -> Result<Option<(Operation, Option<Known>)>, Wrong>;
+    /// The member a known name names beside itself: `target` is written
+    /// in the block of `of`.
+    fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong>;
+    /// A known former alone, as a value: the mention of it by a rule,
+    /// read under the reading `at` (`State::unsited`).
+    fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong>;
+}
+
+impl<'s> KnownForRules<'s> for Converting<'_, 's> {
+    fn known_name(&self, global: Global) -> Option<Known> {
+        self.machine.known(self.writer, global)
+    }
+
+    fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
+        if self.settled_head(declared)?.function_type().is_none() {
+            return Ok(None);
+        }
+        let mut telescope = self.telescope(declared)?;
+        let part = self.over_binders(&mut telescope, |check, _, binder| {
+            Ok::<_, Refusal>(match check.known_head(binder)? == Some(Known::Part) {
+                true => Gives::Stops(binder),
+                false => Gives::Variable,
+            })
+        })?;
+        Ok(part.map(|binder| (telescope.given(), binder)))
+    }
+
+    // tidy(decides judgment_one_value): a match that names every judgment: which an instance states
+    // premises for
+    fn instance_premises(&mut self, judgment: Judgment, node: RigidNode) -> Rule<Option<Premises>> {
+        let former = node.global();
+        let Some(block) = self.machine.block_of(former) else {
+            return Ok(None);
+        };
+        let Some((_, instance)) =
+            self.stated_mention(Stating::Instance(judgment), Some((block, former.member())))?
+        else {
+            return Ok(None);
+        };
+        // Its type at the reading the block states it read it under.
+        let mention = match instance {
+            Value::Rigid(rigid) => self.machine.region()[rigid].mention(),
+            Value::Neutral(neutral) => {
+                let head = self.machine.region()[neutral].head();
+                match self.machine.region().member_called(head) {
+                    Some(mention) => mention,
+                    None => return Err(Wrong::malformed().into()),
+                }
+            }
+            Value::Sort(..)
+            | Value::Constructed(_)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Err(Wrong::malformed().into()),
+        };
+        let type_ = self.machine.declared_type(self.writer, mention)?;
+        let arguments = node.given();
+        // The instance of `Splits` is of `Fractional`, over the former's
+        // binders but its part (`is_instance`).
+        let part = match judgment {
+            Judgment::Splits => {
+                let declared = self.machine.type_by_rule(self.writer, former)?;
+                self.part_binder(declared)?
+                    .map(|(position, _)| position as usize)
+            }
+            Judgment::Objective
+            | Judgment::Capturable
+            | Judgment::NoSize
+            | Judgment::Plain
+            | Judgment::NoMask
+            | Judgment::OneValue
+            | Judgment::Depth => None,
+        };
+        Ok(Some(self.premises_at(type_, arguments, part)?))
+    }
+
+    fn token_call(&mut self, type_: Value) -> Rule<Option<(TokenHead, Arguments)>> {
+        let settled = self.settled_head(type_)?;
+        let region = self.machine.region();
+        if let Some(node) = settled.member_applied(region) {
+            return Ok(node
+                .arguments()
+                .map(|arguments| (TokenHead::Former(node), arguments)));
+        }
+        let Some(neutral) = settled.neutral() else {
+            return Ok(None);
+        };
+        let node = region[neutral];
+        let (Some(of), Some(arguments)) = (
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+        ) else {
+            return Ok(None);
+        };
+        Ok(Some((TokenHead::Spine(Value::Neutral(of)), arguments)))
+    }
+
+    // tidy(decides type_of_waiting): the type of a projection, for its part, and of the field that
+    // is its instance
+    fn fractional_at_field(
+        &mut self,
+        function: Value,
+        arguments: Arguments,
+    ) -> Rule<Option<(u32, Premises)>> {
+        let Some(declared) = self.type_of_waiting(function)? else {
+            return Ok(None);
+        };
+        let Some((position, _)) = self.part_binder(declared)? else {
+            return Ok(None);
+        };
+        for instance in self.instances_at_field(function)? {
+            if self.known_head(instance.type_)? != Some(Known::Fractional) {
+                continue;
+            }
+            let value = self
+                .machine
+                .project(self.writer, instance.record, instance.field)?;
+            let Some(type_) = self.type_of_waiting(value)? else {
+                continue;
+            };
+            let premises = self.premises_at(type_, arguments, Some(position as usize))?;
+            return Ok(Some((position, premises)));
+        }
+        Ok(None)
+    }
+
+    fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
+        self.known_name(global).is_some_and(known)
+    }
+
+    fn operation_of(
+        &mut self,
+        global: Global,
+    ) -> Result<Option<(Operation, Option<Known>)>, Wrong> {
+        let Some(Known::Operation { operation, of }) = self.known_name(global) else {
+            return Ok(None);
+        };
+        let of = self.companion(global, of)?;
+        Ok(Some((operation, self.known_name(of))))
+    }
+
+    fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
+        Ok(self.machine.companion(self.writer, of, target)?)
+    }
+
+    fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong> {
+        let mention = self.machine.unsited(global, at)?;
+        Ok(Value::Rigid(self.machine.rigid_member(mention)))
+    }
+}

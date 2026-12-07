@@ -74,6 +74,7 @@
 //! (`where_entry_stands`, `Check::in_scope_of`) or at the top of the block
 //! (`Check::at_top`).
 
+use luminus_rules::HoldsConverting;
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
@@ -175,7 +176,7 @@ impl<'s> luminus_rules::Driver<'s> for Checker<'s> {
         let members = self.writer().builder.members_made();
         self.state.places.truncate(members);
         let made = unknowns(self).made();
-        self.keep_met_made_before(made);
+        self.converting().keep_met_made_before(made);
     }
 }
 
@@ -210,8 +211,8 @@ impl<'s> crate::layer::CheckerLayer<'s> for Checker<'s> {
 
 /// The bottom layer is a layer of the rules': its stack is the check's.
 impl<'s> luminus_rules::Layer<'s> for Checker<'s> {
-    fn work_layer(&mut self) -> &mut luminus_rules::Work<'s> {
-        luminus_rules::Layer::work_layer(&mut self.rules)
+    fn steps(&mut self) -> luminus_rules::Steps<'_, 's> {
+        luminus_rules::Layer::steps(&mut self.rules)
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {

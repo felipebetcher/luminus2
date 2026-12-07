@@ -13,10 +13,9 @@
 use crate::layer::Converting;
 use crate::reduction::spine::{Spine, Stepped};
 use crate::value::{Elimination, Value};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A call of a function the rules compute whose operand a rule that
     /// compares opens, as a float that a declared function gives
     /// (`equation.rs`): the call at the bottom of the spine again at the
@@ -25,11 +24,7 @@ impl<'s> Converting<'s> {
     /// operands.
     pub(super) fn operands_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let found = spine.nodes().iter().enumerate().find_map(|(at, &node)| {
-            Some((
-                at,
-                node,
-                self.evaluating(|machine, work| machine.computed_call(work, node))?,
-            ))
+            Some((at, node, self.machine.computed_call(self.writer, node)?))
         });
         let Some((at, neutral, call)) = found else {
             return Ok(None);
@@ -38,16 +33,13 @@ impl<'s> Converting<'s> {
         let mut values = Vec::with_capacity(given as usize);
         let mut opened = false;
         for position in 0..given {
-            let mut value = self.state().argument_of(&call, position)?;
+            let mut value = self.machine.argument_of(&call, position)?;
             if (call.first()..call.first() + call.operands()).contains(&position) {
                 let head = self.weak_head(value)?;
                 if head.as_it_stands().neutral().is_none()
-                    || self
-                        .evaluating(|machine, work| machine.float_bits(work, head))
-                        .is_some()
+                    || self.machine.float_bits(self.writer, head).is_some()
                 {
-                    opened |=
-                        head != self.evaluating(|machine, work| machine.force(work, value))?;
+                    opened |= head != self.machine.force(self.writer, value)?;
                     value = head;
                 }
             }
@@ -56,9 +48,9 @@ impl<'s> Converting<'s> {
         if !opened {
             return Ok(None);
         }
-        let node = self.state().region()[neutral];
-        let arguments = self.state_mut().run_of(&values);
-        let value = self.state_mut().values().neutral(
+        let node = self.machine.region()[neutral];
+        let arguments = self.machine.run_of(&values);
+        let value = self.machine.values().neutral(
             node.head(),
             node.of(),
             Some(Elimination::Apply(arguments)),
@@ -77,12 +69,11 @@ impl<'s> Converting<'s> {
     /// None where the block states none. Time: the count's weak head, and
     /// the array.
     pub(super) fn repeated_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        let Some(closure) = self.state().region()[spine.lowest()].head().unopened() else {
+        let Some(closure) = self.machine.region()[spine.lowest()].head().unopened() else {
             return Ok(None);
         };
-        let closure = self.state().region()[closure];
-        let Some(count) = self.evaluating(|machine, work| machine.repeated_count(work, closure))?
-        else {
+        let closure = self.machine.region()[closure];
+        let Some(count) = self.machine.repeated_count(self.writer, closure)? else {
             return Ok(None);
         };
         let copies = match self.closed_natural(count)? {
@@ -96,9 +87,9 @@ impl<'s> Converting<'s> {
                 crate::evaluate::Copies::Open { count, replicate }
             }
         };
-        match self.evaluating(|machine, work| machine.array_at(work, closure, copies))? {
+        match self.machine.array_at(self.writer, closure, copies)? {
             Value::Neutral(neutral)
-                if self.state().region()[neutral].head().unopened().is_some() =>
+                if self.machine.region()[neutral].head().unopened().is_some() =>
             {
                 Ok(None)
             }

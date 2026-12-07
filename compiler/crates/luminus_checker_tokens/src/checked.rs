@@ -40,6 +40,7 @@ use luminus_diagnostics::Message;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::SizedPart;
 use luminus_rules::terms::Known;
 use luminus_rules::terms::{Class, Inferable, Unknown};
@@ -375,7 +376,10 @@ fn met(check: &mut Tokens<'_>, node: Node, typed: Typed, expected: Expected) -> 
     };
     // Two types that differ: one function at arguments proved equal is
     // a cast, and any other pair the mismatch.
-    let sorts = (check.settled_head(found)?, check.settled_head(wanted)?);
+    let sorts = (
+        check.converting().settled_head(found)?,
+        check.converting().settled_head(wanted)?,
+    );
     if !(sorts.0.sort_parts().is_some() && sorts.1.sort_parts().is_some())
         && let Some(cast) = cast_where_equal(check, node, typed, wanted)?.answer()
     {
@@ -403,7 +407,10 @@ fn met(check: &mut Tokens<'_>, node: Node, typed: Typed, expected: Expected) -> 
 /// rational is expected: no number becomes one but by its conversion
 /// (`language/values.md`, Literals, Parts).
 fn conversion_named(check: &mut Tokens<'_>, found: Value, expected: Value) -> Option<&'static str> {
-    let (Ok(found), Ok(expected)) = (check.numeric(found), check.numeric(expected)) else {
+    let (Ok(found), Ok(expected)) = (
+        check.converting().numeric(found),
+        check.converting().numeric(expected),
+    ) else {
         return None;
     };
     match (found, expected) {
@@ -436,16 +443,19 @@ fn cells_where_array(
 ) -> Stopping<Result<Typed, Typed>> {
     let expected = asked.type_();
     let found = typed.type_();
-    let Some((Known::List, found_arguments)) = check.known_applied(found)? else {
+    let Some((Known::List, found_arguments)) = check.converting().known_applied(found)? else {
         return Ok(Err(typed));
     };
     let array = array_type(check, expected)?;
     let of_cells = |check: &mut Tokens<'_>, list: Value| -> Stopping<bool> {
-        let Some((Known::List, arguments)) = check.known_applied(list)? else {
+        let Some((Known::List, arguments)) = check.converting().known_applied(list)? else {
             return Ok(false);
         };
         Ok(match arguments.last() {
-            Some(&element) => matches!(check.known_applied(element)?, Some((Known::Content, _))),
+            Some(&element) => matches!(
+                check.converting().known_applied(element)?,
+                Some((Known::Content, _))
+            ),
             None => false,
         })
     };
@@ -453,7 +463,10 @@ fn cells_where_array(
     let typed = match found_arguments.last() {
         Some(&element)
             if cells_expected
-                && !matches!(check.known_applied(element)?, Some((Known::Content, _))) =>
+                && !matches!(
+                    check.converting().known_applied(element)?,
+                    Some((Known::Content, _))
+                ) =>
         {
             contents_of(check, node, typed)?
         }
@@ -610,7 +623,7 @@ pub(crate) fn view_at(
     values: Vec<Value>,
 ) -> Stopping<Typed> {
     for &value in &values {
-        let value = check.read_through(value)?;
+        let value = check.converting().read_through(value)?;
         if let Some((unknown, _)) = check.shape(value)?.0.unknown() {
             let step = crate::waiting::TokensStep::View {
                 node,

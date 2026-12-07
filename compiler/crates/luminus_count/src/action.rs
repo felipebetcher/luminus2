@@ -49,7 +49,9 @@
 //! the call stands where nothing runs. A block that stood decides every
 //! member, so a mention of another block reaches none of this.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::TelescopeForRules;
+use luminus_conversion::rules_only::WalkForRules;
 use luminus_terms::{Acts, Declaration, Member, Read, Term};
 use luminus_work::layer::HoldsWork;
 
@@ -130,11 +132,11 @@ impl<'s> Counting<'s> {
                 let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
                 // A type that waits on an unknown is not known to be no
                 // function type: the answer waits, and nothing is kept.
-                if let Some(unknown) = self.waits_on(type_)? {
+                if let Some(unknown) = self.converting().waits_on(type_)? {
                     return Err(Refusal::Stuck(unknown));
                 }
-                let acts = match self.settled_head(type_)?.function_type() {
-                    Some(_) => self.takes_or_gives_used_once(type_)?,
+                let acts = match self.converting().settled_head(type_)?.function_type() {
+                    Some(_) => self.converting().takes_or_gives_used_once(type_)?,
                     None => false,
                 };
                 self.count_memos.by_type.insert(key, acts);
@@ -308,12 +310,14 @@ impl<'s> Counting<'s> {
         };
         let mut ghost = match holding {
             Holding::Erased => true,
-            Holding::Held { mark, tracked } => match self.held(mark, node.type_(), Held::Linear) {
-                Ok(Held::Ghost) => true,
-                Ok(Held::Free) => tracked,
-                Ok(_) | Err(Refusal::Stuck(_)) => false,
-                Err(wrong) => return Err(wrong),
-            },
+            Holding::Held { mark, tracked } => {
+                match self.converting().held(mark, node.type_(), Held::Linear) {
+                    Ok(Held::Ghost) => true,
+                    Ok(Held::Free) => tracked,
+                    Ok(_) | Err(Refusal::Stuck(_)) => false,
+                    Err(wrong) => return Err(wrong),
+                }
+            }
         };
         // A field a pattern bound out of a value is held as the value
         // holds it: `ghost` out of a value held `ghost`
@@ -372,7 +376,7 @@ impl<'s> Counting<'s> {
         let mut type_ = self.state().region()[local].type_();
         let mut value = Value::Local(local);
         while let Some(field) = fields.pop() {
-            let Some(record) = self.record(type_)? else {
+            let Some(record) = self.converting().record(type_)? else {
                 return Ok(false);
             };
             let fields = record.fields();
@@ -382,11 +386,11 @@ impl<'s> Counting<'s> {
             for before in 0..field {
                 let projected =
                     self.evaluating(|machine, work| machine.project(work, value, before))?;
-                self.give(&mut telescope, projected)?;
+                self.converting().give(&mut telescope, projected)?;
             }
-            let mark = self.next_binder(&telescope)?.mark;
-            let field_type = self.parameter(&telescope)?;
-            match self.held(mark, field_type, Held::Linear) {
+            let mark = self.converting().next_binder(&telescope)?.mark;
+            let field_type = self.converting().parameter(&telescope)?;
+            match self.converting().held(mark, field_type, Held::Linear) {
                 Ok(Held::Ghost) => return Ok(true),
                 Ok(_) | Err(Refusal::Stuck(_)) => {}
                 Err(wrong) => return Err(wrong),
@@ -400,6 +404,7 @@ impl<'s> Counting<'s> {
     /// Whether a value of a type may hold a code address: the property of
     /// the walk of a type (`holds.rs`, `HoldsCode`).
     pub(crate) fn holds_code(&mut self, type_: Value) -> Rule<bool> {
-        self.walk(&mut luminus_conversion::holds::HoldsCode, type_)
+        self.converting()
+            .walk(&mut luminus_conversion::holds::HoldsCode, type_)
     }
 }

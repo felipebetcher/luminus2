@@ -129,6 +129,7 @@ use crate::logged::LoggedEvent;
 use crate::paths::skeleton::{Skeleton, Step, Undone};
 use crate::paths::spends;
 use crate::value::Local;
+use luminus_conversion::layer::HoldsConverting;
 use luminus_structures::Map;
 use luminus_work::run::{Certified, Rule, Spot};
 
@@ -1026,7 +1027,7 @@ impl Index {
                 .get(&local)
                 .is_some_and(|&(_, at)| check.bound_where_computed(at));
             if spends(&read, path, |read| {
-                let whole = check.held_local(local)?;
+                let whole = check.converting().held_local(local)?;
                 let whole = check.held_bound(local, whole, computed);
                 check.held_through(whole, read)
             })? {

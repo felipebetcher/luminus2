@@ -12,6 +12,7 @@ use crate::writes::places_of;
 use luminus_checker_asking::heads::{Handed, local_of, standing, standing_for};
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_reduced::{Node, NodeKind};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Fresh, Held, Typed, Value};
 
 /// Whether a local is an access to the cell of a local with an address.
@@ -25,7 +26,7 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
         return Ok(false);
     };
     let at = luminus_checker_asking::heads::where_it_stands(check, |check| {
-        Ok(check.settled_forced(address)?.local())
+        Ok(check.converting().settled_forced(address)?.local())
     })?;
     Ok(at.is_some_and(|at| crate::places::cells::cell_of(check, at).is_some()))
 }
@@ -40,7 +41,10 @@ pub(crate) fn used_once(check: &mut Walking<'_>, local: luminus_rules::Local) ->
     let type_ = check.local_type(local);
     luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
         Ok(matches!(
-            check.held(mark, type_, Held::Linear).refused_as_none()?,
+            check
+                .converting()
+                .held(mark, type_, Held::Linear)
+                .refused_as_none()?,
             Some(Held::Linear | Held::Tracked)
         ))
     })

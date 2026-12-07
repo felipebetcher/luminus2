@@ -19,7 +19,10 @@ use crate::kernel::typed::Typed;
 use crate::value::Environment;
 use crate::value::LiteralNode;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::CallsForRules;
+use luminus_conversion::rules_only::SitesForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::undecided::Blocked;
 use luminus_conversion::undecided::Comparison;
 use luminus_count::for_rules::CountingForRules;
@@ -40,7 +43,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
     ) -> Result<(Unknown, Term), Wrong> {
         let (unknown, term) = self.work_mut().builder.unknown();
-        let refined = self.refinement();
+        let refined = self.converting().refinement();
         self.entry_made(unknown, type_, (environment, refined))?;
         self.made_as(unknown, luminus_work::entries::MadeAs::Here);
         Ok((unknown, term.term()))
@@ -145,7 +148,7 @@ impl<'s> Typing<'s> {
     /// term writes is eliminated where the block states its levels
     /// (`luminus_levels`, `recorded.rs`). O(1).
     fn some_sort(&mut self) -> Result<Value, Wrong> {
-        let site = self.new_site()?;
+        let site = self.converting().new_site()?;
         let root = self.state().root();
         let level = self.evaluating(|machine, work| machine.sort_level(work, root, site))?;
         Ok(Value::Sort(None, level))
@@ -169,11 +172,11 @@ impl<'s> Typing<'s> {
     pub fn type_of_value(&mut self, value: Value) -> Result<Option<Value>, Refusal> {
         // A mention of a definition is read before it is forced, which
         // opens it to its body: a function, whose type is not on its head.
-        if let Some(type_) = self.type_of_waiting(value)? {
+        if let Some(type_) = self.converting().type_of_waiting(value)? {
             return Ok(Some(type_));
         }
-        let forced = self.force(value)?;
-        if let Some(type_) = self.type_of_waiting(forced)? {
+        let forced = self.converting().force(value)?;
+        if let Some(type_) = self.converting().type_of_waiting(forced)? {
             return Ok(Some(type_));
         }
         if let Some(node) = forced.as_it_stands().application(self.state().region()) {
@@ -182,19 +185,20 @@ impl<'s> Typing<'s> {
             return Ok(match node.arguments() {
                 None => Some(declared),
                 Some(given) => {
-                    let Some(closure) = self.settled_head(declared)?.function_type() else {
+                    let Some(closure) = self.converting().settled_head(declared)?.function_type()
+                    else {
                         return Err(Wrong::malformed().into());
                     };
-                    let mut telescope = self.telescope_of(closure)?;
+                    let mut telescope = self.converting().telescope_of(closure)?;
                     for position in 0..given.count() {
                         let argument = self
                             .state()
                             .region()
                             .argument(given, position)
                             .ok_or(Wrong::malformed())?;
-                        self.give(&mut telescope, argument)?;
+                        self.converting().give(&mut telescope, argument)?;
                     }
-                    Some(self.call_result(forced, &telescope)?)
+                    Some(self.converting().call_result(forced, &telescope)?)
                 }
             });
         }
@@ -272,7 +276,7 @@ impl<'s> Typing<'s> {
         if !block.has_levels() {
             return Ok(None);
         }
-        let site = self.new_site()?;
+        let site = self.converting().new_site()?;
         self.work_mut().builder.mention_read_at(site, import);
         Ok(Some(site))
     }

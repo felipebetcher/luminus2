@@ -104,9 +104,15 @@
 
 use crate::enumerations::OptionForm;
 use crate::layer::{Aside as _, Gives};
+use crate::rules_only::AddressesForRules;
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::EqualityForRules;
+use crate::rules_only::KnownForRules;
+use crate::rules_only::QuestionsForRules;
+use crate::rules_only::ReadingsForRules;
+use crate::rules_only::TelescopeForRules;
 use luminus_terms::Read as _;
 use luminus_terms::{ConstructorNumber, Declaration, Known, NumberOf, Operation};
-use luminus_work::layer::HoldsWork;
 
 use crate::arithmetic::numbers::Numeric;
 use crate::layer::Converting;
@@ -116,7 +122,7 @@ use crate::value::{Elimination, Head, LiteralNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A spine whose lowest node is a call of a declared function whose
     /// result names its value (`spine.rs`): the call computed. A call at
     /// its keys and then at the rest is one call: the runs of arguments
@@ -126,12 +132,12 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub(super) fn equation_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        let lowest = self.state().region()[spine.lowest()];
+        let lowest = self.machine.region()[spine.lowest()];
         let (Some(rigid), Some(elimination)) = (lowest.head().member(), lowest.elimination())
         else {
             return Ok(None);
         };
-        let member = self.state().region()[rigid];
+        let member = self.machine.region()[rigid];
         // A member at its arguments stands under the lowest elimination;
         // one alone is called by it.
         let (mut runs, mut below) = match (member.arguments(), elimination) {
@@ -152,7 +158,7 @@ impl<'s> Converting<'s> {
                 // the call, opened, would be itself again, and so would
                 // the call used whole, read field by field.
                 let projected = spine.nodes().get(below).and_then(|node| {
-                    match self.state().region()[*node].elimination() {
+                    match self.machine.region()[*node].elimination() {
                         Some(Elimination::Project(field)) => Some(field),
                         _ => None,
                     }
@@ -168,7 +174,7 @@ impl<'s> Converting<'s> {
             let more = spine
                 .nodes()
                 .get(below)
-                .and_then(|node| self.state().region()[*node].elimination());
+                .and_then(|node| self.machine.region()[*node].elimination());
             match more {
                 Some(Elimination::Apply(more)) => {
                     runs.push(more);
@@ -193,11 +199,12 @@ impl<'s> Converting<'s> {
         if below > 0 {
             return Ok(Stepped::computed(spine, below - 1, value));
         }
-        let Some(elimination) = self.state().region()[spine.lowest()].elimination() else {
+        let Some(elimination) = self.machine.region()[spine.lowest()].elimination() else {
             return Ok(Stepped::given(below, value));
         };
-        let value =
-            self.evaluating(|machine, work| machine.eliminate_value(work, value, elimination))?;
+        let value = self
+            .machine
+            .eliminate_value(self.writer, value, elimination)?;
         Ok(Stepped::computed(spine, 0, value))
     }
 
@@ -232,7 +239,7 @@ impl<'s> Converting<'s> {
         let Some(tuple) = computed.value.as_it_stands().tuple() else {
             return false;
         };
-        let count = self.state().region()[tuple].fields().count();
+        let count = self.machine.region()[tuple].fields().count();
         (0..count).any(|field| self.left_to_call(computed, field))
     }
 
@@ -242,15 +249,15 @@ impl<'s> Converting<'s> {
         let Some(tuple) = computed.value.as_it_stands().tuple() else {
             return false;
         };
-        let fields = self.state().region()[tuple].fields();
+        let fields = self.machine.region()[tuple].fields();
         let Some(neutral) = (field < fields.count())
-            .then(|| self.state().region().argument(fields, field))
+            .then(|| self.machine.region().argument(fields, field))
             .flatten()
             .and_then(|value| value.as_it_stands().neutral())
         else {
             return false;
         };
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         matches!(node.elimination().and_then(Elimination::projection), Some(at) if at == field)
             && node.eliminated() == Some(computed.call)
     }
@@ -277,7 +284,7 @@ impl<'s> Converting<'s> {
         for run in runs {
             for position in 0..run.count() {
                 arguments.push(
-                    self.state()
+                    self.machine
                         .region()
                         .argument(*run, position)
                         .ok_or(Wrong::malformed())?,
@@ -285,15 +292,15 @@ impl<'s> Converting<'s> {
             }
         }
         let shape = self.call_shape_number(member.mention(), &arguments)?;
-        if self.limits().tuning.shortcuts.called
+        if self.work.limits().tuning.shortcuts.called
             && let Some(kept) = {
-                let (memos, work) = self.memos_and_writer();
+                let (memos, work) = (&mut self.kept.memos, &*self.writer);
                 memos
                     .called
                     .get(shape, |unknown| work.solution(unknown).is_none())
             }
         {
-            return Ok(Some(self.state_mut().values().answer(kept)));
+            return Ok(Some(self.machine.values().answer(kept)));
         }
         let start = self.reading_starts();
         let Some(value) = self.computed_call(member, runs, Some(call))? else {
@@ -301,14 +308,14 @@ impl<'s> Converting<'s> {
         };
         let computed = Computed { value, call };
         let reads = self.reads_since(start);
-        self.conversion_memos.called.keep(shape, computed, reads);
+        self.kept.memos.called.keep(shape, computed, reads);
         Ok(Some(computed))
     }
 
     /// Whether a member is declared with no body, `external`.
     fn is_external(&self, member: crate::value::RigidNode) -> bool {
-        self.state()
-            .declaration(self.work(), member.global())
+        self.machine
+            .declaration(self.writer, member.global())
             .and_then(Declaration::external)
             .is_some()
     }
@@ -343,14 +350,14 @@ impl<'s> Converting<'s> {
                     return Ok(None);
                 }
                 let item = self
-                    .state()
+                    .machine
                     .region()
                     .argument(*run, 1)
                     .ok_or(Wrong::malformed())?;
                 let Some(inner) = self
                     .weak_head(item)?
                     .as_it_stands()
-                    .member_applied(self.state().region())
+                    .member_applied(self.machine.region())
                 else {
                     return Ok(None);
                 };
@@ -359,7 +366,7 @@ impl<'s> Converting<'s> {
                 };
                 return Ok(match self.known_name(inner.global()) {
                     Some(Known::Packing { packs: other, .. }) if other != packs => Some(
-                        self.state()
+                        self.machine
                             .region()
                             .argument(given, 1)
                             .ok_or(Wrong::malformed())?,
@@ -376,7 +383,7 @@ impl<'s> Converting<'s> {
                     return Ok(None);
                 }
                 let field = self
-                    .state()
+                    .machine
                     .region()
                     .argument(*run, 2)
                     .ok_or(Wrong::malformed())?;
@@ -385,8 +392,7 @@ impl<'s> Converting<'s> {
             }
             _ => {}
         }
-        let type_ =
-            self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
+        let type_ = self.machine.declared_type(self.writer, member.mention())?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(None);
         };
@@ -398,7 +404,7 @@ impl<'s> Converting<'s> {
         for run in runs {
             for position in 0..run.count() {
                 let argument = self
-                    .state()
+                    .machine
                     .region()
                     .argument(*run, position)
                     .ok_or(Wrong::malformed())?;
@@ -432,7 +438,7 @@ impl<'s> Converting<'s> {
         for run in runs {
             for position in 0..run.count() {
                 asked.push(
-                    self.state()
+                    self.machine
                         .region()
                         .argument(*run, position)
                         .ok_or(Wrong::malformed())?,
@@ -443,20 +449,19 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let vector = self.weak_head(vector)?;
-        let Some((call, field)) = self.state().field_of_call(vector) else {
+        let Some((call, field)) = self.machine.field_of_call(vector) else {
             return Ok(None);
         };
-        let callee = self.state().region()[call.member()];
+        let callee = self.machine.region()[call.member()];
         if !self
-            .state()
-            .declaration(self.work(), callee.global())
+            .machine
+            .declaration(self.writer, callee.global())
             .and_then(Declaration::external)
             .is_some()
         {
             return Ok(None);
         }
-        let type_ =
-            self.evaluating(|machine, work| machine.declared_type(work, callee.mention()))?;
+        let type_ = self.machine.declared_type(self.writer, callee.mention())?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(None);
         };
@@ -466,7 +471,7 @@ impl<'s> Converting<'s> {
         }
         for position in 0..call.arguments().count() {
             let argument = self
-                .state()
+                .machine
                 .region()
                 .argument(call.arguments(), position)
                 .ok_or(Wrong::malformed())?;
@@ -493,9 +498,11 @@ impl<'s> Converting<'s> {
                     }
                 }
             }
-            let value = self.evaluating(|machine, work| {
-                machine.eliminate_value(work, call.value(), Elimination::Project(position))
-            })?;
+            let value = self.machine.eliminate_value(
+                self.writer,
+                call.value(),
+                Elimination::Project(position),
+            )?;
             self.give(&mut fields, value)?;
             position += 1;
         }
@@ -523,7 +530,7 @@ impl<'s> Converting<'s> {
                         if !self.proved_closed(type_)? {
                             return Ok(None);
                         }
-                        let proof = self.state_mut().values().local(type_);
+                        let proof = self.machine.values().local(type_);
                         self.give(&mut binders, proof)?;
                     } else if index_given {
                         return Ok(None);
@@ -557,17 +564,17 @@ impl<'s> Converting<'s> {
         asked: &[Value],
         side: Value,
     ) -> Result<bool, Wrong> {
-        let side = self.evaluating(|machine, work| machine.force(work, side))?;
+        let side = self.machine.force(self.writer, side)?;
         let (rigid, arguments) = match side {
-            Value::Rigid(rigid) => match self.state().region()[rigid].arguments() {
+            Value::Rigid(rigid) => match self.machine.region()[rigid].arguments() {
                 Some(arguments) => (rigid, arguments),
                 None => return Ok(false),
             },
             Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 match (node.of(), node.head(), node.elimination()) {
                     (None, Head::Member(rigid), Some(Elimination::Apply(arguments)))
-                        if self.state().region()[rigid].arguments().is_none() =>
+                        if self.machine.region()[rigid].arguments().is_none() =>
                     {
                         (rigid, arguments)
                     }
@@ -586,15 +593,15 @@ impl<'s> Converting<'s> {
             | Value::Over(_)
             | Value::Literal(_) => return Ok(false),
         };
-        let called = self.state().region()[rigid].global();
-        if !self.state().same_global(called, lane.global())
+        let called = self.machine.region()[rigid].global();
+        if !self.machine.same_global(called, lane.global())
             || arguments.count() as usize != asked.len()
         {
             return Ok(false);
         }
         for (position, &wanted) in asked.iter().enumerate() {
             let argument = self
-                .state()
+                .machine
                 .region()
                 .argument(arguments, position as u32)
                 .ok_or(Wrong::malformed())?;
@@ -685,8 +692,8 @@ impl<'s> Converting<'s> {
         if !fits(signed, bits, negative, &magnitude) {
             return Ok(None);
         }
-        let magnitude = self.state_mut().magnitude(&magnitude)?;
-        let word = self.state_mut().values().literal(LiteralNode::Word {
+        let magnitude = self.machine.magnitude(&magnitude)?;
+        let word = self.machine.values().literal(LiteralNode::Word {
             of: word_type,
             negative,
             magnitude,
@@ -695,9 +702,9 @@ impl<'s> Converting<'s> {
         let mut at_value = self.telescope_of(closure)?;
         self.give(&mut at_value, word)?;
         let proof_type = self.parameter(&at_value)?;
-        let proof = Value::from(self.state_mut().values().local(proof_type));
-        let fields = self.state_mut().run_of(&[word, proof]);
-        Ok(Some(self.state_mut().values().tuple(fields)))
+        let proof = Value::from(self.machine.values().local(proof_type));
+        let fields = self.machine.run_of(&[word, proof]);
+        Ok(Some(self.machine.values().tuple(fields)))
     }
 
     /// A call of an allocator in a run of the checker
@@ -713,8 +720,7 @@ impl<'s> Converting<'s> {
         member: crate::value::RigidNode,
         runs: &[crate::value::Arguments],
     ) -> Result<Option<Value>, Wrong> {
-        let type_ =
-            self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
+        let type_ = self.machine.declared_type(self.writer, member.mention())?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(None);
         };
@@ -726,7 +732,7 @@ impl<'s> Converting<'s> {
         for run in runs {
             for position in 0..run.count() {
                 let argument = self
-                    .state()
+                    .machine
                     .region()
                     .argument(*run, position)
                     .ok_or(Wrong::malformed())?;
@@ -741,7 +747,7 @@ impl<'s> Converting<'s> {
         let mut values = Vec::with_capacity(fields.count() as usize);
         while fields.given() + 1 < fields.count() {
             let type_ = self.parameter(&fields)?;
-            let token = Value::from(self.state_mut().values().allocated(type_));
+            let token = Value::from(self.machine.values().allocated(type_));
             self.give(&mut fields, token)?;
             values.push(token);
         }
@@ -749,7 +755,7 @@ impl<'s> Converting<'s> {
         let Some(of) = self
             .weak_head(made)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -758,7 +764,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let held = self
-            .state()
+            .machine
             .region()
             .argument(parameters, 0)
             .ok_or(Wrong::malformed())?;
@@ -768,22 +774,22 @@ impl<'s> Converting<'s> {
                 let mut inside = Vec::with_capacity(parts.count() as usize);
                 while parts.given() < parts.count() {
                     let type_ = self.parameter(&parts)?;
-                    let part = Value::from(self.state_mut().values().allocated(type_));
+                    let part = Value::from(self.machine.values().allocated(type_));
                     self.give(&mut parts, part)?;
                     inside.push(part);
                 }
-                let inside = self.state_mut().run_of(&inside);
-                self.state_mut().values().tuple(inside)
+                let inside = self.machine.run_of(&inside);
+                self.machine.values().tuple(inside)
             }
-            None => self.state_mut().values().allocated(held).into(),
+            None => self.machine.values().allocated(held).into(),
         };
-        let arguments = self.state_mut().run_of(&[held, inside]);
-        let some = self.evaluating(|machine, work| {
-            machine.constructed(work, of, OptionForm::Some.number(), arguments)
-        })?;
+        let arguments = self.machine.run_of(&[held, inside]);
+        let some =
+            self.machine
+                .constructed(self.writer, of, OptionForm::Some.number(), arguments)?;
         values.push(some);
-        let values = self.state_mut().run_of(&values);
-        Ok(Some(self.state_mut().values().tuple(values)))
+        let values = self.machine.run_of(&values);
+        Ok(Some(self.machine.values().tuple(values)))
     }
 
     /// The value of a result type `(r: T, ..., same: P(r), ...)` whose
@@ -831,7 +837,7 @@ impl<'s> Converting<'s> {
             }
             let position = telescope.given();
             let field = self
-                .state_mut()
+                .machine
                 .eliminated(call, Elimination::Project(position))?;
             self.give(&mut telescope, field)?;
             between.push(field);
@@ -845,12 +851,12 @@ impl<'s> Converting<'s> {
         }
         while at_value.given() < at_value.count() {
             let type_ = self.parameter(&at_value)?;
-            let field = Value::from(self.state_mut().values().local(type_));
+            let field = Value::from(self.machine.values().local(type_));
             self.give(&mut at_value, field)?;
             fields.push(field);
         }
-        let fields = self.state_mut().run_of(&fields);
-        Ok(Some(self.state_mut().values().tuple(fields)))
+        let fields = self.machine.run_of(&fields);
+        Ok(Some(self.machine.values().tuple(fields)))
     }
 
     /// What an equation names the variable `variable` as: the other side
@@ -870,7 +876,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         for (one, other) in [(equal.left, equal.right), (equal.right, equal.left)] {
-            if self.evaluating(|machine, work| machine.force(work, one))? == variable
+            if self.machine.force(self.writer, one)? == variable
                 && !self.names_any(other, &[named])?
             {
                 return Ok(Some(other));
@@ -880,17 +886,16 @@ impl<'s> Converting<'s> {
             if let (Some(call), Some(field)) = (
                 call,
                 check
-                    .evaluating(|machine, work| machine.force(work, value))?
+                    .machine
+                    .force(check.writer, value)?
                     .as_it_stands()
                     .neutral(),
-            ) && check.state().region()[field].eliminated() == Some(call)
+            ) && check.machine.region()[field].eliminated() == Some(call)
             {
                 return Ok(None);
             }
             let head = check.weak_head(value)?;
-            let Some(rigid) =
-                check.evaluating(|machine, work| machine.constructor_of(work, head))?
-            else {
+            let Some(rigid) = check.machine.constructor_of(check.writer, head)? else {
                 return Ok(None);
             };
             // The parameters too: two values of one constructor at one
@@ -900,7 +905,7 @@ impl<'s> Converting<'s> {
             for position in 0..given.count() {
                 fields.push(
                     check
-                        .state()
+                        .machine
                         .region()
                         .argument(given, position)
                         .ok_or(Wrong::malformed())?,
@@ -913,13 +918,13 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        if !self.state().same_global(left.global(), right.global()) || written.len() != values.len()
+        if !self.machine.same_global(left.global(), right.global()) || written.len() != values.len()
         {
             return Ok(None);
         }
         let mut named_as = None;
         for (field, value) in written.iter().zip(&values) {
-            if self.evaluating(|machine, work| machine.force(work, *field))? == variable {
+            if self.machine.force(self.writer, *field)? == variable {
                 named_as = Some(*value);
             }
         }
@@ -954,13 +959,13 @@ impl<'s> Converting<'s> {
         let Some(float) = self
             .weak_head(float_type)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
         let given = float.given();
         let precision = self
-            .state()
+            .machine
             .region()
             .argument(given, 0)
             .ok_or(Wrong::malformed())?;
@@ -970,9 +975,9 @@ impl<'s> Converting<'s> {
         let mut at_value = self.telescope_of(closure)?;
         self.give(&mut at_value, literal)?;
         let proof_type = self.parameter(&at_value)?;
-        let proof = Value::from(self.state_mut().values().local(proof_type));
-        let fields = self.state_mut().run_of(&[literal, proof]);
-        Ok(Some(self.state_mut().values().tuple(fields)))
+        let proof = Value::from(self.machine.values().local(proof_type));
+        let fields = self.machine.run_of(&[literal, proof]);
+        Ok(Some(self.machine.values().tuple(fields)))
     }
 
     /// The value of a result type of two constructors of one field each,
@@ -987,17 +992,17 @@ impl<'s> Converting<'s> {
         let Some(former) = self
             .weak_head(result)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
+            .machine
+            .constructor_mentions(self.writer, former.mention());
         if constructors.len() != 2 {
             return Ok(None);
         }
-        let parameters = self.state().parameters(self.work(), former.global())?;
+        let parameters = self.machine.parameters(self.writer, former.global())?;
         for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
             let (Some(telescope), _) = self.fields_of(former, constructor)? else {
                 return Ok(None);
@@ -1012,24 +1017,27 @@ impl<'s> Converting<'s> {
                     if !self.proved_closed(field)? {
                         continue;
                     }
-                    self.state_mut().values().local(field).into()
+                    self.machine.values().local(field).into()
                 }
             };
             let given = former.given();
             let mut arguments = Vec::with_capacity(parameters as usize + 1);
             for position in 0..parameters {
                 arguments.push(
-                    self.state()
+                    self.machine
                         .region()
                         .argument(given, position)
                         .ok_or(Wrong::malformed())?,
                 );
             }
             arguments.push(value);
-            let arguments = self.state_mut().run_of(&arguments);
-            return Ok(Some(self.evaluating(|machine, work| {
-                machine.constructed(work, former, number, arguments)
-            })?));
+            let arguments = self.machine.run_of(&arguments);
+            return Ok(Some(self.machine.constructed(
+                self.writer,
+                former,
+                number,
+                arguments,
+            )?));
         }
         Ok(None)
     }
@@ -1051,7 +1059,7 @@ impl<'s> Converting<'s> {
                 Some(crate::types::equality::Row::Type(type_)) => match check
                     .weak_head(type_)?
                     .as_it_stands()
-                    .member_applied(check.state().region())
+                    .member_applied(check.machine.region())
                 {
                     Some(node) => check.known_name(node.global()) == Some(wanted),
                     None => false,
@@ -1061,7 +1069,7 @@ impl<'s> Converting<'s> {
         };
         match self.weak_head(proposition)? {
             Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+                let node = self.machine.region()[rigid];
                 if matches!(self.known_name(node.global()), Some(Known::Unit)) {
                     return Ok(true);
                 }
@@ -1093,7 +1101,7 @@ impl<'s> Converting<'s> {
                     let empty = match self
                         .weak_head(result)?
                         .as_it_stands()
-                        .member_applied(self.state().region())
+                        .member_applied(self.machine.region())
                     {
                         Some(node) => self.known_name(node.global()) == Some(Known::Empty),
                         None => false,
@@ -1132,7 +1140,7 @@ impl<'s> Converting<'s> {
     fn refuted_closed_here(&mut self, proposition: Value) -> Result<bool, Wrong> {
         match self.weak_head(proposition)? {
             Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+                let node = self.machine.region()[rigid];
                 if matches!(self.known_name(node.global()), Some(Known::Empty)) {
                     return Ok(true);
                 }
@@ -1142,7 +1150,7 @@ impl<'s> Converting<'s> {
                     && let Some(row) = self
                         .weak_head(type_)?
                         .as_it_stands()
-                        .member_applied(self.state().region())
+                        .member_applied(self.machine.region())
                     && self.known_name(row.global()) == Some(Known::Empty)
                 {
                     return Ok(true);
@@ -1170,7 +1178,7 @@ impl<'s> Converting<'s> {
                     if let Some(node) = self
                         .weak_head(result)?
                         .as_it_stands()
-                        .member_applied(self.state().region())
+                        .member_applied(self.machine.region())
                         && self.known_name(node.global()) == Some(Known::Empty)
                     {
                         return self.proved_closed(negated);
@@ -1209,14 +1217,14 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Side>, Wrong> {
         let mut at = side;
         loop {
-            self.state_mut().step()?;
+            self.machine.step()?;
             if self.reads_number_of(at, variable)? {
                 return Ok(Some(Side::Number));
             }
             if self.modulo_of_number(at, variable, bits)? {
                 return Ok(Some(Side::Modulo));
             }
-            let forced = self.evaluating(|machine, work| machine.force(work, at))?;
+            let forced = self.machine.force(self.writer, at)?;
             match self.opened_value(forced)? {
                 Some(next) => at = next,
                 None => return Ok(None),
@@ -1234,13 +1242,14 @@ impl<'s> Converting<'s> {
         bits: u32,
     ) -> Result<bool, Wrong> {
         let Some(neutral) = self
-            .evaluating(|machine, work| machine.force(work, value))?
+            .machine
+            .force(self.writer, value)?
             .as_it_stands()
             .neutral()
         else {
             return Ok(false);
         };
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (Some(mention), Some(of), Some(arguments)) = (
             node.head().definition(),
             node.of(),
@@ -1249,7 +1258,7 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         let global = mention.global();
-        let below = self.state().region()[of];
+        let below = self.machine.region()[of];
         if below.of().is_some() || below.elimination().is_some() || arguments.count() != 2 {
             return Ok(false);
         }
@@ -1261,7 +1270,7 @@ impl<'s> Converting<'s> {
         }
         let operand = |check: &Self, at: u32| {
             check
-                .state()
+                .machine
                 .region()
                 .argument(arguments, at)
                 .ok_or(Wrong::malformed())
@@ -1281,13 +1290,14 @@ impl<'s> Converting<'s> {
     /// type: `natural` or `integer` of it.
     pub(crate) fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong> {
         let Some(neutral) = self
-            .evaluating(|machine, work| machine.force(work, value))?
+            .machine
+            .force(self.writer, value)?
             .as_it_stands()
             .neutral()
         else {
             return Ok(false);
         };
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (None, Some(arguments), Some(rigid)) = (
             node.of(),
             node.elimination().and_then(Elimination::arguments),
@@ -1295,7 +1305,7 @@ impl<'s> Converting<'s> {
         ) else {
             return Ok(false);
         };
-        let global = self.state().region()[rigid].global();
+        let global = self.machine.region()[rigid].global();
         if !matches!(
             self.known_name(global),
             Some(Known::NumberOf {
@@ -1307,11 +1317,11 @@ impl<'s> Converting<'s> {
             return Ok(false);
         }
         let read = self
-            .state()
+            .machine
             .region()
             .argument(arguments, arguments.count() - 1)
             .ok_or(Wrong::malformed())?;
-        Ok(self.evaluating(|machine, work| machine.force(work, read))? == variable)
+        Ok(self.machine.force(self.writer, read)? == variable)
     }
 }
 

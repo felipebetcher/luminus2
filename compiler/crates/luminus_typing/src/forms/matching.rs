@@ -104,7 +104,18 @@
 //! walk of rule 5 over its fields (`luminus_conversion/src/built.rs`).
 //! Space: the fields of each branch.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::BuiltForRules;
+use luminus_conversion::rules_only::CastForRules;
+use luminus_conversion::rules_only::ConstructorsForRules;
+use luminus_conversion::rules_only::EqualityForRules;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::MentionsForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::RefiningForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
+use luminus_conversion::rules_only::UndecidedForRules;
+use luminus_conversion::rules_only::ValuesOfForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Read, Term, Variable};
@@ -650,8 +661,13 @@ impl<'s> Typing<'s> {
     ) -> Rule<Entry> {
         let arm = Arm::Constructor(number);
         let before = self.state().region().refined();
-        let fits =
-            self.fit::<Refusal>(former, constructor, scrutinee_type, scrutinee, environment)?;
+        let fits = self.converting().fit::<Refusal>(
+            former,
+            constructor,
+            scrutinee_type,
+            scrutinee,
+            environment,
+        )?;
         let Some(Fitted {
             constructed,
             left,
@@ -664,8 +680,12 @@ impl<'s> Typing<'s> {
             }
             // No value of the constructor is at this type: its branch is
             // no code and no path, and its hypotheses contradict.
-            let constructed = self.constructed(former, constructor, environment)?;
-            let mut equations = self.index_equations(former, constructed.type_)?;
+            let constructed = self
+                .converting()
+                .constructed(former, constructor, environment)?;
+            let mut equations = self
+                .converting()
+                .index_equations(former, constructed.type_)?;
             equations.push(Equation {
                 left: scrutinee,
                 right: constructed.value,
@@ -677,7 +697,9 @@ impl<'s> Typing<'s> {
             // branch, whether or not a value reaches it. Where the
             // constructor is of another type than the scrutinee, the
             // motive is asked at the scrutinee itself.
-            let typed = self.converts_as_it_stands(constructed.type_, scrutinee_type)?;
+            let typed = self
+                .converting()
+                .converts_as_it_stands(constructed.type_, scrutinee_type)?;
             self.unreached_branch_begins();
             let entering = Entering {
                 arm,
@@ -697,8 +719,10 @@ impl<'s> Typing<'s> {
             // waits on an unknown waits with it. One that waits on a
             // variable of the scope, or on a member declared ahead, is
             // not shown never built and needs its branch.
-            let built = self.constructor_built(former, number, constructor);
-            self.refine_to(before);
+            let built = self
+                .converting()
+                .constructor_built(former, number, constructor);
+            self.converting().refine_to(before);
             return Ok(match built? {
                 Built::Never => Entry::Omitted,
                 Built::Waits | Built::Yes => Entry::Missing,
@@ -707,7 +731,8 @@ impl<'s> Typing<'s> {
         // No value reaches the branch of a constructor that is never
         // built (rule 5 of Rules): it never returns.
         let never = matches!(
-            self.constructor_built(former, number, constructor),
+            self.converting()
+                .constructor_built(former, number, constructor),
             Ok(Built::Never)
         );
         if never {
@@ -748,13 +773,13 @@ impl<'s> Typing<'s> {
     /// along it (Cockx, Devriese and Piessens's telescopic equality).
     /// Levels aside: an equality is at every level.
     fn states_exclusion(&mut self, stated: Value, exclusion: &Exclusion) -> Result<(), Refusal> {
-        if let Some(unknown) = self.waits_on(stated)? {
+        if let Some(unknown) = self.converting().waits_on(stated)? {
             return Err(Refusal::Stuck(unknown));
         }
-        let Some(closure) = self.settled_head(stated)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(stated)?.function_type() else {
             return Err(Wrong::HypothesisType.into());
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         let mut fields = self.excluded_fields(exclusion)?;
         let count = fields
             .as_ref()
@@ -768,15 +793,18 @@ impl<'s> Typing<'s> {
             let Some(fields) = &mut fields else {
                 return Err(Wrong::HypothesisType.into());
             };
-            let (stated, own) = (self.parameter(&telescope)?, self.parameter(fields)?);
-            let next = self.levels_aside(|check| check.conversion(stated, own))?;
-            answer = self.and(answer, next);
-            let variable = self.bind(&mut telescope)?;
-            self.give(fields, variable)?;
+            let (stated, own) = (
+                self.converting().parameter(&telescope)?,
+                self.converting().parameter(fields)?,
+            );
+            let next = self.levels_aside(|check| check.converting().conversion(stated, own))?;
+            answer = self.converting().and(answer, next);
+            let variable = self.converting().bind(&mut telescope)?;
+            self.converting().give(fields, variable)?;
             variables.push(Value::from(variable));
         }
-        let equation = self.parameter(&telescope)?;
-        let Some(equality) = self.equality(equation)? else {
+        let equation = self.converting().parameter(&telescope)?;
+        let Some(equality) = self.converting().equality(equation)? else {
             return Err(Wrong::HypothesisType.into());
         };
         let value = self.excluded_value(exclusion, &variables)?;
@@ -787,32 +815,37 @@ impl<'s> Typing<'s> {
             // of the type at them: the constructor is of the type at its
             // own indices.
             Some((mut family, indices)) => {
-                let Some(closure) = self.settled_head(equality.of)?.tuple_type() else {
+                let Some(closure) = self.converting().settled_head(equality.of)?.tuple_type()
+                else {
                     return Err(Wrong::HypothesisType.into());
                 };
-                let mut tuple = self.telescope_of(closure)?;
+                let mut tuple = self.converting().telescope_of(closure)?;
                 if tuple.count() != indices.len() as u32 + 1 {
                     return Err(Wrong::HypothesisType.into());
                 }
                 let mut bound = Vec::with_capacity(indices.len());
                 for _ in 0..indices.len() {
-                    let (stated, own) = (self.parameter(&tuple)?, self.parameter(&family)?);
-                    let next = self.levels_aside(|check| check.conversion(stated, own))?;
-                    answer = self.and(answer, next);
-                    let variable = self.bind(&mut tuple)?;
-                    self.give(&mut family, variable)?;
+                    let (stated, own) = (
+                        self.converting().parameter(&tuple)?,
+                        self.converting().parameter(&family)?,
+                    );
+                    let next =
+                        self.levels_aside(|check| check.converting().conversion(stated, own))?;
+                    answer = self.converting().and(answer, next);
+                    let variable = self.converting().bind(&mut tuple)?;
+                    self.converting().give(&mut family, variable)?;
                     bound.push(Value::from(variable));
                 }
-                let stated = self.parameter(&tuple)?;
+                let stated = self.converting().parameter(&tuple)?;
                 let own = self.excluded_family(exclusion, &bound)?;
-                let next = self.levels_aside(|check| check.conversion(stated, own))?;
-                answer = self.and(answer, next);
+                let next = self.levels_aside(|check| check.converting().conversion(stated, own))?;
+                answer = self.converting().and(answer, next);
                 let mut left = indices;
                 left.push(exclusion.scrutinee);
                 let mut right = self.excluded_indices(exclusion, &variables)?;
                 right.push(value);
-                let left = self.values(&left);
-                let right = self.values(&right);
+                let left = self.converting().values(&left);
+                let right = self.converting().values(&right);
                 let (left, right) = (
                     self.state_mut().values().tuple(left),
                     self.state_mut().values().tuple(right),
@@ -825,24 +858,27 @@ impl<'s> Typing<'s> {
             (equality.left, sides[1]),
             (equality.right, sides[2]),
         ] {
-            let next = self.levels_aside(|check| check.conversion(stated, of))?;
-            answer = self.and(answer, next);
+            let next = self.levels_aside(|check| check.converting().conversion(stated, of))?;
+            answer = self.converting().and(answer, next);
         }
-        self.bind(&mut telescope)?;
-        let result = self.result(&telescope)?;
+        self.converting().bind(&mut telescope)?;
+        let result = self.converting().result(&telescope)?;
         let empty = match self
+            .converting()
             .settled_head(result)?
             .member_applied(self.state().region())
         {
             Some(rigid) => {
                 rigid.arguments().is_none()
-                    && self.is_known(rigid.global(), |known| known == Known::Empty)
+                    && self
+                        .converting()
+                        .is_known(rigid.global(), |known| known == Known::Empty)
             }
             None => false,
         };
         match answer {
             Conversion::Equal if empty => Ok(()),
-            Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
+            Conversion::Blocked(blocked) => Err(self.converting().refusal_of(blocked)),
             Conversion::Equal | Conversion::Apart(_) => Err(Wrong::HypothesisType.into()),
         }
     }
@@ -854,7 +890,10 @@ impl<'s> Typing<'s> {
     ///
     /// What reading the constructor refuses.
     pub fn excluded_fields(&mut self, exclusion: &Exclusion) -> Result<Option<Telescope>, Wrong> {
-        Ok(self.fields_of(exclusion.former, exclusion.constructor)?.0)
+        Ok(self
+            .converting()
+            .fields_of(exclusion.former, exclusion.constructor)?
+            .0)
     }
 
     /// The constructor of an exclusion at the parameters of the type of
@@ -870,7 +909,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Value, Wrong> {
         let [mut arguments, _] = self.exclusion_arguments(exclusion)?;
         arguments.extend_from_slice(fields);
-        let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
+        let arguments = (!arguments.is_empty()).then(|| self.converting().values(&arguments));
         Ok(self.evaluating(|machine, work| {
             machine.member_at(work, RigidNode::new(exclusion.constructor, arguments))
         })?)
@@ -910,12 +949,13 @@ impl<'s> Typing<'s> {
         let former = exclusion.former;
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Some(closure) = self.settled_head(declared)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(declared)?.function_type() else {
             return Err(Wrong::malformed().into());
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         for parameter in parameters {
-            self.give(&mut telescope, parameter)
+            self.converting()
+                .give(&mut telescope, parameter)
                 .map_err(|_| Wrong::malformed())?;
         }
         Ok(Some((telescope, indices)))
@@ -933,7 +973,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Value, Wrong> {
         let [mut arguments, _] = self.exclusion_arguments(exclusion)?;
         arguments.extend_from_slice(indices);
-        let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
+        let arguments = (!arguments.is_empty()).then(|| self.converting().values(&arguments));
         Ok(self
             .evaluating(|machine, work| machine.member_at(work, exclusion.former.at(arguments)))?)
     }
@@ -953,18 +993,24 @@ impl<'s> Typing<'s> {
         let parameters = self
             .state()
             .parameters(self.work(), exclusion.former.global())?;
-        let (telescope, declared) = self.fields_of(exclusion.former, exclusion.constructor)?;
+        let (telescope, declared) = self
+            .converting()
+            .fields_of(exclusion.former, exclusion.constructor)?;
         let result = match telescope {
             Some(mut telescope) => {
                 for &field in fields {
-                    self.give(&mut telescope, field)
+                    self.converting()
+                        .give(&mut telescope, field)
                         .map_err(|_| Wrong::malformed())?;
                 }
-                self.result(&telescope).map_err(|_| Wrong::malformed())?
+                self.converting()
+                    .result(&telescope)
+                    .map_err(|_| Wrong::malformed())?
             }
             None => declared,
         };
         let Some(rigid) = self
+            .converting()
             .settled_head(result)?
             .member_applied(self.state().region())
         else {
@@ -994,7 +1040,7 @@ impl<'s> Typing<'s> {
         let mut kept = Vec::with_capacity(equations.len());
         for equation in equations {
             let (left, right) = (equation.left_type, equation.right_type);
-            if self.levels_aside(|check| check.converts_as_it_stands(left, right))? {
+            if self.levels_aside(|check| check.converting().converts_as_it_stands(left, right))? {
                 kept.push(*equation);
             }
         }
@@ -1004,10 +1050,10 @@ impl<'s> Typing<'s> {
     /// Refuses unless a type is the known `Equal` at the type and the two
     /// sides of an equation, levels aside: an equality is at every level.
     fn states_equation(&mut self, stated: Value, equation: &Equation) -> Result<(), Refusal> {
-        if let Some(unknown) = self.waits_on(stated)? {
+        if let Some(unknown) = self.converting().waits_on(stated)? {
             return Err(Refusal::Stuck(unknown));
         }
-        let Some(equality) = self.equality(stated)? else {
+        let Some(equality) = self.converting().equality(stated)? else {
             return Err(Wrong::HypothesisType.into());
         };
         let mut answer = Conversion::Equal;
@@ -1016,12 +1062,12 @@ impl<'s> Typing<'s> {
             (equality.left, equation.left),
             (equality.right, equation.right),
         ] {
-            let next = self.levels_aside(|check| check.conversion(stated, of))?;
-            answer = self.and(answer, next);
+            let next = self.levels_aside(|check| check.converting().conversion(stated, of))?;
+            answer = self.converting().and(answer, next);
         }
         match answer {
             Conversion::Equal => Ok(()),
-            Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
+            Conversion::Blocked(blocked) => Err(self.converting().refusal_of(blocked)),
             Conversion::Apart(_) => Err(Wrong::HypothesisType.into()),
         }
     }
@@ -1034,7 +1080,12 @@ impl<'s> Typing<'s> {
         type_: Value,
         branches: bool,
     ) -> Result<(RigidNode, Vec<Mention>), E> {
-        let Some(former) = self.settled_head(type_).map_err(E::from)?.rigid() else {
+        let Some(former) = self
+            .converting()
+            .settled_head(type_)
+            .map_err(E::from)?
+            .rigid()
+        else {
             return Err(Refusal::from(Wrong::NotAnInductive).into());
         };
         let former = self.state().region()[former];
@@ -1053,7 +1104,11 @@ impl<'s> Typing<'s> {
         // looks at it only to say that its constructor is never built.
         // A class of a quotient is no record: a `match` alone reads its
         // value.
-        let quotient = self.values_of(former.global()).by_constructors().is_none();
+        let quotient = self
+            .converting()
+            .values_of(former.global())
+            .by_constructors()
+            .is_none();
         if branches && constructors.len() == 1 && given == parameters && !quotient {
             return Err(refusal(Wrong::RecordMatched));
         }
@@ -1072,10 +1127,11 @@ impl<'s> Typing<'s> {
     /// At the bound of the check, and the unknown the type waits on.
     pub fn reads_motive(&mut self, type_: Value) -> Result<bool, Refusal> {
         let Some(former) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
-            return Ok(self.is_proposition(type_)?);
+            return Ok(self.converting().is_proposition(type_)?);
         };
         Ok(self.motive_matters(former, type_)?.is_some())
     }
@@ -1090,7 +1146,7 @@ impl<'s> Typing<'s> {
         let global = self.evaluating(|machine, work| {
             machine.resolve(work, root, luminus_terms::Target::Own(former))
         });
-        self.needs_tag(global)
+        self.converting().needs_tag(global)
     }
 
     /// Whether a type is a `type` applied: one whose values have
@@ -1101,6 +1157,7 @@ impl<'s> Typing<'s> {
     /// At the bound of the check, and for a type no typed term has.
     pub fn has_constructors(&mut self, type_: Value) -> Rule<bool> {
         let Some(former) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
@@ -1124,6 +1181,7 @@ impl<'s> Typing<'s> {
     /// At the bound of the check.
     pub fn constructors_split(&mut self, type_: Value) -> Rule<Option<usize>> {
         let Some(former) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
@@ -1136,7 +1194,12 @@ impl<'s> Typing<'s> {
         else {
             return Ok(None);
         };
-        if self.values_of(former.global()).by_constructors().is_none() {
+        if self
+            .converting()
+            .values_of(former.global())
+            .by_constructors()
+            .is_none()
+        {
             return Ok(None);
         }
         let indexed = former.given().count() != parameters;
@@ -1162,6 +1225,7 @@ impl<'s> Typing<'s> {
         number: ConstructorNumber,
     ) -> Rule<Option<Telescope>> {
         let Some(former) = self
+            .converting()
             .settled_head(type_)?
             .member_applied(self.state().region())
         else {
@@ -1180,7 +1244,7 @@ impl<'s> Typing<'s> {
         else {
             return Ok(None);
         };
-        Ok(self.fields_of(former, constructor)?.0)
+        Ok(self.converting().fields_of(former, constructor)?.0)
     }
 
     /// Whether a value mentions a variable that a refinement in force,
@@ -1202,7 +1266,7 @@ impl<'s> Typing<'s> {
         }
         let mut sought = |met: Met| matches!(met, Met::Local(local) if refined.contains(&local));
         let mut walk = Walk::new(&mut sought);
-        match self.mentions(&mut walk, value, false)? {
+        match self.converting().mentions(&mut walk, value, false)? {
             Mentions::No => Ok(false),
             Mentions::Waits(unknown) => Err(Refusal::Stuck(unknown)),
             Mentions::Somewhere | Mentions::UnderConstructors => Ok(true),
@@ -1218,7 +1282,7 @@ impl<'s> Typing<'s> {
         &mut self,
         taking: Taking,
     ) -> Option<Box<crate::kernel::termination::holds::Holding>> {
-        self.refine_to(taking.before);
+        self.converting().refine_to(taking.before);
         self.branch_ends();
         self.branches_end();
         let held = self.recursion.branch_held.split_off(taking.held_before);
@@ -1789,7 +1853,7 @@ impl<'s, K: SplitKind> Split<K> {
         let exclusions = check.exclusions(self.former, &self.constructors, &excluded, sides)?;
         let entering = Entering {
             arm: Arm::Default,
-            before: check.refinement(),
+            before: check.converting().refinement(),
             fields: Vec::new(),
             hypotheses: Vec::new(),
             inside: self.environment,
@@ -2052,7 +2116,7 @@ impl<'s, K: SplitKind> AskingBranch<K> {
             }
             None => None,
         };
-        check.refine_to(entering.before);
+        check.converting().refine_to(entering.before);
         check.branch_ends();
         match (entering.arm, written) {
             (Arm::Constructor(number), Some(branch)) => split.written.push((number, branch)),
@@ -2177,7 +2241,7 @@ impl<'s> Respecting {
             check.state_mut().values().local(of),
             check.state_mut().values().local(of),
         );
-        let pair = check.values(&[one.into(), other.into()]);
+        let pair = check.converting().values(&[one.into(), other.into()]);
         let related = check.evaluating(|machine, work| machine.applied(work, related, pair))?;
         let proof = check.state_mut().values().local(related);
         let names = [one, other, proof];
@@ -2212,7 +2276,7 @@ impl<'s> Respecting {
             let value = Value::from(self.names[self.sides.len()]);
             let mut arguments = self.parameters.clone();
             arguments.push(value);
-            let arguments = check.values(&arguments);
+            let arguments = check.converting().values(&arguments);
             let at_class = check.evaluating(|machine, work| {
                 machine.member_at(work, RigidNode::new(self.class, Some(arguments)))
             })?;
@@ -2233,7 +2297,7 @@ impl<'s> Respecting {
         }
         let [(from, left), (to, right)] = [self.sides[0], self.sides[1]];
         let equation = Equation {
-            left: check.cast_value(from, to, left),
+            left: check.converting().cast_value(from, to, left),
             right,
             left_type: to,
             right_type: to,
@@ -2364,12 +2428,12 @@ impl<'s> InAttempt<Rest> {
     ) -> Rule<RestStep> {
         let split = self.taken(check)?.split;
         let sequence = sequence.open(check)?;
-        let before = check.refinement();
+        let before = check.converting().refinement();
         let constructor = split.kind.constructor;
         let mention = *constructor
             .item(&split.constructors)
             .ok_or(Wrong::BranchCount)?;
-        let fitted = check.fit::<Refusal>(
+        let fitted = check.converting().fit::<Refusal>(
             split.former,
             mention,
             split.scrutinee_type,

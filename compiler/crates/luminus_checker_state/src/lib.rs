@@ -27,23 +27,26 @@
 //! A `Comparison` has no maker on its type:
 //!
 //! ```compile_fail,E0599
-//! fn forge(check: &luminus_rules::Converting<'_>, value: luminus_rules::Value) {
-//!     let _ = luminus_rules::Comparison::new(check, value, value);
+//! fn forge(value: luminus_rules::Value) {
+//!     let _ = luminus_rules::Comparison::new(value, value);
 //! }
 //! ```
 //!
-//! Nor one a driver can call on the layer it is lent:
+//! Nor one a driver can call on the view of conversion it is lent, where
+//! the makers are methods of a trait of the rules alone:
 //!
-//! ```compile_fail,E0624
-//! fn forge(check: &luminus_rules::Typing<'_>, value: luminus_rules::Value) {
-//!     let _ = check.comparison_to_fit(value, value);
+//! ```compile_fail,E0599
+//! use luminus_rules::HoldsConverting;
+//!
+//! fn forge(check: &mut luminus_rules::Typing<'_>, value: luminus_rules::Value) {
+//!     let _ = check.converting().comparison_to_fit(value, value);
 //! }
 //! ```
 //!
-//! Nor through the door of the layer, which it cannot name:
+//! Nor through that trait, which it cannot name:
 //!
 //! ```compile_fail,E0433
-//! use luminus_conversion::for_rules::ConvertingForRules;
+//! use luminus_conversion::rules_only::UndecidedForRules;
 //! ```
 //!
 //! Nor a literal:

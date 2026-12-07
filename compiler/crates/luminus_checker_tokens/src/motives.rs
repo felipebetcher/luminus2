@@ -14,6 +14,7 @@ use crate::layer::Tokens;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{
     BinderPart, DefaultPart, Equation, Exclusion, Expected, Hypothesis, Motive, Stated, Typed,
     Value, Wrong,
@@ -25,9 +26,9 @@ use luminus_rules::{
 /// reaches. One whose type has one value, a proof or a token, is every
 /// value of its type: nothing of the type expected is read as it.
 pub fn abstracts(check: &mut Tokens<'_>, value: Value, type_: Value) -> Stopping<bool> {
-    Ok(check.settled_head(value)?.local().is_none()
-        && !check.one_value_type(type_)?
-        && check.one_value(type_).refused_as_none()? == Some(None))
+    Ok(check.converting().settled_head(value)?.local().is_none()
+        && !check.converting().one_value_type(type_)?
+        && check.converting().one_value(type_).refused_as_none()? == Some(None))
 }
 
 /// The motive of a `match` on `value` at the type expected, its rule's
@@ -147,7 +148,9 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
             let type_ = {
                 let (fields, bound) = &*state.borrow();
                 if position < count {
-                    check.parameter(fields.as_ref().ok_or(Wrong::malformed())?)?
+                    check
+                        .converting()
+                        .parameter(fields.as_ref().ok_or(Wrong::malformed())?)?
                 } else {
                     let value = check.excluded_value(&exclusion, bound)?;
                     let sides = match check.exclusion_indices(&exclusion)? {
@@ -213,7 +216,7 @@ fn indexed_sides(
             let type_ = {
                 let (family, bound) = &*state.borrow();
                 if position < count {
-                    check.parameter(family)?
+                    check.converting().parameter(family)?
                 } else {
                     check.excluded_family(exclusion, bound)?
                 }

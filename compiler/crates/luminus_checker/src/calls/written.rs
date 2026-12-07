@@ -10,6 +10,7 @@ use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_no
 use luminus_checker_tokens::called::{fill_and_call, operand_answer};
 use luminus_checker_tokens::checked::{checked, stand_at};
 use luminus_reduced::{Children, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 
 /// The rule of a call over operands the checker gives, each filling the
@@ -50,8 +51,8 @@ pub(crate) fn call_with<'s>(
     given: Vec<Operand>,
     written: Option<(Children<'s>, Callee)>,
 ) -> Stopping<Typed> {
-    let telescope = check.telescope(function.type_())?;
-    let signs = check.signature(&telescope)?;
+    let telescope = check.converting().telescope(function.type_())?;
+    let signs = check.converting().signature(&telescope)?;
     let count = given.len();
     if count > signs.len() {
         return Err(Stop::from(luminus_rules::Wrong::ArgumentCount));
@@ -86,9 +87,9 @@ fn tuple_written(
     operands: Vec<(&str, Operand)>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let weak = check.weak_head(expected.type_())?;
+    let weak = check.converting().weak_head(expected.type_())?;
     let telescope = check.open(weak)?;
-    let signs = check.signature(&telescope)?;
+    let signs = check.converting().signature(&telescope)?;
     let mut filled: Vec<Option<Operand>> = (0..signs.len()).map(|_| None).collect();
     for (name, operand) in operands {
         let position = signs
@@ -129,8 +130,8 @@ pub(crate) fn given_back(
     (began, called): (luminus_rules::Began, Typed),
     result: Expected,
 ) -> Stopping<Typed> {
-    let asked = check.weak_head(result.type_())?;
-    let has = check.weak_head(called.type_())?;
+    let asked = check.converting().weak_head(result.type_())?;
+    let has = check.converting().weak_head(called.type_())?;
     if luminus_checker_asking::shapes::kind(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -148,6 +149,7 @@ pub(crate) fn given_back(
     let asked_names: Vec<Option<String>> = {
         let telescope = check.open(asked)?;
         check
+            .converting()
             .signature(&telescope)?
             .into_iter()
             .map(|sign| sign.name)
@@ -156,6 +158,7 @@ pub(crate) fn given_back(
     let has_names: Vec<Option<String>> = {
         let telescope = check.open(has)?;
         check
+            .converting()
             .signature(&telescope)?
             .into_iter()
             .map(|sign| sign.name)
@@ -195,6 +198,7 @@ pub(crate) fn given_back(
         };
         if matches!(
             check
+                .converting()
                 .held(None, type_, luminus_rules::Held::Linear)
                 .refused_as_none()?,
             Some(luminus_rules::Held::Tracked)

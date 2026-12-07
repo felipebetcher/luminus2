@@ -18,7 +18,7 @@
 //! for each answer and each value shaped.
 
 use luminus_structures::Part;
-use luminus_terms::{Member, Term};
+use luminus_terms::{Member, Read, Term};
 use luminus_values::answers::{Answers, AnswersMark, Cyclic, Stable, Waiting};
 use luminus_values::shape::{Shapes, ShapesMark};
 use luminus_values::value::{
@@ -29,13 +29,13 @@ use crate::comparison::undecided::BlockedNode;
 use crate::types::walk::{Asked, Kept};
 
 /// The answers conversion and the walk keep for one check.
-pub struct ConversionMemos {
+pub(crate) struct ConversionMemos {
     /// The pairs of values a comparison found one (`machine.rs`).
     pub(crate) pairs: Answers<Pair, (), Stable>,
     /// The type found for a term in an environment (`finished/walk.rs`).
     /// A walk that logged something to the count is not kept: it logs
     /// it again wherever it stands.
-    pub types: Answers<(Term, Environment), Value, Stable>,
+    pub(crate) types: Answers<(Term, Environment), Value, Stable>,
     /// The type found for a neutral (`type_of_waiting.rs`, `type_of_waiting`).
     pub(crate) neutral_types: Answers<Neutral, Value, Stable>,
     /// The head conversion compares a neutral that holds a case at, and
@@ -79,7 +79,7 @@ pub(crate) struct Computed {
 }
 
 /// What the answers were at a mark (`ConversionMemos::mark`).
-pub struct ConversionMemosMark {
+pub(crate) struct ConversionMemosMark {
     pairs: AnswersMark,
     types: AnswersMark,
     neutral_types: AnswersMark,
@@ -255,5 +255,30 @@ impl Follows for ConversionMemos {
         self.called.forget_positional();
         self.tags.forget_positional();
         self.skipped.forget_positional();
+    }
+}
+
+/// What of the answers conversion keeps the layers of the rules above it
+/// ask, and whoever drives the rules cannot: `luminus_rules` does not
+/// re-export it.
+pub trait MemosForRules<'s> {
+    /// The type kept for a term in an environment, where it still holds:
+    /// no unknown it read was solved since. O(1) expected.
+    fn type_kept(
+        &mut self,
+        key: (Term, Environment),
+    ) -> Option<luminus_values::answers::Kept<Value>>;
+}
+
+impl<'s> MemosForRules<'s> for crate::layer::Converting<'_, 's> {
+    fn type_kept(
+        &mut self,
+        key: (Term, Environment),
+    ) -> Option<luminus_values::answers::Kept<Value>> {
+        let writer = &*self.writer;
+        self.kept
+            .memos
+            .types
+            .get(key, |unknown| writer.solution(unknown).is_none())
     }
 }

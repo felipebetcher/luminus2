@@ -34,7 +34,9 @@
 //! Time: O(the nodes of the layout of each binder and of the result).
 //! Space: the C type, one node for each node of the layout that has bytes.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::LayoutForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::{Class, Kind};
 use luminus_work::layer::HoldsWork;
 
@@ -142,20 +144,21 @@ impl<'s> Check<'s> {
         given: Option<&[Option<Value>]>,
     ) -> Result<Option<Crossing>, Refusal> {
         let Some(layout) = self
+            .converting()
             .settled_head(layout)?
             .member_applied(self.state().region())
         else {
             return Ok(None);
         };
         let call = RigidNode::new(layout.mention(), None);
-        let Some(mut words) = self.layout_words(call)? else {
+        let Some(mut words) = self.converting().layout_words(call)? else {
             return Ok(None);
         };
         words.crossing = true;
-        let Some(closure) = self.settled_head(type_)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok(None);
         };
-        let mut telescope = self.telescope_of(closure)?;
+        let mut telescope = self.converting().telescope_of(closure)?;
         if telescope.kind() != Some(Kind::Runs) {
             return Ok(None);
         }
@@ -168,12 +171,12 @@ impl<'s> Check<'s> {
             if variadic == Some(position) {
                 before = Some(parameters.len());
             }
-            let held = self.next_binder(&telescope)?.mark;
-            let type_ = self.parameter(&telescope)?;
+            let held = self.converting().next_binder(&telescope)?.mark;
+            let type_ = self.converting().parameter(&telescope)?;
             if !matches!(held, Some(Class::Ghost | Class::Tracked))
-                && self.in_program(type_)? != Some(Answer::No)
+                && self.converting().in_program(type_)? != Some(Answer::No)
             {
-                let Some(laid) = self.laid(words, type_, &mut laying)? else {
+                let Some(laid) = self.converting().laid(words, type_, &mut laying)? else {
                     return Ok(None);
                 };
                 if laid.size > 0 {
@@ -182,9 +185,9 @@ impl<'s> Check<'s> {
                 }
             }
             match given.and_then(|given| given.get(position as usize).copied().flatten()) {
-                Some(value) => self.give(&mut telescope, value)?,
+                Some(value) => self.converting().give(&mut telescope, value)?,
                 None => {
-                    self.bind(&mut telescope)?;
+                    self.converting().bind(&mut telescope)?;
                 }
             }
             position += 1;
@@ -192,8 +195,8 @@ impl<'s> Check<'s> {
         if variadic == Some(position) {
             before = Some(parameters.len());
         }
-        let result = self.result(&telescope)?;
-        let Some(laid) = self.laid(words, result, &mut laying)? else {
+        let result = self.converting().result(&telescope)?;
+        let Some(laid) = self.converting().laid(words, result, &mut laying)? else {
             return Ok(None);
         };
         let result = match laid.size {

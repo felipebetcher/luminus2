@@ -32,6 +32,7 @@ use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// A `loop` (`language/values.md`, `loop`): its join point bound in front
@@ -121,7 +122,7 @@ pub(crate) fn loop_<'s>(
                 None => {
                     let typed = unknown_type(check, at_node(node))?;
                     let value = check.value(&typed)?;
-                    if let Some(unknown) = check.waits_on(value)? {
+                    if let Some(unknown) = check.converting().waits_on(value)? {
                         luminus_checker_state::checker::unknowns(check)
                             .entry_mut(unknown)
                             .role =

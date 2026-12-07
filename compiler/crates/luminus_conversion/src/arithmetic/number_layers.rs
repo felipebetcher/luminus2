@@ -15,9 +15,9 @@
 //! maker of "apart" or of a refutation answers blocked where its reading met one
 //! (`different_after`, `Failure::refuted`)
 
+use crate::rules_only::KnownForRules;
 use luminus_structures::natural;
 use luminus_terms::Known;
-use luminus_work::layer::HoldsWork;
 
 use crate::layer::Converting;
 use crate::value::{LiteralNode, Value};
@@ -36,12 +36,12 @@ pub(crate) struct Cancelled {
     pub(crate) dropped: bool,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether a value is a number of the `Natural`: a closed one, or a
     /// closed number more than a value. O(1).
     pub(crate) fn is_natural_literal(&self, value: Value) -> bool {
         match value {
-            Value::Literal(literal) => match self.state().region()[literal] {
+            Value::Literal(literal) => match self.machine.region()[literal] {
                 LiteralNode::Natural { .. } | LiteralNode::Offset { .. } => true,
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => false,
             },
@@ -92,8 +92,8 @@ impl<'s> Converting<'s> {
             return Ok(Some(None));
         }
         let mut side = |form: &Layer| match form.rest() {
-            Some(rest) => self.state_mut().more(of, form.closed(), rest),
-            None => self.state_mut().number(of, form.closed()),
+            Some(rest) => self.machine.more(of, form.closed(), rest),
+            None => self.machine.number(of, form.closed()),
         };
         let (left, right) = (side(&one)?, side(&other)?);
         Ok(Some(Some(Cancelled {
@@ -119,26 +119,13 @@ impl<'s> Converting<'s> {
         Ok(form.rest().is_none().then(|| form.closed().clone()))
     }
 
-    /// A value read through every `.Successor` and closed number it is
-    /// more than, as `natural_form`, with what it is more than kept as it
-    /// was met, not opened: what a message writes of a number, the same
-    /// whether the machine computed it in binary or by its definition.
-    /// O(the layers, each costing the words of its closed part).
-    pub(crate) fn natural_as_met(&mut self, value: Value) -> Result<Layer, Wrong> {
-        self.layers(value, true)
-    }
-
-    pub(crate) fn natural_form(&mut self, value: Value) -> Result<Layer, Wrong> {
-        self.layers(value, false)
-    }
-
     /// The layers of a value, the rest kept as met or opened.
     fn layers(&mut self, mut value: Value, as_met: bool) -> Result<Layer, Wrong> {
         let (mut closed, mut of) = (Vec::new(), None);
         loop {
-            self.state_mut().step()?;
+            self.machine.step()?;
             let head = self.weak_head(value)?;
-            let layer = self.evaluating(|machine, work| machine.layer(work, head));
+            let layer = self.machine.layer(self.writer, head);
             of = of.or(layer.of());
             match (layer.of(), layer.rest()) {
                 // No number: it is what the rest is more than.
@@ -166,8 +153,8 @@ impl<'s> Converting<'s> {
     ) -> Option<(crate::enumerations::IntegerForm, Value)> {
         let node = value
             .as_it_stands()
-            .constructor_applied(self.state().region())?;
-        let former = self.evaluating(|machine, work| machine.former_of(work, node.global()))?;
+            .constructor_applied(self.machine.region())?;
+        let former = self.machine.former_of(self.writer, node.global())?;
         if !matches!(self.known_name(former), Some(Known::Integer { .. })) {
             return None;
         }
@@ -177,7 +164,30 @@ impl<'s> Converting<'s> {
         }
         Some((
             crate::enumerations::IntegerForm::of_number(node.number())?,
-            self.state().region().argument(fields, 0)?,
+            self.machine.region().argument(fields, 0)?,
         ))
+    }
+}
+
+/// What of `number_layers.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait NumberLayersForRules<'s> {
+    /// A value read through every `.Successor` and closed number it is
+    /// more than, as `natural_form`, with what it is more than kept as it
+    /// was met, not opened: what a message writes of a number, the same
+    /// whether the machine computed it in binary or by its definition.
+    /// O(the layers, each costing the words of its closed part).
+    fn natural_as_met(&mut self, value: Value) -> Result<Layer, Wrong>;
+    fn natural_form(&mut self, value: Value) -> Result<Layer, Wrong>;
+}
+
+impl<'s> NumberLayersForRules<'s> for Converting<'_, 's> {
+    fn natural_as_met(&mut self, value: Value) -> Result<Layer, Wrong> {
+        self.layers(value, true)
+    }
+
+    fn natural_form(&mut self, value: Value) -> Result<Layer, Wrong> {
+        self.layers(value, false)
     }
 }

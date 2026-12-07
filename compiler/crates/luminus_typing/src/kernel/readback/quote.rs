@@ -63,7 +63,14 @@
 //! neutral opened to leave a scope what it opens to, once. Space: the
 //! term, and the neutrals that escaped.
 
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::KnownForRules;
+use luminus_conversion::rules_only::LevelForRules;
+use luminus_conversion::rules_only::NumberLayersForRules;
+use luminus_conversion::rules_only::QuestionsForRules;
+use luminus_conversion::rules_only::SitesForRules;
+use luminus_conversion::rules_only::TelescopeForRules;
+use luminus_conversion::rules_only::TypeOfWaitingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{
     ArmsBound, Binder, BinderLevel, Bound, Branch, CaseBound, ConstructorNumber, Default,
@@ -657,7 +664,7 @@ impl Quote {
 
     fn value<'s>(&mut self, check: &mut Typing<'s>, value: Value) -> Result<Term, Escape> {
         if let Some((scrutinee, level)) = self.abstracted
-            && check.occurs_as(value, scrutinee)?
+            && check.converting().occurs_as(value, scrutinee)?
         {
             self.occurred = true;
             return Ok(Self::builder(check).at(level).term());
@@ -694,8 +701,9 @@ impl Quote {
                         return Ok(Self::builder(check).sort(class, None).term());
                     }
                     let written = check
+                        .converting()
                         .one_level(level)
-                        .and_then(|level| check.level_sites(level));
+                        .and_then(|level| check.converting().level_sites(level));
                     let site = match written.as_deref() {
                         Some([first, rest @ ..]) => {
                             let builder = Self::builder(check);
@@ -703,8 +711,8 @@ impl Quote {
                                 .fold(*first, |parent, inner| builder.path(parent, *inner))
                         }
                         _ => {
-                            let site = check.new_site()?;
-                            check.sort_written(site, level)?;
+                            let site = check.converting().new_site()?;
+                            check.converting().sort_written(site, level)?;
                             site
                         }
                     };
@@ -759,7 +767,7 @@ impl Quote {
                     }
                 },
                 Shape::Local(local) => match self.local(check, local) {
-                    Err(Escape::OutOfScope) => match check.local_value(local) {
+                    Err(Escape::OutOfScope) => match check.converting().local_value(local) {
                         Some(bound_to) => Ok(self.by_value(check, local, bound_to)?.term()),
                         None => Err(Escape::OutOfScope),
                     },
@@ -855,7 +863,7 @@ impl Quote {
             .iter()
             .map(|&(local, _)| local)
             .collect();
-        if check.names_any_through(value, &opened, &[])? {
+        if check.converting().names_any_through(value, &opened, &[])? {
             return Ok(None);
         }
         let number = check
@@ -910,14 +918,14 @@ impl Quote {
         }
         for _ in 0..telescope.count() {
             let shape = check.binder_shape(&telescope)?;
-            let type_ = check.parameter(&telescope)?;
+            let type_ = check.converting().parameter(&telescope)?;
             let type_ = self.value(check, type_)?;
             let default = match shape.default {
                 DefaultShape::Written => Default::Written,
                 DefaultShape::Found => Default::Found,
                 DefaultShape::Given(default) => Default::Given(self.value(check, default)?),
             };
-            let local = check.bind(&mut telescope)?;
+            let local = check.converting().bind(&mut telescope)?;
             let builder = Self::builder(check);
             let variable = builder.bind();
             self.bound.push((local, variable.level()));
@@ -935,7 +943,7 @@ impl Quote {
         }
         let inside = match of {
             Binders::FunctionType => {
-                let result = check.result(&telescope)?;
+                let result = check.converting().result(&telescope)?;
                 Some(self.value(check, result)?)
             }
             Binders::Function => {
@@ -972,21 +980,23 @@ impl Quote {
         type_: Value,
         spine: &[Local],
     ) -> Result<Term, Escape> {
-        let mut telescope = check.telescope(type_)?;
+        let mut telescope = check.converting().telescope(type_)?;
         if telescope.count() as usize != spine.len() {
             return Err(Escape::OutOfScope);
         }
         let mut binders = Vec::with_capacity(spine.len());
         for &local in spine {
             let shape = check.binder_shape(&telescope)?;
-            let binder_type = check.parameter(&telescope)?;
+            let binder_type = check.converting().parameter(&telescope)?;
             let binder_type = self.value(check, binder_type)?;
             let default = match shape.default {
                 DefaultShape::Written => Default::Written,
                 DefaultShape::Found => Default::Found,
                 DefaultShape::Given(default) => Default::Given(self.value(check, default)?),
             };
-            check.give(&mut telescope, Value::Local(local))?;
+            check
+                .converting()
+                .give(&mut telescope, Value::Local(local))?;
             let builder = Self::builder(check);
             let variable = builder.bind();
             self.bound.push((local, variable.level()));
@@ -1024,12 +1034,12 @@ impl Quote {
         // Within steps of its own, so that a neutral that computes past
         // the bound is written as it stands and the rest of the term is
         // written after it.
-        let Ok(form) = check.steps_aside(|check| check.natural_as_met(value)) else {
+        let Ok(form) = check.steps_aside(|check| check.converting().natural_as_met(value)) else {
             return Ok(None);
         };
         let Some(of) = form.of() else {
             // No number: a variable it computes to is that variable.
-            return Ok(match check.weak_head(value) {
+            return Ok(match check.converting().weak_head(value) {
                 Ok(now @ Value::Local(_)) => Some(self.value(check, now)?),
                 _ => None,
             });
@@ -1343,7 +1353,7 @@ impl Quote {
     ) -> Result<Vec<Term>, Escape> {
         let mut terms = Vec::with_capacity(arguments.count() as usize);
         for position in 0..arguments.count() {
-            let argument = check.argument_at(arguments, position)?;
+            let argument = check.converting().argument_at(arguments, position)?;
             terms.push(self.value(check, argument)?);
         }
         Ok(terms)
@@ -1370,14 +1380,14 @@ impl Quote {
             let Some((_, Some(fields))) = check.shape(cell)?.0.member_applied() else {
                 return Err(Escape::from(Wrong::malformed()));
             };
-            let item = check.argument_at(fields, 1)?;
+            let item = check.converting().argument_at(fields, 1)?;
             check.nested(|check| quote.value(check, item))
         };
         let written = match items {
             ListShape::Each(items) => {
                 let mut terms = Vec::with_capacity(items.count() as usize);
                 for position in 0..items.count() {
-                    let cell = check.argument_at(items, position)?;
+                    let cell = check.converting().argument_at(items, position)?;
                     terms.push(held(self, check, cell)?);
                 }
                 Ok(terms)
@@ -1494,7 +1504,7 @@ impl Quote {
     /// A local with a value, written as that value where it is
     /// mentioned. A local with none escapes.
     fn defined<'s>(&mut self, check: &mut Typing<'s>, local: Local) -> Result<Inferable, Escape> {
-        let Some(value) = check.local_value(local) else {
+        let Some(value) = check.converting().local_value(local) else {
             return Err(Escape::OutOfScope);
         };
         let depth = Self::builder(check).depth();
@@ -1559,7 +1569,7 @@ impl Quote {
             return Err(Wrong::malformed().into());
         }
         let binder = binders.get(0);
-        let at_left = check.applied_to(family, &[left])?;
+        let at_left = check.converting().applied_to(family, &[left])?;
         let Some(sort) = check.type_of_value(at_left)? else {
             return Err(Wrong::malformed().into());
         };
@@ -1670,7 +1680,7 @@ impl Quote {
         if let Some(elimination) = node.elimination().filter(|it| it.case().is_some())
             && let Some(taken) = node.eliminated()
         {
-            let opened = check.weak_head(taken)?;
+            let opened = check.converting().weak_head(taken)?;
             if check
                 .evaluating(|machine, work| machine.taken(work, opened))?
                 .is_some()
@@ -1694,7 +1704,7 @@ impl Quote {
             && let Some(field) = shape.elimination.and_then(EliminationShape::projection)
             && let Some(of) = check.state().region()[neutral].eliminated()
         {
-            let opened = check.weak_head(of)?;
+            let opened = check.converting().weak_head(of)?;
             let written = check.shape(opened)?.0.tuple().is_some()
                 || check
                     .evaluating(|machine, work| machine.constructor_of(work, opened))?
@@ -1714,7 +1724,9 @@ impl Quote {
                 let waits = check.state().region()[neutral].eliminated();
                 let reader = check.stopped_sequence(closure, cursor, waits)?;
                 let on_scrutinee = match (self.abstracted, waits) {
-                    (Some((scrutinee, _)), Some(taken)) => check.occurs_as(taken, scrutinee)?,
+                    (Some((scrutinee, _)), Some(taken)) => {
+                        check.converting().occurs_as(taken, scrutinee)?
+                    }
                     _ => false,
                 };
                 if !on_scrutinee && let Some(index) = check.taken_variable_at(&reader)? {
@@ -1729,6 +1741,7 @@ impl Quote {
         // variable (`quote_abstracting`).
         let abstracted = match (shape.of, self.abstracted) {
             (Some(of), Some((scrutinee, level))) => check
+                .converting()
                 .occurs_as(Value::Neutral(of), scrutinee)?
                 .then_some(level),
             _ => None,
@@ -1969,7 +1982,9 @@ impl Quote {
                     self.abstracted,
                     check.state().region()[neutral].eliminated(),
                 ) {
-                    (Some((scrutinee, _)), Some(taken)) if check.occurs_as(taken, scrutinee)? => {
+                    (Some((scrutinee, _)), Some(taken))
+                        if check.converting().occurs_as(taken, scrutinee)? =>
+                    {
                         Some(taken)
                     }
                     _ => None,
@@ -2160,8 +2175,11 @@ impl Quote {
         // The slot may hold the value suspended: its type is that of the
         // value it computes to.
         let taken = check.read_variable(reader, index)?;
-        let taken = check.force(taken)?;
-        let of = check.matched_type(taken)?.ok_or(Escape::OutOfScope)?;
+        let taken = check.converting().force(taken)?;
+        let of = check
+            .converting()
+            .matched_type(taken)?
+            .ok_or(Escape::OutOfScope)?;
         let type_ = self.value(check, of)?;
         let local = check.new_variable(of);
         let replaced = check.reader_replacing(reader, index, local.into())?;
@@ -2215,7 +2233,7 @@ impl Quote {
     /// (`language/syntax.md`, Capture by the result); one that runs
     /// otherwise.
     fn kind_giving(check: &mut Typing<'_>, result: Value) -> Result<Kind, Escape> {
-        Ok(match check.is_proposition(result)? {
+        Ok(match check.converting().is_proposition(result)? {
             true => Kind::Erased,
             false => Kind::Runs,
         })
@@ -2278,14 +2296,17 @@ impl Typing<'_> {
         let Some(callee) = callee else {
             return Ok(None);
         };
-        if self.known_name(callee.global()) == Some(luminus_terms::Known::Held) {
+        if self.converting().known_name(callee.global()) == Some(luminus_terms::Known::Held) {
             return Ok(Some(SiteJudgment::InHand));
         }
         let declared = self.evaluating(|machine, work| machine.declared_type(work, callee))?;
-        let Some(closure) = self.settled_head(declared)?.function_type() else {
+        let Some(closure) = self.converting().settled_head(declared)?.function_type() else {
             return Ok(None);
         };
-        let telescope = self.telescope_of(closure)?;
-        Ok((self.telescope_kind(&telescope)? == Kind::Tracked).then_some(SiteJudgment::Look))
+        let telescope = self.converting().telescope_of(closure)?;
+        Ok(
+            (self.converting().telescope_kind(&telescope)? == Kind::Tracked)
+                .then_some(SiteJudgment::Look),
+        )
     }
 }

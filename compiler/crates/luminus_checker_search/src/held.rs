@@ -66,6 +66,7 @@
 //! solution.
 
 use luminus_decide::{Answer as Searched, decide};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::arithmetic::Form;
 use luminus_rules::{Budget, HeldGoal, HeldReading, Local, ProofStep, Reading, StandsFor, Value};
 use luminus_structures::{Integer, Map, Rational, Set};
@@ -193,7 +194,9 @@ impl Held {
                 continue;
             }
             self.hypotheses.push(hypothesis);
-            check.read_held_hypothesis(&mut self.reading, hypothesis.1)?;
+            check
+                .converting()
+                .read_held_hypothesis(&mut self.reading, hypothesis.1)?;
         }
         Ok(())
     }
@@ -255,8 +258,11 @@ impl Held {
         type_: Value,
         rules: Option<&mut crate::conditional::Stepping>,
     ) -> Stopping<Option<HeldGoal>> {
-        let opened = check.held_goal(type_)?;
-        if !check.read_held_terms(&mut self.reading, &opened)? {
+        let opened = check.converting().held_goal(type_)?;
+        if !check
+            .converting()
+            .read_held_terms(&mut self.reading, &opened)?
+        {
             return Ok(None);
         }
         self.state(check, goal, rules)?;
@@ -272,7 +278,7 @@ impl Held {
         opened: &HeldGoal,
     ) -> Stopping<Option<Asked>> {
         self.reading.aside(|held| {
-            if !check.read_held_goal(held, opened)? {
+            if !check.converting().read_held_goal(held, opened)? {
                 return Ok(None);
             }
             let reading = held.reading();
@@ -339,7 +345,9 @@ impl Held {
         if let Some(form) = self.numbers.get(&(of, value)) {
             return Ok(form.clone());
         }
-        let form = check.read_held_number(&mut self.reading, of, value)?;
+        let form = check
+            .converting()
+            .read_held_number(&mut self.reading, of, value)?;
         self.numbers.insert((of, value), form.clone());
         self.state(check, goal, None)?;
         Ok(form)

@@ -183,7 +183,7 @@ impl<'s> Working<'_, 's> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
+    fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
         let root = self.machine.root();
         Ok(self
             .machine
@@ -192,7 +192,7 @@ impl<'s> Working<'_, 's> {
 
     /// From here on, the check spends within `limits`, each budget whole
     /// again, with the tuning it had.
-    pub fn within(&mut self, limits: Limits) {
+    fn within(&mut self, limits: Limits) {
         self.kept.within(limits);
         self.machine.within(limits.bounds());
     }
@@ -286,11 +286,11 @@ impl<'s> HoldsWork<'s> for Work<'s> {
     }
 }
 
-/// A check at some layer: it holds the layer of work beneath its own
-/// state (`Converting`, `Counting`, `Typing`, `Writing`, `Check`).
+/// A check at some layer, or a view of one: what the walks of the rules
+/// and of whoever drives them nest on (`Nesting`).
 pub trait Layer<'s>: Sized {
-    /// The layer of work beneath.
-    fn work_layer(&mut self) -> &mut Work<'s>;
+    /// The budget of steps of the check, lent opaque (`Steps`). O(1).
+    fn steps(&mut self) -> Steps<'_, 's>;
 
     /// The stack the walks of the check grow (`Limits::stack`). Whoever
     /// drives the rules runs a level of its own walk on it
@@ -298,9 +298,22 @@ pub trait Layer<'s>: Sized {
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack;
 }
 
+/// The budget of steps of the check, lent so that a walk can be given a
+/// budget whole and the check the steps it had left after
+/// (`Nesting::steps_aside`). Opaque: only this crate reads it, so a layer
+/// lends it and whoever drives the rules, which lends it on, can do
+/// nothing else with it.
+pub struct Steps<'a, 's>(&'a mut State<'s>);
+
+/// The budget of steps of a machine, for a view of the rules that holds
+/// the machine and not the layer (`Layer::steps`). O(1).
+pub fn steps_of<'a, 's>(machine: &'a mut State<'s>) -> Steps<'a, 's> {
+    Steps(machine)
+}
+
 impl<'s> Layer<'s> for Work<'s> {
-    fn work_layer(&mut self) -> &mut Work<'s> {
-        self
+    fn steps(&mut self) -> Steps<'_, 's> {
+        Steps(&mut self.machine)
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
@@ -380,11 +393,11 @@ impl<'s, L: Layer<'s>> luminus_structures::setting::Setting<L> for StepsWhole {
     type Before = u64;
 
     fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> u64 {
-        check.work_layer().machine.steps_whole()
+        check.steps().0.steps_whole()
     }
 
     fn put_back(left: u64, check: &mut L, _: luminus_structures::setting::Bracket) {
-        check.work_layer().machine.steps_back(left);
+        check.steps().0.steps_back(left);
     }
 }
 

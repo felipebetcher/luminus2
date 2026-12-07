@@ -2,6 +2,7 @@
 //! has unknowns.
 
 use luminus_levels::LeastRanks;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{
     Admissions, Blocked, Check, Conversion, End, Environment, Fault, Fresh, Given, Levels, Limits,
     Refusal, Region, Value, Wrong, attempt,
@@ -160,7 +161,7 @@ type Terms = Map<Value, Inferable>;
 /// is solved to it, and the rest is left.
 fn solved(check: &mut Check<'_>, terms: &Terms, blocked: Blocked) -> Conversion {
     let mut left = Vec::new();
-    for pair in check.blocked_pairs(blocked) {
+    for pair in check.converting().blocked_pairs(blocked) {
         let solution = pair
             .headed()
             .and_then(|(_, _, other)| terms.get(&other).copied());
@@ -171,7 +172,7 @@ fn solved(check: &mut Check<'_>, terms: &Terms, blocked: Blocked) -> Conversion 
             _ => left.push(pair),
         }
     }
-    check.of_pairs(left)
+    check.converting().of_pairs(left)
 }
 
 /// Whether two values convert, what conversion left blocked gone on
@@ -182,7 +183,7 @@ fn converted(
     left: Value,
     right: Value,
 ) -> Result<Conversion, Wrong> {
-    Ok(match check.conversion_asked(left, right)? {
+    Ok(match check.converting().conversion_asked(left, right)? {
         Conversion::Blocked(blocked) => solved(check, terms, blocked),
         answer @ (Conversion::Equal | Conversion::Apart(_)) => answer,
     })
@@ -218,14 +219,15 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let Ok(Conversion::Blocked(blocked)) = converted(&mut check, &terms, sum, zero) else {
         panic!("the sum does not wait");
     };
-    assert_eq!(check.first_waits_on(blocked), Some(unknown));
+    assert_eq!(check.converting().first_waits_on(blocked), Some(unknown));
 
     // Conversion alone solves nothing: the unknown against `0` is a pair
     // it gives back.
-    let Ok(Conversion::Blocked(blocked)) = check.conversion_asked(unknown_value, zero) else {
+    let Ok(Conversion::Blocked(blocked)) = check.converting().conversion_asked(unknown_value, zero)
+    else {
         panic!("the unknown against a number does not wait");
     };
-    let pairs = check.blocked_pairs(blocked);
+    let pairs = check.converting().blocked_pairs(blocked);
     assert_eq!(pairs.len(), 1);
     assert_eq!(pairs[0].sides(), (unknown_value, zero));
     assert!(check.writer().solution(unknown).is_none());
@@ -332,6 +334,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let chosen = value_of(&mut check, chosen.term());
     assert!(
         check
+            .converting()
             .weak_head(chosen)
             .unwrap()
             .as_it_stands()
@@ -339,9 +342,19 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
             .is_some()
     );
     check.give_checked(unknown, zero).unwrap();
-    let opened = check.weak_head(chosen).unwrap();
-    assert!(check.settled_head(opened).unwrap().neutral().is_none());
-    assert_eq!(check.conversion_asked(opened, one), Ok(Conversion::Equal));
+    let opened = check.converting().weak_head(chosen).unwrap();
+    assert!(
+        check
+            .converting()
+            .settled_head(opened)
+            .unwrap()
+            .neutral()
+            .is_none()
+    );
+    assert_eq!(
+        check.converting().conversion_asked(opened, one),
+        Ok(Conversion::Equal)
+    );
 }
 
 /// What an attempt given up forced is not read after it, whether the
@@ -382,11 +395,11 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
         check.give_checked(unknown, one).unwrap();
         let inside = value_of(check, unknown_term.term());
         assert_eq!(
-            check.conversion_asked(inside, one_value),
+            check.converting().conversion_asked(inside, one_value),
             Ok(Conversion::Equal)
         );
         assert_eq!(
-            check.conversion_asked(held, held_one),
+            check.converting().conversion_asked(held, held_one),
             Ok(Conversion::Equal)
         );
     });
@@ -394,11 +407,11 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     check.give_checked(unknown, zero).unwrap();
     let after = value_of(&mut check, unknown_term.term());
     assert_eq!(
-        check.conversion_asked(after, zero_value),
+        check.converting().conversion_asked(after, zero_value),
         Ok(Conversion::Equal)
     );
     assert_eq!(
-        check.conversion_asked(held, held_zero),
+        check.converting().conversion_asked(held, held_zero),
         Ok(Conversion::Equal)
     );
 }
@@ -640,7 +653,14 @@ fn a_part_walked_is_taken_or_given_up() {
             .map(|typed| typed.type_())
     })
     .unwrap();
-    assert!(check.settled_head(sort).unwrap().sort_parts().is_some());
+    assert!(
+        check
+            .converting()
+            .settled_head(sort)
+            .unwrap()
+            .sort_parts()
+            .is_some()
+    );
     assert!(settled(&mut check).is_ok());
 }
 

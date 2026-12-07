@@ -22,9 +22,8 @@ use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
 use crate::value::{Head, Value};
 use luminus_terms::{Declaration, OneKind};
-use luminus_work::layer::HoldsWork;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Two values that wait on one head, compared as written: what
     /// eliminates them is one, and where the head is a definition the two
     /// mentions of it are one, their levels equal by variance, binder
@@ -127,8 +126,8 @@ impl<'s> Converting<'s> {
         fit: bool,
     ) -> Answer<bool> {
         let former = self
-            .state()
-            .declaration(self.work(), left.global())
+            .machine
+            .declaration(self.writer, left.global())
             .and_then(Declaration::former)
             .is_some();
         let kind = if fit && former {

@@ -62,6 +62,7 @@ use luminus_checker_tokens::pieces::cell_type;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Name, Node, TypeSource};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
 
 /// The cell of a local with an address, kept beside its address.
@@ -704,7 +705,7 @@ pub(super) fn content_field(
         ));
     };
     let (mark, type_) = check.field_type(record, value, position)?;
-    let class = check.class_of(type_)?;
+    let class = check.converting().class_of(type_)?;
     // Where nothing runs a `tracked` field is read off the content too:
     // nothing is moved there.
     let erased = check.position_here().erased();
@@ -748,7 +749,7 @@ pub(super) fn read_at(
                     Role::Pointer,
                 ) =>
         {
-            Some(check.argument_at(arguments, 0))
+            Some(check.converting().argument_at(arguments, 0))
         }
         _ => None,
     };
@@ -762,7 +763,7 @@ pub(super) fn read_at(
             ),
         ));
     };
-    let free = matches!(check.class_of(held?)?, class if class.in_program == luminus_rules::Answer::Yes && class.used_once == luminus_rules::Answer::No);
+    let free = matches!(check.converting().class_of(held?)?, class if class.in_program == luminus_rules::Answer::Yes && class.used_once == luminus_rules::Answer::No);
     let name = if free { Role::Read } else { Role::MoveOut };
     let read = check
         .state

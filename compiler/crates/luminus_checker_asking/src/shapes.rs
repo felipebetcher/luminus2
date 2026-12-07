@@ -47,6 +47,7 @@
 //! stands one more for each part kept, at most the parts of the heads
 //! that wait. Space: O(1).
 
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Arguments, Check, Mentioned, Neutral, Shape, Value, Wrong};
 
 use crate::layer::Asking;
@@ -104,7 +105,7 @@ pub fn called<'s>(
 // tidy(decides shape): the one reader of whether a value is a literal
 pub fn literal(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping<bool> {
     read(check, stands, value, |check, value| {
-        let weak = check.weak_head(value)?;
+        let weak = check.converting().weak_head(value)?;
         Ok(check.shape(weak)?.0.literal().is_some())
     })
 }
@@ -113,7 +114,7 @@ pub fn literal(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping
 // tidy(decides shape): the one reader of the kind of a type
 pub fn kind(check: &mut Asking<'_>, stands: Stands, type_: Value) -> Stopping<Kind> {
     read(check, stands, type_, |check, type_| {
-        let weak = check.weak_head(type_)?;
+        let weak = check.converting().weak_head(type_)?;
         Ok(match check.shape(weak)?.0 {
             Shape::Sort(..) => Kind::Sort,
             Shape::FunctionType => Kind::FunctionType,
@@ -183,7 +184,7 @@ pub fn former_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Former
 /// literal read as its constructors; none for any other value.
 // tidy(decides shape): a list written as a literal read as its constructors, as the rules read it
 pub fn constructor_head(check: &mut Asking<'_>, value: Value) -> Stopping<Option<ConstructorHead>> {
-    let mut weak = check.weak_head(value)?;
+    let mut weak = check.converting().weak_head(value)?;
     if let Some(literal) = check.shape(weak)?.0.literal()
         && let Some(_) = check.literal(literal).list()
     {

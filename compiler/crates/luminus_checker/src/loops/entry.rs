@@ -23,6 +23,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::{BinderPart, DefaultPart, Fresh, Held, Typed, Value};
 
 /// The invariants of a loop at its entry (`language/values.md`, `loop`,
@@ -96,9 +97,9 @@ pub(super) fn entry_invariants<'s>(
         let shape = check.value(&typed)?;
         let expected = check.as_expected(&typed)?;
         let whole = crate::blocks::binding::bind_walked_value(check, node, &mut |check| {
-            let weak = check.weak_head(expected.type_())?;
+            let weak = check.converting().weak_head(expected.type_())?;
             let telescope = check.open(weak)?;
-            let signs = check.signature(&telescope)?;
+            let signs = check.converting().signature(&telescope)?;
             let left_out: Vec<bool> = (0..count)
                 .map(|position| position >= written.len())
                 .collect();
@@ -173,8 +174,8 @@ pub(super) fn owed_at_entry(
         };
         // `Obligations(thread, owed)`: the thread is found, and the list
         // owed is the empty one at the type of its binder.
-        let mut telescope = check.telescope(declared)?;
-        let thread_type = check.parameter(&telescope)?;
+        let mut telescope = check.converting().telescope(declared)?;
+        let thread_type = check.converting().parameter(&telescope)?;
         let thread_type = check.written_typed(thread_type)?;
         let expected = check.as_expected(&thread_type)?;
         let (_, thread) = luminus_checker_asking::unify::unknown_at(
@@ -185,7 +186,7 @@ pub(super) fn owed_at_entry(
         )?;
         let thread = check.value(&thread)?;
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, thread)?;
-        let list = check.parameter(&telescope)?;
+        let list = check.converting().parameter(&telescope)?;
         let empty = luminus_rules::enumerations::ListForm::Nil.number();
         let Some(nothing) =
             luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
@@ -238,7 +239,7 @@ pub(super) fn invariant_type(
     (written, depth): (usize, usize),
     (invariants, at): (usize, usize),
 ) -> Stopping<Value> {
-    let weak = check.weak_head(shape)?;
+    let weak = check.converting().weak_head(shape)?;
     let mut telescope = check.open(weak)?;
     let given = (0..written).map(|position| depth + position);
     let before = (0..at).map(|position| invariants + position);
@@ -246,7 +247,7 @@ pub(super) fn invariant_type(
         let local = check.state.scope()[place].local;
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, local.into())?;
     }
-    Ok(check.parameter(&telescope)?)
+    Ok(check.converting().parameter(&telescope)?)
 }
 
 /// An invariant runs nothing: a value that runs is a written variable
@@ -257,7 +258,7 @@ fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> S
     let type_ = check.value(&part.type_)?;
     // One whose class waits is judged by the rules once it is known, as
     // every binder of the loop's function is.
-    match check.held(part.mark, type_, Held::Linear).decided() {
+    match check.converting().held(part.mark, type_, Held::Linear).decided() {
         Ok(Ok(Held::Ghost | Held::Tracked)) | Err(Stop::Waits(_)) => Ok(()),
         Ok(Ok(Held::Free | Held::Linear)) => Err(check.state.error_found_by(
             Code::DefaultDoesNotFit,
@@ -469,7 +470,7 @@ pub(super) fn opened_at_entry(
                 continue;
             }
             tried.push(local);
-            if check.local_value(local).is_some()
+            if check.converting().local_value(local).is_some()
                 || crate::places::cells::cell_of(check, local).is_some()
                 || named
                     .iter()
@@ -478,7 +479,7 @@ pub(super) fn opened_at_entry(
                 continue;
             }
             let type_ = check.local_type(local);
-            let weak = check.weak_head(type_)?;
+            let weak = check.converting().weak_head(type_)?;
             if luminus_checker_asking::unify::private_constructor(check, weak)? {
                 continue;
             }

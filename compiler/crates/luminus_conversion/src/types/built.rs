@@ -28,10 +28,11 @@
 //! `type` again, each field's type from the memo. Space: the answers.
 
 use crate::layer::Converting;
+use crate::rules_only::ConstructorsForRules;
+use crate::rules_only::WalkForRules;
 use crate::types::walk::{Asked, Kept, Part, Property, Shape};
 use crate::value::{Mention, RigidNode, Value};
 use luminus_terms::{ConstructorNumber, Polarity};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -61,13 +62,13 @@ impl<'s> Property<'s> for CanBeBuilt {
         Built::Yes
     }
 
-    fn cycle(&self, _: &mut Converting<'s>, _: RigidNode) -> Result<Built, Wrong> {
+    fn cycle(&self, _: &mut Converting<'_, 's>, _: RigidNode) -> Result<Built, Wrong> {
         Ok(Built::Never)
     }
 
     fn leaf(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         type_: Value,
         shape: Shape,
     ) -> Rule<Option<Built>> {
@@ -75,8 +76,8 @@ impl<'s> Property<'s> for CanBeBuilt {
             Shape::Unknown(unknown) => return Err(Refusal::Stuck(unknown)),
             Shape::Sort | Shape::Function(_) | Shape::Row | Shape::Declared(..) => Some(Built::Yes),
             Shape::Former(node) => check
-                .state()
-                .constructor_mentions(check.work(), node.mention())
+                .machine
+                .constructor_mentions(check.writer, node.mention())
                 .is_empty()
                 .then_some(Built::Never),
             Shape::Ahead(node) => {
@@ -132,7 +133,7 @@ impl<'s> Property<'s> for CanBeBuilt {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether a value of a type can be built.
     ///
     /// # Errors
@@ -142,17 +143,38 @@ impl<'s> Converting<'s> {
     pub fn built(&mut self, type_: Value) -> Rule<Built> {
         self.walk(&mut CanBeBuilt, type_)
     }
+}
 
+/// What of `built.rs` the layers of the rules above conversion run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export
+/// it. Each method is written once, in the `impl` below.
+pub trait BuiltForRules<'s> {
     /// Whether each constructor of a `type` at its arguments can be
     /// built, in order (`constructor_built`).
     ///
     /// # Errors
     ///
     /// The unknown a field's type waits on, and the bound of the check.
-    pub(crate) fn constructors_built(&mut self, node: RigidNode) -> Rule<Vec<Built>> {
+    fn constructors_built(&mut self, node: RigidNode) -> Rule<Vec<Built>>;
+    /// Whether the constructor of that number of a `type` at its
+    /// arguments can be built: the least of what its fields answer.
+    ///
+    /// # Errors
+    ///
+    /// The unknown a field's type waits on, and the bound of the check.
+    fn constructor_built(
+        &mut self,
+        node: RigidNode,
+        number: ConstructorNumber,
+        constructor: Mention,
+    ) -> Rule<Built>;
+}
+
+impl<'s> BuiltForRules<'s> for Converting<'_, 's> {
+    fn constructors_built(&mut self, node: RigidNode) -> Rule<Vec<Built>> {
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), node.mention());
+            .machine
+            .constructor_mentions(self.writer, node.mention());
         let mut built = Vec::with_capacity(constructors.len());
         for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
             built.push(self.constructor_built(node, number, constructor)?);
@@ -160,13 +182,7 @@ impl<'s> Converting<'s> {
         Ok(built)
     }
 
-    /// Whether the constructor of that number of a `type` at its
-    /// arguments can be built: the least of what its fields answer.
-    ///
-    /// # Errors
-    ///
-    /// The unknown a field's type waits on, and the bound of the check.
-    pub(crate) fn constructor_built(
+    fn constructor_built(
         &mut self,
         node: RigidNode,
         number: ConstructorNumber,

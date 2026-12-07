@@ -3,13 +3,13 @@
 //! Time: O(1). Space: none.
 
 use crate::layer::Converting;
+use crate::rules_only::KnownForRules;
 use crate::value::Value;
 use luminus_terms::Known;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// What a type is to a number written at it
     /// (`language/values.md`, Literals). O(1) past the head of the type.
     ///
@@ -21,7 +21,7 @@ impl<'s> Converting<'s> {
     pub fn numeric(&mut self, type_: Value) -> Rule<Numeric> {
         let Some(node) = self
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(Numeric::Other);
         };
@@ -36,7 +36,7 @@ impl<'s> Converting<'s> {
                 for (position, of) in [(0, sign), (1, width)] {
                     let of = self.companion(node.global(), of)?;
                     let argument = self
-                        .state()
+                        .machine
                         .region()
                         .argument(arguments, position)
                         .ok_or(Wrong::malformed())?;
@@ -45,10 +45,9 @@ impl<'s> Converting<'s> {
                     let argument = self.weak_head(argument)?;
                     if let Some(written) = argument
                         .as_it_stands()
-                        .constructor_applied(self.state().region())
-                        && let Some(former) = self
-                            .evaluating(|machine, work| machine.former_of(work, written.global()))
-                        && self.state().same_global(former, of)
+                        .constructor_applied(self.machine.region())
+                        && let Some(former) = self.machine.former_of(self.writer, written.global())
+                        && self.machine.same_global(former, of)
                     {
                         numbers[position as usize] = Some(written.number());
                     }
@@ -67,14 +66,15 @@ impl<'s> Converting<'s> {
                 ..
             }) if arguments.count() == 1 => {
                 let precision = self
-                    .state()
+                    .machine
                     .region()
                     .argument(arguments, 0)
                     .ok_or(Wrong::malformed())?;
                 let precision = self.weak_head(precision)?;
                 Numeric::Float {
                     double: self
-                        .evaluating(|machine, work| machine.constructor_of(work, precision))?
+                        .machine
+                        .constructor_of(self.writer, precision)?
                         .and_then(|node| crate::enumerations::Precision::of_number(node.number()))
                         .map(|precision| precision == crate::enumerations::Precision::Double),
                 }

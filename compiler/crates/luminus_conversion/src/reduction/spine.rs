@@ -70,7 +70,6 @@
 
 use crate::layer::Converting;
 use crate::value::{Arguments, Elimination, Head, Mention, Neutral, ReadingStart, Since, Value};
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -159,13 +158,13 @@ pub(crate) struct DefinitionCalled {
     pub(crate) arguments: Arguments,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The call of a definition at the bottom of a spine, where there is
     /// one. O(1): it is the node above the lowest.
     pub(crate) fn definition_called(&self, spine: &Spine) -> Option<DefinitionCalled> {
         let (&head, &call) = (spine.nodes.first()?, spine.nodes.get(1)?);
-        let node = self.state().region()[call];
-        let lowest = self.state().region()[head];
+        let node = self.machine.region()[call];
+        let lowest = self.machine.region()[head];
         match (lowest.head(), lowest.elimination(), node.elimination()) {
             (Head::Definition(mention), None, Some(Elimination::Apply(arguments))) => {
                 Some(DefinitionCalled {
@@ -185,14 +184,14 @@ impl<'s> Converting<'s> {
     pub(crate) fn spine(&self, neutral: Neutral) -> Spine {
         let mut nodes = vec![neutral];
         let mut at = neutral;
-        while let Some(of) = self.state().region()[at].of() {
+        while let Some(of) = self.machine.region()[at].of() {
             nodes.push(of);
             at = of;
         }
         nodes.reverse();
         Spine {
             nodes,
-            since: self.state().region().since(),
+            since: self.machine.region().since(),
         }
     }
 
@@ -209,22 +208,22 @@ impl<'s> Converting<'s> {
         } = stepped;
         match kept {
             Some((node, Keeping::Compared)) => {
-                self.state_mut()
+                self.machine
                     .values()
                     .unfold_compared(node, value, spine.since);
             }
             Some((node, Keeping::Computed)) => {
-                self.state_mut()
+                self.machine
                     .values()
                     .keep_computed(node, value, spine.since);
             }
             None => {}
         }
         for &node in &spine.nodes[below.min(spine.nodes.len())..] {
-            if let Some(elimination) = self.state().region()[node].elimination() {
-                value = self.evaluating(|machine, work| {
-                    machine.eliminate_value(work, value, elimination)
-                })?;
+            if let Some(elimination) = self.machine.region()[node].elimination() {
+                value = self
+                    .machine
+                    .eliminate_value(self.writer, value, elimination)?;
             }
         }
         Ok(value)
@@ -253,24 +252,24 @@ impl<'s> Converting<'s> {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Keeps that a neutral is whole, with what was read since `start`
     /// (the top of the module): its caller found no step that opens it
     /// and asked the rules of it. Every level under it is whole with it
     /// but under a cast at the head, and is marked down to a level marked
     /// already. O(the levels marked).
     pub(crate) fn waits_whole(&mut self, neutral: Neutral, start: ReadingStart) {
-        let whole = self.state().region()[neutral].head().cast().is_none();
+        let whole = self.machine.region()[neutral].head().cast().is_none();
         let mut at = Some(neutral);
         while let Some(here) = at {
-            if here != neutral && self.evaluating(|machine, work| machine.waits(work, here, true)) {
+            if here != neutral && self.machine.waits(self.writer, here, true) {
                 break;
             }
-            self.evaluating(|machine, work| machine.keep_waiting(work, here, start, true));
-            at = self.state().region()[here].of().filter(|_| whole);
+            self.machine.keep_waiting(self.writer, here, start, true);
+            at = self.machine.region()[here].of().filter(|_| whole);
         }
     }
 }
 
 /// A step of a rule that compares, over a spine.
-type Step<'s> = fn(&mut Converting<'s>, &Spine) -> Result<Option<Stepped>, Wrong>;
+type Step<'s> = fn(&mut Converting<'_, 's>, &Spine) -> Result<Option<Stepped>, Wrong>;

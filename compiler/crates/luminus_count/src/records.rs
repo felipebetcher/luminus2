@@ -5,7 +5,8 @@
 
 use crate::layer::Counting;
 use crate::value::Value;
-use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::Class;
 use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
@@ -27,9 +28,12 @@ impl<'s> Counting<'s> {
         whole: Value,
         field: u32,
     ) -> Rule<(Option<Class>, Value)> {
-        let Some((record, _)) = self.record_by_constructor(value_type, Some(whole))? else {
+        let Some((record, _)) = self
+            .converting()
+            .record_by_constructor(value_type, Some(whole))?
+        else {
             // A type that waits on an unknown waits on it here.
-            self.settled_head(value_type)?;
+            self.converting().settled_head(value_type)?;
             return Err(Wrong::NotARecord.into());
         };
         let fields = record.fields();
@@ -39,9 +43,9 @@ impl<'s> Counting<'s> {
         for before in 0..field {
             let projected =
                 self.evaluating(|machine, work| machine.project(work, whole, before))?;
-            self.give(&mut telescope, projected)?;
+            self.converting().give(&mut telescope, projected)?;
         }
-        let mark = self.next_binder(&telescope)?.mark;
-        Ok((mark, self.parameter(&telescope)?))
+        let mark = self.converting().next_binder(&telescope)?.mark;
+        Ok((mark, self.converting().parameter(&telescope)?))
     }
 }

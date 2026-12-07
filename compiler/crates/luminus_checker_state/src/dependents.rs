@@ -4,6 +4,7 @@
 //! Time and space: as `Dependents` states.
 
 use crate::checker::{Checker, Stopping};
+use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 use luminus_structures::Map;
 
@@ -113,7 +114,7 @@ fn index<'c>(check: &'c mut Checker<'_>, read: Read) -> &'c mut ByLocalNamed {
 fn of(check: &mut Checker<'_>, read: Read, local: luminus_rules::Local) -> Option<Value> {
     match read {
         Read::Type => Some(check.local_type(local)),
-        Read::Value => check.local_value(local),
+        Read::Value => check.converting().local_value(local),
     }
 }
 
@@ -135,9 +136,9 @@ fn asked(
         let Some(value) = of(check, read, dependent.local) else {
             continue;
         };
-        if check.unknown_left(value)?.is_some() {
+        if check.converting().unknown_left(value)?.is_some() {
             let names = match named {
-                Named::OrMayCome => check.names_local(value, local)?,
+                Named::OrMayCome => check.converting().names_local(value, local)?,
                 Named::AsItStands => check.locals_named(value)?.contains(&local),
             };
             if names {
@@ -183,7 +184,7 @@ fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
         let Some(value) = of(check, read, local) else {
             continue;
         };
-        if check.unknown_left(value)?.is_some() {
+        if check.converting().unknown_left(value)?.is_some() {
             index(check, read).open.push(dependent);
         } else {
             entered(check, read, dependent, value)?;

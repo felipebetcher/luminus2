@@ -23,6 +23,7 @@ use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_state::operations::Spelling;
 use luminus_names::operations::{Operation, Relation};
 use luminus_reduced::Node;
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Typed, Value};
 
@@ -57,7 +58,7 @@ pub(super) fn an_operand_waits(
     let mut waits = None;
     for operand in operands {
         match operand {
-            Operand::Walked { part, .. } => match check.waits_on(part.type_())? {
+            Operand::Walked { part, .. } => match check.converting().waits_on(part.type_())? {
                 Some(on) => waits = Some(on),
                 None => return Ok(None),
             },
@@ -76,7 +77,7 @@ pub(super) fn an_operand_waits(
 /// O(1).
 pub(super) fn code_waits(check: &mut Walking<'_>) -> Stopping<Option<Unknown>> {
     match check.position_here().beside() {
-        Some(type_) => Ok(check.waits_on(type_)?),
+        Some(type_) => Ok(check.converting().waits_on(type_)?),
         None => Ok(None),
     }
 }

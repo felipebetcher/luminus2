@@ -18,6 +18,7 @@ use crate::walk::steps::{Step, postpone};
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_reduced::{Children, Node};
+use luminus_rules::HoldsConverting;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// The rule of a `match` over the branches of the source. The motive is
@@ -112,7 +113,9 @@ fn refined_path<'s>(
     else {
         return Ok(None);
     };
-    if check.local_value(at).is_some() || crate::places::cells::cell_of(check, at).is_some() {
+    if check.converting().local_value(at).is_some()
+        || crate::places::cells::cell_of(check, at).is_some()
+    {
         return Ok(None);
     }
     for step in steps {
@@ -252,7 +255,11 @@ pub(crate) fn case_on<'s>(
     // is taken apart for what the block gives: the block has a type.
     let section = match rest {
         Some(_) => {
-            let of_proof = check.is_proposition(scrutinee_type).refused_as_none()? == Some(true);
+            let of_proof = check
+                .converting()
+                .is_proposition(scrutinee_type)
+                .refused_as_none()?
+                == Some(true);
             if !rows.is_empty() || of_proof {
                 crate::patterns::rows::in_block(check, |check, writing| {
                     Ok(check.sequence_type(&mut writing.sequence).map(|_| ())?)

@@ -76,6 +76,7 @@ use luminus_checker_tokens::waiting::TokensStep;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_reduced::{Children, LiteralKind, Name, Node, TypeSource};
+use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Nesting, Refusal, Subject, Typed};
 
@@ -446,7 +447,7 @@ fn solved_meanwhile(
     typed: Typed,
     at: Place,
 ) -> Stopping<()> {
-    let Some(type_) = check.entry_type(placeholder) else {
+    let Some(type_) = check.converting().entry_type(placeholder) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     luminus_checker_asking::woken::fits(check, typed.type_(), type_, at)?;
@@ -487,7 +488,7 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
     else {
         return Ok(None);
     };
-    let waits = check.waits_on(expected.type_())?.is_some();
+    let waits = check.converting().waits_on(expected.type_())?.is_some();
     let choice = match check.state.statement().type_source(node) {
         TypeSource::Tuple if waits => Choice::OwnTuple,
         TypeSource::Lambda if !waits => Choice::Lambda,

@@ -27,6 +27,7 @@
 
 use super::*;
 use crate::layer::Tokens;
+use luminus_rules::HoldsConverting;
 
 /// The token of the former `former` at an address mended from the
 /// pieces of its cut, where its shell is in scope, of a family of that
@@ -519,7 +520,7 @@ fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Nam
     };
     let mut tokens = Vec::with_capacity(named.len());
     for (_, token) in named {
-        let token = check.read_through(token)?;
+        let token = check.converting().read_through(token)?;
         tokens.push(match token.as_it_stands().local() {
             Some(local) => Some(
                 match luminus_checker_state::path_index::spent(check, local, &[])? {
