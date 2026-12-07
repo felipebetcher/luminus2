@@ -1,43 +1,43 @@
-# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on 48ee3f4f8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
+# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on 60978a116+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
 struct	field	package_or_hint	state_md	exact	exact_set	exact_lend	exact_within_only	reading
-Asking	heads	luminus_checker_asking	2/1	7/2	0	7	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Asking	premises	luminus_checker_asking	2/2	4/2	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+Asking	heads		2/1					0 fields of the workspace match
+Asking	premises		2/2					0 fields of the workspace match
 Check	ended	luminus_rules	3/2	2/1	0	2	5	scan higher: it counts writes of a field inside this one (`within` here)
-Checker	rules	luminus_checker_state	11/4	84/48	0	84	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Checker	state	luminus_checker_state	64/28	336/107	0	336	11	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	admissions	luminus_checker_state	0/0	0/0	0	0	0	same
-CheckerState	binders	luminus_checker_state	3/1	4/1	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	changes	luminus_checker_state	1/1	7/1	0	7	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	check_asked	luminus_checker_state	1/1	2/1	0	2	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	cycles	luminus_checker_state	0/0	0/0	0	0	9	same
-CheckerState	decided	luminus_checker_state	0/0	0/0	0	0	0	same
-CheckerState	dependents	luminus_checker_state	1/1	0/0	0	0	1	scan higher: it counts writes of a field inside this one (`within` here)
-CheckerState	errors_said	luminus_checker_state	1/1	3/1	0	3	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	finishing	luminus_checker_state	3/1	5/2	2	3	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	held	luminus_checker_state	1/1	1/1	0	1	0	same
+Checker	rules	luminus_checker_state	11/4	652/129	0	652	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+Checker	state	luminus_checker_state/src/checker.rs:109	64/28					0 fields of the workspace match
+CheckerState	admissions	checker.rs:791	0/0					0 fields of the workspace match
+CheckerState	binders	checker.rs:791	3/1					0 fields of the workspace match
+CheckerState	changes	checker.rs:791	1/1					0 fields of the workspace match
+CheckerState	check_asked	checker.rs:791	1/1					0 fields of the workspace match
+CheckerState	cycles	checker.rs:791	0/0					0 fields of the workspace match
+CheckerState	decided	checker.rs:791	0/0					0 fields of the workspace match
+CheckerState	dependents	checker.rs:791	1/1					0 fields of the workspace match
+CheckerState	errors_said	checker.rs:791	1/1					0 fields of the workspace match
+CheckerState	finishing	checker.rs:791	3/1					0 fields of the workspace match
+CheckerState	held	checker.rs:791	1/1					0 fields of the workspace match
 CheckerState	index	checker.rs:791	3/1					0 fields of the workspace match
-CheckerState	innermost	luminus_checker_state	2/1	2/1	0	2	0	same
-CheckerState	innermost_of	luminus_checker_state	4/1	4/1	0	4	0	same
-CheckerState	instances_failed	luminus_checker_state	1–2 / 1 each	3/1	0	3	0	not a count
-CheckerState	instances_in_work	luminus_checker_state	1–2 / 1 each	3/1	0	3	0	not a count
-CheckerState	locals	luminus_checker_state	2/1	4/1	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	logs	luminus_checker_state	1/1	3/1	0	3	10	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	names	luminus_checker_state	0/0	0/0	0	0	0	same
-CheckerState	numbers	luminus_checker_state	1–2 / 1 each	1/1	0	1	0	not a count
-CheckerState	own	luminus_checker_state	2/1	4/1	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	own_types	luminus_checker_state	3/1	3/1	0	3	0	same
-CheckerState	places	luminus_checker_state	1–2 / 1 each	2/1	0	2	0	not a count
-CheckerState	program	luminus_checker_state	0/0	0/0	0	0	0	same
-CheckerState	roles_in_work	luminus_checker_state	1–2 / 1 each	3/1	0	3	0	not a count
-CheckerState	roles_read	luminus_checker_state	1–2 / 1 each	1/1	0	1	0	not a count
-CheckerState	scope	luminus_checker_state	3/1	5/1	0	5	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	statement	luminus_checker_state	4/1	4/1	3	1	0	same
-CheckerState	statement_facts	luminus_checker_state	3/1	4/1	2	2	4	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-CheckerState	statement_index	luminus_checker_state	2/1	2/1	2	0	0	same
-CheckerState	statements	luminus_checker_state	0/0	0/0	0	0	0	same
-CheckerState	surrounding	luminus_checker_state	7/1	12/1	11	1	0	exact higher, in assignments
-CheckerState	surroundings	luminus_checker_state	1/1	1/1	0	1	0	same
-CheckerState	unknowns	luminus_checker_state	1/1	5/1	0	5	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+CheckerState	innermost	checker.rs:791	2/1					0 fields of the workspace match
+CheckerState	innermost_of	checker.rs:791	4/1					0 fields of the workspace match
+CheckerState	instances_failed	checker.rs:791	1–2 / 1 each					0 fields of the workspace match
+CheckerState	instances_in_work	checker.rs:791	1–2 / 1 each					0 fields of the workspace match
+CheckerState	locals	checker.rs:791	2/1					0 fields of the workspace match
+CheckerState	logs	checker.rs:791	1/1					0 fields of the workspace match
+CheckerState	names	checker.rs:791	0/0					0 fields of the workspace match
+CheckerState	numbers	checker.rs:791	1–2 / 1 each					0 fields of the workspace match
+CheckerState	own	checker.rs:791	2/1					0 fields of the workspace match
+CheckerState	own_types	checker.rs:791	3/1					0 fields of the workspace match
+CheckerState	places	checker.rs:791	1–2 / 1 each					0 fields of the workspace match
+CheckerState	program	checker.rs:791	0/0					0 fields of the workspace match
+CheckerState	roles_in_work	checker.rs:791	1–2 / 1 each					0 fields of the workspace match
+CheckerState	roles_read	checker.rs:791	1–2 / 1 each					0 fields of the workspace match
+CheckerState	scope	checker.rs:791	3/1					0 fields of the workspace match
+CheckerState	statement	checker.rs:791	4/1					0 fields of the workspace match
+CheckerState	statement_facts	checker.rs:791	3/1					0 fields of the workspace match
+CheckerState	statement_index	checker.rs:791	2/1					0 fields of the workspace match
+CheckerState	statements	checker.rs:791	0/0					0 fields of the workspace match
+CheckerState	surrounding	checker.rs:791	7/1					0 fields of the workspace match
+CheckerState	surroundings	checker.rs:791	1/1					0 fields of the workspace match
+CheckerState	unknowns	checker.rs:791	1/1					0 fields of the workspace match
 Converting	comparing	luminus_conversion/src/layer.rs	5/3					0 fields of the workspace match
 Converting	comparisons	luminus_conversion/src/layer.rs	3/2					0 fields of the workspace match
 Converting	conversion_memos	luminus_conversion/src/layer.rs	8/2					0 fields of the workspace match
@@ -45,23 +45,23 @@ Converting	keeping	luminus_conversion/src/layer.rs	1/1					0 fields of the works
 Converting	levels_refused	luminus_conversion/src/layer.rs	2/2					0 fields of the workspace match
 Converting	walking	luminus_conversion/src/layer.rs	3/2 (7 writes)					0 fields of the workspace match
 Count	place		28 sets in 7 files					0 fields of the workspace match
-Counting	count	luminus_count	27/3	1/1	0	1	0	scan higher: 42 other fields named `count`
+Counting	count	luminus_count	27/3	0/0	0	0	0	scan higher: 42 other fields named `count`
 Counting	count_memos	luminus_count/src/layer.rs	1/1					0 fields of the workspace match
 Counting	leans_at	luminus_count/src/layer.rs	3/1					0 fields of the workspace match
 Counting	replaced	luminus_count/src/layer.rs	2/2					0 fields of the workspace match
-Searching	closing	luminus_checker_search	2/1	4/2	1	3	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+Searching	closing		2/1					0 fields of the workspace match
 Searching	conditions_asked		3/2					0 fields of the workspace match
-Searching	question_budget	luminus_checker_search	3/2	5/3	1	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+Searching	question_budget		3/2					0 fields of the workspace match
 StatementWalk	defining	luminus_checker	3/3	4/3	3	1	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 StatementWalk	ends_at	luminus_checker	4/3	6/3	0	6	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 StatementWalk	name_places	luminus_checker	5/4	5/5	1	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 StatementWalk	signature_holes	luminus_checker	4/3	5/3	0	5	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 StatementWalk	uses	luminus_checker	5/3	5/4	1	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Tokens	claims	luminus_checker_tokens	3/1	4/1	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Tokens	kept	luminus_checker_tokens	4/1	5/1	0	5	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Tokens	reservations_open	luminus_checker_tokens	3/2	5/2	0	5	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Tokens	sequences_ended	luminus_checker_tokens	2/1	2/1	0	2	0	same
-Tokens	unreached	luminus_checker_tokens	3/1	4/1	3	1	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+Tokens	claims		3/1					0 fields of the workspace match
+Tokens	kept		4/1					0 fields of the workspace match
+Tokens	reservations_open		3/2					0 fields of the workspace match
+Tokens	sequences_ended		2/1					0 fields of the workspace match
+Tokens	unreached		3/1					0 fields of the workspace match
 Typing	checkpoints	luminus_typing/src/layer.rs	1/1					0 fields of the workspace match
 Typing	declaration_refused	luminus_typing/src/layer.rs	2/1					0 fields of the workspace match
 Typing	declaration_refused		`declaration_refuses`					0 fields of the workspace match

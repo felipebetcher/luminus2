@@ -1,10 +1,10 @@
-# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on 48ee3f4f8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on 60978a116+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	consumer	view	reexports_named	reexports	own_named	own	parts_named
 luminus_rules	luminus_checker	source	107	266	8	28	496
-luminus_rules	luminus_checker_tokens	source	94	266	0	28	317
+luminus_rules	luminus_checker_tokens	source	94	266	1	28	317
 luminus_rules	luminus_checker_asking	source	84	266	3	28	267
 luminus_rules	luminus_checker_state	source	84	266	11	28	187
-luminus_rules	luminus_checker_search	source	74	266	1	28	307
+luminus_rules	luminus_checker_search	source	74	266	2	28	307
 luminus_rules	luminus_checker_report	source	43	266	6	28	357
 luminus_rules	luminus_names	source	32	266	2	28	188
 luminus_rules	luminus_cli	source	4	266	3	28	15
@@ -42,9 +42,9 @@ luminus_reduced	luminus_names	source	1	1	15	35	160
 luminus_reduced	luminus_checker	source	0	1	26	35	286
 luminus_reduced	luminus_checker_asking	source	0	1	6	35	21
 luminus_reduced	luminus_checker_report	source	0	1	2	35	5
-luminus_reduced	luminus_checker_search	source	0	1	4	35	8
+luminus_reduced	luminus_checker_search	source	0	1	3	35	8
 luminus_reduced	luminus_checker_state	source	0	1	10	35	46
-luminus_reduced	luminus_checker_tokens	source	0	1	3	35	6
+luminus_reduced	luminus_checker_tokens	source	0	1	2	35	6
 luminus_reduced	luminus_cli	source	0	1	2	35	14
 luminus_reduced	luminus_cli	test	1	1	3	35	12
 luminus_reduced	luminus_checker	test	0	1	1	35	3
@@ -74,7 +74,7 @@ luminus_terms	luminus_work	test	0	1	0	125	0
 luminus_terms	luminus_writer	test	0	1	0	125	0
 luminus_values	luminus_rules	source	1	1	37	112	136
 luminus_values	luminus_typing	source	1	1	36	112	230
-luminus_values	luminus_conversion	source	0	1	81	112	383
+luminus_values	luminus_conversion	source	0	1	83	112	383
 luminus_values	luminus_count	source	0	1	25	112	119
 luminus_values	luminus_work	source	0	1	12	112	34
 luminus_values	luminus_writer	source	0	1	10	112	66

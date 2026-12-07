@@ -1,18 +1,18 @@
-# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 48ee3f4f8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
+# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 60978a116+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
 unit	rank	item	module	role	pairs	covered_percent	one_type	through_a_type	separate	way	other_modules
 luminus_checker	1	luminus_checker::writes::exit	writes	names up	8	5.6	0	0	8	move up, or hand it what it needs (escalation, callback)	paths::path_end:6,blocks::block:1,meetings::decision:1
 luminus_checker	2	luminus_checker::patterns::rows::written	patterns::rows	names up	8	11.2	0	6	2	move up, or hand it what it needs (escalation, callback)	patterns::shared_bodies:3,patterns::sides:2,patterns::tree:2,patterns::matches:1
 luminus_checker	3	luminus_checker::writes::writing_part	writes	names up	6	15.4	0	0	6	move up, or hand it what it needs (escalation, callback)	meetings::decision:2,meetings::meeting:2,paths::labels:2
 luminus_checker	4	luminus_checker::places::cells::written	places::cells	names up	6	19.6	0	0	6	move up, or hand it what it needs (escalation, callback)	places::place:6
 luminus_checker	5	luminus_checker::meetings::meeting::met	meetings::meeting	names up	6	23.8	0	0	6	move up, or hand it what it needs (escalation, callback)	meetings::crossing:3,meetings::decision:2,meetings::read_back:1
-luminus_checker	6	luminus_checker::walk::layer		names up	5	27.3	0	1	4	move up, or hand it what it needs (escalation, callback)	loops::local_recursion:2,definitions::local:1,loops::in_work:1,writes:1
-luminus_checker	7	luminus_checker::walk::layer::WalkFrame	walk::layer	names up	5	30.8	0	1	4	move up, or hand it what it needs (escalation, callback)	loops::local_recursion:2,definitions::local:1,loops::in_work:1,writes:1
-luminus_checker	8	luminus_checker::walk::layer::Walking	walk::layer	names up	5	34.3	0	1	4	move up, or hand it what it needs (escalation, callback)	definitions::local:2,definitions::expected_types:1,meetings::meeting:1,walk::steps:1
+luminus_checker	6	luminus_checker::walk::root		names up	5	27.3	0	1	4	move up, or hand it what it needs (escalation, callback)	loops::local_recursion:2,definitions::local:1,loops::in_work:1,writes:1
+luminus_checker	7	luminus_checker::walk::root::WalkFrame	walk::root	names up	5	30.8	0	1	4	move up, or hand it what it needs (escalation, callback)	loops::local_recursion:2,definitions::local:1,loops::in_work:1,writes:1
+luminus_checker	8	luminus_checker::walk::root::Walking	walk::root	names up	5	34.3	0	1	4	move up, or hand it what it needs (escalation, callback)	definitions::local:2,definitions::expected_types:1,meetings::meeting:1,walk::steps:1
 luminus_checker	9	luminus_checker::walk::steps::Step	walk::steps	names up	4	37.1	0	4	0	move up, or hand it what it needs (escalation, callback)	meetings::meeting:1,operators::waiting:1,patterns::matches:1,statement_end::ends:1
-luminus_checker	10	luminus_checker::definitions::local::Closed	definitions::local	named from below	4	39.9	0	0	4	move down (demotion)	functions::function:2,walk::layer:2
-luminus_checker	11	luminus_checker::walk::steps::Step	walk::steps	named from below	3	42.0	0	3	0	move down (demotion)	walk::layer:3
-luminus_checker	12	luminus_checker::walk::layer::Logs	walk::layer	names up	3	44.1	0	0	3	move up, or hand it what it needs (escalation, callback)	definitions::roles:1,places::cells:1,places::records:1
-luminus_checker	13	luminus_checker::walk::layer::LogsMark	walk::layer	names up	3	46.2	0	0	3	move up, or hand it what it needs (escalation, callback)	definitions::roles:1,places::cells:1,places::records:1
+luminus_checker	10	luminus_checker::definitions::local::Closed	definitions::local	named from below	4	39.9	0	0	4	move down (demotion)	functions::function:2,walk::root:2
+luminus_checker	11	luminus_checker::walk::steps::Step	walk::steps	named from below	3	42.0	0	3	0	move down (demotion)	walk::root:3
+luminus_checker	12	luminus_checker::walk::root::Logs	walk::root	names up	3	44.1	0	0	3	move up, or hand it what it needs (escalation, callback)	definitions::roles:1,places::cells:1,places::records:1
+luminus_checker	13	luminus_checker::walk::root::LogsMark	walk::root	names up	3	46.2	0	0	3	move up, or hand it what it needs (escalation, callback)	definitions::roles:1,places::cells:1,places::records:1
 luminus_checker	14	luminus_checker::termination::order::decided	termination::order	names up	3	48.3	0	0	3	move up, or hand it what it needs (escalation, callback)	termination::measure:3
 luminus_checker	15	luminus_checker::loops::jumps::comes_back	loops::jumps	names up	3	50.3	0	0	3	move up, or hand it what it needs (escalation, callback)	meetings::decision:2,meetings::decided_early:1
 luminus_checker	16	luminus_checker::blocks::binding::bind_with	blocks::binding	names up	3	52.4	0	0	3	move up, or hand it what it needs (escalation, callback)	paths::labels:2,patterns::rows:1
@@ -30,32 +30,32 @@ luminus_checker	27	luminus_checker::loops::jumps::jumped	loops::jumps	names up	2
 luminus_checker	28	luminus_checker::functions::function::written_signature	functions::function	names up	2	69.9	0	0	2	move up, or hand it what it needs (escalation, callback)	blocks::block:1,functions::signatures:1
 luminus_checker	29	luminus_checker::definitions::statement::statement	definitions::statement	names up	2	71.3	0	0	2	move up, or hand it what it needs (escalation, callback)	definitions::types:1,functions::signatures:1
 luminus_checker	30	luminus_checker::calls::entries::argument	calls::entries	names up	2	72.7	0	0	2	move up, or hand it what it needs (escalation, callback)	front::bound_in_front:1,walk::entries:1
-luminus_checker	31	luminus_checker::writes::NamePlaces	writes	named from below	1	73.4	0	0	1	move down (demotion)	walk::layer:1
+luminus_checker	31	luminus_checker::writes::NamePlaces	writes	named from below	1	73.4	0	0	1	move down (demotion)	walk::root:1
 luminus_checker	32	luminus_checker::writes::end	writes	named from below	1	74.1	0	0	1	move down (demotion)	loops::handed:1
 luminus_checker	33	luminus_checker::writes::no_local	writes	names up	1	74.8	0	0	1	move up, or hand it what it needs (escalation, callback)	names:1
 luminus_checker	34	luminus_checker::walk::steps::take_up_alone	walk::steps	names up	1	75.5	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::taken_up:1
-luminus_checker	35	luminus_checker::walk::layer::Walking::<'s>::new	walk::layer	names up	1	76.2	0	0	1	move up, or hand it what it needs (escalation, callback)	meetings::meeting:1
-luminus_checker	36	luminus_checker::walk::layer::Mark	walk::layer	names up	1	76.9	0	0	1	move up, or hand it what it needs (escalation, callback)	definitions::expected_types:1
-luminus_checker	37	luminus_checker::walk::entries::check_against	walk::entries	names up	1	77.6	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::forms:1
-luminus_checker	38	luminus_checker::walk::entries::infer_meeting	walk::entries	names up	1	78.3	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::forms:1
-luminus_checker	39	luminus_checker::walk::entries::written_type	walk::entries	names up	1	79.0	0	0	1	move up, or hand it what it needs (escalation, callback)	construction::some:1
+luminus_checker	35	luminus_checker::walk::root::Walking::<'s>::new	walk::root	names up	1	76.2	0	0	1	move up, or hand it what it needs (escalation, callback)	meetings::meeting:1
+luminus_checker	36	luminus_checker::walk::root::Mark	walk::root	names up	1	76.9	0	0	1	move up, or hand it what it needs (escalation, callback)	definitions::expected_types:1
+luminus_checker	37	luminus_checker::walk::entries::infer_meeting	walk::entries	names up	1	77.6	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::forms:1
+luminus_checker	38	luminus_checker::walk::entries::written_type	walk::entries	names up	1	78.3	0	0	1	move up, or hand it what it needs (escalation, callback)	construction::some:1
+luminus_checker	39	luminus_checker::walk::entries::check_against	walk::entries	names up	1	79.0	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::forms:1
 luminus_checker	40	luminus_checker::termination::order::decide	termination::order	names up	1	79.7	0	0	1	move up, or hand it what it needs (escalation, callback)	termination::measure:1
 luminus_checker_asking	1	luminus_checker_asking::heads::Along	heads	named from below	6	18.2	0	0	6	move down (demotion)	log_entries:6
-luminus_checker_asking	2	luminus_checker_asking::heads::<impl layer::Asking<'_>>::converts_where_it_stands	heads	named from below	4	30.3	0	4	0	move down (demotion)	addresses:1,log_entries:1,token_requests:1,views:1
+luminus_checker_asking	2	luminus_checker_asking::heads::<impl view::Asking<'_, '_>>::converts_where_it_stands	heads	named from below	4	30.3	0	4	0	move down (demotion)	addresses:1,log_entries:1,token_requests:1,views:1
 luminus_checker_asking	3	luminus_checker_asking::heads::waiting_part	heads	named from below	3	39.4	0	0	3	move down (demotion)	unify:2,addresses:1
 luminus_checker_asking	4	luminus_checker_asking::heads::where_it_stands	heads	named from below	3	48.5	0	0	3	move down (demotion)	library:1,shapes:1,token_requests:1
-luminus_checker_asking	5	luminus_checker_asking::heads::Heads	heads	named from below	3	57.6	0	3	0	move down (demotion)	layer:3
-luminus_checker_asking	6	luminus_checker_asking::unify::Hypotheses	unify	named from below	2	63.6	0	0	2	move down (demotion)	layer:2
-luminus_checker_asking	7	luminus_checker_asking::layer::Asking::<'s>::change_head	layer	names up	2	69.7	0	2	0	move up, or hand it what it needs (escalation, callback)	heads:2
+luminus_checker_asking	5	luminus_checker_asking::heads::Heads	heads	named from below	3	57.6	0	0	3	move down (demotion)	view:3
+luminus_checker_asking	6	luminus_checker_asking::view::AskingKept::<'s>::change_head	view	names up	2	63.6	0	0	2	move up, or hand it what it needs (escalation, callback)	heads:2
+luminus_checker_asking	7	luminus_checker_asking::unify::Hypotheses	unify	named from below	2	69.7	0	0	2	move down (demotion)	view:2
 luminus_checker_asking	8	luminus_checker_asking::addresses::class	addresses	names up	2	75.8	0	0	2	move up, or hand it what it needs (escalation, callback)	unify:2
-luminus_checker_asking	9	luminus_checker_asking::unify::give_fitted	unify	named from below	1	78.8	0	0	1	move down (demotion)	token_requests:1
-luminus_checker_asking	10	luminus_checker_asking::unify::equations_of_sides	unify	named from below	1	81.8	0	0	1	move down (demotion)	addresses:1
-luminus_checker_asking	11	luminus_checker_asking::unify::entered_scope	unify	names up	1	84.8	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
-luminus_checker_asking	12	luminus_checker_asking::log_entries::converts	log_entries	names up	1	87.9	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
-luminus_checker_asking	13	luminus_checker_asking::log_entries::taken_off	log_entries	names up	1	90.9	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
-luminus_checker_asking	14	luminus_checker_asking::library::applied	library	named from below	1	93.9	0	0	1	move down (demotion)	addresses:1
-luminus_checker_asking	15	luminus_checker_asking::library::equation_goal	library	names up	1	97.0	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
-luminus_checker_asking	16	luminus_checker_asking::layer::Asking::<'s>::push_head	layer	names up	1	100.0	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
+luminus_checker_asking	9	luminus_checker_asking::view::AskingKept::<'s>::push_head	view	names up	1	78.8	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
+luminus_checker_asking	10	luminus_checker_asking::unify::give_fitted	unify	named from below	1	81.8	0	0	1	move down (demotion)	token_requests:1
+luminus_checker_asking	11	luminus_checker_asking::unify::equations_of_sides	unify	named from below	1	84.8	0	0	1	move down (demotion)	addresses:1
+luminus_checker_asking	12	luminus_checker_asking::unify::entered_scope	unify	names up	1	87.9	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
+luminus_checker_asking	13	luminus_checker_asking::log_entries::converts	log_entries	names up	1	90.9	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
+luminus_checker_asking	14	luminus_checker_asking::log_entries::taken_off	log_entries	names up	1	93.9	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
+luminus_checker_asking	15	luminus_checker_asking::library::applied	library	named from below	1	97.0	0	0	1	move down (demotion)	addresses:1
+luminus_checker_asking	16	luminus_checker_asking::library::equation_goal	library	names up	1	100.0	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
 luminus_checker_report	1	luminus_checker_report::blame::said	blame	named from below	2	100.0	0	0	2	move down (demotion)	copies:1,usage:1
 luminus_checker_search	1	luminus_checker_search::deciders::TABLE	deciders	names up	8	11.8	0	0	8	move up, or hand it what it needs (escalation, callback)	contents:3,valid:3,equality:1,judgment:1
 luminus_checker_search	2	luminus_checker_search::conditional::instances	conditional	names up	8	23.5	0	0	8	move up, or hand it what it needs (escalation, callback)	equality:8
@@ -67,11 +67,11 @@ luminus_checker_search	7	luminus_checker_search::conditional::steps	conditional	
 luminus_checker_search	8	luminus_checker_search::equality::Exchange	equality	named from below	3	58.8	0	0	3	move down (demotion)	conditional:3
 luminus_checker_search	9	luminus_checker_search::deciders::Said::made	deciders	names up	3	63.2	0	0	3	move up, or hand it what it needs (escalation, callback)	decided:1,equality:1,judgment:1
 luminus_checker_search	10	luminus_checker_search::deciders::Said	deciders	names up	3	67.6	0	0	3	move up, or hand it what it needs (escalation, callback)	decided:1,equality:1,judgment:1
-luminus_checker_search	11	luminus_checker_search::deciders::Failing	deciders	named from below	3	72.1	0	0	3	move down (demotion)	layer:3
+luminus_checker_search	11	luminus_checker_search::deciders::Failing	deciders	named from below	3	72.1	0	0	3	move down (demotion)	view:3
 luminus_checker_search	12	luminus_checker_search::deciders::asked	deciders	names up	3	76.5	0	0	3	move up, or hand it what it needs (escalation, callback)	conditional:1,decided:1,disjunction:1
 luminus_checker_search	13	luminus_checker_search::equality::Reader	equality	named from below	2	79.4	0	0	2	move down (demotion)	conditional:2
-luminus_checker_search	14	luminus_checker_search::deciders::Kept	deciders	named from below	2	82.4	0	0	2	move down (demotion)	layer:2
-luminus_checker_search	15	luminus_checker_search::layer::Searching	layer	names up	1	83.8	0	0	1	move up, or hand it what it needs (escalation, callback)	conditional:1
+luminus_checker_search	14	luminus_checker_search::deciders::Kept	deciders	named from below	2	82.4	0	0	2	move down (demotion)	view:2
+luminus_checker_search	15	luminus_checker_search::view::SearchKept	view	names up	1	83.8	0	0	1	move up, or hand it what it needs (escalation, callback)	conditional:1
 luminus_checker_search	16	luminus_checker_search::held::Held::given	held	names up	1	85.3	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
 luminus_checker_search	17	luminus_checker_search::held::Held::ask	held	names up	1	86.8	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
 luminus_checker_search	18	luminus_checker_search::equality::new_reader	equality	named from below	1	88.2	0	0	1	move down (demotion)	conditional:1
@@ -83,123 +83,131 @@ luminus_checker_search	23	luminus_checker_search::deciders::Refutation::values	d
 luminus_checker_search	24	luminus_checker_search::deciders::Refutation::hypotheses_read	deciders	names up	1	97.1	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
 luminus_checker_search	25	luminus_checker_search::deciders::proved_from	deciders	names up	1	98.5	0	0	1	move up, or hand it what it needs (escalation, callback)	cases:1
 luminus_checker_search	26	luminus_checker_search::decided::in_hand_bounds	decided	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	contents:1
-luminus_checker_state	1	luminus_checker_state::checker::unknowns	checker	names up	13	24.5	0	0	13	move up, or hand it what it needs (escalation, callback)	unknowns:13
-luminus_checker_state	2	luminus_checker_state::termination::Cycles	termination	named from below	9	41.5	0	9	0	move down (demotion)	checker:9
-luminus_checker_state	3	luminus_checker_state::checker::Checker	checker	named from below	4	49.1	0	0	4	move down (demotion)	layer:4
-luminus_checker_state	4	luminus_checker_state::termination::Source	termination	named from below	3	54.7	0	3	0	move down (demotion)	checker:3
-luminus_checker_state	5	luminus_checker_state::unknowns::Unknowns	unknowns	named from below	2	58.5	0	2	0	move down (demotion)	checker:2
-luminus_checker_state	6	luminus_checker_state::path_index::Point	path_index	named from below	2	62.3	0	1	1	move down (demotion)	checker:2
-luminus_checker_state	7	luminus_checker_state::dependents::Dependents	dependents	named from below	2	66.0	0	2	0	move down (demotion)	checker:2
-luminus_checker_state	8	luminus_checker_state::checker::Parts	checker	named from below	2	69.8	0	0	2	move down (demotion)	layer:2
-luminus_checker_state	9	luminus_checker_state::checker::standing_of	checker	names up	2	73.6	0	0	2	move up, or hand it what it needs (escalation, callback)	unknowns:2
-luminus_checker_state	10	luminus_checker_state::checker::step	checker	names up	2	77.4	0	0	2	move up, or hand it what it needs (escalation, callback)	unknowns:2
-luminus_checker_state	11	luminus_checker_state::checker::FailedPart	checker	named from below	2	81.1	0	0	2	move down (demotion)	logs:2
-luminus_checker_state	12	luminus_checker_state::unknowns::told	unknowns	named from below	1	83.0	0	0	1	move down (demotion)	checker:1
-luminus_checker_state	13	luminus_checker_state::unknowns::Unknowns::give_up	unknowns	named from below	1	84.9	0	1	0	move down (demotion)	checker:1
-luminus_checker_state	14	luminus_checker_state::unknowns::Unknowns::keep	unknowns	named from below	1	86.8	0	1	0	move down (demotion)	checker:1
-luminus_checker_state	15	luminus_checker_state::unknowns::Unknowns::mark	unknowns	named from below	1	88.7	0	1	0	move down (demotion)	checker:1
-luminus_checker_state	16	luminus_checker_state::unknowns::Unknowns::made	unknowns	named from below	1	90.6	0	0	1	move down (demotion)	checker:1
-luminus_checker_state	17	luminus_checker_state::unknowns::Unknowns::start	unknowns	named from below	1	92.5	0	1	0	move down (demotion)	checker:1
-luminus_checker_state	18	luminus_checker_state::unknowns::Mark	unknowns	named from below	1	94.3	0	0	1	move down (demotion)	checker:1
-luminus_checker_state	19	luminus_checker_state::termination::walks_again	termination	names up	1	96.2	0	1	0	move up, or hand it what it needs (escalation, callback)	roles:1
-luminus_checker_state	20	luminus_checker_state::path_index::here	path_index	named from below	1	98.1	0	0	1	move down (demotion)	checker:1
-luminus_checker_state	21	luminus_checker_state::checker::Own	checker	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	attributes:1
-luminus_checker_tokens	1	luminus_checker_tokens::waiting::TokensStep	waiting	named from below	14	11.6	0	0	14	move down (demotion)	checked:6,in_front:5,layer:3
+luminus_checker_state	1	luminus_checker_state::checker::Checker	checker	named from below	15	42.9	0	15	0	move down (demotion)	unknowns:12,holder:3
+luminus_checker_state	2	luminus_checker_state::checker::unknowns	checker	named from below	7	62.9	0	0	7	move down (demotion)	unknowns:7
+luminus_checker_state	3	luminus_checker_state::unknowns::failed_before	unknowns	names up	2	68.6	0	0	2	move up, or hand it what it needs (escalation, callback)	path_index:2
+luminus_checker_state	4	luminus_checker_state::termination::Cycles	termination	named from below	2	74.3	0	2	0	move down (demotion)	checker:2
+luminus_checker_state	5	luminus_checker_state::dependents::Dependents	dependents	named from below	2	80.0	0	2	0	move down (demotion)	checker:2
+luminus_checker_state	6	luminus_checker_state::unknowns::Purpose	unknowns	names up	1	82.9	0	0	1	move up, or hand it what it needs (escalation, callback)	checker:1
+luminus_checker_state	7	luminus_checker_state::unknowns::a_part_failed	unknowns	names up	1	85.7	0	0	1	move up, or hand it what it needs (escalation, callback)	path_index:1
+luminus_checker_state	8	luminus_checker_state::unknowns::told	unknowns	names up	1	88.6	0	0	1	move up, or hand it what it needs (escalation, callback)	checker:1
+luminus_checker_state	9	luminus_checker_state::termination::walks_again	termination	names up	1	91.4	0	1	0	move up, or hand it what it needs (escalation, callback)	roles:1
+luminus_checker_state	10	luminus_checker_state::path_index::here	path_index	named from below	1	94.3	0	0	1	move down (demotion)	checker:1
+luminus_checker_state	11	luminus_checker_state::members::Own	members	names up	1	97.1	0	0	1	move up, or hand it what it needs (escalation, callback)	attributes:1
+luminus_checker_state	12	luminus_checker_state::holder::HoldsChecker::set_aside	holder	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	checker:1
+luminus_checker_tokens	1	luminus_checker_tokens::waiting::TokensStep	waiting	named from below	14	11.6	0	0	14	move down (demotion)	checked:6,in_front:5,view:3
 luminus_checker_tokens	2	luminus_checker_tokens::request::by_arguments	request	names up	14	23.1	0	0	14	move up, or hand it what it needs (escalation, callback)	(root):7,moves:5,address:2
 luminus_checker_tokens	3	luminus_checker_tokens::find_among	(root)	names up	6	28.1	0	0	6	move up, or hand it what it needs (escalation, callback)	stages:3,waiting:2,facts:1
-luminus_checker_tokens	4	luminus_checker_tokens::layer		names up	5	32.2	0	1	4	move up, or hand it what it needs (escalation, callback)	in_front:3,(root):1,fuel:1
-luminus_checker_tokens	5	luminus_checker_tokens::layer::TokenFrame	layer	names up	5	36.4	0	1	4	move up, or hand it what it needs (escalation, callback)	in_front:3,(root):1,fuel:1
+luminus_checker_tokens	4	luminus_checker_tokens::view		names up	5	32.2	0	1	4	move up, or hand it what it needs (escalation, callback)	in_front:3,(root):1,fuel:1
+luminus_checker_tokens	5	luminus_checker_tokens::view::TokenFrame	view	names up	5	36.4	0	1	4	move up, or hand it what it needs (escalation, callback)	in_front:3,(root):1,fuel:1
 luminus_checker_tokens	6	luminus_checker_tokens::cases::under_each_case	cases	names up	5	40.5	0	0	5	move up, or hand it what it needs (escalation, callback)	address:5
 luminus_checker_tokens	7	luminus_checker_tokens::address::cast_to	address	named from below	5	44.6	0	0	5	move down (demotion)	moves:3,sliced:2
-luminus_checker_tokens	8	luminus_checker_tokens::waiting::Postponed	waiting	named from below	4	47.9	0	0	4	move down (demotion)	layer:4
+luminus_checker_tokens	8	luminus_checker_tokens::waiting::Postponed	waiting	named from below	4	47.9	0	0	4	move down (demotion)	view:4
 luminus_checker_tokens	9	luminus_checker_tokens::stages::value_open::ValueOpen	stages::value_open	named from below	4	51.2	0	0	4	move down (demotion)	stages:4
-luminus_checker_tokens	10	luminus_checker_tokens::waiting::Claim	waiting	named from below	3	53.7	0	0	3	move down (demotion)	layer:3
-luminus_checker_tokens	11	luminus_checker_tokens::pieces::record_of_cell	pieces	names up	3	56.2	0	0	3	move up, or hand it what it needs (escalation, callback)	mend:2,stages:1
-luminus_checker_tokens	12	luminus_checker_tokens::moves::moved_through	moves	names up	3	58.7	0	0	3	move up, or hand it what it needs (escalation, callback)	called:3
-luminus_checker_tokens	13	luminus_checker_tokens::Spent	(root)	named from below	3	61.2	0	0	3	move down (demotion)	request:3
-luminus_checker_tokens	14	luminus_checker_tokens::in_front::Reached	in_front	named from below	3	63.6	0	0	3	move down (demotion)	layer:3
-luminus_checker_tokens	15	luminus_checker_tokens::frozen::Thawed	frozen	named from below	3	66.1	0	0	3	move down (demotion)	layer:3
-luminus_checker_tokens	16	luminus_checker_tokens::waiting::deferred	waiting	named from below	2	67.8	0	0	2	move down (demotion)	(root):2
-luminus_checker_tokens	17	luminus_checker_tokens::waiting::postpone	waiting	named from below	2	69.4	0	0	2	move down (demotion)	checked:1,in_front:1
-luminus_checker_tokens	18	luminus_checker_tokens::proof_casts::solved_beside	proof_casts	named from below	2	71.1	0	0	2	move down (demotion)	checked:2
-luminus_checker_tokens	19	luminus_checker_tokens::moves::content_taken	moves	names up	2	72.7	0	0	2	move up, or hand it what it needs (escalation, callback)	sliced:2
-luminus_checker_tokens	20	luminus_checker_tokens::answer	(root)	names up	2	74.4	0	0	2	move up, or hand it what it needs (escalation, callback)	stages:2
-luminus_checker_tokens	21	luminus_checker_tokens::fuel::Fuel	fuel	named from below	2	76.0	0	0	2	move down (demotion)	layer:2
-luminus_checker_tokens	22	luminus_checker_tokens::checked::viewed	checked	names up	2	77.7	0	0	2	move up, or hand it what it needs (escalation, callback)	address:1,pieces:1
-luminus_checker_tokens	23	luminus_checker_tokens::checked::steps	checked	names up	2	79.3	0	0	2	move up, or hand it what it needs (escalation, callback)	(root):2
-luminus_checker_tokens	24	luminus_checker_tokens::checked::meeting	checked	names up	2	81.0	0	0	2	move up, or hand it what it needs (escalation, callback)	(root):2
-luminus_checker_tokens	25	luminus_checker_tokens::address::cast_in_front	address	named from below	2	82.6	0	0	2	move down (demotion)	reinterpreted:1,sliced:1
-luminus_checker_tokens	26	luminus_checker_tokens::address::cut_down	address	named from below	2	84.3	0	0	2	move down (demotion)	(root):1,frozen:1
-luminus_checker_tokens	27	luminus_checker_tokens::address::mended_below	address	named from below	2	86.0	0	0	2	move down (demotion)	reinterpreted:1,sliced:1
-luminus_checker_tokens	28	luminus_checker_tokens::waiting::TokensStep::waits_still	waiting	named from below	1	86.8	0	0	1	move down (demotion)	layer:1
-luminus_checker_tokens	29	luminus_checker_tokens::waiting::claimed	waiting	named from below	1	87.6	0	0	1	move down (demotion)	request:1
-luminus_checker_tokens	30	luminus_checker_tokens::waiting::claim_waits_on	waiting	named from below	1	88.4	0	0	1	move down (demotion)	(root):1
-luminus_checker_tokens	31	luminus_checker_tokens::waiting::moves_answered	waiting	names up	1	89.3	0	0	1	move up, or hand it what it needs (escalation, callback)	called:1
-luminus_checker_tokens	32	luminus_checker_tokens::waiting::left_to_a_default	waiting	named from below	1	90.1	0	0	1	move down (demotion)	(root):1
-luminus_checker_tokens	33	luminus_checker_tokens::waiting::deferred_typed	waiting	named from below	1	90.9	0	0	1	move down (demotion)	(root):1
-luminus_checker_tokens	34	luminus_checker_tokens::viewed::viewed_back	viewed	names up	1	91.7	0	0	1	move up, or hand it what it needs (escalation, callback)	mend:1
-luminus_checker_tokens	35	luminus_checker_tokens::stages::part_ends	stages	named from below	1	92.6	0	0	1	move down (demotion)	checked:1
-luminus_checker_tokens	36	luminus_checker_tokens::stages::answered_where_it_stands	stages	named from below	1	93.4	0	0	1	move down (demotion)	called:1
-luminus_checker_tokens	37	luminus_checker_tokens::stages::staged	stages	names up	1	94.2	0	0	1	move up, or hand it what it needs (escalation, callback)	stages::value_open:1
-luminus_checker_tokens	38	luminus_checker_tokens::sliced::cut_by	sliced	names up	1	95.0	0	0	1	move up, or hand it what it needs (escalation, callback)	address:1
-luminus_checker_tokens	39	luminus_checker_tokens::sliced::forgotten_at	sliced	named from below	1	95.9	0	0	1	move down (demotion)	(root):1
-luminus_checker_tokens	40	luminus_checker_tokens::request::compared_same	request	names up	1	96.7	0	0	1	move up, or hand it what it needs (escalation, callback)	(root):1
+luminus_checker_tokens	10	luminus_checker_tokens::pieces::record_of_cell	pieces	names up	4	54.5	0	0	4	move up, or hand it what it needs (escalation, callback)	mend:2,(root):1,stages:1
+luminus_checker_tokens	11	luminus_checker_tokens::waiting::Claim	waiting	named from below	3	57.0	0	0	3	move down (demotion)	view:3
+luminus_checker_tokens	12	luminus_checker_tokens::moves::moved_through	moves	names up	3	59.5	0	0	3	move up, or hand it what it needs (escalation, callback)	called:3
+luminus_checker_tokens	13	luminus_checker_tokens::Spent	(root)	named from below	3	62.0	0	0	3	move down (demotion)	request:3
+luminus_checker_tokens	14	luminus_checker_tokens::in_front::Reached	in_front	named from below	3	64.5	0	0	3	move down (demotion)	view:3
+luminus_checker_tokens	15	luminus_checker_tokens::frozen::Thawed	frozen	named from below	3	66.9	0	0	3	move down (demotion)	view:3
+luminus_checker_tokens	16	luminus_checker_tokens::waiting::deferred	waiting	named from below	2	68.6	0	0	2	move down (demotion)	(root):2
+luminus_checker_tokens	17	luminus_checker_tokens::waiting::postpone	waiting	named from below	2	70.2	0	0	2	move down (demotion)	checked:1,in_front:1
+luminus_checker_tokens	18	luminus_checker_tokens::proof_casts::solved_beside	proof_casts	named from below	2	71.9	0	0	2	move down (demotion)	checked:2
+luminus_checker_tokens	19	luminus_checker_tokens::moves::content_taken	moves	names up	2	73.6	0	0	2	move up, or hand it what it needs (escalation, callback)	sliced:2
+luminus_checker_tokens	20	luminus_checker_tokens::answer	(root)	names up	2	75.2	0	0	2	move up, or hand it what it needs (escalation, callback)	stages:2
+luminus_checker_tokens	21	luminus_checker_tokens::fuel::Fuel	fuel	named from below	2	76.9	0	0	2	move down (demotion)	view:2
+luminus_checker_tokens	22	luminus_checker_tokens::checked::viewed	checked	names up	2	78.5	0	0	2	move up, or hand it what it needs (escalation, callback)	address:1,pieces:1
+luminus_checker_tokens	23	luminus_checker_tokens::checked::steps	checked	names up	2	80.2	0	0	2	move up, or hand it what it needs (escalation, callback)	(root):2
+luminus_checker_tokens	24	luminus_checker_tokens::checked::meeting	checked	names up	2	81.8	0	0	2	move up, or hand it what it needs (escalation, callback)	(root):2
+luminus_checker_tokens	25	luminus_checker_tokens::address::cast_in_front	address	named from below	2	83.5	0	0	2	move down (demotion)	reinterpreted:1,sliced:1
+luminus_checker_tokens	26	luminus_checker_tokens::address::cut_down	address	named from below	2	85.1	0	0	2	move down (demotion)	(root):1,frozen:1
+luminus_checker_tokens	27	luminus_checker_tokens::address::mended_below	address	named from below	2	86.8	0	0	2	move down (demotion)	reinterpreted:1,sliced:1
+luminus_checker_tokens	28	luminus_checker_tokens::waiting::TokensStep::waits_still	waiting	named from below	1	87.6	0	0	1	move down (demotion)	view:1
+luminus_checker_tokens	29	luminus_checker_tokens::waiting::claimed	waiting	named from below	1	88.4	0	0	1	move down (demotion)	request:1
+luminus_checker_tokens	30	luminus_checker_tokens::waiting::claim_waits_on	waiting	named from below	1	89.3	0	0	1	move down (demotion)	(root):1
+luminus_checker_tokens	31	luminus_checker_tokens::waiting::moves_answered	waiting	names up	1	90.1	0	0	1	move up, or hand it what it needs (escalation, callback)	called:1
+luminus_checker_tokens	32	luminus_checker_tokens::waiting::left_to_a_default	waiting	named from below	1	90.9	0	0	1	move down (demotion)	(root):1
+luminus_checker_tokens	33	luminus_checker_tokens::waiting::deferred_typed	waiting	named from below	1	91.7	0	0	1	move down (demotion)	(root):1
+luminus_checker_tokens	34	luminus_checker_tokens::viewed::viewed_back	viewed	names up	1	92.6	0	0	1	move up, or hand it what it needs (escalation, callback)	mend:1
+luminus_checker_tokens	35	luminus_checker_tokens::stages::answered_where_it_stands	stages	named from below	1	93.4	0	0	1	move down (demotion)	called:1
+luminus_checker_tokens	36	luminus_checker_tokens::stages::part_ends	stages	named from below	1	94.2	0	0	1	move down (demotion)	checked:1
+luminus_checker_tokens	37	luminus_checker_tokens::stages::staged	stages	names up	1	95.0	0	0	1	move up, or hand it what it needs (escalation, callback)	stages::value_open:1
+luminus_checker_tokens	38	luminus_checker_tokens::sliced::forgotten_at	sliced	named from below	1	95.9	0	0	1	move down (demotion)	(root):1
+luminus_checker_tokens	39	luminus_checker_tokens::sliced::cut_by	sliced	names up	1	96.7	0	0	1	move up, or hand it what it needs (escalation, callback)	address:1
+luminus_checker_tokens	40	luminus_checker_tokens::request::compared_same	request	names up	1	97.5	0	0	1	move up, or hand it what it needs (escalation, callback)	(root):1
 luminus_cli	1	luminus_cli::sources::Loader::<'_>::load_wave	sources	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	check:1
-luminus_conversion	1	luminus_conversion::comparison::machine::<impl layer::Converting<'_, 's>>::resume	comparison::machine	names up	45	17.6	16	29	0	move up, or hand it what it needs (escalation, callback)	comparison::arguments:17,comparison::spines:13,comparison::matches:7,comparison::waiting:4
-luminus_conversion	2	luminus_conversion::comparison::machine::<impl layer::Converting<'_, 's>>::compare_heads	comparison::machine	names up	21	25.9	14	7	0	split the type or its state (factoring)	comparison::arguments:12,comparison::level:2,comparison::literals:2,comparison::written:2
-luminus_conversion	3	luminus_conversion::types::equality::Row	types::equality	named from below	15	31.8	0	14	1	move down (demotion)	comparison::machine:9,types::telescope:6
-luminus_conversion	4	luminus_conversion::types::equality::Equality	types::equality	named from below	10	35.7	0	8	2	move down (demotion)	comparison::machine:10
-luminus_conversion	5	luminus_conversion::comparison::machine::<impl layer::Converting<'_, 's>>::compare_waiting	comparison::machine	names up	9	39.2	4	5	0	move up, or hand it what it needs (escalation, callback)	comparison::waiting:6,comparison::written:3
-luminus_conversion	6	luminus_conversion::comparison::machine::Answer	comparison::machine	named from below	8	42.4	0	7	1	move down (demotion)	comparison::opened:5,comparison::readings:3
-luminus_conversion	7	luminus_conversion::comparison::machine::Rest	comparison::machine	names up	8	45.5	0	0	8	move up, or hand it what it needs (escalation, callback)	comparison::arguments:3,comparison::matches:3,comparison::spines:1,comparison::waiting:1
-luminus_conversion	8	luminus_conversion::reduction::spine::<impl layer::Converting<'_, 's>>::compared_step	reduction::spine	names up	7	48.2	7	0	0	split the type or its state (factoring)	reduction::operands:2,reduction::case_on_proof:1,reduction::cast:1,reduction::checked:1
-luminus_conversion	9	luminus_conversion::comparison::machine::Comparisons	comparison::machine	named from below	7	51.0	0	6	1	move down (demotion)	kept:4,comparison::readings:2,layer:1
-luminus_conversion	10	luminus_conversion::types::constructors::ConstructorsForRules::fields_of	types::constructors	named from below	6	53.3	0	6	0	move down (demotion)	types::telescope:2,types::walk:2,types::built:1,types::known:1
-luminus_conversion	11	luminus_conversion::layer::Aside::over_binders	layer	names up	5	55.3	0	1	4	move up, or hand it what it needs (escalation, callback)	types::telescope:5
-luminus_conversion	12	luminus_conversion::comparison::readings::No	comparison::readings	named from below	5	57.3	1	4	0	move down (demotion)	comparison::undecided:5
-luminus_conversion	13	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'_, 's>>::type_of_waiting	types::type_of_waiting	named from below	4	58.8	4	0	0	split the type or its state (factoring)	types::known:2,arithmetic::atom_keys:1,comparison::opened:1
-luminus_conversion	14	luminus_conversion::arithmetic::polynomials::<impl layer::Converting<'_, 's>>::read_number_once	arithmetic::polynomials	names up	4	60.4	3	1	0	split the type or its state (factoring)	arithmetic::depth:2,arithmetic::fractions:1,arithmetic::quotients:1
-luminus_conversion	15	luminus_conversion::arithmetic::polynomials::<impl layer::Converting<'_, 's>>::read_number	arithmetic::polynomials	named from below	4	62.0	4	0	0	split the type or its state (factoring)	arithmetic::reader:4
-luminus_conversion	16	luminus_conversion::types::walk::<impl layer::Converting<'_, 's>>::walk_branches	types::walk	names up	3	63.1	0	3	0	move up, or hand it what it needs (escalation, callback)	types::constructors:3
-luminus_conversion	17	luminus_conversion::types::walk::Walking	types::walk	named from below	3	64.3	0	2	1	move down (demotion)	kept:2,layer:1
-luminus_conversion	18	luminus_conversion::types::equality::<impl layer::Converting<'_, 's>>::is_proposition	types::equality	named from below	3	65.5	3	0	0	split the type or its state (factoring)	comparison::values_of:1,reduction::cast:1,types::mentions:1
-luminus_conversion	19	luminus_conversion::types::class::Answered	types::class	named from below	3	66.7	0	0	3	move down (demotion)	layer:3
-luminus_conversion	20	luminus_conversion::reduction::rules_of_computation::<impl layer::Converting<'_, 's>>::calls_one	reduction::rules_of_computation	names up	3	67.8	3	0	0	split the type or its state (factoring)	comparison::questions:2,comparison::written:1
-luminus_conversion	21	luminus_conversion::memos::ConversionMemos	memos	names up	3	69.0	0	0	3	move up, or hand it what it needs (escalation, callback)	types::walk:2,comparison::undecided:1
-luminus_conversion	22	luminus_conversion::<layer::Converting<'_, 's> as memos::MemosForRules<'s>>::type_kept	memos	names up	3	70.2	2	1	0	split the type or its state (factoring)	layer:2,kept:1
-luminus_conversion	23	luminus_conversion::arithmetic::reader::<impl layer::Converting<'_, 's>>::is_arithmetic	arithmetic::reader	named from below	3	71.4	3	0	0	split the type or its state (factoring)	arithmetic::atom_keys:2,comparison::opened:1
-luminus_conversion	24	luminus_conversion::arithmetic::polynomials::interpret	arithmetic::polynomials	names up	3	72.5	0	0	3	move up, or hand it what it needs (escalation, callback)	arithmetic::quotients:3
-luminus_conversion	25	luminus_conversion::arithmetic::fractions::FractionSort	arithmetic::fractions	named from below	3	73.7	0	2	1	move down (demotion)	arithmetic::reader:2,arithmetic::propositions:1
-luminus_conversion	26	luminus_conversion::types::walk::Kept	types::walk	names up	2	74.5	0	0	2	move up, or hand it what it needs (escalation, callback)	types::built:1,types::class:1
-luminus_conversion	27	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'_, 's>>::type_of_waiting	types::type_of_waiting	names up	2	75.3	1	1	0	move up, or hand it what it needs (escalation, callback)	comparison::one_value:1,types::calls:1
-luminus_conversion	28	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::record_read	types::telescope	names up	2	76.1	1	1	0	move up, or hand it what it needs (escalation, callback)	types::equality:2
-luminus_conversion	29	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::result	types::telescope	names up	2	76.9	1	1	0	move up, or hand it what it needs (escalation, callback)	types::equality:2
-luminus_conversion	30	luminus_conversion::types::known::<impl layer::Converting<'_, 's>>::instances_at_field	types::known	names up	2	77.6	1	1	0	move up, or hand it what it needs (escalation, callback)	comparison::questions:1,types::type_of_waiting:1
-luminus_conversion	31	luminus_conversion::reduction::equation::<impl layer::Converting<'_, 's>>::declared_value	reduction::equation	named from below	2	78.4	2	0	0	split the type or its state (factoring)	comparison::opened:1,reduction::weak_head:1
-luminus_conversion	32	luminus_conversion::layer::ConversionReads::first_waits_on	layer	names up	2	79.2	0	1	1	move up, or hand it what it needs (escalation, callback)	comparison::undecided:2
-luminus_conversion	33	luminus_conversion::comparison::readings::Comparing	comparison::readings	named from below	2	80.0	0	1	1	move down (demotion)	kept:1,layer:1
-luminus_conversion	34	luminus_conversion::comparison::opened::<impl layer::Converting<'_, 's>>::opened_side	comparison::opened	names up	2	80.8	0	2	0	move up, or hand it what it needs (escalation, callback)	comparison::machine:2
-luminus_conversion	35	luminus_conversion::comparison::one_value::<impl layer::Converting<'_, 's>>::skips	comparison::one_value	named from below	2	81.6	2	0	0	split the type or its state (factoring)	comparison::arguments:2
-luminus_conversion	36	luminus_conversion::comparison::machine::<impl layer::Converting<'_, 's>>::rows_one	comparison::machine	names up	2	82.4	2	0	0	split the type or its state (factoring)	comparison::arguments:1,types::equality:1
-luminus_conversion	37	luminus_conversion::arithmetic::reader::<impl layer::Converting<'_, 's>>::atoms_one	arithmetic::reader	names up	2	83.1	2	0	0	split the type or its state (factoring)	comparison::questions:2
-luminus_conversion	38	luminus_conversion::arithmetic::reader::<impl layer::Converting<'_, 's>>::read_as_more_than_an_atom	arithmetic::reader	names up	2	83.9	1	1	0	move up, or hand it what it needs (escalation, callback)	arithmetic::fractions:1,arithmetic::polynomials:1
-luminus_conversion	39	luminus_conversion::arithmetic::reader::<impl layer::Converting<'_, 's>>::linear_sort	arithmetic::reader	names up	2	84.7	2	0	0	split the type or its state (factoring)	arithmetic::fractions:1,arithmetic::polynomials:1
-luminus_conversion	40	luminus_conversion::arithmetic::reader::<impl layer::Converting<'_, 's>>::linear_difference	arithmetic::reader	names up	2	85.5	0	2	0	move up, or hand it what it needs (escalation, callback)	arithmetic::polynomials:2
-luminus_count	1	luminus_count::log::Computes	log	named from below	15	28.3	7	8	0	move down (demotion)	here:15
-luminus_count	2	luminus_count::replay::Engine::new	replay	names up	10	47.2	0	0	10	move up, or hand it what it needs (escalation, callback)	replay::closed:2,replay::compiled:2,replay::region:2,replay::runs:2
-luminus_count	3	luminus_count::log::CountKept	log	named from below	9	64.2	0	9	0	move down (demotion)	layer:6,action:3
-luminus_count	4	luminus_count::replay::Replay	replay	names up	5	73.6	0	0	5	move up, or hand it what it needs (escalation, callback)	replay::closed:1,replay::compiled:1,replay::region:1,replay::runs:1
-luminus_count	5	luminus_count::log::CountKept	log	names up	3	79.2	0	3	0	move up, or hand it what it needs (escalation, callback)	paths::index:1,replay:1,replay::compiled:1
-luminus_count	6	luminus_count::memos::CountMemos	memos	named from below	2	83.0	0	2	0	move down (demotion)	action:2
-luminus_count	7	luminus_count::layer		names up	1	84.9	0	0	1	move up, or hand it what it needs (escalation, callback)	constant:1
-luminus_count	8	luminus_count::replay::uses::Uses::spent_by	replay::uses	named from below	1	86.8	0	1	0	move down (demotion)	replay:1
-luminus_count	9	luminus_count::replay::compiled::Demanded	replay::compiled	named from below	1	88.7	0	1	0	move down (demotion)	log:1
-luminus_count	10	luminus_count::replay::closed::Closed::visits	replay::closed	named from below	1	90.6	0	1	0	move down (demotion)	replay:1
-luminus_count	11	luminus_count::paths::index::Index	paths::index	named from below	1	92.5	0	1	0	move down (demotion)	log:1
-luminus_count	12	luminus_count::memos::CountMemos::called_through	memos	named from below	1	94.3	0	1	0	move down (demotion)	action:1
-luminus_count	13	luminus_count::log::Raised	log	named from below	1	96.2	0	0	1	move down (demotion)	action:1
-luminus_count	14	luminus_count::log::CountKept::leaned	log	named from below	1	98.1	0	1	0	move down (demotion)	action:1
-luminus_count	15	luminus_count::log::<impl layer::Counting<'_, 's>>::judge	log	names up	1	100.0	1	0	0	split the type or its state (factoring)	constant:1
+luminus_conversion	1	luminus_conversion::comparison::machine::<impl layer::Converting<'_, 's>>::resume	comparison::machine	names up	45	15.9	16	29	0	move up, or hand it what it needs (escalation, callback)	comparison::arguments:17,comparison::spines:13,comparison::matches:7,comparison::waiting:4
+luminus_conversion	2	luminus_conversion::comparison::machine::<impl layer::Converting<'_, 's>>::compare_heads	comparison::machine	names up	23	24.0	16	7	0	split the type or its state (factoring)	comparison::arguments:12,comparison::level:2,comparison::literals:2,comparison::opened:2
+luminus_conversion	3	luminus_conversion::types::equality::Row	types::equality	named from below	15	29.3	0	14	1	move down (demotion)	comparison::machine:9,types::telescope:6
+luminus_conversion	4	luminus_conversion::comparison::machine::<impl layer::Converting<'_, 's>>::compare_waiting	comparison::machine	names up	13	33.9	8	5	0	split the type or its state (factoring)	comparison::waiting:6,comparison::opened:4,comparison::written:3
+luminus_conversion	5	luminus_conversion::types::equality::Equality	types::equality	named from below	10	37.5	0	8	2	move down (demotion)	comparison::machine:10
+luminus_conversion	6	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::weak_head	reduction::weak_head	names up	9	40.6	5	4	0	split the type or its state (factoring)	reduction::rules_of_computation:7,comparison::readings:1,reduction::equation:1
+luminus_conversion	7	luminus_conversion::comparison::machine::Rest	comparison::machine	names up	8	43.5	0	0	8	move up, or hand it what it needs (escalation, callback)	comparison::arguments:3,comparison::matches:3,comparison::spines:1,comparison::waiting:1
+luminus_conversion	8	luminus_conversion::reduction::spine::<impl layer::Converting<'_, 's>>::compared_step	reduction::spine	names up	7	45.9	7	0	0	split the type or its state (factoring)	reduction::operands:2,reduction::case_on_proof:1,reduction::cast:1,reduction::checked:1
+luminus_conversion	9	luminus_conversion::types::constructors::ConstructorsForRules::fields_of	types::constructors	named from below	6	48.1	0	6	0	move down (demotion)	types::telescope:2,types::walk:2,types::built:1,types::known:1
+luminus_conversion	10	luminus_conversion::types::walk::Walking	types::walk	named from below	5	49.8	0	4	1	move down (demotion)	kept:5
+luminus_conversion	11	luminus_conversion::layer::Aside::over_binders	layer	names up	5	51.6	0	1	4	move up, or hand it what it needs (escalation, callback)	types::telescope:5
+luminus_conversion	12	luminus_conversion::comparison::readings::No	comparison::readings	named from below	5	53.4	1	4	0	move down (demotion)	comparison::undecided:5
+luminus_conversion	13	luminus_conversion::comparison::machine::Comparisons	comparison::machine	named from below	5	55.1	0	4	1	move down (demotion)	kept:5
+luminus_conversion	14	luminus_conversion::arithmetic::atom_keys::<impl layer::Converting<'_, 's>>::opened_for_key	arithmetic::atom_keys	names up	5	56.9	5	0	0	split the type or its state (factoring)	comparison::opened:3,arithmetic::reader:1,reduction::rules_of_computation:1
+luminus_conversion	15	luminus_conversion::types::walk::Kept	types::walk	named from below	4	58.3	0	0	4	move down (demotion)	memos:4
+luminus_conversion	16	luminus_conversion::types::walk::Asked	types::walk	named from below	4	59.7	0	0	4	move down (demotion)	memos:4
+luminus_conversion	17	luminus_conversion::arithmetic::polynomials::<impl layer::Converting<'_, 's>>::read_number_once	arithmetic::polynomials	names up	4	61.1	3	1	0	split the type or its state (factoring)	arithmetic::depth:2,arithmetic::fractions:1,arithmetic::quotients:1
+luminus_conversion	18	luminus_conversion::arithmetic::polynomials::<impl layer::Converting<'_, 's>>::read_number	arithmetic::polynomials	named from below	4	62.5	4	0	0	split the type or its state (factoring)	arithmetic::reader:4
+luminus_conversion	19	luminus_conversion::types::walk::<impl layer::Converting<'_, 's>>::walk_branches	types::walk	names up	3	63.6	0	3	0	move up, or hand it what it needs (escalation, callback)	types::constructors:3
+luminus_conversion	20	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'_, 's>>::type_of_waiting	types::type_of_waiting	named from below	3	64.7	3	0	0	split the type or its state (factoring)	types::known:2,arithmetic::atom_keys:1
+luminus_conversion	21	luminus_conversion::types::equality::<impl layer::Converting<'_, 's>>::is_proposition	types::equality	named from below	3	65.7	3	0	0	split the type or its state (factoring)	comparison::values_of:1,reduction::cast:1,types::mentions:1
+luminus_conversion	22	luminus_conversion::types::class::Answered	types::class	named from below	3	66.8	0	0	3	move down (demotion)	layer:3
+luminus_conversion	23	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::waits_on	reduction::weak_head	names up	3	67.8	2	1	0	split the type or its state (factoring)	comparison::readings:3
+luminus_conversion	24	luminus_conversion::memos::<impl layer::Converting<'_, '_>>::kept_answer	memos	names up	3	68.9	2	1	0	split the type or its state (factoring)	layer:2,kept:1
+luminus_conversion	25	luminus_conversion::comparison::undecided::BlockedNode	comparison::undecided	named from below	3	70.0	0	0	3	move down (demotion)	memos:3
+luminus_conversion	26	luminus_conversion::comparison::readings::<impl layer::Converting<'_, 's>>::blocked_on	comparison::readings	names up	3	71.0	0	3	0	move up, or hand it what it needs (escalation, callback)	comparison::machine:3
+luminus_conversion	27	luminus_conversion::arithmetic::polynomials::interpret	arithmetic::polynomials	names up	3	72.1	0	0	3	move up, or hand it what it needs (escalation, callback)	arithmetic::quotients:3
+luminus_conversion	28	luminus_conversion::arithmetic::fractions::FractionSort	arithmetic::fractions	named from below	3	73.1	0	2	1	move down (demotion)	arithmetic::reader:2,arithmetic::propositions:1
+luminus_conversion	29	luminus_conversion::types::walk::Kept	types::walk	names up	2	73.9	0	0	2	move up, or hand it what it needs (escalation, callback)	types::built:1,types::class:1
+luminus_conversion	30	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'_, 's>>::type_of_waiting	types::type_of_waiting	names up	2	74.6	1	1	0	move up, or hand it what it needs (escalation, callback)	comparison::one_value:1,types::calls:1
+luminus_conversion	31	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::record_read	types::telescope	names up	2	75.3	1	1	0	move up, or hand it what it needs (escalation, callback)	types::equality:2
+luminus_conversion	32	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::result	types::telescope	names up	2	76.0	1	1	0	move up, or hand it what it needs (escalation, callback)	types::equality:2
+luminus_conversion	33	luminus_conversion::types::known::<impl layer::Converting<'_, 's>>::instances_at_field	types::known	names up	2	76.7	1	1	0	move up, or hand it what it needs (escalation, callback)	comparison::questions:1,types::type_of_waiting:1
+luminus_conversion	34	luminus_conversion::types::judgment::<impl layer::Converting<'_, 's>>::one_value_type	types::judgment	named from below	2	77.4	2	0	0	split the type or its state (factoring)	comparison::one_value:1,types::mentions:1
+luminus_conversion	35	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::settled	reduction::weak_head	names up	2	78.1	1	1	0	move up, or hand it what it needs (escalation, callback)	comparison::readings:2
+luminus_conversion	36	luminus_conversion::layer::ConversionReads::first_waits_on	layer	names up	2	78.8	0	1	1	move up, or hand it what it needs (escalation, callback)	comparison::undecided:2
+luminus_conversion	37	luminus_conversion::comparison::written::<impl layer::Converting<'_, 's>>::rigids_one	comparison::written	named from below	2	79.5	2	0	0	split the type or its state (factoring)	comparison::arguments:1,reduction::rules_of_computation:1
+luminus_conversion	38	luminus_conversion::comparison::readings::<impl layer::Converting<'_, 's>>::reading_starts	comparison::readings	named from below	2	80.2	2	0	0	split the type or its state (factoring)	reduction::weak_head:2
+luminus_conversion	39	luminus_conversion::comparison::opened::<impl layer::Converting<'_, 's>>::opened_value	comparison::opened	named from below	2	80.9	2	0	0	split the type or its state (factoring)	reduction::rules_of_computation:1,types::goals:1
+luminus_conversion	40	luminus_conversion::comparison::one_value::<impl layer::Converting<'_, 's>>::skips	comparison::one_value	named from below	2	81.6	2	0	0	split the type or its state (factoring)	comparison::arguments:2
+luminus_count	1	luminus_count::log::Computes	log	named from below	15	17.4	7	8	0	move down (demotion)	here:15
+luminus_count	2	luminus_count::log::CountKept	log	named from below	11	30.2	0	11	0	move down (demotion)	layer:6,log::position:5
+luminus_count	3	luminus_count::replay::Engine::new	replay	names up	10	41.9	0	0	10	move up, or hand it what it needs (escalation, callback)	replay::closed:2,replay::compiled:2,replay::region:2,replay::runs:2
+luminus_count	4	luminus_count::replay::Replay	replay	names up	5	47.7	0	0	5	move up, or hand it what it needs (escalation, callback)	replay::closed:1,replay::compiled:1,replay::region:1,replay::runs:1
+luminus_count	5	luminus_count::paths::index::Index	paths::index	named from below	4	52.3	0	4	0	move down (demotion)	log:4
+luminus_count	6	luminus_count::faults::Faults	faults	named from below	4	57.0	0	4	0	move down (demotion)	log:4
+luminus_count	7	luminus_count::replay::compiled::Demanded	replay::compiled	named from below	3	60.5	0	1	2	move down (demotion)	replay:2,log:1
+luminus_count	8	luminus_count::replay::Replayed	replay	named from below	3	64.0	0	3	0	move down (demotion)	log:3
+luminus_count	9	luminus_count::<layer::Counting<'_, 's> as log::LogForRules<'s>>::settle_owed	log	names up	3	67.4	0	3	0	move up, or hand it what it needs (escalation, callback)	faults:3
+luminus_count	10	luminus_count::log::CountKept::memos	log	named from below	3	70.9	0	3	0	move down (demotion)	action:3
+luminus_count	11	luminus_count::memos::CountMemos	memos	named from below	2	73.3	0	2	0	move down (demotion)	action:2
+luminus_count	12	luminus_count::<layer::Counting<'_, 's> as log::LogForRules<'s>>::oblige	log	names up	2	75.6	0	2	0	move up, or hand it what it needs (escalation, callback)	faults:2
+luminus_count	13	luminus_count::log::CountMark	log	names up	2	77.9	0	0	2	move up, or hand it what it needs (escalation, callback)	faults:1,replay:1
+luminus_count	14	luminus_count::layer		names up	1	79.1	0	0	1	move up, or hand it what it needs (escalation, callback)	constant:1
+luminus_count	15	luminus_count::replay::uses::Uses::spent_by	replay::uses	named from below	1	80.2	0	1	0	move down (demotion)	replay:1
+luminus_count	16	luminus_count::replay::closed::Closed::visits	replay::closed	named from below	1	81.4	0	1	0	move down (demotion)	replay:1
+luminus_count	17	luminus_count::replay::Replayed::forget_engine	replay	named from below	1	82.6	0	1	0	move down (demotion)	log:1
+luminus_count	18	luminus_count::replay::Replayed::take_reasons	replay	named from below	1	83.7	0	1	0	move down (demotion)	log:1
+luminus_count	19	luminus_count::replay::Replayed::take_demanded	replay	named from below	1	84.9	0	1	0	move down (demotion)	log:1
+luminus_count	20	luminus_count::memos::CountMemos::called_through	memos	named from below	1	86.0	0	1	0	move down (demotion)	action:1
+luminus_count	21	luminus_count::<log::CountKept as log::LogReadsForRules>::owing_now	log	names up	1	87.2	0	1	0	move up, or hand it what it needs (escalation, callback)	faults:1
+luminus_count	22	luminus_count::<layer::Counting<'_, 's> as log::LogForRules<'s>>::owed_since	log	names up	1	88.4	0	1	0	move up, or hand it what it needs (escalation, callback)	faults:1
+luminus_count	23	luminus_count::log::Raised	log	named from below	1	89.5	0	0	1	move down (demotion)	action:1
+luminus_count	24	luminus_count::log::CountKept::called	log	names up	1	90.7	0	1	0	move up, or hand it what it needs (escalation, callback)	faults:1
+luminus_count	25	luminus_count::log::CountKept::discard_count	log	names up	1	91.9	0	1	0	move up, or hand it what it needs (escalation, callback)	faults:1
+luminus_count	26	luminus_count::log::CountKept::leaned	log	named from below	1	93.0	0	1	0	move down (demotion)	action:1
+luminus_count	27	luminus_count::log::CountKept::take_logged	log	names up	1	94.2	0	1	0	move up, or hand it what it needs (escalation, callback)	faults:1
+luminus_count	28	luminus_count::log::CountKept::logged_an_error	log	names up	1	95.3	0	1	0	move up, or hand it what it needs (escalation, callback)	faults:1
+luminus_count	29	luminus_count::log::CountKept::fault	log	names up	1	96.5	0	1	0	move up, or hand it what it needs (escalation, callback)	faults:1
+luminus_count	30	luminus_count::log::<impl layer::Counting<'_, 's>>::judge	log	names up	1	97.7	1	0	0	split the type or its state (factoring)	constant:1
+luminus_count	31	luminus_count::log::<impl layer::Counting<'_, 's>>::found_refused	log	names up	1	98.8	0	1	0	move up, or hand it what it needs (escalation, callback)	faults:1
+luminus_count	32	luminus_count::log::CountKept::memos_mut	log	named from below	1	100.0	0	1	0	move down (demotion)	action:1
 luminus_names	1	luminus_names::names::row_alone	names	named from below	3	60.0	0	0	3	move down (demotion)	role_table:3
 luminus_names	2	luminus_names::role_table::Role::operator	role_table	names up	2	100.0	0	0	2	move up, or hand it what it needs (escalation, callback)	operations:2
 luminus_reduced	1	luminus_reduced::nodes::runs_nothing_of_each	nodes	names up	5	38.5	0	5	0	move up, or hand it what it needs (escalation, callback)	statement:4,form:1
@@ -227,41 +235,46 @@ luminus_terms	16	luminus_terms::known::Known	known	named from below	1	100.0	0	0	
 luminus_tidy	1	luminus_tidy::marks::Ledger::<'w>::finish	marks	names up	3	60.0	0	0	3	move up, or hand it what it needs (escalation, callback)	questions:3
 luminus_tidy	2	luminus_tidy::workspace::File	workspace	names up	1	80.0	0	0	1	move up, or hand it what it needs (escalation, callback)	marks:1
 luminus_tidy	3	luminus_tidy::workspace::Workspace::read	workspace	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	marks:1
-luminus_typing	1	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	named from below	16	17.8	0	16	0	move down (demotion)	kernel::termination::holds:9,kernel::layer:6,kernel::termination::arguments:1
-luminus_typing	2	luminus_typing::kernel::steps::brackets::Driver	kernel::steps::brackets	named from below	8	26.7	0	0	8	move down (demotion)	kernel::layer:8
-luminus_typing	3	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'_, 's>>::owed_asked	kernel::steps::owed	names up	6	33.3	1	5	0	move up, or hand it what it needs (escalation, callback)	kernel::steps::waiting:5,kernel::types:1
-luminus_typing	4	luminus_typing::forms::call::Function::ends	forms::call	names up	5	38.9	0	5	0	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:4,cells::known:1
-luminus_typing	5	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'_, 's>>::part_holds_taken	kernel::termination::holds	names up	4	43.3	1	3	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:4
-luminus_typing	6	luminus_typing::kernel::layer::Open::<'s, M>::ends	kernel::layer	names up	4	47.8	0	0	4	move up, or hand it what it needs (escalation, callback)	kernel::steps::brackets:4
-luminus_typing	7	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	names up	3	51.1	0	0	3	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:3
-luminus_typing	8	luminus_typing::kernel::termination::holds::Holding	kernel::termination::holds	named from below	3	54.4	0	0	3	move down (demotion)	kernel::memos:3
-luminus_typing	9	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::type_of_value	kernel::readback::writes	named from below	3	57.8	1	2	0	move down (demotion)	kernel::readback::quote:2,kernel::typed:1
-luminus_typing	10	luminus_typing::<kernel::layer::Typing<'_, 's> as kernel::types::TypesForRules<'s>>::mention_type	kernel::types	names up	2	60.0	2	0	0	split the type or its state (factoring)	forms::verdict:1,kernel::termination::bodies:1
-luminus_typing	11	luminus_typing::kernel::types::<impl kernel::layer::Typing<'_, 's>>::parameter_expected	kernel::types	names up	2	62.2	1	1	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:2
-luminus_typing	12	luminus_typing::kernel::typed::Typed	kernel::typed	named from below	2	64.4	0	2	0	move down (demotion)	kernel::termination::holds:2
-luminus_typing	13	luminus_typing::kernel::termination::recursion::RecursionMark	kernel::termination::recursion	names up	2	66.7	0	0	2	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:2
-luminus_typing	14	luminus_typing::kernel::termination::bodies::<impl kernel::layer::Typing<'_, 's>>::read_later	kernel::termination::bodies	named from below	2	68.9	2	0	0	split the type or its state (factoring)	kernel::termination::recursion:2
-luminus_typing	15	luminus_typing::kernel::steps::owed::Owing	kernel::steps::owed	named from below	2	71.1	0	2	0	move down (demotion)	kernel::layer:2
-luminus_typing	16	luminus_typing::kernel::steps::in_attempt::InAttempt::<kernel::scope::Sequence>::back	kernel::steps::in_attempt	names up	2	73.3	0	2	0	move up, or hand it what it needs (escalation, callback)	kernel::scope:2
-luminus_typing	17	luminus_typing::kernel::scope::Opened	kernel::scope	names up	2	75.6	0	0	2	move up, or hand it what it needs (escalation, callback)	forms::join:1,forms::matching:1
-luminus_typing	18	luminus_typing::kernel::layer::Open::<'s, M>::opens	kernel::layer	names up	2	77.8	0	0	2	move up, or hand it what it needs (escalation, callback)	kernel::steps::brackets:2
-luminus_typing	19	luminus_typing::kernel::layer::TypingKeptMark	kernel::layer	names up	2	80.0	0	0	2	move up, or hand it what it needs (escalation, callback)	kernel::steps::owed:1,kernel::termination::recursion:1
-luminus_typing	20	luminus_typing::kernel::entries::OpenEntriesForRules::give_part	kernel::entries	named from below	2	82.2	0	2	0	move down (demotion)	kernel::scope:1,kernel::typed:1
-luminus_typing	21	luminus_typing::forms::call::<impl kernel::layer::Typing<'_, 's>>::call	forms::call	names up	2	84.4	2	0	0	split the type or its state (factoring)	forms::verdict:2
-luminus_typing	22	luminus_typing::kernel::steps::in_attempt		names up	1	85.6	0	0	1	move up, or hand it what it needs (escalation, callback)	kernel::scope:1
-luminus_typing	23	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::write_back	kernel::typed	names up	1	86.7	0	1	0	move up, or hand it what it needs (escalation, callback)	kernel::readback::writes:1
-luminus_typing	24	luminus_typing::kernel::typed::TypedForRules::holding_taken	kernel::typed	named from below	1	87.8	0	1	0	move down (demotion)	kernel::termination::holds:1
-luminus_typing	25	luminus_typing::kernel::typed::Typed::<C>::holding	kernel::typed	named from below	1	88.9	0	1	0	move down (demotion)	kernel::termination::holds:1
-luminus_typing	26	luminus_typing::kernel::termination::recursion::Recursion::new	kernel::termination::recursion	named from below	1	90.0	0	1	0	move down (demotion)	kernel::layer:1
-luminus_typing	27	luminus_typing::<kernel::layer::Typing<'_, 's> as kernel::termination::holds::HoldsForRules<'s>>::walk_not_given	kernel::termination::holds	names up	1	91.1	0	1	0	move up, or hand it what it needs (escalation, callback)	kernel::reads:1
-luminus_typing	28	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'_, 's>>::taken_here	kernel::termination::holds	names up	1	92.2	0	1	0	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:1
-luminus_typing	29	luminus_typing::kernel::termination::bodies::<impl kernel::layer::Typing<'_, 's>>::callee_in_cycle	kernel::termination::bodies	named from below	1	93.3	1	0	0	split the type or its state (factoring)	forms::call:1
-luminus_typing	30	luminus_typing::kernel::steps::waiting::<impl kernel::layer::Typing<'_, 's>>::asked_again	kernel::steps::waiting	names up	1	94.4	1	0	0	split the type or its state (factoring)	kernel::steps::brackets:1
-luminus_typing	31	luminus_typing::<kernel::layer::Typing<'_, 's> as kernel::steps::owed::OwedForRules<'s>>::owed_at_end	kernel::steps::owed	names up	1	95.6	1	0	0	split the type or its state (factoring)	kernel::entries:1
-luminus_typing	32	luminus_typing::kernel::readback::writes::WritesForRules::member_site	kernel::readback::writes	named from below	1	96.7	0	1	0	move down (demotion)	kernel::readback::shape:1
-luminus_typing	33	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::unknown_beside	kernel::readback::writes	named from below	1	97.8	0	1	0	move down (demotion)	kernel::readback::quote:1
-luminus_typing	34	luminus_typing::forms::decided::<impl kernel::layer::Typing<'_, 's>>::decided	forms::decided	named from below	1	98.9	1	0	0	split the type or its state (factoring)	finished::walk:1
-luminus_typing	35	luminus_typing::cells::frame::<impl kernel::layer::Typing<'_, 's>>::packed_frame	cells::frame	names up	1	100.0	1	0	0	split the type or its state (factoring)	cells::fields:1
+luminus_typing	1	luminus_typing::kernel::steps::brackets::Driver	kernel::steps::brackets	named from below	8	8.2	0	0	8	move down (demotion)	kernel::layer:8
+luminus_typing	2	luminus_typing::kernel::layer::TypingKept::new	kernel::layer	names up	7	15.5	0	7	0	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:2,kernel::termination::holds:2,kernel::termination::recursion:2,kernel::steps::owed:1
+luminus_typing	3	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'_, 's>>::owed_asked	kernel::steps::owed	names up	6	21.6	1	5	0	move up, or hand it what it needs (escalation, callback)	kernel::steps::waiting:5,kernel::types:1
+luminus_typing	4	luminus_typing::forms::call::Function::ends	forms::call	names up	5	26.8	0	3	2	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:4,cells::known:1
+luminus_typing	5	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	named from below	4	30.9	0	4	0	move down (demotion)	kernel::layer:3,kernel::termination::holds:1
+luminus_typing	6	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'_, 's>>::part_holds_taken	kernel::termination::holds	names up	4	35.1	1	3	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:4
+luminus_typing	7	luminus_typing::kernel::layer::Open::<'s, M>::ends	kernel::layer	names up	4	39.2	0	0	4	move up, or hand it what it needs (escalation, callback)	kernel::steps::brackets:4
+luminus_typing	8	luminus_typing::kernel::layer::TypingKeptMark	kernel::layer	names up	4	43.3	0	0	4	move up, or hand it what it needs (escalation, callback)	kernel::steps::owed:1,kernel::termination::bodies:1,kernel::termination::holds:1,kernel::termination::recursion:1
+luminus_typing	9	luminus_typing::kernel::termination::holds::Holding	kernel::termination::holds	named from below	3	46.4	0	0	3	move down (demotion)	kernel::memos:3
+luminus_typing	10	luminus_typing::kernel::termination::holds::HeldInWork	kernel::termination::holds	named from below	3	49.5	0	3	0	move down (demotion)	kernel::layer:3
+luminus_typing	11	luminus_typing::kernel::termination::bodies::Bodies	kernel::termination::bodies	named from below	3	52.6	0	3	0	move down (demotion)	kernel::layer:3
+luminus_typing	12	luminus_typing::kernel::steps::owed::Owing	kernel::steps::owed	named from below	3	55.7	0	3	0	move down (demotion)	kernel::layer:3
+luminus_typing	13	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::type_of_value	kernel::readback::writes	named from below	3	58.8	1	2	0	move down (demotion)	kernel::readback::quote:2,kernel::typed:1
+luminus_typing	14	luminus_typing::<kernel::layer::Typing<'_, 's> as kernel::types::TypesForRules<'s>>::mention_type	kernel::types	names up	2	60.8	2	0	0	split the type or its state (factoring)	forms::verdict:1,kernel::termination::bodies:1
+luminus_typing	15	luminus_typing::kernel::types::<impl kernel::layer::Typing<'_, 's>>::parameter_expected	kernel::types	names up	2	62.9	1	1	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:2
+luminus_typing	16	luminus_typing::kernel::typed::Typed	kernel::typed	named from below	2	64.9	0	2	0	move down (demotion)	kernel::termination::holds:2
+luminus_typing	17	luminus_typing::<kernel::layer::Typing<'_, 's> as kernel::termination::recursion::RecursionForRules<'s>>::take_mentions	kernel::termination::recursion	names up	2	67.0	0	2	0	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:2
+luminus_typing	18	luminus_typing::kernel::termination::recursion::<impl kernel::layer::Typing<'_, 's>>::read_call	kernel::termination::recursion	names up	2	69.1	1	1	0	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:2
+luminus_typing	19	luminus_typing::kernel::steps::in_attempt::InAttempt::<kernel::scope::Sequence>::back	kernel::steps::in_attempt	names up	2	71.1	0	2	0	move up, or hand it what it needs (escalation, callback)	kernel::scope:2
+luminus_typing	20	luminus_typing::kernel::scope::Opened	kernel::scope	names up	2	73.2	0	0	2	move up, or hand it what it needs (escalation, callback)	forms::join:1,forms::matching:1
+luminus_typing	21	luminus_typing::kernel::layer::Open::<'s, M>::opens	kernel::layer	names up	2	75.3	0	0	2	move up, or hand it what it needs (escalation, callback)	kernel::steps::brackets:2
+luminus_typing	22	luminus_typing::kernel::entries::OpenEntriesForRules::give_part	kernel::entries	named from below	2	77.3	0	2	0	move down (demotion)	kernel::scope:1,kernel::typed:1
+luminus_typing	23	luminus_typing::forms::call::<impl kernel::layer::Typing<'_, 's>>::call	forms::call	names up	2	79.4	2	0	0	split the type or its state (factoring)	forms::verdict:2
+luminus_typing	24	luminus_typing::kernel::steps::in_attempt		names up	1	80.4	0	0	1	move up, or hand it what it needs (escalation, callback)	kernel::scope:1
+luminus_typing	25	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::write_back	kernel::typed	names up	1	81.4	0	1	0	move up, or hand it what it needs (escalation, callback)	kernel::readback::writes:1
+luminus_typing	26	luminus_typing::kernel::typed::TypedForRules::holding_taken	kernel::typed	named from below	1	82.5	0	1	0	move down (demotion)	kernel::termination::holds:1
+luminus_typing	27	luminus_typing::kernel::typed::Typed::<C>::holding	kernel::typed	named from below	1	83.5	0	1	0	move down (demotion)	kernel::termination::holds:1
+luminus_typing	28	luminus_typing::<kernel::layer::Typing<'_, 's> as kernel::termination::recursion::RecursionForRules<'s>>::take_logged_of	kernel::termination::recursion	names up	1	84.5	0	1	0	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:1
+luminus_typing	29	luminus_typing::kernel::termination::recursion::Recursion::ask	kernel::termination::recursion	named from below	1	85.6	1	0	0	split the type or its state (factoring)	kernel::termination::holds:1
+luminus_typing	30	luminus_typing::kernel::termination::recursion::Recursion::may_not_end	kernel::termination::recursion	named from below	1	86.6	0	1	0	move down (demotion)	kernel::termination::holds:1
+luminus_typing	31	luminus_typing::<kernel::layer::Typing<'_, 's> as kernel::termination::holds::HoldsForRules<'s>>::walk_not_given	kernel::termination::holds	names up	1	87.6	0	1	0	move up, or hand it what it needs (escalation, callback)	kernel::reads:1
+luminus_typing	32	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'_, 's>>::taken_here	kernel::termination::holds	names up	1	88.7	0	1	0	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:1
+luminus_typing	33	luminus_typing::kernel::termination::holds::HeldInWork::walk_waits	kernel::termination::holds	named from below	1	89.7	0	1	0	move down (demotion)	kernel::layer:1
+luminus_typing	34	luminus_typing::kernel::termination::bodies::Bodies::stands_for	kernel::termination::bodies	named from below	1	90.7	0	1	0	move down (demotion)	kernel::termination::arguments:1
+luminus_typing	35	luminus_typing::kernel::termination::bodies::Bodies::take_first_body	kernel::termination::bodies	named from below	1	91.8	0	1	0	move down (demotion)	kernel::layer:1
+luminus_typing	36	luminus_typing::kernel::termination::bodies::Bodies::first_body	kernel::termination::bodies	named from below	1	92.8	0	1	0	move down (demotion)	kernel::layer:1
+luminus_typing	37	luminus_typing::kernel::termination::bodies::<impl kernel::layer::Typing<'_, 's>>::callee_in_cycle	kernel::termination::bodies	named from below	1	93.8	1	0	0	split the type or its state (factoring)	forms::call:1
+luminus_typing	38	luminus_typing::kernel::steps::waiting::<impl kernel::layer::Typing<'_, 's>>::asked_again	kernel::steps::waiting	names up	1	94.8	1	0	0	split the type or its state (factoring)	kernel::steps::brackets:1
+luminus_typing	39	luminus_typing::<kernel::layer::Typing<'_, 's> as kernel::steps::owed::OwedForRules<'s>>::owed_at_end	kernel::steps::owed	names up	1	95.9	1	0	0	split the type or its state (factoring)	kernel::entries:1
+luminus_typing	40	luminus_typing::kernel::readback::writes::WritesForRules::member_site	kernel::readback::writes	named from below	1	96.9	0	1	0	move down (demotion)	kernel::readback::shape:1
 luminus_values	1	luminus_values::region::Region	region	named from below	18	18.8	13	5	0	split the type or its state (factoring)	readings:12,levels:3,value:3
 luminus_values	2	luminus_values::value::Value	value	names up	11	30.2	0	11	0	move up, or hand it what it needs (escalation, callback)	nodes:10,levels:1
 luminus_values	3	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::resume	evaluate::machine	names up	10	40.6	10	0	0	split the type or its state (factoring)	evaluate::opening:7,evaluate::sequences:3

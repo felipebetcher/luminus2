@@ -1,18 +1,3 @@
-# The door of each layer as it really is: for each crate and each of its types, every type of another crate its chain of `Deref` reaches, at what depth, whether every step is `DerefMut`, whether the crate declares that crate, the crates that re-export the type, and the `pub` methods it can call there and those it calls, and the `pub` fields it reaches and names. Measured on 48ee3f4f8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
+# The door of each layer as it really is: for each crate and each of its types, every type of another crate its chain of `Deref` reaches, at what depth, whether every step is `DerefMut`, whether the crate declares that crate, the crates that re-export the type, and the `pub` methods it can call there and those it calls, and the `pub` fields it reaches and names. Measured on 60978a116+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
 package	through	layer_package	layer	depth	mutable	declared	reexported_by	callable	called	called_percent	pub_fields	fields_named
-luminus_checker	walk::layer::Walking	luminus_checker_tokens	layer::Tokens	1	yes	yes	-	19	19	100.0	0	0
-luminus_checker	walk::layer::Walking	luminus_checker_search	layer::Searching	2	yes	yes	-	2	2	100.0	0	0
-luminus_checker	walk::layer::Walking	luminus_checker_asking	layer::Asking	3	yes	yes	-	12	7	58.3	0	0
-luminus_checker	walk::layer::Walking	luminus_checker_state	checker::Checker	4	yes	yes	-	1	1	100.0	2	2
-luminus_checker	walk::layer::Walking	luminus_rules	admission::check::Check	5	yes	yes	-	33	26	78.8	0	0
-luminus_checker_asking	layer::Asking	luminus_checker_state	checker::Checker	1	yes	yes	-	1	1	100.0	2	2
-luminus_checker_asking	layer::Asking	luminus_rules	admission::check::Check	2	yes	yes	-	33	6	18.2	0	0
-luminus_checker_search	layer::Searching	luminus_checker_asking	layer::Asking	1	yes	yes	-	12	2	16.7	0	0
-luminus_checker_search	layer::Searching	luminus_checker_state	checker::Checker	2	yes	yes	-	1	0	0.0	2	2
-luminus_checker_search	layer::Searching	luminus_rules	admission::check::Check	3	yes	yes	-	33	3	9.1	0	0
-luminus_checker_state	checker::Checker	luminus_rules	admission::check::Check	1	yes	yes	-	33	9	27.3	0	0
-luminus_checker_tokens	layer::Tokens	luminus_checker_search	layer::Searching	1	yes	yes	-	2	1	50.0	0	0
-luminus_checker_tokens	layer::Tokens	luminus_checker_asking	layer::Asking	2	yes	yes	-	12	8	66.7	0	0
-luminus_checker_tokens	layer::Tokens	luminus_checker_state	checker::Checker	3	yes	yes	-	1	0	0.0	2	2
-luminus_checker_tokens	layer::Tokens	luminus_rules	admission::check::Check	4	yes	yes	-	33	4	12.1	0	0
 luminus_work	builder::Writer	luminus_terms	builder::TermBuilder	1	no	yes	-	78	41	52.6	0	0
