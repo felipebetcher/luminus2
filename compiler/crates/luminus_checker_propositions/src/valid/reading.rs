@@ -93,9 +93,9 @@ impl Bytes {
         let mut rest = bytes;
         loop {
             let weak = check.typing().constructor_written(rest)?;
-            let Some((_, Some(fields))) = luminus_checker_unification::shapes::called(
+            let Some((_, Some(fields))) = luminus_checker_asking::shapes::called(
                 check,
-                luminus_checker_unification::shapes::Stands::AsItStands,
+                luminus_checker_asking::shapes::Stands::AsItStands,
                 weak,
             )?
             else {
@@ -187,9 +187,9 @@ impl Bytes {
 
 /// `values` where the bytes are `contents(numbers(values))`.
 fn numbers_of(check: &mut Asking<'_, '_>, bytes: Value) -> Stopping<Option<Value>> {
-    let Some(call) = luminus_checker_unification::library::library_call(
+    let Some(call) = luminus_checker_asking::library::library_call(
         check,
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         bytes,
         &[Role::Contents],
     )?
@@ -200,9 +200,9 @@ fn numbers_of(check: &mut Asking<'_, '_>, bytes: Value) -> Stopping<Option<Value
         return Ok(None);
     };
     Ok(
-        match luminus_checker_unification::library::library_call(
+        match luminus_checker_asking::library::library_call(
             check,
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             list,
             &[Role::Numbers],
         )?
@@ -217,21 +217,20 @@ fn numbers_of(check: &mut Asking<'_, '_>, bytes: Value) -> Stopping<Option<Value
 /// `layout(T)`, as the rules compute it; none where it is stuck, or
 /// where the run plays no `layout`, which no layout is known by.
 pub(super) fn layout_of(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     held: Value,
 ) -> Stopping<Option<Value>> {
     let Some(layout) = check.checker.members.offered(Role::LayoutOf) else {
         return Ok(None);
     };
-    let layout =
-        luminus_checker_unification::library::applied(&mut check.asking(), layout, &[held])?;
+    let layout = luminus_checker_asking::library::applied(&mut check.asking(), layout, &[held])?;
     let weak = check.checker.rules.converting().weak_head(layout)?;
     Ok(luminus_rules::layout_node(&mut check.checker.rules.converting(), weak)?.map(|_| weak))
 }
 
 /// `size(T)` as a closed number.
 pub(super) fn closed_size(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     held: Value,
 ) -> Stopping<Option<u64>> {
     let Some(layout) = layout_of(&mut check.asking(), held)? else {
@@ -246,7 +245,7 @@ pub(super) fn closed_size(
 /// `size(T)`, `size_of(layout(T))`, as a value, closed or not, read by a
 /// move through an instance of `Reinterpretable`, whose row names both.
 pub fn size(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     of: Value,
 ) -> Stopping<Value> {
     let layout = check
@@ -257,14 +256,14 @@ pub fn size(
         .checker
         .members
         .proved(Role::SizeOf, Role::Reinterpretable)?;
-    let layout = luminus_checker_unification::library::applied(&mut check.asking(), layout, &[of])?;
-    luminus_checker_unification::library::applied(&mut check.asking(), size_of, &[layout])
+    let layout = luminus_checker_asking::library::applied(&mut check.asking(), layout, &[of])?;
+    luminus_checker_asking::library::applied(&mut check.asking(), size_of, &[layout])
 }
 
 /// `Valid(T, bytes)`, the goal of a move from bytes to a cell, through an
 /// instance of `Reinterpretable`, whose row names it.
 pub fn goal(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     of: Value,
     bytes: Value,
 ) -> Stopping<Value> {
@@ -272,7 +271,7 @@ pub fn goal(
         .checker
         .members
         .proved(Role::Valid, Role::Reinterpretable)?;
-    luminus_checker_unification::library::applied(&mut check.asking(), valid, &[of, bytes])
+    luminus_checker_asking::library::applied(&mut check.asking(), valid, &[of, bytes])
 }
 
 /// `size_of(layout)`; none where the run plays no `size_of`, which no
@@ -281,7 +280,7 @@ fn size_of(check: &mut Asking<'_, '_>, layout: Value) -> Stopping<Option<Value>>
     let Some(size_of) = check.checker.members.offered(Role::SizeOf) else {
         return Ok(None);
     };
-    Ok(Some(luminus_checker_unification::library::applied(
+    Ok(Some(luminus_checker_asking::library::applied(
         check,
         size_of,
         &[layout],
@@ -515,9 +514,9 @@ fn stretch_scalar(
     let at = natural(check, reading.natural, at)?;
     let (made, lemma, first) = match kind {
         ScalarKind::Number { .. } => {
-            let Some((_, Some(arguments))) = luminus_checker_unification::shapes::called(
+            let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
                 &mut check.asking(),
-                luminus_checker_unification::shapes::Stands::AsItStands,
+                luminus_checker_asking::shapes::Stands::AsItStands,
                 held,
             )?
             else {
@@ -542,7 +541,7 @@ fn stretch_scalar(
             };
             let count = natural(check, reading.natural, count)?;
             let (Some(dropped), Some(from_numbers)) = (
-                luminus_checker_unification::library::offered_applied(
+                luminus_checker_asking::library::offered_applied(
                     &mut check.asking(),
                     Role::Drop,
                     &[word, at, values],
@@ -551,7 +550,7 @@ fn stretch_scalar(
             ) else {
                 return Ok(None);
             };
-            let Some(window) = luminus_checker_unification::library::offered_applied(
+            let Some(window) = luminus_checker_asking::library::offered_applied(
                 &mut check.asking(),
                 Role::Take,
                 &[word, count, dropped],
@@ -559,7 +558,7 @@ fn stretch_scalar(
             else {
                 return Ok(None);
             };
-            let made = luminus_checker_unification::unify::applied(
+            let made = luminus_checker_asking::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Member(from_numbers),
                 &[sign, width, window],
@@ -572,7 +571,7 @@ fn stretch_scalar(
             )
         }
         ScalarKind::Byte {} => {
-            let Some(number_at) = luminus_checker_unification::library::offered_applied(
+            let Some(number_at) = luminus_checker_asking::library::offered_applied(
                 &mut check.asking(),
                 Role::NumberAt,
                 &[values, at],
@@ -587,7 +586,7 @@ fn stretch_scalar(
     let Some(lemma) = bytes_member(check.checker, lemma) else {
         return Ok(None);
     };
-    let (_, declared) = luminus_checker_unification::unify::applied(
+    let (_, declared) = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(lemma),
         &[],
@@ -600,26 +599,18 @@ fn stretch_scalar(
         .map_err(luminus_checker_state::checker::Stop::from)?;
     let mut given = first;
     for value in &given {
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            *value,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, *value)?;
     }
     while telescope.given() < telescope.count() {
         let part = check.checker.rules.converting().parameter(&telescope)?;
         let Ok(proof) = reading.goal.named_part(check, part, &[], reading.steps)? else {
             return Ok(None);
         };
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            proof,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, proof)?;
         given.push(proof);
     }
     let type_ = check.checker.rules.converting().result(&telescope)?;
-    let proof = luminus_checker_unification::unify::applied(
+    let proof = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(lemma),
         &given,
@@ -664,9 +655,9 @@ fn tag_number(
         let Some(byte) = contents::initialized_value(&mut check.asking(), *content)? else {
             return Ok(Err(Unread::Because(NOT_READ)));
         };
-        let Some(call) = luminus_checker_unification::library::library_call(
+        let Some(call) = luminus_checker_asking::library::library_call(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             byte,
             &[Role::Number],
         )?
@@ -719,7 +710,7 @@ fn digit_of_scope(
         let Some(literal) = number_of(check, of, digit)? else {
             continue;
         };
-        let Some(equation) = luminus_checker_unification::library::equation_goal(
+        let Some(equation) = luminus_checker_asking::library::equation_goal(
             &mut check.asking(),
             reading.goal.at(),
             [of, n, literal],
@@ -821,7 +812,7 @@ fn chosen_record(
 
 /// The closed numbers of full bytes `number(n)`.
 fn closed_bytes(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     contents: &[Value],
 ) -> Stopping<Option<Vec<u8>>> {
     let mut digits = Vec::with_capacity(contents.len());
@@ -829,9 +820,9 @@ fn closed_bytes(
         let Some(byte) = contents::initialized_value(&mut check.asking(), *content)? else {
             return Ok(None);
         };
-        let Some(call) = luminus_checker_unification::library::library_call(
+        let Some(call) = luminus_checker_asking::library::library_call(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             byte,
             &[Role::Number],
         )?
@@ -855,13 +846,13 @@ fn closed_bytes(
 /// numbers written there, then of `take(k, drop(j, values))` of the
 /// stretch.
 fn integer(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     held: Value,
     window: &Window,
 ) -> Stopping<Option<Value>> {
-    let Some((_, Some(arguments))) = luminus_checker_unification::shapes::called(
+    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         held,
     )?
     else {
@@ -878,7 +869,7 @@ fn integer(
         return Ok(None);
     };
     // The numbers are of the type `from_numbers` reads a list of.
-    let (from_numbers, declared) = luminus_checker_unification::unify::applied(
+    let (from_numbers, declared) = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(from_numbers),
         &[],
@@ -889,8 +880,8 @@ fn integer(
         .converting()
         .telescope(declared)
         .map_err(luminus_checker_state::checker::Stop::from)?;
-    luminus_checker_unification::unify::give_fitted(&mut check.asking(), &mut telescope, sign)?;
-    luminus_checker_unification::unify::give_fitted(&mut check.asking(), &mut telescope, width)?;
+    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, sign)?;
+    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, width)?;
     let list = check.checker.rules.converting().parameter(&telescope)?;
     let Some(word) = pointed_type(&mut check.asking(), list)? else {
         return Ok(None);
@@ -900,9 +891,9 @@ fn integer(
         let Some(byte) = contents::initialized_value(&mut check.asking(), *content)? else {
             return Ok(None);
         };
-        let Some(call) = luminus_checker_unification::library::library_call(
+        let Some(call) = luminus_checker_asking::library::library_call(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             byte,
             &[Role::Number],
         )?
@@ -918,7 +909,7 @@ fn integer(
         return Ok(None);
     };
     Ok(Some(
-        luminus_checker_unification::unify::applied(
+        luminus_checker_asking::unify::applied(
             &mut check.asking(),
             luminus_rules::Callee::Value(from_numbers),
             &[sign, width, values],
@@ -941,9 +932,9 @@ fn word_read(
     (held, value): (Value, Value),
     (start, size): (u64, u64),
 ) -> Stopping<bool> {
-    let Some((_, Some(arguments))) = luminus_checker_unification::shapes::called(
+    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         held,
     )?
     else {
@@ -970,12 +961,12 @@ fn word_read(
         natural(check, reading.natural, size)?,
     );
     let (Some(dropped), Some(word)) = (
-        luminus_checker_unification::library::offered_applied(
+        luminus_checker_asking::library::offered_applied(
             &mut check.asking(),
             Role::Drop,
             &[content, start, reading.read],
         )?,
-        luminus_checker_unification::library::offered_applied(
+        luminus_checker_asking::library::offered_applied(
             &mut check.asking(),
             Role::FixedIntegerBytes,
             &[sign, width, value],
@@ -984,12 +975,12 @@ fn word_read(
         return Ok(false);
     };
     let (Some(window), Some(word)) = (
-        luminus_checker_unification::library::offered_applied(
+        luminus_checker_asking::library::offered_applied(
             &mut check.asking(),
             Role::Take,
             &[content, size, dropped],
         )?,
-        luminus_checker_unification::library::offered_applied(
+        luminus_checker_asking::library::offered_applied(
             &mut check.asking(),
             Role::Contents,
             &[byte, word],
@@ -997,7 +988,7 @@ fn word_read(
     ) else {
         return Ok(false);
     };
-    let Some(equation) = luminus_checker_unification::library::equation_goal(
+    let Some(equation) = luminus_checker_asking::library::equation_goal(
         &mut check.asking(),
         reading.goal.at(),
         [list, window, word],
@@ -1039,9 +1030,9 @@ fn address(check: &mut Searching<'_, '_>, held: Value, window: &Window) -> Stopp
         let Some(byte) = contents::initialized_value(&mut check.asking(), *content)? else {
             return Ok(None);
         };
-        let Some(call) = luminus_checker_unification::library::library_call(
+        let Some(call) = luminus_checker_asking::library::library_call(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             byte,
             &[Role::Piece],
         )?
@@ -1073,7 +1064,7 @@ fn address(check: &mut Searching<'_, '_>, held: Value, window: &Window) -> Stopp
         return Ok(None);
     };
     Ok(Some(
-        luminus_checker_unification::unify::applied(
+        luminus_checker_asking::unify::applied(
             &mut check.asking(),
             luminus_rules::Callee::Member(address_as),
             &[pointed, target, of],
@@ -1095,7 +1086,7 @@ fn array(
 ) -> Stopping<Read> {
     let not_read = Ok(Err(Unread::Because(NOT_READ)));
     let Some(array) =
-        luminus_checker_unification::library::array_type(&mut check.asking().checker.rules, held)?
+        luminus_checker_asking::library::array_type(&mut check.asking().checker.rules, held)?
     else {
         return not_read;
     };
@@ -1136,7 +1127,7 @@ fn array(
     };
     // The length of the cells, `.Reflexivity`: the proof is a value of the
     // array's own, which the array stays when written back.
-    let (_, declared) = luminus_checker_unification::unify::applied(
+    let (_, declared) = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(seen),
         &[],
@@ -1148,11 +1139,7 @@ fn array(
         .telescope(declared)
         .map_err(luminus_checker_state::checker::Stop::from)?;
     for value in [array.held, array.length, cells] {
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            value,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, value)?;
     }
     let long = check.checker.rules.converting().parameter(&telescope)?;
     let Some([of, left, right]) = check.checker.rules.converting().equal_sides(long)? else {
@@ -1168,7 +1155,7 @@ fn array(
     else {
         return Ok(Err(Unread::Because(NOT_READ)));
     };
-    let made = luminus_checker_unification::unify::applied(
+    let made = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(seen),
         &[array.held, array.length, cells, long],
@@ -1179,9 +1166,9 @@ fn array(
 
 /// `T` of a former of one argument at it, as `Pointer(T)` or `List(T)`.
 fn pointed_type(check: &mut Asking<'_, '_>, held: Value) -> Stopping<Option<Value>> {
-    let Some((_, Some(arguments))) = luminus_checker_unification::shapes::called(
+    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
         check,
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         held,
     )?
     else {
@@ -1219,7 +1206,7 @@ fn list_value(
     let mut list = match tail {
         Some(tail) => tail,
         None => {
-            luminus_checker_unification::unify::applied(
+            luminus_checker_asking::unify::applied(
                 check,
                 luminus_rules::Callee::Member(nil),
                 &[held],
@@ -1228,7 +1215,7 @@ fn list_value(
         }
     };
     for item in items.iter().rev() {
-        list = luminus_checker_unification::unify::applied(
+        list = luminus_checker_asking::unify::applied(
             check,
             luminus_rules::Callee::Member(prepend),
             &[held, *item, list],
@@ -1251,11 +1238,11 @@ fn initialized_cells<'s>(
         .ok_or_else(luminus_rules::Wrong::malformed)?
         .member;
     let initialized = content.of_its_block(check.checker, initialized);
-    let cell_type = luminus_checker_unification::library::applied(check, content, &[held])?;
+    let cell_type = luminus_checker_asking::library::applied(check, content, &[held])?;
     let mut cells = Vec::with_capacity(items.len());
     for item in items {
         cells.push(
-            luminus_checker_unification::unify::applied(
+            luminus_checker_asking::unify::applied(
                 check,
                 luminus_rules::Callee::Member(initialized),
                 &[held, *item],
@@ -1281,16 +1268,16 @@ fn record(
     // the tuple type, or of the constructor chosen at the type's
     // arguments, each given once.
     let weak = check.checker.rules.converting().weak_head(held)?;
-    let record = match luminus_checker_unification::shapes::called(
+    let record = match luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         weak,
     )? {
-        None if luminus_checker_unification::shapes::kind(
+        None if luminus_checker_asking::shapes::kind(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             weak,
-        )? == luminus_checker_unification::shapes::Kind::TupleType =>
+        )? == luminus_checker_asking::shapes::Kind::TupleType =>
         {
             Some(check.checker.rules.writing().tuple_fields(weak)?)
         }
@@ -1339,7 +1326,7 @@ fn record(
                     Ok(value) => value,
                     Err(unread) => return Ok(Err(unread)),
                 };
-                luminus_checker_unification::unify::give_record_field(
+                luminus_checker_asking::unify::give_record_field(
                     &mut check.asking(),
                     &mut record,
                     value,

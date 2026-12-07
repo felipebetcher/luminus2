@@ -30,7 +30,7 @@
 //! and the zoo's `retryCheck` unifies them (`solved_meanwhile`).
 //!
 //! A walk hangs on the list of the unknown it waits on, as a comparison
-//! that waits does (`luminus_checker_unification`, `unify.rs`), so solving an unknown wakes what waits on
+//! that waits does (`luminus_checker_asking`, `unify.rs`), so solving an unknown wakes what waits on
 //! it and nothing else. This is the blocked problem of Agda
 //! (`postponeTypeCheckingProblem` in `TypeChecking/MetaVars.hs`: a closure
 //! of the problem, a blocker, and an unknown for the term) and of
@@ -69,12 +69,12 @@
 use crate::dispatch::taken_up::in_its_place;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Children, LiteralKind, Name, Node, TypeSource};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{TakenUp, Waiting, Waits};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::waits::waiting::{Postponed, TokensStep};
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_rules::HoldsConverting;
@@ -119,7 +119,7 @@ pub(crate) enum Step<'s> {
         expected: Expected,
     },
     /// A call of a loop, a path of its head, which is the call of the
-    /// loop's join point once the head is decided (`luminus_checker_unification`, `heads.rs`).
+    /// loop's join point once the head is decided (`luminus_checker_asking`, `heads.rs`).
     Turn {
         node: Node,
         head: usize,
@@ -142,7 +142,7 @@ pub(crate) enum Step<'s> {
         node: Node,
         join: luminus_rules::Local,
         written: Vec<&'s str>,
-        carried: Vec<luminus_checker_unification::heads::Handed<'s>>,
+        carried: Vec<luminus_checker_asking::heads::Handed<'s>>,
         entries: Children<'s>,
         expected: Expected,
     },
@@ -170,7 +170,7 @@ pub(crate) enum Step<'s> {
         node: Node,
         spelling: luminus_checker_state::operations::Spelling<'s>,
         operated: crate::operators::waiting::Operated,
-        operands: [luminus_checker_unification::operands::Operand; 2],
+        operands: [luminus_checker_asking::operands::Operand; 2],
         expected: Expected,
     },
 }
@@ -358,9 +358,7 @@ fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
 /// an operand still open would wait, and one taken up after the loop
 /// around it went on no longer stands in that loop.
 pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
-    luminus_checker_unification::unify::at_an_end(check, |check| {
-        drain_since(check, mark).map(|_| ())
-    })
+    luminus_checker_asking::unify::at_an_end(check, |check| drain_since(check, mark).map(|_| ()))
 }
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at
@@ -492,7 +490,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
                 .fill_unknown(walk.placeholder, typed)
                 .map_err(Stop::from)
                 .and_then(|fitted| {
-                    luminus_checker_unification::unify::fitted_at(&mut check.asking(), fitted, at)
+                    luminus_checker_asking::unify::fitted_at(&mut check.asking(), fitted, at)
                 })
         }
     });
@@ -507,7 +505,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
 /// part's events stand where the walk stood (`Check::taken_up`), and its
 /// term is the unknown's value. O(the two comparisons).
 fn solved_meanwhile(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     placeholder: Unknown,
     typed: Typed,
     at: Place,
@@ -515,16 +513,14 @@ fn solved_meanwhile(
     let Some(type_) = check.checker.rules.converting().entry_type(placeholder) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    luminus_checker_unification::woken::fits(&mut check.asking(), typed.type_(), type_, at)?;
+    luminus_checker_asking::woken::fits(&mut check.asking(), typed.type_(), type_, at)?;
     match check
         .checker
         .rules
         .writing()
         .given_for_solved(placeholder, typed)
     {
-        Ok(fitted) => {
-            luminus_checker_unification::unify::fitted_at(&mut check.asking(), fitted, at)
-        }
+        Ok(fitted) => luminus_checker_asking::unify::fitted_at(&mut check.asking(), fitted, at),
         Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
             Err(luminus_checker_report::blame::mismatch(
                 check.checker,

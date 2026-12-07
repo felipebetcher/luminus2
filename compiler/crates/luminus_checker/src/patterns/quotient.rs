@@ -8,10 +8,10 @@
 
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::search::motives::equal_of;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -81,7 +81,7 @@ pub(super) fn respected(
                 fits = false;
                 break;
             }
-            luminus_checker_unification::unify::give_fitted(
+            luminus_checker_asking::unify::give_fitted(
                 &mut check.asking(),
                 &mut telescope,
                 name.into(),

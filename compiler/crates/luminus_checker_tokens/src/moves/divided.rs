@@ -26,9 +26,9 @@ use crate::moves::{
 };
 use crate::view::Tokens;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::token_requests::is_open;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_unification::token_requests::is_open;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -62,11 +62,8 @@ pub(crate) fn cut_through(
         return Ok(None);
     };
     // Read where the cut stands.
-    let pieces = luminus_checker_unification::heads::divided_pieces(
-        &mut check.asking(),
-        trait_at,
-        held.type_,
-    )??;
+    let pieces =
+        luminus_checker_asking::heads::divided_pieces(&mut check.asking(), trait_at, held.type_)??;
     let types = piece_types(check, held.type_, &pieces)?;
     let Some(statement) = crate::in_front::statement_began(check.tokens) else {
         return Err(no_room(check.checker, node));
@@ -78,7 +75,7 @@ pub(crate) fn cut_through(
         let mut token = Some(token);
         let step = check.typing().cut::<luminus_rules::Through>(Fresh::NEW);
         let cut =
-            luminus_checker_unification::parts::driven(check, step, |check, part, _| match part {
+            luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
                 CutThroughPart::Pieces => tuple_of(check, &types),
                 CutThroughPart::Instance => instance_mentioned(check, &instance),
                 CutThroughPart::Access => {
@@ -160,7 +157,7 @@ pub(crate) fn mended_through(
     };
     // A token of a cell that is no record, or whose record has no field
     // in the program, is not mended so.
-    let pieces = match luminus_checker_unification::heads::divided_pieces(
+    let pieces = match luminus_checker_asking::heads::divided_pieces(
         &mut check.asking(),
         trait_at,
         type_,
@@ -207,7 +204,7 @@ pub(crate) fn mended_through(
             .typing()
             .mend::<luminus_rules::Through>(Fresh::NEW, count);
         let mend =
-            luminus_checker_unification::parts::driven(check, step, |check, part, _| match part {
+            luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
                 MendThroughPart::Type => Ok(check.checker.rules.writing().written_typed(type_)?),
                 MendThroughPart::Instance => instance_mentioned(check, &instance),
                 MendThroughPart::Piece(position) => Ok(walked
@@ -237,7 +234,7 @@ fn piece_of(
         return Ok(None);
     };
     let address = asked.arguments[at];
-    let target = luminus_checker_unification::addresses::read(&mut check.asking(), address)?;
+    let target = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
     let (live, _) = at_class(check, asked.key(), address)?;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
@@ -287,7 +284,7 @@ fn piece_types(
 /// The tuple type of the pieces, written through the rule of a tuple
 /// type.
 fn tuple_of(check: &mut Tokens<'_, '_>, types: &[Value]) -> Stopping<Typed> {
-    luminus_checker_unification::function_drivers::tuple_type_driven(
+    luminus_checker_asking::function_drivers::tuple_type_driven(
         check,
         types.len(),
         |check, position, _| {

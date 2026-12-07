@@ -65,7 +65,7 @@
 //! Space: the problem, its hypotheses, the numbers read, and one
 //! solution.
 
-use luminus_checker_unification::view::HoldsAsking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_decision_procedures::{Answer as Searched, decide};
 use luminus_rules::HoldsConverting;
 use luminus_rules::terms::arithmetic::Form;

@@ -50,9 +50,9 @@
 //! reached so far through the environment); the tuple once, O(the
 //! tokens). Space: one entry of the log for each use.
 
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_tokens::in_front::EnvironmentInWork;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -206,7 +206,7 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
         fields.push((name, reached.type_));
         seen.push((reached.local, reached.path));
     }
-    let tuple = luminus_checker_unification::function_drivers::tuple_type_driven(
+    let tuple = luminus_checker_asking::function_drivers::tuple_type_driven(
         check,
         fields.len(),
         |check, position, _| {
@@ -235,7 +235,7 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
                 .entry_environment(kept)
                 .ok_or(luminus_rules::Wrong::malformed())?;
             let solved = check.checker.rules.evaluate(solution, environment)?;
-            luminus_checker_unification::unify::fits_or_waits(&mut check.asking(), value, solved)
+            luminus_checker_asking::unify::fits_or_waits(&mut check.asking(), value, solved)
                 .map_err(Stop::from)
         }
         None => {

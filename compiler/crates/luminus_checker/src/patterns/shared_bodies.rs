@@ -29,14 +29,14 @@ use crate::patterns::sides::{has_alternatives, paths_disagree};
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Head, Name, Node, Pattern};
+use luminus_checker_asking::heads::Handed;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::search::motives::empty;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::heads::Handed;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::names::Constructor;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -228,11 +228,11 @@ impl Rows {
             crate::meetings::decided_early::decided_unless_carried(check, body, meeting, join)?;
         }
         check.checker.scope.enter(None, binding.name());
-        let level = luminus_checker_unification::heads::WriterLevel::now(&check.asking());
-        let rebinding = luminus_checker_unification::heads::Rebinding::standing_for(
-            Self::stood_for(check, names, carried)?,
-        );
-        let function = luminus_checker_unification::function_drivers::function_driven(
+        let level = luminus_checker_asking::heads::WriterLevel::now(&check.asking());
+        let rebinding = luminus_checker_asking::heads::Rebinding::standing_for(Self::stood_for(
+            check, names, carried,
+        )?);
+        let function = luminus_checker_asking::function_drivers::function_driven(
             check,
             (binding.expected(), Some(awaited)),
             Some(kind),
@@ -297,7 +297,7 @@ impl Rows {
             stands_for.push(value.as_it_stands().local());
         }
         for &handed in carried {
-            stands_for.push(Some(luminus_checker_unification::heads::standing(
+            stands_for.push(Some(luminus_checker_asking::heads::standing(
                 &check.checker,
                 handed,
             )?));
@@ -328,11 +328,11 @@ impl Rows {
             given.push((Some(statement.text(name)), type_, None));
         }
         for &handed in carried {
-            let local = luminus_checker_unification::heads::standing(&check.checker, handed)?;
+            let local = luminus_checker_asking::heads::standing(&check.checker, handed)?;
             let mark = check.checker.scope.mark_of_local(local);
             given.push((handed.name, check.checker.rules.local_type(local), mark));
         }
-        let level = luminus_checker_unification::heads::WriterLevel::now(&check.asking());
+        let level = luminus_checker_asking::heads::WriterLevel::now(&check.asking());
         let naming =
             |open: usize| -> Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> {
                 stands_for[..open]
@@ -343,7 +343,7 @@ impl Rows {
                     })
                     .collect()
             };
-        let typed = luminus_checker_unification::function_drivers::function_type_driven(
+        let typed = luminus_checker_asking::function_drivers::function_type_driven(
             check,
             given.len() + facts.len(),
             Some(kind),
@@ -416,9 +416,8 @@ impl Rows {
                         .converting()
                         .waits_on(value)?
                         .ok_or(Wrong::malformed())?;
-                    let rebinding = luminus_checker_unification::heads::Rebinding::standing_for(
-                        stands_for.clone(),
-                    );
+                    let rebinding =
+                        luminus_checker_asking::heads::Rebinding::standing_for(stands_for.clone());
                     crate::meetings::decision::read_under(
                         &mut check.meetings,
                         meeting,
@@ -615,7 +614,7 @@ impl Rows {
 /// them; none for any other pattern, one with a name `as` gives among
 /// them. O(the pattern).
 fn pattern_value(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     pattern: Node,
     type_: Value,
 ) -> Stopping<Option<Value>> {
@@ -626,9 +625,9 @@ fn pattern_value(
             fields,
             alias: None,
         } => {
-            let Some((mentioned, _)) = luminus_checker_unification::shapes::called(
+            let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
                 &mut check.asking(),
-                luminus_checker_unification::shapes::Stands::AsItStands,
+                luminus_checker_asking::shapes::Stands::AsItStands,
                 type_,
             )?
             else {
@@ -661,7 +660,7 @@ fn pattern_value(
                 };
                 match check.nested(|check| pattern_value(&mut check.asking(), entry.value, of))? {
                     Some(value) => {
-                        luminus_checker_unification::unify::give_record_field(
+                        luminus_checker_asking::unify::give_record_field(
                             &mut check.asking(),
                             &mut record,
                             value,
@@ -699,7 +698,7 @@ fn pattern_value(
                 };
                 match check.nested(|check| pattern_value(&mut check.asking(), entry.value, of))? {
                     Some(value) => {
-                        luminus_checker_unification::unify::give_record_field(
+                        luminus_checker_asking::unify::give_record_field(
                             &mut check.asking(),
                             &mut record,
                             value,
@@ -720,13 +719,13 @@ fn pattern_value(
 /// `function (Equal(left, right)) -> Empty` at a type, written by the
 /// rule of a function type.
 fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stopping<Value> {
-    let typed = luminus_checker_unification::function_drivers::function_type_driven(
+    let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         1,
         Some(luminus_rules::terms::Kind::Erased),
         (None, None),
         |check, _, _| {
-            let equal = luminus_checker_unification::library::equal_of_role(
+            let equal = luminus_checker_asking::library::equal_of_role(
                 &mut check.asking(),
                 at_node(node),
                 sides,

@@ -11,13 +11,13 @@ use crate::construction::constructors::marked_type;
 use crate::walk::entries::{check_against, not_built, written_type};
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{BinderForm, Node};
+use luminus_checker_asking::function_drivers::{Item, of_signature};
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::waits::stages::settled_in_scope;
-use luminus_checker_unification::function_drivers::{Item, of_signature};
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
@@ -311,7 +311,7 @@ pub(crate) fn binders_to<'s>(
     let depth = check.checker.scope.entries().len();
     let holes = check.statement_walk.signature_holes().len();
     let source = SourceBinders::new(check, binders);
-    let typed = luminus_checker_unification::function_drivers::function_type_driven(
+    let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         binders.len(),
         stated,

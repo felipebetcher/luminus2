@@ -1,5 +1,5 @@
 //! The parts in work around the walk, as a stack of frames for each
-//! crate that keeps parts in work: the askers (`luminus_checker_unification`, `view.rs`), the
+//! crate that keeps parts in work: the askers (`luminus_checker_asking`, `view.rs`), the
 //! search for tokens (`luminus_checker_tokens`, `view.rs`) and the walk (`luminus_checker`, `walk/root.rs`),
 //! each of its own kinds (`frames!`). A part whose parts in work are
 //! kept by several crates pushes a frame on each, and pops them together.

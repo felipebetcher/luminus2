@@ -24,7 +24,7 @@ use luminus_checker_goals::said::Place;
 /// the tuples around the value refuted, each field's type asked once).
 pub fn refuted_by_scope(check: &mut Searching<'_, '_>, motive: Value) -> Stopping<Option<Part>> {
     let Some((value, type_)) =
-        luminus_checker_unification::unify::never_built_here(&mut check.asking())?
+        luminus_checker_asking::unify::never_built_here(&mut check.asking())?
     else {
         return Ok(None);
     };
@@ -33,9 +33,9 @@ pub fn refuted_by_scope(check: &mut Searching<'_, '_>, motive: Value) -> Stoppin
         let (mut value, mut part, mut type_) = (value, Part::Value(value), type_);
         'tuples: loop {
             let weak = check.checker.rules.converting().weak_head(type_)?;
-            let called = luminus_checker_unification::shapes::called(
+            let called = luminus_checker_asking::shapes::called(
                 &mut check.asking(),
-                luminus_checker_unification::shapes::Stands::AsItStands,
+                luminus_checker_asking::shapes::Stands::AsItStands,
                 weak,
             )?;
             if let Some((mentioned, _)) = called
@@ -61,7 +61,7 @@ pub fn refuted_by_scope(check: &mut Searching<'_, '_>, motive: Value) -> Stoppin
             for field in 0..fields.count as u32 {
                 let field_type = check.checker.rules.converting().parameter(&telescope)?;
                 let field_value = check.checker.rules.field_of(value, field)?;
-                luminus_checker_unification::unify::give_fitted(
+                luminus_checker_asking::unify::give_fitted(
                     &mut check.asking(),
                     &mut telescope,
                     field_value,
@@ -165,11 +165,7 @@ fn excluded_equality(
         .converting()
         .telescope(exclusion.type_)?;
     for &field in fields {
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            field,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, field)?;
     }
     let equation = check.checker.rules.converting().parameter(&telescope)?;
     let Some([of, left, right]) = check.checker.rules.converting().equal_sides(equation)? else {
@@ -196,7 +192,7 @@ fn excluded_equality(
             check.checker.rules.field_of(left, field)?,
             check.checker.rules.field_of(right, field)?,
         );
-        luminus_checker_unification::unify::give_fitted(&mut check.asking(), &mut tuple, one)?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut tuple, one)?;
         let (one_node, other_node) = (
             intern(check, reader, one, type_)?,
             intern(check, reader, other, type_)?,
@@ -205,13 +201,13 @@ fn excluded_equality(
             let step = proof_of(check, reader, lemmas, writing, one_node, other_node)?;
             equalities.push(Part::Step(step));
         } else {
-            let reflexive = luminus_checker_unification::unify::applied(
+            let reflexive = luminus_checker_asking::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Member(lemmas.equal),
                 &[type_, one, one],
             )?
             .0;
-            let reflexivity = luminus_checker_unification::unify::constructor_fields(
+            let reflexivity = luminus_checker_asking::unify::constructor_fields(
                 &mut check.asking(),
                 reflexive,
                 ConstructorNumber::ONLY,
@@ -240,13 +236,13 @@ pub(super) fn proof_of(
         // One node: `.Reflexivity`.
         let node = &reader.nodes[left.0 as usize];
         let (of, value) = (node.type_, node.value);
-        let type_ = luminus_checker_unification::unify::applied(
+        let type_ = luminus_checker_asking::unify::applied(
             &mut check.asking(),
             luminus_rules::Callee::Member(lemmas.equal),
             &[of, value, value],
         )?
         .0;
-        let proof = luminus_checker_unification::unify::constructor_fields(
+        let proof = luminus_checker_asking::unify::constructor_fields(
             &mut check.asking(),
             type_,
             ConstructorNumber::ONLY,
@@ -293,14 +289,14 @@ fn cycle_refuted(
         };
         let mut values: Vec<Value> = arguments.iter().map(|&at| value_of(reader, at)).collect();
         values[position as usize] = over_x;
-        over_x = luminus_checker_unification::unify::applied(
+        over_x = luminus_checker_asking::unify::applied(
             &mut check.asking(),
             luminus_rules::Callee::Member(import),
             &values,
         )?
         .0;
         values[position as usize] = over_z;
-        over_z = luminus_checker_unification::unify::applied(
+        over_z = luminus_checker_asking::unify::applied(
             &mut check.asking(),
             luminus_rules::Callee::Member(import),
             &values,
@@ -348,7 +344,7 @@ fn cycle_refuted(
         let field_type = reader.nodes[field.0 as usize].type_;
         let field_proof = match (to_constructor, inner) {
             (Some(one), Some(two)) => {
-                let type_ = luminus_checker_unification::unify::applied(
+                let type_ = luminus_checker_asking::unify::applied(
                     &mut check.asking(),
                     luminus_rules::Callee::Member(lemmas.equal),
                     &[field_type, value_of(reader, field), next_term],
@@ -391,7 +387,7 @@ fn cycle_refuted(
             .collect();
         let head_value = head_alone(check, value_of(reader, constructor), import)?;
         let result_type = reader.nodes[constructor.0 as usize].type_;
-        let type_ = luminus_checker_unification::unify::applied(
+        let type_ = luminus_checker_asking::unify::applied(
             &mut check.asking(),
             luminus_rules::Callee::Member(lemmas.equal),
             &[result_type, value_of(reader, constructor), terms[at]],
@@ -415,7 +411,7 @@ fn cycle_refuted(
     let t0 = terms[0];
     let to_term = match (proof.take(), inner) {
         (Some(one), Some(two)) => {
-            let type_ = luminus_checker_unification::unify::applied(
+            let type_ = luminus_checker_asking::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Member(lemmas.equal),
                 &[of, value_of(reader, x), t0],
@@ -439,7 +435,7 @@ fn cycle_refuted(
         (None, None) => unreachable!("a node is not its own constructor"),
     };
     // The refutation, over `z`.
-    let same_type = luminus_checker_unification::unify::applied(
+    let same_type = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, Value::local(variable), over_z],

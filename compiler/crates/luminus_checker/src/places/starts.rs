@@ -39,10 +39,10 @@
 
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Name, Node, Statement};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_rules::HoldsConverting;
@@ -143,7 +143,7 @@ fn emptied(
         return Ok(false);
     };
     let Some(array) =
-        luminus_checker_unification::library::array_type(&mut check.asking().checker.rules, of)?
+        luminus_checker_asking::library::array_type(&mut check.asking().checker.rules, of)?
     else {
         return Ok(false);
     };
@@ -249,13 +249,13 @@ fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
 /// The number of the constructor of the cell type `of` the write names:
 /// by its name, or the one of a record for `.(...)`.
 fn constructor_number(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     of: Value,
     name: Option<Name>,
 ) -> Stopping<Option<ConstructorNumber>> {
-    let Some((mentioned, _)) = luminus_checker_unification::shapes::called(
+    let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
+        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         of,
     )?
     else {
@@ -286,7 +286,7 @@ fn whole_empty(
     item: Node,
     of: Value,
     address: Value,
-) -> Stopping<luminus_checker_unification::token_requests::Held> {
+) -> Stopping<luminus_checker_asking::token_requests::Held> {
     let empty =
         luminus_checker_tokens::moves::mend::pieces::content(&mut check.asking(), item, of, None)?;
     let access = luminus_names::role_table::Role::Access;
@@ -313,12 +313,12 @@ fn whole_empty(
             Message::new("no access to this cell is in scope"),
         ));
     };
-    let type_ = luminus_checker_unification::library::applied(
+    let type_ = luminus_checker_asking::library::applied(
         &mut check.asking(),
         access,
         &[of, address, empty, part],
     )?;
-    if !luminus_checker_unification::heads::is_whole(&mut check.asking(), type_, part)? {
+    if !luminus_checker_asking::heads::is_whole(&mut check.asking(), type_, part)? {
         return Err(check.checker.error_found_by(
             Code::AccessNotWhole,
             "memory.md",

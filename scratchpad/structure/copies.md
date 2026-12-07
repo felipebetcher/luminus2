@@ -162,7 +162,7 @@ fixes of `history.md` on the copy.
   leaves out an unknown whose type is a proposition. Conversion leaves
   out also one of a type of one value (`compared_unknown`), and it has a
   third, `holds_unknown`, that leaves out nothing.
-- **Places.** `luminus_checker_unification/src/token_requests.rs:288`,
+- **Places.** `luminus_checker_asking/src/token_requests.rs:288`,
   `holds_unknown`, read by `is_open` and 4 sites of the requests.
   `luminus_rules_conversion/src/mentions.rs:220`, `holds_compared_unknown`,
   and `:197`, `holds_unknown`, which 10 sites of the checker reach as
@@ -206,7 +206,7 @@ fixes of `history.md` on the copy.
   (`luminus_checker_state/src/roles.rs`), which each reader calls by its
   kind: `needed` (LUS1004 naming the form), `offered` (the reader says
   what none means) or `proved` (by a role whose row names it).
-  `luminus_checker_unification/src/library.rs` applies the member found
+  `luminus_checker_asking/src/library.rs` applies the member found
   (`applied`, `offered_applied`). No copy is left.
 - **In step.** Yes.
 - **Rows.** None.

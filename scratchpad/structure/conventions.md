@@ -187,7 +187,7 @@ checker's crates do for `disallowed_methods` today.
 conversion (`luminus_rules_typing` 130, `luminus_rules_use_count` 86,
 `luminus_checker_search` 61, `luminus_checker_tokens` 43,
 `luminus_rules_writer` 33, `luminus_rules` 32, `luminus_checker` 19,
-`luminus_checker_unification` 9, two more 1 each). Many are makers
+`luminus_checker_asking` 9, two more 1 each). Many are makers
 (`Value::Unknown(x)`), which become functions. 127 calls of
 `weak_head` stand outside conversion; they keep working, since a raw
 `Value` can no longer be matched. `AS_IT_STANDS_MODULES` shrinks to the
@@ -750,7 +750,7 @@ stay whole: 6 places kept by a comment), 5 (31 hand-kept pairs) and 6
   public constructor** (`compiler/CLAUDE.md`). 220 of 582 public
   structs have a public field, 802 fields in all
   (`luminus_rules_conversion` 107, `luminus_rules_typing` 81, `luminus_terms` 78,
-  `luminus_rules_block_in_work` 77, `luminus_checker_unification` 66, …). Which hold an
+  `luminus_rules_block_in_work` 77, `luminus_checker_asking` 66, …). Which hold an
   invariant only a reading can say. `KindQuestion` (`luminus_rules_block_in_work`,
   `run.rs`) has a public `unknown` and a method `unknown()` beside it:
   two ways to one fact, against One place for each piece of

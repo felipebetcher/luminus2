@@ -6,12 +6,12 @@
 use crate::calls::entries::{Callee, Entries, One, argument, read_entries};
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Children, Node};
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::call::called::{fill_and_call, operand_answer};
 use luminus_checker_tokens::call::checked::{checked, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::operands::Operand;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -136,7 +136,7 @@ fn tuple_written(
 /// where one is found), the call is bound in front, opened into its
 /// fields, and the result asked is the tuple of the fields of that name
 /// that are no token, the rest found there, a token by the search, which
-/// takes the entries of a log off its index (`luminus_checker_unification`, `log_entries.rs`).
+/// takes the entries of a log off its index (`luminus_checker_asking`, `log_entries.rs`).
 pub(crate) fn given_back(
     check: &mut Walking<'_>,
     node: Node,
@@ -145,16 +145,16 @@ pub(crate) fn given_back(
 ) -> Stopping<Typed> {
     let asked = check.checker.rules.converting().weak_head(result.type_())?;
     let has = check.checker.rules.converting().weak_head(called.type_())?;
-    if luminus_checker_unification::shapes::kind(
+    if luminus_checker_asking::shapes::kind(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         asked,
-    )? != luminus_checker_unification::shapes::Kind::TupleType
-        || luminus_checker_unification::shapes::kind(
+    )? != luminus_checker_asking::shapes::Kind::TupleType
+        || luminus_checker_asking::shapes::kind(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             has,
-        )? != luminus_checker_unification::shapes::Kind::TupleType
+        )? != luminus_checker_asking::shapes::Kind::TupleType
     {
         check.checker.rules.counting().began_unused(began)?;
         return checked(&mut check.tokens(), node, called, result);

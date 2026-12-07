@@ -412,7 +412,7 @@ roles! {
     BelowFrozen = "below_frozen": "tracked function (T: Type, at: Pointer(T), x: Content(T), y: Content(T), part: Part, sized: _, access: Access(at, x, part = part), frozen: Frozen(at, y)) -> (access, fact: _, same: Equal(x, y))",
     Placed = "placed": "tracked function (T: Type = _, at: Pointer(T), content: ghost Content(T) = _, part: Part = _, access: Access(at, content, part = part) = _) -> (access, aligned: _, not_null: _, inside: _)",
     // A view of a type into a number system, and the facts the checker
-    // makes through one (`luminus_checker_unification`, `views.rs`).
+    // makes through one (`luminus_checker_asking`, `views.rs`).
     View = "View": "ghost function (T: Type, N: Type) -> ghost Type" known(Known::View),
     ViewEqual = "equal_have_equal_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: a == b) -> view.number(a) == view.number(b)",
     ViewDiffer = "differing_have_differing_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, differ: a != b) -> view.number(a) != view.number(b)",

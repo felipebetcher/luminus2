@@ -351,7 +351,7 @@ fn call_node(
                 for &argument in &values {
                     let argument_type = check.checker.rules.converting().parameter(&telescope)?;
                     nodes.push(intern(check, reader, argument, argument_type)?);
-                    luminus_checker_unification::unify::give_fitted(
+                    luminus_checker_asking::unify::give_fitted(
                         &mut check.asking(),
                         &mut telescope,
                         argument,
@@ -623,7 +623,7 @@ fn eta<'s>(
             for &field in &values {
                 let field_type = check.checker.rules.converting().parameter(&telescope)?;
                 nodes.push(intern(check, reader, field, field_type)?);
-                luminus_checker_unification::unify::give_fitted(
+                luminus_checker_asking::unify::give_fitted(
                     &mut check.asking(),
                     &mut telescope,
                     field,
@@ -640,9 +640,9 @@ fn eta<'s>(
         }
         return Ok(Some(node));
     }
-    let Some((former, _)) = luminus_checker_unification::shapes::called(
+    let Some((former, _)) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
     else {
@@ -658,7 +658,7 @@ fn eta<'s>(
         reader.cuts += 1;
         return Ok(None);
     }
-    let Some(built) = luminus_checker_unification::unify::constructor_fields(
+    let Some(built) = luminus_checker_asking::unify::constructor_fields(
         &mut check.asking(),
         type_,
         ConstructorNumber::ONLY,
@@ -709,11 +709,7 @@ fn tuple_node<'s>(
                 .argument_at(arguments, position as u32)?;
             let field_type = check.checker.rules.converting().parameter(&telescope)?;
             nodes.push(intern(check, reader, field, field_type)?);
-            luminus_checker_unification::unify::give_fitted(
-                &mut check.asking(),
-                &mut telescope,
-                field,
-            )?;
+            luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, field)?;
         }
     }
     let node = reader.closure.apply(head, &nodes);
@@ -754,7 +750,7 @@ fn seen_node<'s>(
         return Ok(None);
     }
     let Some(array) =
-        luminus_checker_unification::library::array_type(&mut check.asking().checker.rules, type_)?
+        luminus_checker_asking::library::array_type(&mut check.asking().checker.rules, type_)?
     else {
         return Ok(None);
     };
@@ -1071,9 +1067,9 @@ fn indices_read(
     of: Value,
 ) -> Stopping<Vec<Node>> {
     let of = check.checker.rules.converting().weak_head(of)?;
-    let Some((mentioned, Some(arguments))) = luminus_checker_unification::shapes::called(
+    let Some((mentioned, Some(arguments))) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         of,
     )?
     else {
@@ -1103,11 +1099,7 @@ fn indices_read(
         if position as usize >= parameters {
             nodes.push(intern(check, reader, argument, type_)?);
         }
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            argument,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, argument)?;
     }
     Ok(nodes)
 }
@@ -1314,12 +1306,12 @@ pub(super) fn arguments_cast(
             };
             casts.push((position as u32, intern(check, reader, value, to_type)?));
         }
-        luminus_checker_unification::unify::give_fitted(
+        luminus_checker_asking::unify::give_fitted(
             &mut check.asking(),
             &mut from,
             value_of(reader, one),
         )?;
-        luminus_checker_unification::unify::give_fitted(
+        luminus_checker_asking::unify::give_fitted(
             &mut check.asking(),
             &mut to,
             value_of(reader, other),

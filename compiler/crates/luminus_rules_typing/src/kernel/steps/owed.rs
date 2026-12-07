@@ -32,7 +32,7 @@
 //! Which unknown a row waits on, and when to ask it again, is the
 //! driver's search: it holds a handle (`Owed`) on the list of the unknown
 //! it waits on, and asks the row again when that one is solved
-//! (`luminus_checker_unification`, `unify.rs`). A driver that never asks a row again
+//! (`luminus_checker_asking`, `unify.rs`). A driver that never asks a row again
 //! leaves it owed, and the block is refused where it ends. This is the
 //! constraint store of Agda (`Agda.TypeChecking.Constraints`): a
 //! constraint postponed stays in the state until it is solved, and a

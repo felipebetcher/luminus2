@@ -16,10 +16,10 @@
 //! (`tokens::at_address`).
 
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_diagnostics::{Diagnostic, Value as Named};
 use luminus_rules::HoldsConverting;
@@ -27,8 +27,8 @@ use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::{Fresh, TagBytes, TagPart, Typed, Value};
 
+use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_unification::token_requests::Held;
 use luminus_names::names::{At, Place};
 
 /// The scrutinee of a `match` on the address `typed`, of a `Pointer(T)`
@@ -78,7 +78,7 @@ pub(super) fn in_cell(
         }
     }
     let Some(value) =
-        luminus_checker_unification::heads::full_value(&mut check.asking(), node, of, content)?
+        luminus_checker_asking::heads::full_value(&mut check.asking(), node, of, content)?
     else {
         return Err(check.checker.error_found_by(
             Code::ReadOfCellNotFull,
@@ -90,7 +90,7 @@ pub(super) fn in_cell(
     // A part of its own, which the rows place where the split takes it.
     let tag = luminus_rules::Typing::part_apart(check, |check| {
         let step = check.typing().tag(Fresh::NEW);
-        luminus_checker_unification::parts::driven(check, step, |check, part, _| match part {
+        luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
             TagPart::Type => Ok(check.checker.rules.writing().written_typed(of)?),
             TagPart::Token => luminus_checker_tokens::moves::written(&mut check.tokens(), &held),
             TagPart::Value => Ok(check.checker.rules.writing().written_typed(value)?),
@@ -144,9 +144,9 @@ fn token_at(
 /// statement.
 fn in_niche(check: &mut Asking<'_, '_>, node: Node, of: Value) -> Stopping<Stop> {
     let weak = check.checker.rules.converting().weak_head(of)?;
-    let (block, member) = match luminus_checker_unification::shapes::called(
+    let (block, member) = match luminus_checker_asking::shapes::called(
         check,
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         weak,
     )? {
         Some((mentioned, _)) => (mentioned.block.cloned(), mentioned.member),

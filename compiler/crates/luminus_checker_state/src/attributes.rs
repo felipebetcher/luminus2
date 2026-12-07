@@ -46,7 +46,7 @@
 //! on the member the statement defines, before its body is walked
 //! (`luminus_checker`, `definition.rs`, `defining`), so every comparison reads it as the
 //! admissions's does. `log` names binders of a former, each with the value of
-//! the monoid its index grows by, which `luminus_checker_unification`, `log_entries.rs` writes and the
+//! the monoid its index grows by, which `luminus_checker_asking`, `log_entries.rs` writes and the
 //! block states on the former once it is declared (`Stated::logs`); a
 //! name that is no binder of it, or one named twice, is LUS1015.
 //! `operation_on_values` stands before an `external` whose type the rules

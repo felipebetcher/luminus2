@@ -87,7 +87,7 @@ pub enum Instance<'a> {
 }
 
 /// The instance at a slot as the file and the modules of the trait and
-/// of the former hold it (`luminus_checker_unification`, `instances.rs`, The table of instances): the
+/// of the former hold it (`luminus_checker_asking`, `instances.rs`, The table of instances): the
 /// file holds a slot whose keys are of the file or of the block in work,
 /// and the module of a key of another file holds the rest.
 #[must_use]

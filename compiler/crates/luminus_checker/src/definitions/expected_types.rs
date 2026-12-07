@@ -10,9 +10,9 @@
 
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::roles::{differs, names_fit, not_played, signatures_agree, text};
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
@@ -231,7 +231,7 @@ fn compared(
         if constructor {
             by_binders(&mut check.asking(), expected, declared)
         } else {
-            Ok(luminus_checker_unification::unify::converted_at_last(
+            Ok(luminus_checker_asking::unify::converted_at_last(
                 &mut check.asking(),
                 expected,
                 declared,
@@ -260,7 +260,7 @@ fn compared(
 /// each, and then by their results, their kinds aside: the type of a
 /// constructor has the kind its rule gives, which no `type` writes.
 fn by_binders(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     expected: Value,
     declared: Value,
 ) -> Stopping<Conversion> {
@@ -278,7 +278,7 @@ fn by_binders(
             .settled_head(declared)?
             .function_type(),
     ) else {
-        return Ok(luminus_checker_unification::unify::converted_at_last(
+        return Ok(luminus_checker_asking::unify::converted_at_last(
             &mut check.asking(),
             expected,
             declared,
@@ -301,11 +301,7 @@ fn by_binders(
             check.checker.rules.converting().parameter(&expected)?,
             check.checker.rules.converting().parameter(&declared)?,
         );
-        match luminus_checker_unification::unify::converted_at_last(
-            &mut check.asking(),
-            one,
-            other,
-        )? {
+        match luminus_checker_asking::unify::converted_at_last(&mut check.asking(), one, other)? {
             different @ Conversion::Apart(_) => return Ok(different),
             Conversion::Equal => {}
             waits @ Conversion::Blocked(_) => {
@@ -313,7 +309,7 @@ fn by_binders(
             }
         }
         let variable = check.checker.rules.converting().bind(&mut declared)?;
-        luminus_checker_unification::unify::give_fitted(
+        luminus_checker_asking::unify::give_fitted(
             &mut check.asking(),
             &mut expected,
             variable.into(),
@@ -323,8 +319,7 @@ fn by_binders(
         check.checker.rules.converting().result(&expected)?,
         check.checker.rules.converting().result(&declared)?,
     );
-    let next =
-        luminus_checker_unification::unify::converted_at_last(&mut check.asking(), one, other)?;
+    let next = luminus_checker_asking::unify::converted_at_last(&mut check.asking(), one, other)?;
     Ok(check.checker.rules.converting().and(answer, next))
 }
 

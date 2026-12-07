@@ -94,6 +94,9 @@
 use crate::walk::root::Walking;
 use crate::walk::steps::{drain, take_up_chosen};
 use luminus_abstract_syntax::TypeSource;
+use luminus_checker_asking::unify::{Since, at_an_end};
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{open_message, open_section};
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::Purpose;
@@ -101,9 +104,6 @@ use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::waits::stages::{
     Boundary, Ending, Over, ask_at_last, propositions_with_unknowns, stages,
 };
-use luminus_checker_unification::unify::{Since, at_an_end};
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_rules::HoldsConverting;

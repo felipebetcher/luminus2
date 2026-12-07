@@ -22,13 +22,13 @@ use crate::termination::fuel::fueled_type;
 use crate::termination::measure::{Recursion, binder_entered};
 use crate::termination::order::decide;
 use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::termination::Source;
 use luminus_checker_tokens::call::fuel::{Callee, Fuel, Measured, measure_of};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_rules::HoldsCounting;
@@ -285,7 +285,7 @@ fn declared_type(
 /// type: each binder it writes by its name, and each `_` in the place of
 /// an argument in the type of one, a binder of its own before it, by
 /// none, as the walk of its signature reads them
-/// (`luminus_checker_unification`, `function_drivers.rs`, `of_signature`).
+/// (`luminus_checker_asking`, `function_drivers.rs`, `of_signature`).
 fn binder_names<'s>(
     check: &Walking<'s>,
     statement: luminus_abstract_syntax::Statement<'s>,
@@ -294,18 +294,16 @@ fn binder_names<'s>(
     match statement.expression(function).function() {
         Some(luminus_abstract_syntax::FunctionWritten::Function { binders, .. }) => {
             let binders: Vec<luminus_abstract_syntax::Node> = binders.collect();
-            luminus_checker_unification::function_drivers::of_signature(&check.checker, &binders)
+            luminus_checker_asking::function_drivers::of_signature(&check.checker, &binders)
                 .into_iter()
                 .map(|item| match item {
-                    luminus_checker_unification::function_drivers::Item::Binder(binder) => {
-                        statement
-                            .binder(binder)
-                            .bound()
-                            .map(|(name, _)| statement.text(name))
-                    }
-                    luminus_checker_unification::function_drivers::Item::Hole(_)
-                    | luminus_checker_unification::function_drivers::Item::Closed(..)
-                    | luminus_checker_unification::function_drivers::Item::Stated(..) => None,
+                    luminus_checker_asking::function_drivers::Item::Binder(binder) => statement
+                        .binder(binder)
+                        .bound()
+                        .map(|(name, _)| statement.text(name)),
+                    luminus_checker_asking::function_drivers::Item::Hole(_)
+                    | luminus_checker_asking::function_drivers::Item::Closed(..)
+                    | luminus_checker_asking::function_drivers::Item::Stated(..) => None,
                 })
                 .collect()
         }
@@ -350,7 +348,7 @@ fn walk_fueled<'s>(
                 .as_expected(&again.typed)
                 .map_err(luminus_checker_state::checker::Stop::from)?;
             luminus_rules::Typing::definition_walk(check, |check| {
-                luminus_checker_unification::function_drivers::function_driven(
+                luminus_checker_asking::function_drivers::function_driven(
                     check,
                     (expected, Some(awaited)),
                     None,
@@ -411,7 +409,7 @@ fn rewritten<'s>(
     let body = luminus_rules::Typing::definition_body(check, again.member, |check, awaited, _| {
         crate::definitions::definition::body_driven(check, again.member, |check, expected| {
             let depth = check.checker.scope.entries().len();
-            luminus_checker_unification::function_drivers::function_driven(
+            luminus_checker_asking::function_drivers::function_driven(
                 check,
                 (expected, Some(awaited)),
                 None,
@@ -462,7 +460,7 @@ fn rewritten<'s>(
                                         &mut check.asking(),
                                         parameter.expected.type_(),
                                     )?;
-                                    let value = luminus_checker_unification::unify::applied(
+                                    let value = luminus_checker_asking::unify::applied(
                                         &mut check.asking(),
                                         luminus_rules::Callee::Value(maker),
                                         &[measure],

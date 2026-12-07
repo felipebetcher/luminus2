@@ -14,9 +14,9 @@ use crate::meetings::meeting::{Change, Opening};
 use crate::meetings::opened::{opened_at, opened_type};
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -45,7 +45,7 @@ pub(crate) fn over(check: &mut Walking<'_>, node: Node, variable: luminus_rules:
 /// The number of the constructor the variable a meeting is over is where
 /// the walk stands, where the branches around it say.
 pub(super) fn constructor_here(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     meetings: &mut crate::meetings::meeting::Meetings<'_>,
     meeting: usize,
 ) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
@@ -53,17 +53,17 @@ pub(super) fn constructor_here(
         return Ok(None);
     };
     let type_ = check.checker.rules.local_type(variable);
-    let Some((former, _)) = luminus_checker_unification::shapes::called(
+    let Some((former, _)) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
     else {
         return Ok(None);
     };
-    let Some((constructor, _)) = luminus_checker_unification::shapes::called(
+    let Some((constructor, _)) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         Value::local(variable),
     )?
     else {
@@ -128,9 +128,9 @@ pub(super) fn read_back(
         return Ok(None);
     }
     let of = check.checker.rules.local_type(variable);
-    let count = match luminus_checker_unification::shapes::called(
+    let count = match luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         of,
     )? {
         Some((former, _)) => check
@@ -166,7 +166,7 @@ pub(super) fn read_back(
     }
     let typed = check.checker.rules.writing().written_typed(type_)?;
     let expected = check.typing().as_expected(&typed)?;
-    let (_, hole) = luminus_checker_unification::unify::unknown_at(
+    let (_, hole) = luminus_checker_asking::unify::unknown_at(
         check.checker(),
         expected,
         at_node(node),

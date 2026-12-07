@@ -1,5 +1,5 @@
 //! How two addresses stand to each other, told by their steps
-//! (`luminus_checker_unification`, `addresses.rs`, the steps of an address): the same, one
+//! (`luminus_checker_asking`, `addresses.rs`, the steps of an address): the same, one
 //! below the other, apart, in doubt or waiting on an unknown a decision
 //! read, a range or a cell by decided
 //! arithmetic over its start and its count, which the search for
@@ -10,10 +10,10 @@
 
 use crate::view::Tokens;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::addresses::{Address, Step, class, read, sum};
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_unification::addresses::{Address, Step, class, read, sum};
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
@@ -92,7 +92,7 @@ pub(crate) fn same_number(
     one: Value,
     other: Value,
 ) -> Stopping<SameNumber> {
-    luminus_checker_unification::heads::where_it_stands(check, |check| {
+    luminus_checker_asking::heads::where_it_stands(check, |check| {
         let mut numbers = Numbers {
             check,
             node,
@@ -137,7 +137,7 @@ pub(crate) enum Relation {
 /// class), as `Equal(back, home)` of `from_exposed` makes `back` the cell
 /// `home` is. O(the roots of the two classes, squared).
 fn of_two_allocations(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     one: Value,
     other: Value,
 ) -> Stopping<bool> {
@@ -160,7 +160,7 @@ fn of_two_allocations(
 
 /// A root and the roots the links in scope make one with it.
 // tidy(as_it_stands): the root an address is kept by, as it stands, as the links in scope keep it
-// (`luminus_checker_unification`, `addresses.rs`, `key`)
+// (`luminus_checker_asking`, `addresses.rs`, `key`)
 fn linked_roots(check: &mut Asking<'_, '_>, root: Value) -> Stopping<Vec<Value>> {
     // The root as it stands, as the links in scope keep it.
     let Some(local) = root.as_it_stands().local() else {
@@ -190,7 +190,7 @@ pub(crate) fn relation(
     // The search chooses where it stands, so the decisions are read there
     // (`heads::where_it_stands`): a part of a loop's head one rests on is
     // kept, and the two read again.
-    luminus_checker_unification::heads::where_it_stands(check, |check| {
+    luminus_checker_asking::heads::where_it_stands(check, |check| {
         relation_here(check, node, asked, held)
     })
 }
@@ -378,7 +378,7 @@ fn step_relation(
 /// values hold the same cell at two types, which neither proves apart.
 /// O(the values).
 fn view_relation(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     asked: luminus_rules::Arguments,
     held: Step,
 ) -> Stopping<Relation> {
@@ -424,7 +424,7 @@ fn retype_relation(check: &mut Asking<'_, '_>, asked: Value, held: Step) -> Stop
         return Ok(Relation::Same);
     }
     Ok(
-        match luminus_checker_unification::library::bytes_count(&mut check.checker.rules, held)? {
+        match luminus_checker_asking::library::bytes_count(&mut check.checker.rules, held)? {
             Some(_) => Relation::Inside(vec![Step::Retype(asked)]),
             None => Relation::Doubt("one cell seen at two types".to_string()),
         },
@@ -453,7 +453,7 @@ impl Numbers<'_, '_, '_> {
         if self.closed_order(one, other)?.is_some() {
             return Ok(None);
         }
-        let Some(natural) = luminus_checker_unification::library::offered_applied(
+        let Some(natural) = luminus_checker_asking::library::offered_applied(
             &mut self.check.asking(),
             Role::Natural,
             &[],
@@ -462,7 +462,7 @@ impl Numbers<'_, '_, '_> {
             return Ok(None);
         };
         let node = luminus_checker_state::checker::node(self.node);
-        let Some(goal) = luminus_checker_unification::library::equation_goal(
+        let Some(goal) = luminus_checker_asking::library::equation_goal(
             &mut self.check.asking(),
             node,
             [natural, one, other],
@@ -525,7 +525,7 @@ impl Numbers<'_, '_, '_> {
     }
 
     fn order(&mut self, role: Role, low: Value, high: Value) -> Stopping<bool> {
-        match luminus_checker_unification::library::offered_applied(
+        match luminus_checker_asking::library::offered_applied(
             &mut self.check.asking(),
             role,
             &[low, high],
@@ -579,11 +579,7 @@ impl Numbers<'_, '_, '_> {
     }
 
     fn one(&mut self) -> Stopping<Value> {
-        luminus_checker_unification::library::natural_value(
-            &mut self.check.asking(),
-            self.node,
-            &[1],
-        )
+        luminus_checker_asking::library::natural_value(&mut self.check.asking(), self.node, &[1])
     }
 
     fn sum(&mut self, one: Value, other: Value) -> Stopping<Value> {
@@ -604,7 +600,7 @@ impl Numbers<'_, '_, '_> {
     /// truncated difference.
     fn difference(&mut self, high: Value, low: Value) -> Stopping<Value> {
         if self.check.asking().converts_where_it_stands(high, low)? {
-            return luminus_checker_unification::library::natural_value(
+            return luminus_checker_asking::library::natural_value(
                 &mut self.check.asking(),
                 self.node,
                 &[],
@@ -617,7 +613,7 @@ impl Numbers<'_, '_, '_> {
             .converting()
             .linear_difference(high, low)?
         {
-            return luminus_checker_unification::library::natural_value(
+            return luminus_checker_asking::library::natural_value(
                 &mut self.check.asking(),
                 self.node,
                 &words,
@@ -628,11 +624,7 @@ impl Numbers<'_, '_, '_> {
             luminus_checker_state::checker::node(self.node),
             "the count of a range past another",
         )?;
-        luminus_checker_unification::library::applied(
-            &mut self.check.asking(),
-            difference,
-            &[high, low],
-        )
+        luminus_checker_asking::library::applied(&mut self.check.asking(), difference, &[high, low])
     }
 }
 

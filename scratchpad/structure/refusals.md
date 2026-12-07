@@ -64,7 +64,7 @@ to 34; the three `Wrong` enums and `malformed()` in `luminus_universe_levels`,
 `luminus_checker_report`, where each refusal becomes a code; the role
 table's header (`luminus_names`, `role_table.rs`) and
 `language/library.md`, Roles; `Region::argument`, `reserve`, `give` and
-`Arguments` in `luminus_values`; `parts.rs` of `luminus_checker_unification`;
+`Arguments` in `luminus_values`; `parts.rs` of `luminus_checker_asking`;
 `scratchpad/specification/failing.md`, its section on faults and the
 open cases; the bodies of 62 of the 67 fix commits named below, and of
 8 refactors that turned a refusal into a type; the header of

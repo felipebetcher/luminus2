@@ -8,7 +8,7 @@
 //! Time: O(the hypotheses) to state the scope, beside the fields, each a
 //! part asked. Space: the steps of the fields.
 
-use luminus_checker_unification::view::HoldsAsking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
 use luminus_rules::terms::ConstructorNumber;
@@ -38,16 +38,16 @@ use luminus_names::role_table::Role;
 /// fields.
 pub(crate) fn one_constructor(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
-    let former = match luminus_checker_unification::shapes::called(
+    let former = match luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )? {
-        None if luminus_checker_unification::shapes::kind(
+        None if luminus_checker_asking::shapes::kind(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             type_,
-        )? == luminus_checker_unification::shapes::Kind::TupleType =>
+        )? == luminus_checker_asking::shapes::Kind::TupleType =>
         {
             None
         }
@@ -127,7 +127,7 @@ fn one_constructor_built<'s>(
         let mut record = check.checker.rules.writing().tuple_fields(type_)?;
         while let Some(field) = check.checker.rules.writing().next_record_field(&record)? {
             match goal.named_part(check, field, &[], &mut steps)? {
-                Ok(value) => luminus_checker_unification::unify::give_record_field(
+                Ok(value) => luminus_checker_asking::unify::give_record_field(
                     &mut check.asking(),
                     &mut record,
                     value,
@@ -157,7 +157,7 @@ fn one_constructor_built<'s>(
     };
     while let Some(field) = check.checker.rules.writing().next_record_field(&record)? {
         match goal.named_part(check, field, &[], &mut steps)? {
-            Ok(value) => luminus_checker_unification::unify::give_record_field(
+            Ok(value) => luminus_checker_asking::unify::give_record_field(
                 &mut check.asking(),
                 &mut record,
                 value,
@@ -169,7 +169,7 @@ fn one_constructor_built<'s>(
     // The constructor at the parameters of the goal's former and the
     // fields: its type is the former at the indices it fixes.
     let target = check.checker.rules.import(block, constructor);
-    let (_, declared) = luminus_checker_unification::unify::applied(
+    let (_, declared) = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &[],
@@ -206,7 +206,7 @@ fn one_constructor_built<'s>(
         );
     }
     given.extend_from_slice(fields);
-    let (value, built) = luminus_checker_unification::unify::applied(
+    let (value, built) = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &given,
@@ -231,12 +231,12 @@ fn one_constructor_built<'s>(
             );
         }
     }
-    let (_, sort) = luminus_checker_unification::unify::applied(
+    let (_, sort) = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(former_target),
         &at_goal,
     )?;
-    let Some(equation) = luminus_checker_unification::library::offered_applied(
+    let Some(equation) = luminus_checker_asking::library::offered_applied(
         &mut check.asking(),
         Role::Equal,
         &[sort, built, type_],

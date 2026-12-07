@@ -67,7 +67,7 @@
 //! trait.
 //!
 //! An operation is the field of the instance of its trait
-//! (`luminus_checker_goals`, `decisions.rs`), found in the table of instances (`luminus_checker_unification`, `instances.rs`).
+//! (`luminus_checker_goals`, `decisions.rs`), found in the table of instances (`luminus_checker_asking`, `instances.rs`).
 //!
 //! Time: O(1) beside the walk of the operands and the rule of the call:
 //! an operation is three lookups of the table and, the first time in a
@@ -81,6 +81,11 @@ use crate::operators::waiting::{Operated, an_operand_waits, code_waits, waits};
 use crate::walk::entries::not_built;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Node, Operands, OperationForm, Operator, TypeSource};
+use luminus_checker_asking::instances::{beyond_numbers, is_former, key_of, no_instance};
+use luminus_checker_asking::library::library;
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::decisions::{Decides, Field, Written, decision_at, held, operation_at};
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_goals::view::Searching;
@@ -89,11 +94,6 @@ use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::operations::{Domain, Spelling};
 use luminus_checker_tokens::call::checked::{checked, field_written};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::instances::{beyond_numbers, is_former, key_of, no_instance};
-use luminus_checker_unification::library::library;
-use luminus_checker_unification::operands::Operand;
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Key;
 use luminus_names::operations::{Held, Operation, Relation};
@@ -140,9 +140,9 @@ pub(crate) fn at_number<'s>(
 /// them. Read as the type stands: whoever asks has read that it waits
 /// on no unknown.
 pub(super) fn former_of(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Key>> {
-    let Some((former, _)) = luminus_checker_unification::shapes::called(
+    let Some((former, _)) = luminus_checker_asking::shapes::called(
         check,
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
     else {
@@ -416,11 +416,11 @@ pub(crate) fn operation<'s>(
                 let proposition = read == Read::Type
                     || match expected {
                         Some(expected) => {
-                            luminus_checker_unification::shapes::kind(
+                            luminus_checker_asking::shapes::kind(
                                 &mut check.asking(),
-                                luminus_checker_unification::shapes::Stands::AsItStands,
+                                luminus_checker_asking::shapes::Stands::AsItStands,
                                 expected,
-                            )? == luminus_checker_unification::shapes::Kind::Sort
+                            )? == luminus_checker_asking::shapes::Kind::Sort
                         }
                         None => false,
                     };
@@ -521,11 +521,11 @@ fn arithmetic_begun<'s>(
             .waits_on(expected)?
             .is_none()
     {
-        tuple_expected = luminus_checker_unification::shapes::kind(
+        tuple_expected = luminus_checker_asking::shapes::kind(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             expected,
-        )? == luminus_checker_unification::shapes::Kind::TupleType;
+        )? == luminus_checker_asking::shapes::Kind::TupleType;
         let numeric = check.checker.rules.converting().numeric(expected)?;
         domain = Domain::of(numeric);
     }

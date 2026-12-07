@@ -33,13 +33,13 @@ its count. The tidy reads this table against the manifests.
 | `luminus_names` | checker | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | abstract_syntax, rules, diagnostics, structures |
 | `luminus_checker_state` | checker | the checker over a block, below its other crates: the rules' check and the state's parts side by side, the unknowns, the logs, the parts in work, the lookups, the holder that code of a crate above runs over | names, abstract_syntax, rules, diagnostics, structures |
 | `luminus_checker_report` | checker | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, abstract_syntax, rules, diagnostics, structures |
-| `luminus_checker_unification` | checker | the readers and askers of the rules, what they keep and their view | checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
-| `luminus_checker_goals` | checker | what a decider of the search for proofs is given and answers: the goal and its door up to the driver, the answer, what the search keeps and its view | checker_unification, checker_report, checker_state, names, rules, diagnostics, structures |
-| `luminus_checker_theories` | checker | the decided theories of the search for proofs: arithmetic, equality, the rules with a condition, the facts of tokens | checker_goals, checker_unification, checker_report, checker_state, names, rules, decision_procedures, diagnostics, structures |
-| `luminus_checker_propositions` | checker | the deciders of the propositions about values and memory: contents, `Valid`, the judgments, the disjunctions | checker_theories, checker_goals, checker_unification, checker_report, checker_state, names, rules, diagnostics, structures |
-| `luminus_checker_search` | checker | the search for proofs: the driver of the deciders, its table, cases and the report | checker_propositions, checker_theories, checker_goals, checker_unification, checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
-| `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_propositions, checker_goals, checker_unification, checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
-| `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_goals, checker_unification, checker_report, checker_state, names, abstract_syntax, universe_levels, rules, diagnostics, structures |
+| `luminus_checker_asking` | checker | the readers and askers of the rules, what they keep and their view | checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
+| `luminus_checker_goals` | checker | what a decider of the search for proofs is given and answers: the goal and its door up to the driver, the answer, what the search keeps and its view | checker_asking, checker_report, checker_state, names, rules, diagnostics, structures |
+| `luminus_checker_theories` | checker | the decided theories of the search for proofs: arithmetic, equality, the rules with a condition, the facts of tokens | checker_goals, checker_asking, checker_report, checker_state, names, rules, decision_procedures, diagnostics, structures |
+| `luminus_checker_propositions` | checker | the deciders of the propositions about values and memory: contents, `Valid`, the judgments, the disjunctions | checker_theories, checker_goals, checker_asking, checker_report, checker_state, names, rules, diagnostics, structures |
+| `luminus_checker_search` | checker | the search for proofs: the driver of the deciders, its table, cases and the report | checker_propositions, checker_theories, checker_goals, checker_asking, checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
+| `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_propositions, checker_goals, checker_asking, checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
+| `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_goals, checker_asking, checker_report, checker_state, names, abstract_syntax, universe_levels, rules, diagnostics, structures |
 | `luminus_cache` | base | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | base | erasure and code | nothing |
 | `luminus_cli` | run | the program `luminus` | checker, names, rules, abstract_syntax, syntax, diagnostics, structures |
@@ -430,7 +430,7 @@ the marks, the roles and their table, the operations of numbers). It is
 nine crates, lowest first, each depending on those below it alone:
 `luminus_checker_state` (the `Checker`, its scope, the unknowns, the
 logs, the parts in work and the lookups), `luminus_checker_report`
-(what it says), `luminus_checker_unification` (the readers and askers of the
+(what it says), `luminus_checker_asking` (the readers and askers of the
 rules), the search for proofs in four (`luminus_checker_goals`, what a
 decider is given and answers; `luminus_checker_theories`, the decided
 theories; `luminus_checker_propositions`, the propositions about values
@@ -472,7 +472,7 @@ holds (`Driver`): the root's mark names every part. A
 step woken is taken up by the crate it is a step of, which drains its
 own and those below and never one above (`luminus_checker_state`,
 `unknowns.rs`, `TakenUpBy`): a comparison or a kind by the askers
-(`luminus_checker_unification`, `woken.rs`), the stages by their driver
+(`luminus_checker_asking`, `woken.rs`), the stages by their driver
 (`luminus_checker_tokens`, `stages.rs`), a walk by the walk alone, where
 a part is walked and where a statement, a block or a definition ends
 (`luminus_checker`, `steps.rs`, `drain`). So a reading where a step
@@ -578,7 +578,7 @@ of its one constructor, a variant in a cell that of the one its token
 states), a range, a cell, a view of a cell of a some-type, and a cell
 seen at another type, `retype` (its bytes, a cell over bytes, a narrower
 cell). Each kind of step gives its relation to
-another (`luminus_checker_unification`, `addresses.rs`), its cut and its mend. A
+another (`luminus_checker_asking`, `addresses.rs`), its cut and its mend. A
 field step is cut and mended by a rule, since its pieces
 are the record's fields, a tuple no declaration states for every record:
 an access with its shell, a token of another former that holds its
@@ -819,7 +819,7 @@ crossing.
 
 The head of a loop, where its entry and its calls meet, is the same
 rule over paths the body has not reached yet (`luminus_checker`,
-`luminus_checker_unification`, `heads.rs`). Each argument of the type of a value carried with parts is
+`luminus_checker_asking`, `heads.rs`). Each argument of the type of a value carried with parts is
 an unknown made outside the join point, a function of its written
 variables and of one erased binder that holds a field for each part. The
 body is walked once; each call records the token that answers each value
@@ -838,7 +838,7 @@ are parts, the cut, the mend and the address of a field among them,
 reads each part before it takes it, writing nothing, and where that
 reading meets an unknown the step rests (`PartStep::Rests`): its one
 driver keeps through the door what the reading met and asks again
-(`luminus_checker_unification`, `parts.rs`). A token whose address starts from a
+(`luminus_checker_asking`, `parts.rs`). A token whose address starts from a
 part not decided is kept by the search under no root
 (`addresses::Root::Waiting`) and read only where a search at an address
 compares with it, so an address no step reads stays open to the
@@ -1182,7 +1182,7 @@ that one. A binder of a trait left out takes the instance of the table
 `#[instance]` at the slot of the trait and the former at the head of the
 type, or of the body of a family of types, as `Fractional` of a token as a
 function of its part (`Check::family_head`). The table is the checker's (`luminus_checker`,
-`luminus_checker_unification`, `instances.rs`). Each module holds the instances it declares by slot, and
+`luminus_checker_asking`, `instances.rs`). Each module holds the instances it declares by slot, and
 only the module of the trait or of the former may declare one, so a slot
 is read in at most two modules and coherence needs no check across the
 run. An operator is the member the field of the instance of its trait

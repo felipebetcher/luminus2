@@ -193,7 +193,7 @@ pub(super) fn on_values(
     let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
         return Ok(None);
     };
-    let on_values = luminus_checker_unification::unify::applied(
+    let on_values = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(import),
         &right_values,
@@ -244,7 +244,7 @@ pub(super) fn on_values(
         (&right_values, on_values),
         &proofs,
     )?;
-    let type_ = luminus_checker_unification::unify::applied(
+    let type_ = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, atom, right],
@@ -414,7 +414,7 @@ fn stepped_there(
         .map(|at| reader.nodes[at.0 as usize].value)
         .collect();
     values[position] = reader.nodes[member.0 as usize].value;
-    let Some((value, _)) = luminus_checker_unification::unify::applied(
+    let Some((value, _)) = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(import),
         &values,
@@ -437,7 +437,7 @@ pub(super) fn lemmas(check: &mut Searching<'_, '_>) -> Stopping<Option<Lemmas>> 
             let import = played.target(check.checker);
             Ok(Some((
                 import,
-                luminus_checker_unification::unify::applied(
+                luminus_checker_asking::unify::applied(
                     &mut check.asking(),
                     luminus_rules::Callee::Member(import),
                     &[],
@@ -478,9 +478,9 @@ pub(super) fn lemmas(check: &mut Searching<'_, '_>) -> Stopping<Option<Lemmas>> 
 /// Whether a value is a member of the library, unapplied, at its weak
 /// head: the member read, asked of the owner (`roles::plays`).
 pub(super) fn is_member(check: &mut Asking<'_, '_>, value: Value, name: Role) -> Stopping<bool> {
-    let Some((mentioned, None)) = luminus_checker_unification::shapes::called(
+    let Some((mentioned, None)) = luminus_checker_asking::shapes::called(
         check,
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )?
     else {

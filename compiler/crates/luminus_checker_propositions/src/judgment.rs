@@ -17,7 +17,7 @@
 //! whose type holds an unknown not solved yet waits on it, and is asked
 //! again whole once it is solved, as every decider is.
 //!
-//! The facts of the scope are kept by the head of their type (`luminus_checker_unification`, `unify.rs`,
+//! The facts of the scope are kept by the head of their type (`luminus_checker_asking`, `unify.rs`,
 //! `Hypotheses`), so a part is asked the facts of one judgment alone. The
 //! term holds the instances used and no certificate. A part that does not
 //! hold is LUS3007 for `Objective` and `Capturable`, LUS4019 for `Splits`,
@@ -27,13 +27,13 @@
 //! judgment's head in scope, and a search for each premise owed. Space:
 //! the instances used.
 
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::said::Judged;
 use luminus_checker_goals::view::Searching;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::Code;
 use luminus_rules::HoldsConverting;
 use luminus_rules::{FactRead, JudgedFacts, Judgment, Premises, Value};
@@ -53,7 +53,7 @@ use luminus_checker_goals::answer::{Answer, Failure, Proof, Said};
 use luminus_checker_goals::goal::Goal;
 use luminus_checker_state::checker::{Stop, Stopping};
 
-use luminus_checker_unification::unify::Fact;
+use luminus_checker_asking::unify::Fact;
 
 /// A fact that holds: its value and its type.
 type Held = (Value, Value);
@@ -173,13 +173,13 @@ fn judgment_head(
         return Ok(None);
     };
     let target = former.target(check.checker);
-    let asked = luminus_checker_unification::unify::applied(
+    let asked = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(target),
         &[part],
     )?
     .0;
-    luminus_checker_unification::unify::head_of(check, asked)
+    luminus_checker_asking::unify::head_of(check, asked)
 }
 
 /// The error of a judgment that does not hold, naming the type judged

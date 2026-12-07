@@ -29,6 +29,7 @@ use crate::statement_end::ends::ended;
 use crate::walk::entries::{check_against, infer};
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Children, Name, Node, TypeSource};
+use luminus_checker_asking::unify::unknown_at;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
@@ -44,7 +45,6 @@ use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
 use luminus_checker_tokens::view::TokensKept;
 use luminus_checker_tokens::waits::stages::settled_in_scope;
-use luminus_checker_unification::unify::unknown_at;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;

@@ -10,12 +10,12 @@
 
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::token_requests::{Asked, Head, Roles};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::moves::{Applied, instance_mentioned, instance_of, value_operand};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::token_requests::{Asked, Head, Roles};
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::Role;
 use luminus_rules::HoldsCounting;
 use luminus_rules::{Local, Typed, Value};

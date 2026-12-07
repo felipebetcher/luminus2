@@ -35,6 +35,7 @@ use crate::walk::root::Walking;
 use crate::walk::root::lend;
 use crate::walk::steps::{Step, postpone};
 use luminus_abstract_syntax::{Expression, FunctionWritten, Node, Statement, TypeSource};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
@@ -44,7 +45,6 @@ use luminus_checker_state::roles::own;
 use luminus_checker_tokens::call::called::Which;
 use luminus_checker_tokens::call::checked::{checked, sort, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
 use luminus_rules::HoldsConverting;
@@ -366,11 +366,11 @@ pub(crate) fn check_form<'s>(
     }
     // A bare former where a type is expected is the type of some value
     // of it (`language/syntax.md`, Some value of a type).
-    if luminus_checker_unification::shapes::kind(
+    if luminus_checker_asking::shapes::kind(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         expected.type_(),
-    )? == luminus_checker_unification::shapes::Kind::Sort
+    )? == luminus_checker_asking::shapes::Kind::Sort
         && let Some(some) = crate::construction::some::formed(check, node)?
     {
         stand_at(check.tokens().checker, at_node(node));

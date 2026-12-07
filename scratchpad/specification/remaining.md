@@ -164,7 +164,7 @@ before it takes it, writing nothing, and where its reading meets an
 unknown it answers `Rests` with its state and its parts held, so its
 driver keeps the wait as data and only the reading is done again.
 Moving a step onto it is writing its rule as such a value and keeping
-`Rests` on any unknown in the one driver (`luminus_checker_unification`,
+`Rests` on any unknown in the one driver (`luminus_checker_asking`,
 `parts.rs`, `driven`, which keeps only a part of a loop's head now). No
 failing program needs it. A closure run in an attempt and kept where it
 waits does not serve: an attempt takes back the region, the log and the

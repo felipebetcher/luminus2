@@ -8,8 +8,8 @@
 |---|---|---|---|
 | luminus_checker | luminus_rules_typing | 883 | 269 |
 | luminus_checker | luminus_typing_base | 1506 | 37 |
-| luminus_checker_unification | luminus_rules_typing | 503 | 197 |
-| luminus_checker_unification | luminus_typing_base | 316 | 32 |
+| luminus_checker_asking | luminus_rules_typing | 503 | 197 |
+| luminus_checker_asking | luminus_typing_base | 316 | 32 |
 | luminus_checker_report | luminus_rules_typing | 32 | 18 |
 | luminus_checker_report | luminus_typing_base | 8 | 3 |
 | luminus_checker_search | luminus_rules_typing | 492 | 106 |
@@ -48,8 +48,8 @@
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | luminus_checker | luminus_rules_typing | 269 | 1 | 120 | 1 | 62 | 2 | 43 | 40 | 0 | 0 |
 | luminus_checker | luminus_typing_base | 37 | 0 | 12 | 3 | 14 | 0 | 6 | 2 | 0 | 0 |
-| luminus_checker_unification | luminus_rules_typing | 197 | 0 | 72 | 1 | 32 | 3 | 45 | 44 | 0 | 0 |
-| luminus_checker_unification | luminus_typing_base | 32 | 0 | 14 | 3 | 10 | 1 | 2 | 2 | 0 | 0 |
+| luminus_checker_asking | luminus_rules_typing | 197 | 0 | 72 | 1 | 32 | 3 | 45 | 44 | 0 | 0 |
+| luminus_checker_asking | luminus_typing_base | 32 | 0 | 14 | 3 | 10 | 1 | 2 | 2 | 0 | 0 |
 | luminus_checker_report | luminus_rules_typing | 18 | 0 | 7 | 0 | 5 | 0 | 4 | 2 | 0 | 0 |
 | luminus_checker_report | luminus_typing_base | 3 | 0 | 0 | 2 | 1 | 0 | 0 | 0 | 0 | 0 |
 | luminus_checker_search | luminus_rules_typing | 106 | 0 | 35 | 1 | 11 | 2 | 27 | 30 | 0 | 0 |

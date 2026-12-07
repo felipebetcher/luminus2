@@ -49,16 +49,14 @@ use crate::meetings::opened::part_at;
 use crate::walk::root::Walking;
 use crate::walk::root::lend;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::heads::{Most, argument_types, arguments, covering, differing, most};
+use luminus_checker_asking::token_requests::Held;
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::heads::{
-    Most, argument_types, arguments, covering, differing, most,
-};
-use luminus_checker_unification::token_requests::Held;
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -135,7 +133,7 @@ pub(super) fn fixed(
 // tidy(decides converts_with_parts_open): the starts of a log that keep as much, one where their
 // indices are one
 fn logged(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     meetings: &mut crate::meetings::meeting::Meetings<'_>,
     meeting: usize,
     held: &Held,
@@ -149,7 +147,7 @@ fn logged(
         return Ok(Vec::new());
     }
     let positions =
-        luminus_checker_unification::log_entries::log_positions(&mut check.asking(), held.type_)?;
+        luminus_checker_asking::log_entries::log_positions(&mut check.asking(), held.type_)?;
     if positions.is_empty() {
         return Ok(Vec::new());
     }
@@ -160,14 +158,14 @@ fn logged(
     let chosen: Vec<Held> = match itself {
         Some(start) => vec![start.clone()],
         None => {
-            let former = luminus_checker_unification::token_requests::token_head(
+            let former = luminus_checker_asking::token_requests::token_head(
                 &mut check.asking(),
                 held.type_,
             )?;
             let mut candidates = Vec::new();
             for start in starts {
                 if former.is_none()
-                    || luminus_checker_unification::token_requests::token_head(
+                    || luminus_checker_asking::token_requests::token_head(
                         &mut check.asking(),
                         start.type_,
                     )? != former
@@ -191,7 +189,7 @@ fn logged(
     // The monoid takes the index too: read at an end's, it would hold a
     // variable of that end's scope, and the type written after the
     // meeting would hold what `join(start, part)` opens to, not the call.
-    let logs = luminus_checker_unification::log_entries::logs_of(&mut check.asking(), first.type_)?;
+    let logs = luminus_checker_asking::log_entries::logs_of(&mut check.asking(), first.type_)?;
     let mut logged = Vec::with_capacity(logs.len());
     for log in logs {
         let at = [log.position as u32];
@@ -214,11 +212,11 @@ fn logged(
 /// (`log_entries::taken_off`): none for a log whose index there does not
 /// hold the start under what the path added.
 pub(super) fn entries_left(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     meetings: &mut crate::meetings::meeting::Meetings<'_>,
     meeting: usize,
     answers: &[Held],
-) -> Stopping<Vec<Vec<Option<luminus_checker_unification::log_entries::Taken>>>> {
+) -> Stopping<Vec<Vec<Option<luminus_checker_asking::log_entries::Taken>>>> {
     let mut entries = Vec::with_capacity(answers.len());
     for (at, held) in answers.iter().enumerate() {
         let logs = meetings[meeting]
@@ -236,9 +234,9 @@ pub(super) fn entries_left(
                 luminus_rules::Step::Unfold,
                 luminus_rules::Step::Argument(position),
             ];
-            taken.push(luminus_checker_unification::log_entries::taken_off(
+            taken.push(luminus_checker_asking::log_entries::taken_off(
                 &mut check.asking(),
-                luminus_checker_unification::shapes::Stands::AsItStands,
+                luminus_checker_asking::shapes::Stands::AsItStands,
                 &log,
                 start,
                 (index, &path),
@@ -331,7 +329,7 @@ pub(super) fn answered(
 /// is at an address and fixes its part (`luminus_checker_tokens`,
 /// `part_fixed_at_address`), read on the request made and given up.
 fn place_fixed(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     node: Node,
     (type_, opened): (Value, &[Vec<u32>]),
 ) -> Stopping<bool> {
@@ -353,7 +351,7 @@ fn left(
     check: &mut Asking<'_, '_>,
     given: Option<luminus_rules::Local>,
 ) -> Stopping<Vec<(usize, Held)>> {
-    let mut live = luminus_checker_unification::unify::live_held(check)?;
+    let mut live = luminus_checker_asking::unify::live_held(check)?;
     live.retain(|(_, held)| Some(held.local) != given);
     Ok(live)
 }
@@ -364,7 +362,7 @@ fn live_as(
     local: luminus_rules::Local,
     path: &[u32],
 ) -> Stopping<Option<Held>> {
-    Ok(luminus_checker_unification::unify::live_held(check)?
+    Ok(luminus_checker_asking::unify::live_held(check)?
         .into_iter()
         .map(|(_, held)| held)
         .find(|held| held.local == local && held.path == path))
@@ -426,7 +424,7 @@ fn request(
 /// A token type with each argument that holds an opened part an unknown
 /// of the type of its binder, with those unknowns and their places.
 fn open_arguments(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     node: Node,
     type_: Value,
     opened: &[Vec<u32>],
@@ -443,7 +441,7 @@ fn open_arguments(
             };
             let typed = check.checker.rules.writing().written_typed(binder)?;
             let expected = check.typing().as_expected(&typed)?;
-            let (unknown, hole) = luminus_checker_unification::unify::unknown_at(
+            let (unknown, hole) = luminus_checker_asking::unify::unknown_at(
                 check.checker(),
                 expected,
                 at_node(node),

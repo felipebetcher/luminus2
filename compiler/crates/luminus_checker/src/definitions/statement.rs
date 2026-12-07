@@ -16,6 +16,7 @@ use crate::definitions::types::type_definition;
 use crate::walk::entries::not_built;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Declaring, Name, Node, StatementForm};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
@@ -23,7 +24,6 @@ use luminus_checker_state::checker::{
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::members::Own;
 use luminus_checker_state::resolve::{no_field, stands_for};
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{At, Export, Failure, Found, Gives, NotChecked, Stands};
@@ -346,7 +346,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                         .checker
                         .rules
                         .declare_external(member, &typed, mark, variadic, stated)?;
-                    luminus_checker_unification::crossing::declared(
+                    luminus_checker_asking::crossing::declared(
                         &mut check.asking(),
                         (member, name, symbol),
                         unmarked,
@@ -568,7 +568,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                 let member = check.checker.scope.self_type();
                 let outcome = outcome.and_then(|()| match (&attributes.log, member) {
                     (Some((node, logs)), Some(member)) => {
-                        let type_ = luminus_checker_unification::log_entries::former_type(
+                        let type_ = luminus_checker_asking::log_entries::former_type(
                             &mut check.asking(),
                             member,
                         )?;
@@ -812,8 +812,7 @@ fn state_instance(
     // The slot of an instance is read where its declaration stands, at the
     // top level, which names its trait and its former as written: a type
     // whose head waits there names neither.
-    let slot = match luminus_checker_unification::instances::slot_of(check.asking().checker, type_)
-    {
+    let slot = match luminus_checker_asking::instances::slot_of(check.asking().checker, type_) {
         Ok(Some(slot)) => slot,
         Ok(None) | Err(Stop::Waits(_)) => {
             return Err(does_not_fit(

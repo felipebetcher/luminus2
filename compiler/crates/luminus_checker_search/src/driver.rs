@@ -18,7 +18,7 @@
 //! rules, indexed by the head of the goal.
 //!
 //! **The driver** stands where the hole was made and under the
-//! refinement it was made under (`luminus_checker_unification`, `unify.rs`, `in_own_scope`), then:
+//! refinement it was made under (`luminus_checker_asking`, `unify.rs`, `in_own_scope`), then:
 //!
 //! - writes the proof under the binders opened (`Check::solve_proof`),
 //!   where it is checked against the type of the hole;
@@ -54,9 +54,9 @@
 //! and cases only where the goal is not proved. Space: the hypotheses and
 //! the proof.
 
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::Failing;
 use luminus_checker_state::checker::Checker;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -68,6 +68,7 @@ use crate::contradiction::refuted;
 use crate::one_constructor::one_constructor;
 use crate::report::reported;
 use crate::table::{Decider, Played, played_at};
+use luminus_checker_asking::unify::{Own, in_own_scope};
 use luminus_checker_goals::answer::{Answer, Failure, Proof, Quietly, Refutation};
 use luminus_checker_goals::goal::{
     Aside, Danger, DriverAbove, Given, Goal, Split, Whole, Within, danger,
@@ -77,7 +78,6 @@ use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Where;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_unification::unify::{Own, in_own_scope};
 use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
 
@@ -128,7 +128,7 @@ pub enum Decision {
 /// driver of stages alone (`ByStages`).
 pub fn decide(
     check: &mut Searching<'_, '_>,
-    _: &luminus_checker_unification::instances::ByStages,
+    _: &luminus_checker_asking::instances::ByStages,
     own: &Own,
     goal: Value,
     at: impl Where,
@@ -195,7 +195,7 @@ pub fn hole_quietly(
     }
     let at = at.place(&check.checker.here);
     let expected = check.typing().as_type(goal)?;
-    let (hole, typed) = luminus_checker_unification::unify::unknown_at(
+    let (hole, typed) = luminus_checker_asking::unify::unknown_at(
         check.checker(),
         expected,
         at,
@@ -656,7 +656,7 @@ fn opened<'g>(
             for position in 0..telescope.count() as usize {
                 let type_ = check.checker.rules.converting().parameter(&telescope)?;
                 let local = check.checker.rules.writing().proof_binder(type_);
-                luminus_checker_unification::unify::give_fitted(
+                luminus_checker_asking::unify::give_fitted(
                     &mut check.asking(),
                     &mut telescope,
                     Value::local(local),

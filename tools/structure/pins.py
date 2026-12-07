@@ -74,7 +74,7 @@ MEASURES = (
 # Each pin: the measure, the crate (or unit), the count held, and why it
 # is not lower. A count of `None` holds nothing and says why.
 PINS = [
-    ("files_over_1500_lines", "luminus_checker_unification", 1,
+    ("files_over_1500_lines", "luminus_checker_asking", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_report", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
@@ -95,7 +95,7 @@ PINS = [
     ("files_over_1500_lines", "luminus_rules_typing", 5,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("item_knot", "luminus_checker", 279, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_checker_unification", 22,
+    ("item_knot", "luminus_checker_asking", 22,
      "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_checker_goals", 3,
      "the door and the part: the part (`SearchKept`) holds the door (`DriverAbove`), whose "
@@ -142,7 +142,7 @@ PINS = [
     ("modules_in_cycles", "luminus_checker", 76,
      "cycles of modules not cut yet; the move of the walk into folders by concept and the split "
      "of its long files put their modules in the cycle they were in"),
-    ("modules_in_cycles", "luminus_checker_unification", 12,
+    ("modules_in_cycles", "luminus_checker_asking", 12,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_report", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
@@ -210,7 +210,7 @@ PINS = [
      "the interface of a crate no crate uses yet, which its root re-exports"),
     ("pub_items_only_own_crate", "luminus_checker", 8,
      "fields the field_setting! macro of luminus_structures writes for each call"),
-    ("pub_items_only_own_crate", "luminus_checker_unification", 2,
+    ("pub_items_only_own_crate", "luminus_checker_asking", 2,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_checker_report", 2,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),

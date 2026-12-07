@@ -29,11 +29,11 @@
 //! them
 
 use crate::walk::root::Walking;
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::call::fuel::{Candidate, Made, type_argument};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -66,8 +66,7 @@ pub(crate) fn binder<'s>(
         .checker
         .needed(Role::Accessible, at_node(node), MEASURE)?;
     let subject = check.checker.rules.counting().subject();
-    let function =
-        luminus_checker_unification::library::mentioned(check.asking().checker, accessible)?;
+    let function = luminus_checker_asking::library::mentioned(check.asking().checker, accessible)?;
     let type_ = luminus_checker_tokens::call::checked::called(
         check,
         function,
@@ -142,7 +141,7 @@ pub(crate) fn fueled_type<'s>(
     let depth = check.checker.scope.entries().len();
     let telescope = std::cell::RefCell::new(telescope);
     let mut made = None;
-    let typed = luminus_checker_unification::function_drivers::function_type_driven(
+    let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         count + 1,
         kind,
@@ -205,7 +204,7 @@ pub(crate) fn fueled_type<'s>(
             // Read by the rule again, which refuses or waits where it does
             // not fit.
             #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
-            let _ = luminus_checker_unification::unify::give_fitted(
+            let _ = luminus_checker_asking::unify::give_fitted(
                 &mut check.asking(),
                 &mut telescope.borrow_mut(),
                 local.into(),
@@ -482,7 +481,7 @@ fn operand(
 /// The measure a binder gives, where its type gives one: `natural(x)`
 /// at an unsigned type, `x` at the `Natural`, `length(x)` at a `List`.
 fn candidate(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     node: luminus_abstract_syntax::Node,
     name: Option<&str>,
     of: luminus_rules::Local,
@@ -523,9 +522,9 @@ fn candidate(
         | luminus_rules::Numeric::Rational
         | luminus_rules::Numeric::Float { .. }
         | luminus_rules::Numeric::Other => {
-            let is_list = match luminus_checker_unification::shapes::called(
+            let is_list = match luminus_checker_asking::shapes::called(
                 &mut check.asking(),
-                luminus_checker_unification::shapes::Stands::AsItStands,
+                luminus_checker_asking::shapes::Stands::AsItStands,
                 type_,
             )? {
                 Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
@@ -573,5 +572,5 @@ fn measured(
     arguments: &[Value],
 ) -> Stopping<Value> {
     let played = check.checker.needed(role, at_node(node), MEASURE)?;
-    luminus_checker_unification::library::applied(check, played, arguments)
+    luminus_checker_asking::library::applied(check, played, arguments)
 }

@@ -19,16 +19,16 @@ use crate::search::request::{
 use crate::view::Tokens;
 use crate::waits::waiting::{blocking, claimed, claims_wait, deferred, deferred_typed};
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::token_requests::given_last_in;
+use luminus_checker_asking::token_requests::is_open;
+use luminus_checker_asking::token_requests::{Asked, Bound, Headed, Held, Matched, read};
+use luminus_checker_asking::unify::is_fact;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_unification::token_requests::given_last_in;
-use luminus_checker_unification::token_requests::is_open;
-use luminus_checker_unification::token_requests::{Asked, Bound, Headed, Held, Matched, read};
-use luminus_checker_unification::unify::is_fact;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
@@ -227,9 +227,9 @@ fn emptied_first(
                 continue;
             };
             // The request whose content is the cells the equation reads.
-            let Some(Some(theirs)) = luminus_checker_unification::heads::content_value(
+            let Some(Some(theirs)) = luminus_checker_asking::heads::content_value(
                 &mut check.asking(),
-                luminus_checker_unification::shapes::Stands::WhereTheStepStands,
+                luminus_checker_asking::shapes::Stands::WhereTheStepStands,
                 request.arguments[position],
             )?
             else {
@@ -250,7 +250,7 @@ fn emptied_first(
 /// address chooses, which the requests of a call and of the end of a
 /// path ask before those that leave either open.
 pub fn part_fixed_at_address(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     type_: Value,
 ) -> Stopping<bool> {
     let Some(asked) = read(check, type_)? else {
@@ -280,11 +280,7 @@ fn shared(
     asked: &[(usize, Value)],
     answers: &mut [Option<Answer>],
 ) -> Stopping<()> {
-    let mut sources: Vec<(
-        usize,
-        Held,
-        Vec<luminus_checker_unification::addresses::Step>,
-    )> = Vec::new();
+    let mut sources: Vec<(usize, Held, Vec<luminus_checker_asking::addresses::Step>)> = Vec::new();
     for (index, &(_, type_)) in asked.iter().enumerate() {
         if answers[index].is_some() {
             continue;
@@ -352,7 +348,7 @@ fn source_of(
     check: &mut Tokens<'_, '_>,
     node: Node,
     type_: Value,
-) -> Stopping<Option<(Held, Vec<luminus_checker_unification::addresses::Step>)>> {
+) -> Stopping<Option<(Held, Vec<luminus_checker_asking::addresses::Step>)>> {
     let Some(asked) = read(&mut check.asking(), type_)? else {
         return Ok(None);
     };
@@ -365,13 +361,12 @@ fn source_of(
     {
         return Ok(None);
     }
-    let asked_address = luminus_checker_unification::addresses::read(&mut check.asking(), address)?;
+    let asked_address = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
     let (live, _) = at_class(check, asked.key(), address)?;
     let mut above = None;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
-        let held_address =
-            luminus_checker_unification::addresses::read(&mut check.asking(), theirs)?;
+        let held_address = luminus_checker_asking::addresses::read(&mut check.asking(), theirs)?;
         match crate::search::relation::relation(check, node, &asked_address, &held_address)? {
             crate::search::relation::Relation::Same => return Ok(Some((held, Vec::new()))),
             crate::search::relation::Relation::Inside(steps) => above = Some((held, steps)),
@@ -442,7 +437,7 @@ fn answered_by_one(
 
 /// Whether a token is taken whole by a request: its former has no part.
 fn taken_whole(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     held: &Held,
 ) -> Stopping<bool> {
     Ok(read(check, held.type_)?.is_some_and(|asked| asked.roles.part.is_none()))
@@ -456,7 +451,7 @@ pub(crate) fn same_token(one: &Held, other: &Held) -> bool {
 /// Whether an argument a request leaves open, a binder of its call given
 /// last, is read by another request of the call, whose token fixes it.
 fn fixed_by_another(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     type_: Value,
     others: &[Value],
 ) -> Stopping<bool> {
@@ -492,7 +487,7 @@ pub(crate) fn halved(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stop
         at_node(node),
         "several open requests at one token",
     )?;
-    let half = luminus_checker_unification::library::applied(&mut check.asking(), half, &[has])?;
+    let half = luminus_checker_asking::library::applied(&mut check.asking(), half, &[has])?;
     split(check, node, &held, (half, half))
 }
 
@@ -677,7 +672,7 @@ pub(crate) fn owed_proof(
     (code, section, message): (Code, &'static str, Message),
 ) -> Stopping<Value> {
     let goal = check.typing().as_type(goal)?;
-    let (hole, typed) = luminus_checker_unification::unify::unknown_at(
+    let (hole, typed) = luminus_checker_asking::unify::unknown_at(
         check.checker(),
         goal,
         at_node(node),
@@ -758,7 +753,7 @@ pub(crate) fn find_among(
     // the `Empty` after a meeting no path of which a value reaches, is a
     // contradiction read in one lookup: the search does nothing there
     // (`language/tokens.md`, Where the hypotheses contradict).
-    if luminus_checker_unification::unify::never_built_here(&mut check.asking())?.is_some() {
+    if luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some() {
         return Ok(Found::Refuted(None));
     }
     // A token a request that waits claimed answers this one after that

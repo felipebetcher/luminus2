@@ -21,12 +21,12 @@
 
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::decisions::{Head, decision_value, head};
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::operands::Operand;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsTyping;
@@ -80,18 +80,15 @@ pub(crate) fn decided_of(
 
 /// `Decision(P)`, as the type a part is asked at.
 fn decision_of(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     node: Node,
     proposition: Value,
 ) -> Stopping<Expected> {
     let decision = check
         .checker
         .needed(Role::Decision, at_node(node), "`decide`")?;
-    let type_ = luminus_checker_unification::library::applied(
-        &mut check.asking(),
-        decision,
-        &[proposition],
-    )?;
+    let type_ =
+        luminus_checker_asking::library::applied(&mut check.asking(), decision, &[proposition])?;
     let type_ = check.checker.rules.writing().written_typed(type_)?;
     Ok(check.typing().as_expected(&type_)?)
 }
@@ -108,7 +105,7 @@ fn decision(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping
     {
         let type_ = check.checker.rules.writing().written_typed(type_)?;
         let expected = check.typing().as_expected(&type_)?;
-        return Ok(Some(luminus_checker_unification::unify::written_back(
+        return Ok(Some(luminus_checker_asking::unify::written_back(
             &mut check.asking(),
             value,
             expected,
@@ -132,7 +129,7 @@ fn decision(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping
         Err(luminus_checker_state::checker::Stop::Reported) if !found => return Ok(None),
         Err(stop) => return Err(stop),
     };
-    let function = luminus_checker_unification::library::library(
+    let function = luminus_checker_asking::library::library(
         check.asking().checker,
         node,
         Role::DecideNot,

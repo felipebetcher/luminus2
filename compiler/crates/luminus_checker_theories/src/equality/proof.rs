@@ -93,7 +93,7 @@ pub(super) fn equation_of(
 ) -> Stopping<Value> {
     let node = |at: Node| &reader.nodes[at.0 as usize];
     let (of, left, right) = (node(left).type_, node(left).value, node(right).value);
-    Ok(luminus_checker_unification::unify::applied(
+    Ok(luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, left, right],
@@ -160,13 +160,13 @@ fn written_step(
             // `.Reflexivity` at the left side, of the type of the step:
             // the two sides convert.
             let type_ = equation_of(&mut check.asking(), reader, lemmas, step.left, step.right)?;
-            let reflexive = luminus_checker_unification::unify::applied(
+            let reflexive = luminus_checker_asking::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Member(lemmas.equal),
                 &[of, value_of(step.left), value_of(step.left)],
             )?
             .0;
-            let reflexivity = luminus_checker_unification::unify::constructor_fields(
+            let reflexivity = luminus_checker_asking::unify::constructor_fields(
                 &mut check.asking(),
                 reflexive,
                 ConstructorNumber::ONLY,
@@ -347,11 +347,7 @@ fn congruence_of_tuple(
     let mut telescope = check.checker.rules.converting().telescope(callee_type)?;
     for &argument in &right_values {
         right_types.push(check.checker.rules.converting().parameter(&telescope)?);
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            argument,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, argument)?;
     }
     let mut equalities = Vec::with_capacity(fields.len());
     for &position in &fields {
@@ -359,13 +355,13 @@ fn congruence_of_tuple(
             Some(&(_, proof)) => equalities.push(Part::Step(proof)),
             None => {
                 let (of, proof) = (right_types[position], right_values[position]);
-                let type_ = luminus_checker_unification::unify::applied(
+                let type_ = luminus_checker_asking::unify::applied(
                     &mut check.asking(),
                     luminus_rules::Callee::Member(lemmas.equal),
                     &[of, proof, proof],
                 )?
                 .0;
-                let reflexivity = luminus_checker_unification::unify::constructor_fields(
+                let reflexivity = luminus_checker_asking::unify::constructor_fields(
                     &mut check.asking(),
                     type_,
                     ConstructorNumber::ONLY,
@@ -389,7 +385,7 @@ fn congruence_of_tuple(
             .map(|&position| Part::Value(right_values[position]))
             .collect(),
     );
-    let type_ = luminus_checker_unification::unify::applied(
+    let type_ = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(lemmas.equal),
         &[result_type, value_of(left), value_of(right)],
@@ -453,7 +449,7 @@ fn congruence_of_fields(
         (Calls::Constructor { .. }, Some(constructor)) if written => {
             let mut telescope = check.checker.rules.converting().telescope(constructor)?;
             for &argument in left_arguments {
-                luminus_checker_unification::unify::give_fitted(
+                luminus_checker_asking::unify::give_fitted(
                     check,
                     &mut telescope,
                     value_of(argument),
@@ -477,16 +473,12 @@ fn congruence_of_fields(
             .iter()
             .map(|&at| value_of(at))
             .collect();
-        left_value = luminus_checker_unification::unify::constructor_fields(
-            check,
-            of,
-            number,
-            &field_values,
-        )?
-        .and_then(|at| at.value)
-        .ok_or(luminus_rules::Wrong::malformed())?;
+        left_value =
+            luminus_checker_asking::unify::constructor_fields(check, of, number, &field_values)?
+                .and_then(|at| at.value)
+                .ok_or(luminus_rules::Wrong::malformed())?;
     }
-    let type_ = luminus_checker_unification::unify::applied(
+    let type_ = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, left_value, value_of(right)],
@@ -502,13 +494,13 @@ fn reflexivity_at(
     of: Value,
     value: Value,
 ) -> Stopping<Value> {
-    let type_ = luminus_checker_unification::unify::applied(
+    let type_ = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, value, value],
     )?
     .0;
-    Ok(luminus_checker_unification::unify::constructor_fields(
+    Ok(luminus_checker_asking::unify::constructor_fields(
         check,
         type_,
         ConstructorNumber::ONLY,
@@ -582,7 +574,7 @@ pub(super) fn head_alone(
     {
         return Ok(Value::neutral(of));
     }
-    Ok(luminus_checker_unification::unify::applied(
+    Ok(luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(import),
         &[],
@@ -632,11 +624,7 @@ pub(super) fn congruence_of_call(
     for (position, &argument) in arguments.iter().enumerate() {
         let type_ = check.checker.rules.converting().parameter(&telescope)?;
         let variable = check.checker.rules.writing().proof_binder(type_);
-        luminus_checker_unification::unify::give_fitted(
-            check,
-            &mut telescope,
-            Value::local(variable),
-        )?;
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::local(variable))?;
         match differing.iter().position(|&at| at == position) {
             Some(field) => {
                 apart.push((variable, Part::Value(type_), None));
@@ -751,14 +739,14 @@ pub(super) fn congruence_over(
         let next_value = if turn + 1 == proofs.len() {
             right_value
         } else {
-            luminus_checker_unification::unify::applied(
+            luminus_checker_asking::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Member(import),
                 &next,
             )?
             .0
         };
-        let type_ = luminus_checker_unification::unify::applied(
+        let type_ = luminus_checker_asking::unify::applied(
             &mut check.asking(),
             luminus_rules::Callee::Member(lemmas.equal),
             &[result_type, current_value, next_value],
@@ -781,7 +769,7 @@ pub(super) fn congruence_over(
             None => step,
             Some(before) => {
                 let start = left_value;
-                let type_ = luminus_checker_unification::unify::applied(
+                let type_ = luminus_checker_asking::unify::applied(
                     &mut check.asking(),
                     luminus_rules::Callee::Member(lemmas.equal),
                     &[result_type, start, next_value],

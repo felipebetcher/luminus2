@@ -1,4 +1,4 @@
-# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on 188642e6b+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on ca1dfb8f5+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 unit	type	home	methods	method_modules	crossing_pairs	other_modules
 luminus_rules_conversion	layer::Converting	layer	548	53	1242	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
 luminus_rules_typing	kernel::layer::Typing	kernel::layer	473	43	664	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
@@ -24,7 +24,7 @@ luminus_checker	walk::steps::Taken	walk::steps	3	2	4	dispatch::taken_up
 luminus_values	nodes::ApNode	nodes	5	2	4	nodes::tables::collect
 luminus_values	nodes::Elimination	nodes	6	2	4	nodes::tables::collect
 luminus_values	nodes::NeutralNode	nodes	7	2	4	nodes::tables::collect
-luminus_checker_unification	view::Asking	view	16	2	3	heads
+luminus_checker_asking	view::Asking	view	16	2	3	heads
 luminus_values	nodes::LocalNode	nodes	6	2	3	nodes::tables::collect
 luminus_values	value::Value	value	23	3	2	levels,nodes
 luminus_values	nodes::FlexibleNode	nodes	3	2	2	nodes::tables::collect

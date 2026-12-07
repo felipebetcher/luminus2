@@ -27,6 +27,11 @@ use crate::call::proof_casts::cast_where_equal;
 use crate::moves::mend::pieces::fields;
 use crate::view::Tokens;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::library::ArrayType;
+use luminus_checker_asking::library::array_type;
+use luminus_checker_asking::unify::unknown_at;
+use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_asking::woken::fits;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
@@ -34,11 +39,6 @@ use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_unification::library::ArrayType;
-use luminus_checker_unification::library::array_type;
-use luminus_checker_unification::unify::unknown_at;
-use luminus_checker_unification::view::HoldsAsking;
-use luminus_checker_unification::woken::fits;
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
 use luminus_names::names::At;
@@ -129,14 +129,14 @@ pub(crate) fn by_rule(
         // All or none, and neither is an answer here.
         crate::call::proof_casts::solved_beside(check, found, wanted)?;
     }
-    luminus_checker_unification::unify::next(&mut check.asking(), next)
+    luminus_checker_asking::unify::next(&mut check.asking(), next)
 }
 
 /// A sort written at a new site, with its type: the sort one level up,
 /// so that a type written back from it stands at the level it has. A
 /// sort written `lowest` is at the lowest level, and has no site.
 pub fn sort(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     class: Option<Class>,
     lowest: bool,
 ) -> Stopping<Typed> {
@@ -220,7 +220,7 @@ pub(crate) fn field_written_under(
 /// given last runs, before any of them is asked again; a comparison the
 /// rule finds blocked is solved from its pairs where one value fits, and
 /// what still waits is kept to be asked again once its unknown is solved
-/// (`luminus_checker_unification`, `unify.rs`, `undecided`), and the rule goes on. The call is the call
+/// (`luminus_checker_asking`, `unify.rs`, `undecided`), and the rule goes on. The call is the call
 /// in work while its arguments are walked (`luminus_checker_tokens`, `CallInWork`).
 /// O(the binders) beside what each argument and each step costs.
 pub fn driven<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
@@ -259,7 +259,7 @@ pub fn meeting<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
     mut argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
     let (_, typed) = crate::view::framed(check, crate::call::CallInWork::new(last), |check| {
-        luminus_checker_unification::view::call_in_work(check, |check| {
+        luminus_checker_asking::view::call_in_work(check, |check| {
             steps(check, step, meets, &mut argument)
         })
     })?;
@@ -336,7 +336,7 @@ fn steps<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
                 Answer::Last(_) => return Err(luminus_rules::Wrong::malformed().into()),
             },
             CallStep::Waits(waiting) => {
-                luminus_checker_unification::unify::went_on(&mut check.asking(), *waiting)?
+                luminus_checker_asking::unify::went_on(&mut check.asking(), *waiting)?
             }
             CallStep::Typed(typed) => return Ok(typed),
         }
@@ -529,7 +529,7 @@ fn contents_of(check: &mut Tokens<'_, '_>, node: Node, items: Typed) -> Stopping
         at_node(node),
         "a list of values where a list of cells is expected",
     )?;
-    let head = luminus_checker_unification::library::mentioned(check.asking().checker, contents)?;
+    let head = luminus_checker_asking::library::mentioned(check.asking().checker, contents)?;
     let subject = check.checker.rules.counting().subject();
     let at = at_node(node);
     let mut items = Some(items);
@@ -561,14 +561,14 @@ pub fn sized(
     let at = at_node(node);
     let mut cells = Some(cells);
     let step = check.typing().sized(Fresh::NEW);
-    luminus_checker_unification::parts::driven(check, step, |check, part, expected| match part {
+    luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
         SizedPart::Type => Ok(check.checker.rules.writing().written_typed(array.type_)?),
         SizedPart::Statement => {
-            luminus_checker_unification::library::mentioned(check.asking().checker, array_length)
+            luminus_checker_asking::library::mentioned(check.asking().checker, array_length)
         }
         SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::malformed())?),
         SizedPart::Length => {
-            let asked = luminus_checker_unification::parts::asked(expected)?;
+            let asked = luminus_checker_asking::parts::asked(expected)?;
             Ok(unknown_at(check.checker(), asked, at, Purpose::Hole)?.1)
         }
     })
@@ -627,7 +627,7 @@ fn viewed(
         values.push(value);
     }
     let value_type = check.typing().view_binder(some, &values)?;
-    if luminus_checker_unification::unify::fit(&mut check.asking(), value_type, wanted)
+    if luminus_checker_asking::unify::fit(&mut check.asking(), value_type, wanted)
         .refused_as_none()?
         .is_none()
     {
@@ -642,15 +642,15 @@ fn viewed(
     // refused, and the view stands at it, where no access is.
     let address = check.typing().value(&walked)?;
     if let Some(content) = crate::search::address::held_at(check, node, address)?
-        && let Some(Some(packed)) = luminus_checker_unification::heads::content_value(
+        && let Some(Some(packed)) = luminus_checker_asking::heads::content_value(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::WhereTheStepStands,
+            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             content,
         )?
     {
         for (position, &value) in values.iter().enumerate() {
             let given = check.typing().field_of(packed, position as u32)?;
-            luminus_checker_unification::unify::fit(&mut check.asking(), given, value)
+            luminus_checker_asking::unify::fit(&mut check.asking(), given, value)
                 .refused_as_none()?;
         }
     }
@@ -695,44 +695,43 @@ pub(crate) fn view_at(
         luminus_names::role_table::Role::Pointer,
     )?;
     let pointer =
-        luminus_checker_unification::library::applied(&mut check.asking(), pointer, &[value_type])?;
+        luminus_checker_asking::library::applied(&mut check.asking(), pointer, &[value_type])?;
     let step = check.typing().view(Fresh::NEW, walked, values.len())?;
-    let typed =
-        luminus_checker_unification::parts::driven(check, step, |check, part, _| match part {
-            luminus_rules::ViewPart::Value(position) => {
-                let value = *values
-                    .get(position)
-                    .ok_or(luminus_rules::Wrong::malformed())?;
-                Ok(check.checker.rules.writing().written_typed(value)?)
-            }
-            luminus_rules::ViewPart::Type => {
-                Ok(check.checker.rules.writing().written_typed(pointer)?)
-            }
-        })?;
+    let typed = luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
+        luminus_rules::ViewPart::Value(position) => {
+            let value = *values
+                .get(position)
+                .ok_or(luminus_rules::Wrong::malformed())?;
+            Ok(check.checker.rules.writing().written_typed(value)?)
+        }
+        luminus_rules::ViewPart::Type => {
+            Ok(check.checker.rules.writing().written_typed(pointer)?)
+        }
+    })?;
     checked(check, node, typed, expected)
 }
 
 /// Whether two types are of one former at their weak heads.
 fn same_former(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     one: Value,
     other: Value,
 ) -> Stopping<bool> {
     Ok(
         match (
-            luminus_checker_unification::shapes::called(
+            luminus_checker_asking::shapes::called(
                 check,
-                luminus_checker_unification::shapes::Stands::WhereTheStepStands,
+                luminus_checker_asking::shapes::Stands::WhereTheStepStands,
                 one,
             )?,
-            luminus_checker_unification::shapes::called(
+            luminus_checker_asking::shapes::called(
                 check,
-                luminus_checker_unification::shapes::Stands::WhereTheStepStands,
+                luminus_checker_asking::shapes::Stands::WhereTheStepStands,
                 other,
             )?,
         ) {
             (Some((one, _)), Some((other, _))) => {
-                luminus_checker_unification::shapes::same_member(&one, &other)
+                luminus_checker_asking::shapes::same_member(&one, &other)
             }
             _ => false,
         },

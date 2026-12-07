@@ -15,7 +15,7 @@ use luminus_structures::Map;
 /// or whether anything beside a variable names it, costs the dependents
 /// of that local and not the scope (`dependents_of`). Each index is
 /// entered when first asked for, each binder of the scope once, as
-/// `Hypotheses` is (`luminus_checker_unification`, `unify.rs`): the binders
+/// `Hypotheses` is (`luminus_checker_asking`, `unify.rs`): the binders
 /// entered are a prefix of the scope as long as each stands where it
 /// stood, and a dependent whose binder left the scope is dropped where it
 /// is met. The values are entered only for a question that reads them.

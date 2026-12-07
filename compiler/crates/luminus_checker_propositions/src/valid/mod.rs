@@ -39,9 +39,9 @@ pub use reading::{goal, size};
 
 use reading::*;
 
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -93,9 +93,9 @@ pub fn valid(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer>
 /// which unfolds only where it is closed.
 fn own_bytes(check: &mut Asking<'_, '_>, held: Value, bytes: Value) -> Stopping<bool> {
     let bytes = check.checker.rules.converting().weak_head(bytes)?;
-    let Some(call) = luminus_checker_unification::library::library_call(
+    let Some(call) = luminus_checker_asking::library::library_call(
         check,
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         bytes,
         &[Role::ToBytes],
     )?
@@ -189,9 +189,9 @@ type Asked = (Target, Value, Value);
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
 fn asked(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Asked>> {
-    let Some(call) = luminus_checker_unification::library::former_call(
+    let Some(call) = luminus_checker_asking::library::former_call(
         check,
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
         &[Role::Valid],
     )?
@@ -261,7 +261,7 @@ fn valid_value(
         words: Vec::new(),
         natural: match check.checker.needed_by_proof(Role::Natural) {
             Ok(natural) => {
-                luminus_checker_unification::library::applied(&mut check.asking(), natural, &[])?
+                luminus_checker_asking::library::applied(&mut check.asking(), natural, &[])?
             }
             Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
         },
@@ -285,7 +285,7 @@ fn valid_value(
 /// binder: read off its constructor at `T`, not off the value, which a
 /// search may hand over as a call whose type is not on its head.
 fn bytes_type(check: &mut Searching<'_, '_>, constructor: Target, held: Value) -> Stopping<Value> {
-    let (_, declared) = luminus_checker_unification::unify::applied(
+    let (_, declared) = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(constructor),
         &[],
@@ -296,7 +296,7 @@ fn bytes_type(check: &mut Searching<'_, '_>, constructor: Target, held: Value) -
         .converting()
         .telescope(declared)
         .map_err(luminus_checker_state::checker::Stop::from)?;
-    luminus_checker_unification::unify::give_fitted(&mut check.asking(), &mut telescope, held)?;
+    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, held)?;
     Ok(check.checker.rules.converting().parameter(&telescope)?)
 }
 
@@ -310,7 +310,7 @@ fn fields_proved(
     first: &[Value],
     more: &[(Value, Value)],
 ) -> Stopping<Read> {
-    let (_, declared) = luminus_checker_unification::unify::applied(
+    let (_, declared) = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &[],
@@ -323,11 +323,7 @@ fn fields_proved(
         .map_err(luminus_checker_state::checker::Stop::from)?;
     let mut given = first.to_vec();
     for value in first {
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            *value,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, *value)?;
     }
     while telescope.given() < telescope.count() {
         let part = check.checker.rules.converting().parameter(&telescope)?;
@@ -336,16 +332,12 @@ fn fields_proved(
             Ok(proof) => proof,
             Err(answer) => return Ok(Err(Unread::Part(answer, reason(field)))),
         };
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            proof,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, proof)?;
         given.push(proof);
     }
     // The member called by its mention: a definition stays its call, as
     // the source writes it, and is opened where a rule reads it.
-    Ok(Ok(luminus_checker_unification::unify::applied(
+    Ok(Ok(luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &given,

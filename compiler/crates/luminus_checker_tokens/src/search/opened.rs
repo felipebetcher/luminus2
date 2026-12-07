@@ -8,11 +8,11 @@ use crate::call::role_head;
 use crate::search::request::candidates;
 use crate::view::Tokens;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::token_requests::Head;
+use luminus_checker_asking::token_requests::token_head;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_unification::token_requests::Head;
-use luminus_checker_unification::token_requests::token_head;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -40,9 +40,9 @@ pub(crate) fn opened_content(
         // cut, so only its content is read, here (`heads::content_value`).
         if !reaches(check, of, head, &mut Vec::new())?
             || !matches!(
-                luminus_checker_unification::heads::content_value(
+                luminus_checker_asking::heads::content_value(
                     &mut check.asking(),
-                    luminus_checker_unification::shapes::Stands::WhereTheStepStands,
+                    luminus_checker_asking::shapes::Stands::WhereTheStepStands,
                     content
                 )?,
                 Some(Some(_))
@@ -50,9 +50,8 @@ pub(crate) fn opened_content(
         {
             continue;
         }
-        let whole =
-            luminus_checker_unification::heads::is_whole(&mut check.asking(), held.type_, part)?;
-        let Some(pieces) = luminus_checker_unification::heads::cut_pieces(
+        let whole = luminus_checker_asking::heads::is_whole(&mut check.asking(), held.type_, part)?;
+        let Some(pieces) = luminus_checker_asking::heads::cut_pieces(
             &mut check.asking(),
             of,
             content,
@@ -97,14 +96,14 @@ pub(crate) fn opened_content(
 /// constructor needs none, since its fields are read through it. O(the
 /// tokens live in scope, and the fields of the constructor of each).
 pub(crate) fn opened_alone(check: &mut Tokens<'_, '_>, node: Node, head: &Head) -> Stopping<bool> {
-    for (_, local) in luminus_checker_unification::unify::live_tokens(&mut check.asking())?
+    for (_, local) in luminus_checker_asking::unify::live_tokens(&mut check.asking())?
         .into_iter()
         .rev()
     {
         let weak = check.checker.rules.local_type(local);
         let weak = check.checker.rules.converting().weak_head(weak)?;
         if luminus_checker_report::printer::field_signs(check.checker, weak)?.is_some()
-            || luminus_checker_unification::unify::private_constructor(&mut check.asking(), weak)?
+            || luminus_checker_asking::unify::private_constructor(&mut check.asking(), weak)?
         {
             continue;
         }
@@ -143,7 +142,7 @@ pub(crate) fn held_where_hidden(check: &mut Tokens<'_, '_>, head: &Head) -> Stop
     for local in locals {
         let weak = check.checker.rules.local_type(local);
         let weak = check.checker.rules.converting().weak_head(weak)?;
-        if !luminus_checker_unification::unify::private_constructor(&mut check.asking(), weak)? {
+        if !luminus_checker_asking::unify::private_constructor(&mut check.asking(), weak)? {
             continue;
         }
         let Some(constructor) = crate::in_front::alone(check, weak)? else {
@@ -187,7 +186,7 @@ fn reaches(
     }
     seen.push(former);
     let weak = check.checker.rules.converting().weak_head(type_)?;
-    if luminus_checker_unification::unify::private_constructor(&mut check.asking(), weak)? {
+    if luminus_checker_asking::unify::private_constructor(&mut check.asking(), weak)? {
         return Ok(false);
     }
     let telescope = match luminus_checker_report::printer::field_signs(check.checker, weak)? {
@@ -214,17 +213,17 @@ fn reaches(
 /// type, or a `type` that its indices leave one constructor of that can
 /// be built (`Check::alone`), which the module may write.
 pub(crate) fn buildable(check: &mut Tokens<'_, '_>, type_: Value) -> Stopping<bool> {
-    if luminus_checker_unification::shapes::kind(
+    if luminus_checker_asking::shapes::kind(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
+        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         type_,
-    )? == luminus_checker_unification::shapes::Kind::TupleType
+    )? == luminus_checker_asking::shapes::Kind::TupleType
     {
         return Ok(true);
     }
-    if luminus_checker_unification::shapes::called(
+    if luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
+        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         type_,
     )?
     .is_none()
@@ -233,5 +232,5 @@ pub(crate) fn buildable(check: &mut Tokens<'_, '_>, type_: Value) -> Stopping<bo
     }
     let weak = check.checker.rules.converting().weak_head(type_)?;
     Ok(crate::in_front::alone(check, weak)?.is_some()
-        && !luminus_checker_unification::unify::private_constructor(&mut check.asking(), weak)?)
+        && !luminus_checker_asking::unify::private_constructor(&mut check.asking(), weak)?)
 }

@@ -99,10 +99,10 @@
 //! read); then a probe and the driver's question at each node, the nodes
 //! at most the budget. Space: the proof, one branch for each node.
 
+use luminus_checker_asking::shapes::Former;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::case_readers::{case_bound, waited_variable};
 use luminus_checker_state::checker::Checker;
-use luminus_checker_unification::shapes::Former;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -118,13 +118,13 @@ use luminus_rules::{
 
 use crate::driver;
 use crate::driver::When;
+use luminus_checker_asking::shapes::former_of;
 use luminus_checker_goals::answer;
 use luminus_checker_goals::answer::{Answer, Failure, Proof};
 use luminus_checker_goals::goal;
 use luminus_checker_goals::goal::{Goal, Within};
 use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Reading as _, Stopping};
-use luminus_checker_unification::shapes::former_of;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
@@ -278,7 +278,7 @@ pub(crate) fn split(
         let goal::Split::Equality { of, left, right } = named else {
             continue;
         };
-        let Some(equation) = luminus_checker_unification::library::equation_goal(
+        let Some(equation) = luminus_checker_asking::library::equation_goal(
             &mut check.asking(),
             goal.at(),
             [of, left, right],
@@ -409,13 +409,13 @@ fn by_bounds(
             continue;
         };
         if let Some(least) = least {
-            facts.extend(luminus_checker_unification::library::offered_applied(
+            facts.extend(luminus_checker_asking::library::offered_applied(
                 &mut check.asking(),
                 Role::NaturalLessOrEqual,
                 &[least, atom],
             )?);
         }
-        facts.extend(luminus_checker_unification::library::offered_applied(
+        facts.extend(luminus_checker_asking::library::offered_applied(
             &mut check.asking(),
             Role::NaturalLessOrEqual,
             &[atom, greatest],
@@ -1029,7 +1029,7 @@ fn generalized(
     };
     let equal = equal.target(check.checker);
     let variable = check.checker.rules.writing().proof_binder(type_);
-    let equation_type = luminus_checker_unification::unify::applied(
+    let equation_type = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(equal),
         &[type_, scrutinee, Value::local(variable)],
@@ -1107,13 +1107,13 @@ fn generalized(
         Answer::Proved(proof) => proof,
         other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => return Ok(Some(other)),
     };
-    let reflexive = luminus_checker_unification::unify::applied(
+    let reflexive = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(equal),
         &[type_, scrutinee, scrutinee],
     )?
     .0;
-    let reflexivity = luminus_checker_unification::unify::constructor_fields(
+    let reflexivity = luminus_checker_asking::unify::constructor_fields(
         &mut check.asking(),
         reflexive,
         ConstructorNumber::ONLY,

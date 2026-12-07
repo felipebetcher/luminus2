@@ -1,4 +1,4 @@
-# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 188642e6b+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
+# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on ca1dfb8f5+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
 unit	rank	item	module	role	pairs	covered_percent	one_type	through_a_type	separate	way	other_modules
 luminus_abstract_syntax	1	luminus_abstract_syntax::nodes::runs_nothing_of_each	nodes	names up	5	38.5	0	5	0	move up, or hand it what it needs (escalation, callback)	statement:4,form:1
 luminus_abstract_syntax	2	luminus_abstract_syntax::form::LiteralKind	form	named from below	5	76.9	0	0	5	move down (demotion)	nodes:5
@@ -44,6 +44,22 @@ luminus_checker	37	luminus_checker::writes::no_local	writes	names up	1	78.4	0	0	
 luminus_checker	38	luminus_checker::walk::steps::take_up_alone	walk::steps	names up	1	79.0	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::taken_up:1
 luminus_checker	39	luminus_checker::walk::statement::StatementWalk::<'s>::bring_back	walk::statement	named from below	1	79.5	0	0	1	move down (demotion)	walk::root:1
 luminus_checker	40	luminus_checker::walk::statement::StatementWalk::<'s>::set_aside	walk::statement	named from below	1	80.1	0	0	1	move down (demotion)	walk::root:1
+luminus_checker_asking	1	luminus_checker_asking::heads::Along	heads	named from below	6	18.2	0	0	6	move down (demotion)	log_entries:6
+luminus_checker_asking	2	luminus_checker_asking::heads::<impl view::Asking<'_, '_>>::converts_where_it_stands	heads	named from below	4	30.3	0	4	0	move down (demotion)	addresses:1,log_entries:1,token_requests:1,views:1
+luminus_checker_asking	3	luminus_checker_asking::heads::waiting_part	heads	named from below	3	39.4	0	0	3	move down (demotion)	unify:2,addresses:1
+luminus_checker_asking	4	luminus_checker_asking::heads::where_it_stands	heads	named from below	3	48.5	0	0	3	move down (demotion)	library:1,shapes:1,token_requests:1
+luminus_checker_asking	5	luminus_checker_asking::heads::Heads	heads	named from below	3	57.6	0	0	3	move down (demotion)	view:3
+luminus_checker_asking	6	luminus_checker_asking::view::AskingKept::<'s>::change_head	view	names up	2	63.6	0	0	2	move up, or hand it what it needs (escalation, callback)	heads:2
+luminus_checker_asking	7	luminus_checker_asking::unify::Hypotheses	unify	named from below	2	69.7	0	0	2	move down (demotion)	view:2
+luminus_checker_asking	8	luminus_checker_asking::addresses::class	addresses	names up	2	75.8	0	0	2	move up, or hand it what it needs (escalation, callback)	unify:2
+luminus_checker_asking	9	luminus_checker_asking::view::AskingKept::<'s>::push_head	view	names up	1	78.8	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
+luminus_checker_asking	10	luminus_checker_asking::unify::give_fitted	unify	named from below	1	81.8	0	0	1	move down (demotion)	token_requests:1
+luminus_checker_asking	11	luminus_checker_asking::unify::equations_of_sides	unify	named from below	1	84.8	0	0	1	move down (demotion)	addresses:1
+luminus_checker_asking	12	luminus_checker_asking::unify::entered_scope	unify	names up	1	87.9	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
+luminus_checker_asking	13	luminus_checker_asking::log_entries::converts	log_entries	names up	1	90.9	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
+luminus_checker_asking	14	luminus_checker_asking::log_entries::taken_off	log_entries	names up	1	93.9	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
+luminus_checker_asking	15	luminus_checker_asking::library::applied	library	named from below	1	97.0	0	0	1	move down (demotion)	addresses:1
+luminus_checker_asking	16	luminus_checker_asking::library::equation_goal	library	names up	1	100.0	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
 luminus_checker_goals	1	luminus_checker_goals::goal::Split	goal	named from below	4	30.8	0	0	4	move down (demotion)	answer:4
 luminus_checker_goals	2	luminus_checker_goals::in_work::InWork	in_work	named from below	3	53.8	0	0	3	move down (demotion)	view:3
 luminus_checker_goals	3	luminus_checker_goals::goal::DriverAbove	goal	named from below	3	76.9	0	0	3	move down (demotion)	view:3
@@ -118,22 +134,6 @@ luminus_checker_tokens	34	luminus_checker_tokens::search::same_token	search	name
 luminus_checker_tokens	35	luminus_checker_tokens::moves::sliced::windows_mended	moves::sliced	names up	1	98.1	0	0	1	move up, or hand it what it needs (escalation, callback)	moves::mend:1
 luminus_checker_tokens	36	luminus_checker_tokens::moves::mend::viewed::viewed_back	moves::mend::viewed	named from below	1	99.0	0	0	1	move down (demotion)	moves::mend:1
 luminus_checker_tokens	37	luminus_checker_tokens::call::proof_casts::cast_where_equal	call::proof_casts	named from below	1	100.0	0	0	1	move down (demotion)	call::checked:1
-luminus_checker_unification	1	luminus_checker_unification::heads::Along	heads	named from below	6	18.2	0	0	6	move down (demotion)	log_entries:6
-luminus_checker_unification	2	luminus_checker_unification::heads::<impl view::Asking<'_, '_>>::converts_where_it_stands	heads	named from below	4	30.3	0	4	0	move down (demotion)	addresses:1,log_entries:1,token_requests:1,views:1
-luminus_checker_unification	3	luminus_checker_unification::heads::waiting_part	heads	named from below	3	39.4	0	0	3	move down (demotion)	unify:2,addresses:1
-luminus_checker_unification	4	luminus_checker_unification::heads::where_it_stands	heads	named from below	3	48.5	0	0	3	move down (demotion)	library:1,shapes:1,token_requests:1
-luminus_checker_unification	5	luminus_checker_unification::heads::Heads	heads	named from below	3	57.6	0	0	3	move down (demotion)	view:3
-luminus_checker_unification	6	luminus_checker_unification::view::AskingKept::<'s>::change_head	view	names up	2	63.6	0	0	2	move up, or hand it what it needs (escalation, callback)	heads:2
-luminus_checker_unification	7	luminus_checker_unification::unify::Hypotheses	unify	named from below	2	69.7	0	0	2	move down (demotion)	view:2
-luminus_checker_unification	8	luminus_checker_unification::addresses::class	addresses	names up	2	75.8	0	0	2	move up, or hand it what it needs (escalation, callback)	unify:2
-luminus_checker_unification	9	luminus_checker_unification::view::AskingKept::<'s>::push_head	view	names up	1	78.8	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
-luminus_checker_unification	10	luminus_checker_unification::unify::give_fitted	unify	named from below	1	81.8	0	0	1	move down (demotion)	token_requests:1
-luminus_checker_unification	11	luminus_checker_unification::unify::equations_of_sides	unify	named from below	1	84.8	0	0	1	move down (demotion)	addresses:1
-luminus_checker_unification	12	luminus_checker_unification::unify::entered_scope	unify	names up	1	87.9	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
-luminus_checker_unification	13	luminus_checker_unification::log_entries::converts	log_entries	names up	1	90.9	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
-luminus_checker_unification	14	luminus_checker_unification::log_entries::taken_off	log_entries	names up	1	93.9	0	0	1	move up, or hand it what it needs (escalation, callback)	heads:1
-luminus_checker_unification	15	luminus_checker_unification::library::applied	library	named from below	1	97.0	0	0	1	move down (demotion)	addresses:1
-luminus_checker_unification	16	luminus_checker_unification::library::equation_goal	library	names up	1	100.0	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
 luminus_cli	1	luminus_cli::sources::Loader::<'_>::load_wave	sources	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	check:1
 luminus_names	1	luminus_names::names::row_alone	names	named from below	3	60.0	0	0	3	move down (demotion)	role_table:3
 luminus_names	2	luminus_names::role_table::Role::operator	role_table	names up	2	100.0	0	0	2	move up, or hand it what it needs (escalation, callback)	operations:2

@@ -32,8 +32,8 @@
 //! chain of decisions, asked in turn as a loop (`chain`). Space: the
 //! proof, and one level of the chain for each case decided.
 
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
@@ -130,9 +130,9 @@ fn cases(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<Option<Vec<Cas
     if check.checker.rules.converting().class_of(type_)?.in_program != luminus_rules::Answer::No {
         return Ok(None);
     }
-    let Some((mentioned, _)) = luminus_checker_unification::shapes::called(
+    let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
     else {
@@ -168,7 +168,7 @@ fn cases(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<Option<Vec<Cas
                 return Ok(None);
             }
             let local = check.checker.rules.writing().proof_binder(field);
-            luminus_checker_unification::unify::give_record_field(
+            luminus_checker_asking::unify::give_record_field(
                 &mut check.asking(),
                 &mut record,
                 Value::local(local),
@@ -212,7 +212,7 @@ fn fields_proved(
                     .iter()
                     .map(|&(local, _)| Value::local(local))
                     .collect();
-                let Some(value) = luminus_checker_unification::unify::constructor_fields(
+                let Some(value) = luminus_checker_asking::unify::constructor_fields(
                     &mut check.asking(),
                     type_,
                     case.number,
@@ -335,7 +335,7 @@ impl Chain<'_, '_> {
                 return Ok(None);
             };
             // `.Yes(p)`: the case at `p`.
-            let branch = luminus_checker_unification::unify::constructor_fields(
+            let branch = luminus_checker_asking::unify::constructor_fields(
                 &mut check.asking(),
                 type_,
                 case.number,

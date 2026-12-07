@@ -19,17 +19,17 @@ use crate::operators::comparisons::comparison;
 use crate::operators::operation::{Read, arithmetic};
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::operands::Operand;
 use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::operations::{Domain, Spelling};
-use luminus_checker_unification::operands::Operand;
 use luminus_names::operations::Held;
 use luminus_rules::Typed;
 
 /// The function of an operation called on its two operands where the
 /// table gives their type no instance of its trait: a call as any
 /// other, its instance binder left out, given by its default or filled
-/// at the end of the statement (`luminus_checker_unification`, `unify.rs`, the stage of instances).
+/// at the end of the statement (`luminus_checker_asking`, `unify.rs`, the stage of instances).
 pub(super) fn function_called<'s>(
     check: &mut Walking<'s>,
     node: Node,

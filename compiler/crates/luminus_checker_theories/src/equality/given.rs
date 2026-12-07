@@ -163,7 +163,7 @@ fn given_after(
         else {
             continue;
         };
-        let head = luminus_checker_unification::unify::head_of(&mut check.asking(), type_)?;
+        let head = luminus_checker_asking::unify::head_of(&mut check.asking(), type_)?;
         if head.is_some() && inside.contains(&head) {
             continue;
         }
@@ -175,7 +175,7 @@ fn given_after(
         for field in 0..fields.count {
             let field_type = check.checker.rules.converting().parameter(&telescope)?;
             let field_value = check.checker.rules.field_of(proof, field as u32)?;
-            luminus_checker_unification::unify::give_fitted(
+            luminus_checker_asking::unify::give_fitted(
                 &mut check.asking(),
                 &mut telescope,
                 field_value,
@@ -240,9 +240,9 @@ fn exclusion(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<Option<[Va
         return Ok(None);
     }
     // The constructor at its parameters, then at the fields in order.
-    let Some((_, Some(arguments))) = luminus_checker_unification::shapes::called(
+    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         call,
     )?
     else {
@@ -279,11 +279,7 @@ fn indexed_last(
     };
     for field in 0..last {
         let value = check.checker.rules.field_of(left, field as u32)?;
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            value,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, value)?;
     }
     let type_ = check.checker.rules.converting().parameter(&telescope)?;
     let last = last as u32;

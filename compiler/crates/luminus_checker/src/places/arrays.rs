@@ -29,15 +29,13 @@
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Children, Node};
+use luminus_checker_asking::library::{ArrayType, array_type, natural_expected, natural_value};
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::sized;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::library::{
-    ArrayType, array_type, natural_expected, natural_value,
-};
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -57,8 +55,8 @@ fn cells_type(check: &mut Asking<'_, '_>, node: Node, held: Value) -> Stopping<V
     let at = luminus_checker_state::checker::node(node);
     let content = check.checker.needed(Role::Content, at, "an array")?;
     let list = check.checker.needed(Role::List, at, "an array")?;
-    let content = luminus_checker_unification::library::applied(check, content, &[held])?;
-    luminus_checker_unification::library::applied(check, list, &[content])
+    let content = luminus_checker_asking::library::applied(check, content, &[held])?;
+    luminus_checker_asking::library::applied(check, list, &[content])
 }
 
 /// The array type of `held` and a closed length, at the former of
@@ -75,9 +73,9 @@ fn array_at(
 
 /// The array of the element of `like` at a length that is a value.
 fn array_of_length(check: &mut Asking<'_, '_>, like: ArrayType, length: Value) -> Stopping<Value> {
-    let Some((former, _)) = luminus_checker_unification::shapes::called(
+    let Some((former, _)) = luminus_checker_asking::shapes::called(
         check,
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         like.type_,
     )?
     else {
@@ -87,7 +85,7 @@ fn array_of_length(check: &mut Asking<'_, '_>, like: ArrayType, length: Value) -
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let array = check.checker.rules.import(block, former.member);
-    Ok(luminus_checker_unification::unify::applied(
+    Ok(luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(array),
         &[like.held, length],
@@ -157,17 +155,14 @@ pub(crate) fn repeated(
             crate::front::bound_in_front::named(check, item, began, typed)
         };
         let step = check.typing().repeated_array(Fresh::NEW, asked, cells)?;
-        let typed = luminus_checker_unification::parts::driven(
-            check,
-            step,
-            |check, position, expected| {
+        let typed =
+            luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
                 walk(
                     check,
                     position,
-                    luminus_checker_unification::parts::asked(expected)?,
+                    luminus_checker_asking::parts::asked(expected)?,
                 )
-            },
-        )?;
+            })?;
         return luminus_checker_tokens::call::checked::checked(
             &mut check.tokens(),
             node,
@@ -241,11 +236,11 @@ fn literal<'s>(
         let list = expected_of(&mut check.checker.rules, cells)?;
         let walked = luminus_rules::Typing::part_apart(check, |check| {
             let step = check.typing().list(Fresh::NEW, list, items)?;
-            luminus_checker_unification::parts::driven(check, step, |check, position, expected| {
+            luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
                 walk(
                     check,
                     position,
-                    luminus_checker_unification::parts::asked(expected)?,
+                    luminus_checker_asking::parts::asked(expected)?,
                 )
             })
         })?;
@@ -254,20 +249,20 @@ fn literal<'s>(
         sized(&mut check.tokens(), node, walked, array)?
     } else if repeated {
         let step = check.typing().repeated_array(Fresh::NEW, asked, cells)?;
-        luminus_checker_unification::parts::driven(check, step, |check, position, expected| {
+        luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
             walk(
                 check,
                 position,
-                luminus_checker_unification::parts::asked(expected)?,
+                luminus_checker_asking::parts::asked(expected)?,
             )
         })?
     } else {
         let step = check.typing().array(Fresh::NEW, asked, cells, items)?;
-        luminus_checker_unification::parts::driven(check, step, |check, position, expected| {
+        luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
             walk(
                 check,
                 position,
-                luminus_checker_unification::parts::asked(expected)?,
+                luminus_checker_asking::parts::asked(expected)?,
             )
         })?
     };

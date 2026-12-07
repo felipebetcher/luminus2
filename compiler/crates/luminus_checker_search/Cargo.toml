@@ -17,7 +17,7 @@ luminus_checker_theories = { workspace = true }
 luminus_checker_propositions = { workspace = true }
 luminus_checker_state = { workspace = true }
 luminus_checker_report = { workspace = true }
-luminus_checker_unification = { workspace = true }
+luminus_checker_asking = { workspace = true }
 luminus_names = { workspace = true }
 luminus_abstract_syntax = { workspace = true }
 luminus_rules = { workspace = true }

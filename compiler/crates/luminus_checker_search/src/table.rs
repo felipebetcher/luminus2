@@ -60,7 +60,7 @@ const TABLE: &[(Role, Decider)] = &[
 pub(crate) type Played = (Role, Decider);
 
 /// The roles of the table of deciders, which the askers read to see a
-/// head a decider answers (`Members::decided`, `luminus_checker_unification`, `unify.rs`,
+/// head a decider answers (`Members::decided`, `luminus_checker_asking`, `unify.rs`,
 /// `answers`).
 pub const DECIDED: [Role; TABLE.len()] = {
     let mut roles = [TABLE[0].0; TABLE.len()];
@@ -76,7 +76,7 @@ pub const DECIDED: [Role; TABLE.len()] = {
 /// of a definition, that plays a role with a decider.
 pub(crate) fn played_at(check: &mut Checker<'_>, head: Value) -> Stopping<Option<(Role, Decider)>> {
     Ok(
-        luminus_checker_unification::unify::role_at(check, head, &DECIDED)?
+        luminus_checker_asking::unify::role_at(check, head, &DECIDED)?
             .and_then(|role| TABLE.iter().find(|(of, _)| *of == role).copied()),
     )
 }

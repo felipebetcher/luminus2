@@ -1,5 +1,5 @@
 [package]
-name = "luminus_checker_unification"
+name = "luminus_checker_asking"
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true

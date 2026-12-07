@@ -149,7 +149,7 @@ checker that the script showed (`state.role(`, 50 calls, and every
 | luminus_syntax | 4,006 | 620 | 15.5% | 8 |
 | luminus_checker | 23,480 | 545 | 2.3% | 31 |
 | luminus_rules_use_count | 8,085 | 423 | 5.2% | 24 |
-| luminus_checker_unification | 5,090 | 405 | 8.0% | 28 |
+| luminus_checker_asking | 5,090 | 405 | 8.0% | 28 |
 | luminus_checker_report | 2,793 | 242 | 8.7% | 9 |
 | luminus_checker_state | 5,008 | 201 | 4.0% | 17 |
 | luminus_rules_writer | 2,625 | 161 | 6.1% | 10 |
@@ -220,7 +220,7 @@ them.
 given a role, the member that plays it in this run, applied to these
 values, as a value. One lookup answers who plays the role,
 `CheckerState::played` (`luminus_checker_state/src/roles.rs`), read as
-`needed`, `offered` or `proved`, and `luminus_checker_unification/src/library.rs`
+`needed`, `offered` or `proved`, and `luminus_checker_asking/src/library.rs`
 applies the member (`applied`, `offered_applied`). No place writes it out
 again.
 
@@ -245,7 +245,7 @@ argument. One function there, `known_argument(type_, known)`, would serve
 all three. `luminus_rules_conversion` is below both crates.
 
 **Taking up what woke since a mark.** `drain_since` in
-`luminus_checker_unification/src/woken.rs:66` and
+`luminus_checker_asking/src/woken.rs:66` and
 `luminus_checker_tokens/src/stages.rs:59` are equal but for the layer's
 type and `TakenUpBy`. The second's comment says it mirrors the first.
 The policy (stop where the run holds what is woken, else take up each
@@ -303,7 +303,7 @@ warns of.
 1. **A refusal read as "no".** `lemma`
    (`luminus_checker_search/src/contents.rs:730`) turns a refusal of the
    application into `None` (`refused_as_none`). `library_value`
-   (`luminus_checker_unification/src/library.rs:26`) and the other copies
+   (`luminus_checker_asking/src/library.rs:26`) and the other copies
    pass it on with `?`. Its doc comment says a lemma's own proof never
    steps by itself, so this looks meant: a lemma that does not apply is
    not offered. If the one copy is made, it has to keep both readings,
@@ -334,7 +334,7 @@ warns of.
 ## Ten to make one, and where
 
 1. The library member a role names, applied: 12 copies into
-   `library::library_value` (`luminus_checker_unification`), answering the
+   `library::library_value` (`luminus_checker_asking`), answering the
    value and its type. Keep `lemma`'s "none where refused" as its own
    named reading.
 2. Whether a value is a role's former applied: about 10 copies into

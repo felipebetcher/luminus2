@@ -11,6 +11,8 @@ use crate::calls::written::{call_written, given_back};
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
 use luminus_abstract_syntax::{Name, Node};
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::Checker;
@@ -22,8 +24,6 @@ use luminus_checker_state::resolve::{Resolved, bare, close_in_scope, resolve, un
 use luminus_checker_state::roles::own;
 use luminus_checker_tokens::call::checked::{checked, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::operands::Operand;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Stands;
 use luminus_rules::HoldsConverting;
@@ -36,10 +36,7 @@ use luminus_rules::{Expected, Fresh, Refusal, Typed};
 /// member of its own, with the binders it is applied to first.
 pub(crate) fn self_with_closed(
     check: &Walking<'_>,
-) -> Stopping<(
-    Member,
-    Vec<luminus_checker_unification::function_drivers::Item>,
-)> {
+) -> Stopping<(Member, Vec<luminus_checker_asking::function_drivers::Item>)> {
     check
         .checker
         .scope
@@ -160,7 +157,7 @@ pub(crate) fn unapplied<'s>(
     // Whether it fits is read, and what fitting did is taken back.
     let fits = match luminus_checker_state::checker::attempt(check, |check| {
         Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp(
-            luminus_checker_unification::unify::fit(&mut check.asking(), declared, wanted),
+            luminus_checker_asking::unify::fit(&mut check.asking(), declared, wanted),
         ))
     })? {
         luminus_checker_state::checker::Tried::GivenUp(fits) => fits,
@@ -193,7 +190,7 @@ pub(crate) fn unapplied<'s>(
     // The lambda over the binders of the type expected, which calls the
     // function: it states no kind, and takes that of the type expected.
     let depth = check.checker.scope.entries().len();
-    let lambda = luminus_checker_unification::function_drivers::function_driven(
+    let lambda = luminus_checker_asking::function_drivers::function_driven(
         check,
         (expected, None),
         None,

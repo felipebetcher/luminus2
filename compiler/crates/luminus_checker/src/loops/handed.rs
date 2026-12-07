@@ -1,7 +1,7 @@
 //! What a join point, a label or a loop is handed of the locals around
 //! it: the values used once that their body reads and every local whose
 //! type names one handed, with a name or with none, each found by the
-//! local it stands for (`luminus_checker_unification`, `heads.rs`, `Handed`;
+//! local it stands for (`luminus_checker_asking`, `heads.rs`, `Handed`;
 //! `Scope::standing_for`), the dependents by an index of the scope
 //! (`Dependents`).
 //!
@@ -10,11 +10,11 @@
 use crate::walk::root::Walking;
 use crate::writes::places_of;
 use luminus_abstract_syntax::{Node, NodeKind};
+use luminus_checker_asking::heads::{Handed, local_of, standing, standing_for};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::heads::{Handed, local_of, standing, standing_for};
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::TypingReads;
@@ -32,7 +32,7 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
     else {
         return Ok(false);
     };
-    let at = luminus_checker_unification::heads::where_it_stands(check, |check| {
+    let at = luminus_checker_asking::heads::where_it_stands(check, |check| {
         Ok(check
             .checker
             .rules
@@ -185,7 +185,7 @@ pub(crate) fn handed_locals<'s>(
     // Each token of the scope, where asked: the search may take it
     // inside, where no name reads it.
     let live = match tokens {
-        Some(_) => luminus_checker_unification::unify::live_tokens(&mut check.asking())?,
+        Some(_) => luminus_checker_asking::unify::live_tokens(&mut check.asking())?,
         None => Vec::new(),
     };
     let written = tokens.unwrap_or_default();

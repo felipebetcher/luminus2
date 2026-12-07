@@ -7,11 +7,11 @@
 use crate::search::{Proved, prove, read};
 use crate::view::Tokens;
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -29,11 +29,8 @@ use luminus_rules::{Local, Value};
 /// statement, or where the contradiction is not decided yet: each later
 /// asker then proves it again. O(one decided goal).
 pub(crate) fn refuted_in_front(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<()> {
-    let Some(empty) = luminus_checker_unification::library::offered_applied(
-        &mut check.asking(),
-        Role::Empty,
-        &[],
-    )?
+    let Some(empty) =
+        luminus_checker_asking::library::offered_applied(&mut check.asking(), Role::Empty, &[])?
     else {
         return Ok(());
     };
@@ -63,7 +60,7 @@ pub(crate) fn contradiction_in_front(
         let bound = crate::in_front::write_in_front(check, statement, (), |check, ()| {
             let began = check.checker.rules.counting().began();
             let asked = check.typing().as_type(type_)?;
-            let (hole, value) = luminus_checker_unification::unify::unknown_at(
+            let (hole, value) = luminus_checker_asking::unify::unknown_at(
                 check.checker(),
                 asked,
                 at_node(node),
@@ -97,7 +94,7 @@ pub(crate) fn contradiction_in_front(
 /// prove the contradiction (`language/errors.md`, Limits).
 pub fn contradicts(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<bool> {
     let proved = luminus_rules::Typing::aside(check, |check| {
-        let Some(empty) = luminus_checker_unification::library::offered_applied(
+        let Some(empty) = luminus_checker_asking::library::offered_applied(
             &mut check.asking(),
             Role::Empty,
             &[],
@@ -139,7 +136,7 @@ pub fn contradicts_where_paths_meet(check: &mut Tokens<'_, '_>, node: Node) -> S
 /// (`language/tokens.md`, Where the hypotheses contradict). An argument
 /// open in part, as the content `.Initialized(cells)` of a read at an
 /// index, is a pattern whose unknowns the token would have fixed
-/// (`luminus_checker_unification`, `token_requests.rs`, `matching`): each is
+/// (`luminus_checker_asking`, `token_requests.rs`, `matching`): each is
 /// decided at its own type. So what a token fixes is fixed where none is
 /// taken, and nothing after reads it open. An unknown whose type waits on
 /// another a reading reads (`Check::unknown_read`) is left to what fixes

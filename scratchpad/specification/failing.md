@@ -1427,7 +1427,7 @@ fault kind of its own (`FreeTypeFieldUsedOnce`), in Inductive types.
 The seventh, `tokens.md#the-search-for-tokens LUS2002`: a request that
 mentions an unknown that is no open argument of its call, in any
 argument, waits for the end of its statement
-(`luminus_checker_unification`, `token_requests.rs`, `waits_for_its_statement`,
+(`luminus_checker_asking`, `token_requests.rs`, `waits_for_its_statement`,
 which the requests of a call ask). The open arguments are the binders
 the call gives last and what the values it made for those it leaves out
 hold open where the search runs (`luminus_checker_tokens`,
@@ -1906,7 +1906,7 @@ probed; a test needs a `std` with the role taken out, as
 - The fuel: `walks_again` (`luminus_checker_state/src/termination.rs`)
   and `available` (`termination/fuel.rs`) read it offered, so a cycle
   is not walked again where none plays it.
-- `merged` (`luminus_checker_unification/src/addresses.rs`) reads
+- `merged` (`luminus_checker_asking/src/addresses.rs`) reads
   `natural_sum` offered, and merges no two ranges where none plays it.
 
 ## The marks of an attempt that are still written by hand

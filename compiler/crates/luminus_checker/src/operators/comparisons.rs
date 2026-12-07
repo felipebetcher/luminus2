@@ -24,16 +24,16 @@ use crate::operators::waiting::{Operated, an_operand_waits, code_waits, waits};
 use crate::walk::entries::{check_against, not_built};
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Node, OperationForm, Operator};
+use luminus_checker_asking::instances::beyond_numbers;
+use luminus_checker_asking::library::library;
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::operations::{Domain, Spelling, form};
 use luminus_checker_state::roles::Played;
 use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::instances::beyond_numbers;
-use luminus_checker_unification::library::library;
-use luminus_checker_unification::operands::Operand;
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::operations::{Operation, Relation};
 use luminus_names::role_table::Role;
@@ -551,7 +551,7 @@ fn an_address(check: &mut Asking<'_, '_>, operands: &[Operand; 2]) -> Stopping<b
         let Operand::Walked { part, .. } = operand else {
             continue;
         };
-        if luminus_checker_unification::addresses::is_address_type(check, part.type_())? {
+        if luminus_checker_asking::addresses::is_address_type(check, part.type_())? {
             return Ok(true);
         }
     }
@@ -575,7 +575,7 @@ fn addresses(
     let form = spelling.form();
     let named = |check: &mut Walking<'_>, name: Role| {
         let played = check.checker.needed(name, at_node(node), form)?;
-        luminus_checker_unification::library::mentioned(check.asking().checker, played)
+        luminus_checker_asking::library::mentioned(check.asking().checker, played)
     };
     let [left, right] = operands;
     if matches!(relation, Relation::Less | Relation::LessOrEqual) {

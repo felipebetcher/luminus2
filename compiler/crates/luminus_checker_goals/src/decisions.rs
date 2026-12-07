@@ -32,13 +32,13 @@
 //! each head read, and one application for each decision.
 
 use crate::view::Searching;
+use luminus_checker_asking::instances::{is_former, key_of};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::resolve::InTable;
 use luminus_checker_state::roles::{Played, plays};
-use luminus_checker_unification::instances::{is_former, key_of};
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::names::Key;
 use luminus_names::operations::{HELD, Held, Relation};
 use luminus_names::role_table::Role;
@@ -80,7 +80,7 @@ fn field_member<'s>(
         luminus_rules::GoalHead::Result(result) => result,
         luminus_rules::GoalHead::Waits(_) => declared,
     };
-    let value = luminus_checker_unification::unify::applied(
+    let value = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &arguments,
@@ -88,9 +88,9 @@ fn field_member<'s>(
     .0;
     // The instance is opened to its record, and its field read as it is.
     let mut value = check.checker.rules.converting().weak_head(value)?;
-    while let Some(neutral) = luminus_checker_unification::shapes::stuck(
+    while let Some(neutral) = luminus_checker_asking::shapes::stuck(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )? {
         match check.typing().unfold(neutral)? {
@@ -103,17 +103,17 @@ fn field_member<'s>(
     };
     // The record is its constructor at the parameters of the trait, then
     // its fields.
-    let Some((_, Some(parameters))) = luminus_checker_unification::shapes::called(
+    let Some((_, Some(parameters))) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
     else {
         return Ok(None);
     };
-    let Some((_, Some(fields))) = luminus_checker_unification::shapes::called(
+    let Some((_, Some(fields))) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )?
     else {
@@ -436,11 +436,11 @@ pub fn gives_tuple<'s>(
         }
         type_ = check.checker.rules.converting().result(&telescope)?;
     }
-    Ok(luminus_checker_unification::shapes::kind(
+    Ok(luminus_checker_asking::shapes::kind(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
-    )? == luminus_checker_unification::shapes::Kind::TupleType)
+    )? == luminus_checker_asking::shapes::Kind::TupleType)
 }
 
 /// What a member is the field of, where it is one: the field and the
@@ -466,9 +466,9 @@ fn held_by<'s>(
         let mut telescope = check.checker.rules.converting().telescope(type_)?;
         while telescope.given() < telescope.count() {
             let parameter = check.checker.rules.converting().parameter(&telescope)?;
-            if let Some((former, _)) = luminus_checker_unification::shapes::called(
+            if let Some((former, _)) = luminus_checker_asking::shapes::called(
                 &mut check.asking(),
-                luminus_checker_unification::shapes::Stands::AsItStands,
+                luminus_checker_asking::shapes::Stands::AsItStands,
                 parameter,
             )? && is_former(check.checker, &former)
             {
@@ -529,9 +529,9 @@ fn decision_by_head<'s>(
         && plays(check.checker, Some(block), member, Role::Equal)
     {
         let type_ = check.checker.rules.converting().argument_at(arguments, 0)?;
-        let Some((former, _)) = luminus_checker_unification::shapes::called(
+        let Some((former, _)) = luminus_checker_asking::shapes::called(
             &mut check.asking(),
-            luminus_checker_unification::shapes::Stands::AsItStands,
+            luminus_checker_asking::shapes::Stands::AsItStands,
             type_,
         )?
         else {
@@ -569,9 +569,9 @@ fn negated_equality<'s>(
     check: &mut Searching<'_, 's>,
     equal: Value,
 ) -> Stopping<Option<Decides<'s>>> {
-    let Some((mentioned, Some(arguments))) = luminus_checker_unification::shapes::called(
+    let Some((mentioned, Some(arguments))) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         equal,
     )?
     else {
@@ -588,9 +588,9 @@ fn negated_equality<'s>(
         return Ok(None);
     }
     let type_ = check.checker.rules.converting().argument_at(arguments, 0)?;
-    let Some((former, _)) = luminus_checker_unification::shapes::called(
+    let Some((former, _)) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
     else {
@@ -700,7 +700,7 @@ pub fn decision_value(
     let value = match decides {
         crate::decisions::Decides::Member((block, member)) => {
             let target = check.checker.rules.import(block, member);
-            luminus_checker_unification::unify::applied(
+            luminus_checker_asking::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Member(target),
                 &arguments,
@@ -715,14 +715,14 @@ pub fn decision_value(
                 return Ok(None);
             };
             let target = check.checker.rules.import(block, member);
-            let instance = luminus_checker_unification::unify::applied(
+            let instance = luminus_checker_asking::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Member(target),
                 keys,
             )?
             .0;
             let decision = check.checker.rules.field_of(instance, field.index)?;
-            luminus_checker_unification::unify::applied(
+            luminus_checker_asking::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Value(decision),
                 operands,
@@ -730,7 +730,7 @@ pub fn decision_value(
             .0
         }
     };
-    let Some(type_) = luminus_checker_unification::library::offered_applied(
+    let Some(type_) = luminus_checker_asking::library::offered_applied(
         &mut check.asking(),
         Role::Decision,
         &[proposition],
@@ -746,7 +746,7 @@ pub fn decision_value(
 /// and `b`. O(the arguments).
 // tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
 fn decided_at(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     read: Value,
 ) -> Stopping<Option<Vec<Value>>> {
     let (shape, _) = check.typing().shape(read)?;
@@ -788,9 +788,9 @@ fn decided_at(
     let [type_, a, b] = values[..] else {
         return Ok(None);
     };
-    let mut keys = match luminus_checker_unification::shapes::called(
+    let mut keys = match luminus_checker_asking::shapes::called(
         &mut check.asking(),
-        luminus_checker_unification::shapes::Stands::AsItStands,
+        luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )? {
         Some((_, Some(arguments))) => (0..arguments.count())

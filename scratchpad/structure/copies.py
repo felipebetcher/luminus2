@@ -43,7 +43,7 @@ import sqlite3
 
 DATABASE = "compiler/target/structure/facts.sqlite"
 PROPOSE = {
-    "luminus_checker_state", "luminus_checker_report", "luminus_checker_unification",
+    "luminus_checker_state", "luminus_checker_report", "luminus_checker_asking",
     "luminus_checker_search", "luminus_checker_tokens", "luminus_checker",
     "luminus_decision_procedures",
 }

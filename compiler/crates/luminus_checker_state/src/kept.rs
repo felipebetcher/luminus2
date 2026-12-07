@@ -2,7 +2,7 @@
 //! holds.
 //!
 //! An answer the checker keeps to read again, as a hypothesis of the
-//! index (`luminus_checker_unification`, `unify.rs`, `Hypotheses`), is found by a reading of the
+//! index (`luminus_checker_asking`, `unify.rs`, `Hypotheses`), is found by a reading of the
 //! rules. Its `Stamp` is the deepest refinement in force that
 //! the reading read (`Check::read_under`, from the region's record of
 //! the refinement each read rests on): the answer holds wherever that
@@ -17,7 +17,7 @@
 //! read again (`reads_kept`), so the runner's net of that tuning shows an
 //! answer read beyond what it rested on.
 //!
-//! **The index of the scope** (`luminus_checker_unification`, `unify.rs`,
+//! **The index of the scope** (`luminus_checker_asking`, `unify.rs`,
 //! `Hypotheses`) is no such answer: it is the scope's own, each binder
 //! entered once as the walk first asks for it and left with the scope,
 //! as Lean extends its local instances where a binder is added and

@@ -3,7 +3,7 @@
 //! each crate above keeps, which the root of the checker holds
 //! (`luminus_checker`, `walk/root.rs`). A function is given the part it
 //! reads, or a view, a struct of `&mut` to the parts its crate reads
-//! (`luminus_checker_unification`, `Asking`), which whoever holds them lends.
+//! (`luminus_checker_asking`, `Asking`), which whoever holds them lends.
 //!
 //! **Code of a crate above.** A function below that runs code of a crate
 //! above, as an attempt, a walk elsewhere or a frame around a walk, is

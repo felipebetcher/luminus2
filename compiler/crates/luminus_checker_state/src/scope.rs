@@ -92,7 +92,7 @@ struct Surrounding<'s> {
 /// environment of the next node there, and what it stood under in its
 /// statement, by the version of it (`Surrounding`). Each unknown holds
 /// the one it was made in, and a stage that reads a scope for it stands
-/// there (`luminus_checker_unification`, `unify.rs`, `in_own_scope`); a walk kept to be taken up
+/// there (`luminus_checker_asking`, `unify.rs`, `in_own_scope`); a walk kept to be taken up
 /// and a call of a join point with a fuel stand where their unknown
 /// does.
 #[derive(Clone, Copy)]

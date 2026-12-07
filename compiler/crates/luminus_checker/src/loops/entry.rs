@@ -18,14 +18,14 @@ use crate::loops::in_work::InWork;
 use crate::walk::root::Walking;
 use crate::writes::{carried_operand, current, type_of, written_by};
 use luminus_abstract_syntax::Node;
+use luminus_checker_asking::function_drivers::Item;
+use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::function_drivers::Item;
-use luminus_checker_unification::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
-use luminus_checker_unification::operands::Operand;
-use luminus_checker_unification::view::Asking;
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -53,7 +53,7 @@ pub(super) fn entry_invariants<'s>(
     node: Node,
     written: &[&'s str],
     invariants: &[Item],
-    owed: Option<&luminus_checker_unification::token_requests::Held>,
+    owed: Option<&luminus_checker_asking::token_requests::Held>,
 ) -> Stopping<Option<Entry>> {
     if invariants.is_empty() {
         return Ok(None);
@@ -65,7 +65,7 @@ pub(super) fn entry_invariants<'s>(
     // The tuple's type, and the tuple, are settled before the body: what
     // waits in them is taken up here.
     let ended = crate::statement_end::ends::ended(check, |check| {
-        let typed = luminus_checker_unification::function_drivers::tuple_type_driven(
+        let typed = luminus_checker_asking::function_drivers::tuple_type_driven(
             check,
             count,
             |check, position, _| match written.get(position) {
@@ -175,7 +175,7 @@ pub(super) fn entry_invariants<'s>(
 pub(super) fn owed_at_entry(
     check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     node: Node,
-) -> Stopping<Option<(Value, luminus_checker_unification::token_requests::Held)>> {
+) -> Stopping<Option<(Value, luminus_checker_asking::token_requests::Held)>> {
     use luminus_checker_state::checker::Tried;
     use luminus_names::role_table::Role;
     if check
@@ -189,10 +189,8 @@ pub(super) fn owed_at_entry(
         return Ok(None);
     }
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let Some(former) = luminus_checker_unification::library::offered_value(
-            &mut check.asking(),
-            Role::Obligations,
-        )?
+        let Some(former) =
+            luminus_checker_asking::library::offered_value(&mut check.asking(), Role::Obligations)?
         else {
             return Ok(Tried::GivenUp(()));
         };
@@ -205,21 +203,17 @@ pub(super) fn owed_at_entry(
         let thread_type = check.checker.rules.converting().parameter(&telescope)?;
         let thread_type = check.checker.rules.writing().written_typed(thread_type)?;
         let expected = check.typing().as_expected(&thread_type)?;
-        let (_, thread) = luminus_checker_unification::unify::unknown_at(
+        let (_, thread) = luminus_checker_asking::unify::unknown_at(
             check.checker(),
             expected,
             at_node(node),
             luminus_checker_state::unknowns::Purpose::Part,
         )?;
         let thread = check.typing().value(&thread)?;
-        luminus_checker_unification::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            thread,
-        )?;
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, thread)?;
         let list = check.checker.rules.converting().parameter(&telescope)?;
         let empty = luminus_rules::enumerations::ListForm::Nil.number();
-        let Some(nothing) = luminus_checker_unification::unify::constructor_fields(
+        let Some(nothing) = luminus_checker_asking::unify::constructor_fields(
             &mut check.asking(),
             list,
             empty,
@@ -228,7 +222,7 @@ pub(super) fn owed_at_entry(
         .and_then(|at| at.value) else {
             return Ok(Tried::GivenUp(()));
         };
-        let Some(type_) = luminus_checker_unification::library::offered_applied(
+        let Some(type_) = luminus_checker_asking::library::offered_applied(
             &mut check.asking(),
             Role::Obligations,
             &[thread, nothing],
@@ -282,7 +276,7 @@ pub(super) fn invariant_type(
     let before = (0..at).map(|position| invariants + position);
     for place in given.chain(before) {
         let local = check.checker.scope.entries()[place].local;
-        luminus_checker_unification::unify::give_fitted(check, &mut telescope, local.into())?;
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, local.into())?;
     }
     Ok(check.checker.rules.converting().parameter(&telescope)?)
 }
@@ -317,13 +311,13 @@ fn invariant_erased(
 /// The current values of the written variables and of what is carried,
 /// the first binders of a loop's join point, by their places: a value
 /// carried with parts is the token its path recorded where `answered`
-/// has one (`luminus_checker_unification`, `heads.rs`).
+/// has one (`luminus_checker_asking`, `heads.rs`).
 pub(super) fn handed_operands<'s>(
     check: &mut Walking<'s>,
     node: Node,
     written: &[&'s str],
     carried: &[Handed<'s>],
-    answered: &[luminus_checker_unification::heads::Answered],
+    answered: &[luminus_checker_asking::heads::Answered],
     progressed: Option<&crate::termination::servers::Progressed>,
 ) -> Stopping<Vec<Operand>> {
     let mut operands: Vec<Operand> = Vec::new();
@@ -413,8 +407,7 @@ pub(super) fn call_loop_at_entry<'s>(
     // where that does not convert, as a call casts its own.
     let mut answered = Vec::new();
     if let Some(head) = join.head {
-        for (index, steps) in
-            luminus_checker_unification::heads::entry_casts(&mut check.asking(), head)?
+        for (index, steps) in luminus_checker_asking::heads::entry_casts(&mut check.asking(), head)?
         {
             let handed = carried[index];
             if crate::writes::searched(&mut check.checker, handed)? {
@@ -422,12 +415,12 @@ pub(super) fn call_loop_at_entry<'s>(
             }
             let local = standing(&check.checker, handed)?;
             let type_ = check.checker.rules.local_type(local);
-            let held = luminus_checker_unification::token_requests::Held {
+            let held = luminus_checker_asking::token_requests::Held {
                 local,
                 path: Vec::new(),
                 type_,
             };
-            answered.push(luminus_checker_unification::heads::Answered {
+            answered.push(luminus_checker_asking::heads::Answered {
                 carried: index,
                 held,
                 casts: steps,
@@ -526,7 +519,7 @@ pub(super) fn opened_at_entry(
     let mut tried: Vec<luminus_rules::Local> = Vec::new();
     loop {
         let mut opened = false;
-        for (_, held) in luminus_checker_unification::unify::live_held(&mut check.asking())? {
+        for (_, held) in luminus_checker_asking::unify::live_held(&mut check.asking())? {
             let local = held.local;
             if held.path.is_empty() || tried.contains(&local) || written.contains(&local) {
                 continue;
@@ -547,7 +540,7 @@ pub(super) fn opened_at_entry(
             }
             let type_ = check.checker.rules.local_type(local);
             let weak = check.checker.rules.converting().weak_head(type_)?;
-            if luminus_checker_unification::unify::private_constructor(&mut check.asking(), weak)? {
+            if luminus_checker_asking::unify::private_constructor(&mut check.asking(), weak)? {
                 continue;
             }
             let Some((fields, _)) =

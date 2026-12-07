@@ -36,12 +36,12 @@ use crate::statement_end::ends::Unsettled;
 use crate::walk::entries::written_type;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Children, FunctionWritten, Node, Pattern};
+use luminus_checker_asking::function_drivers::{Item, argument_holes, driven, of_signature};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_unification::function_drivers::{Item, argument_holes, driven, of_signature};
-use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
 use luminus_rules::HoldsConverting;
@@ -562,7 +562,7 @@ fn compared_ahead(check: &mut Walking<'_>, written: Value, expected: Value) -> S
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         Ok(
-            match luminus_checker_unification::unify::fits_or_waits(
+            match luminus_checker_asking::unify::fits_or_waits(
                 &mut check.asking(),
                 written,
                 expected,
@@ -644,7 +644,7 @@ pub(crate) fn lambda<'s>(
     }
     let depth = check.checker.scope.entries().len();
     // A lambda states no kind: it takes that of the type expected.
-    luminus_checker_unification::function_drivers::function_driven(
+    luminus_checker_asking::function_drivers::function_driven(
         check,
         (expected, awaited),
         None,
@@ -724,7 +724,7 @@ pub(crate) fn open_binder(
 // tidy(waits stop_waits): LUS2053 is said where no stage can answer a binder (`language/syntax.md`,
 // What is left out): where whether one can waits, nothing is said
 pub(crate) fn warn_defaults(
-    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     binders: &[Item],
     type_: Value,
 ) -> Stopping<()> {
@@ -745,13 +745,12 @@ pub(crate) fn warn_defaults(
     // and one whose type a decider answers is decided (`luminus_checker_search`, `driver.rs`).
     let mut positions = Vec::new();
     for (position, type_) in found_by_no_rule {
-        let answered = luminus_checker_unification::instances::of_the_table(
+        let answered = luminus_checker_asking::instances::of_the_table(
             &mut check.asking().checker.rules,
             type_,
         )
         .and_then(|table| {
-            Ok(table
-                || luminus_checker_unification::unify::answers(&mut check.asking(), type_, true)?)
+            Ok(table || luminus_checker_asking::unify::answers(&mut check.asking(), type_, true)?)
         });
         let answered = match answered {
             Ok(answered) => answered,

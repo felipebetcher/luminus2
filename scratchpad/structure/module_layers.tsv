@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 188642e6b+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on ca1dfb8f5+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_abstract_syntax	file	3	0	0
 luminus_abstract_syntax	form	3	0	7
@@ -86,6 +86,22 @@ luminus_checker	calls::entries	2	2	0
 luminus_checker	walk::statement	1	2	6
 luminus_checker	walk::root	0	51	0
 luminus_checker	patterns::tags	0	0	0
+luminus_checker_asking	parts	8	0	0
+luminus_checker_asking	crossing	6	0	0
+luminus_checker_asking	actions	5	0	0
+luminus_checker_asking	heads	7	0	26
+luminus_checker_asking	log_entries	6	9	0
+luminus_checker_asking	function_drivers	5	0	0
+luminus_checker_asking	views	6	1	0
+luminus_checker_asking	instances	5	0	0
+luminus_checker_asking	library	5	2	1
+luminus_checker_asking	woken	5	0	0
+luminus_checker_asking	unify	4	3	6
+luminus_checker_asking	addresses	3	6	0
+luminus_checker_asking	token_requests	2	3	0
+luminus_checker_asking	shapes	1	1	0
+luminus_checker_asking	view	0	8	0
+luminus_checker_asking	operands	0	0	0
 luminus_checker_goals	lemmas	0	0	0
 luminus_checker_goals	decisions	1	0	0
 luminus_checker_goals	case_readers	1	0	0
@@ -170,22 +186,6 @@ luminus_checker_tokens	call::checked	2	13	0
 luminus_checker_tokens	call	1	1	2
 luminus_checker_tokens	view	0	32	0
 luminus_checker_tokens	search::errors	0	0	0
-luminus_checker_unification	parts	8	0	0
-luminus_checker_unification	crossing	6	0	0
-luminus_checker_unification	actions	5	0	0
-luminus_checker_unification	heads	7	0	26
-luminus_checker_unification	log_entries	6	9	0
-luminus_checker_unification	function_drivers	5	0	0
-luminus_checker_unification	views	6	1	0
-luminus_checker_unification	instances	5	0	0
-luminus_checker_unification	library	5	2	1
-luminus_checker_unification	woken	5	0	0
-luminus_checker_unification	unify	4	3	6
-luminus_checker_unification	addresses	3	6	0
-luminus_checker_unification	token_requests	2	3	0
-luminus_checker_unification	shapes	1	1	0
-luminus_checker_unification	view	0	8	0
-luminus_checker_unification	operands	0	0	0
 luminus_cli	command	5	0	0
 luminus_cli	fix	4	0	0
 luminus_cli	check	3	0	1
