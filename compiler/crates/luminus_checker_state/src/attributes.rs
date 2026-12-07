@@ -25,7 +25,7 @@
 //!
 //! What is read of each. `tag(W)` gives a `type` the tag shape with a
 //! tag of the bytes of `W`: the former states it (`Declaration::Former`)
-//! and `layout` reads it (`luminus_layout`, `layout.rs`). `inline(...)`
+//! and `layout` reads it (`luminus_rules_layout`, `layout.rs`). `inline(...)`
 //! and `rarely_called` say how code is made, and there is no backend;
 //! `polarity` gives the polarity of each binder it names to the
 //! declaration of the former (`Declaration::External`), which the walk
@@ -46,14 +46,14 @@
 //! on the member the statement defines, before its body is walked
 //! (`luminus_checker`, `definition.rs`, `defining`), so every comparison reads it as the
 //! admissions's does. `log` names binders of a former, each with the value of
-//! the monoid its index grows by, which `luminus_checker_asking`, `log_entries.rs` writes and the
+//! the monoid its index grows by, which `luminus_checker_unification`, `log_entries.rs` writes and the
 //! block states on the former once it is declared (`Stated::logs`); a
 //! name that is no binder of it, or one named twice, is LUS1015.
 //! `operation_on_values` stands before an `external` whose type the rules
 //! find a function that runs and takes and gives no value used once
 //! (`operation_on_values_fits`), and the declaration states it
 //! (`Declaration::External`), which the atomic region reads
-//! (`luminus_count`, `replay/region.rs`); elsewhere it is LUS1015.
+//! (`luminus_rules_use_count`, `replay/region.rs`); elsewhere it is LUS1015.
 //!
 //! The attributes before a forward declaration are the definition's
 //! (`language/syntax.md`, Attributes): they are read at the declaration,
@@ -68,8 +68,8 @@
 
 use std::num::NonZeroU64;
 
+use luminus_abstract_syntax::{Children, FunctionWritten, LiteralKind, Name, Node, Statement};
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Children, FunctionWritten, LiteralKind, Name, Node, Statement};
 use luminus_rules::Declared;
 use luminus_rules::terms::{Kind, Polarity, TagWidth};
 

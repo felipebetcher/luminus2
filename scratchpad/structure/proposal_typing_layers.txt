@@ -1,13 +1,13 @@
-# The five lowest layers of luminus_typing's modules (module_layers.tsv,
+# The five lowest layers of luminus_rules_typing's modules (module_layers.tsv,
 # layers 0 to 4) moved into a crate of their own below it.
-luminus_typing_base luminus_typing::asked
-luminus_typing_base luminus_typing::memos
-luminus_typing_base luminus_typing::waiting
-luminus_typing_base luminus_typing::layer
-luminus_typing_base luminus_typing::in_attempt
-luminus_typing_base luminus_typing::keys
-luminus_typing_base luminus_typing::owed
-luminus_typing_base luminus_typing::proposition
-luminus_typing_base luminus_typing::termination
-luminus_typing_base luminus_typing::holds
-luminus_typing_base luminus_typing::typed
+luminus_typing_base luminus_rules_typing::asked
+luminus_typing_base luminus_rules_typing::memos
+luminus_typing_base luminus_rules_typing::waiting
+luminus_typing_base luminus_rules_typing::layer
+luminus_typing_base luminus_rules_typing::in_attempt
+luminus_typing_base luminus_rules_typing::keys
+luminus_typing_base luminus_rules_typing::owed
+luminus_typing_base luminus_rules_typing::proposition
+luminus_typing_base luminus_rules_typing::termination
+luminus_typing_base luminus_rules_typing::holds
+luminus_typing_base luminus_rules_typing::typed

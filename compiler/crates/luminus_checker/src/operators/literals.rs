@@ -75,10 +75,7 @@ use crate::construction::constructors::construct_numbered;
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
-use luminus_checker_asking::library::library;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_asking::woken::fits;
+use luminus_abstract_syntax::{Children, Literal, LiteralKind, Node};
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_goals::view::Searching;
 use luminus_checker_search::report::{fits_a_word, read};
@@ -86,9 +83,12 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::library::library;
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::HoldsAsking;
+use luminus_checker_unification::woken::fits;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
-use luminus_reduced::{Children, Literal, LiteralKind, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -431,9 +431,9 @@ fn float_at(
             .ok_or(Stop::from(luminus_rules::Wrong::malformed()))?;
         Ok(natural::from_word(bits))
     };
-    let precision = match luminus_checker_asking::shapes::called(
+    let precision = match luminus_checker_unification::shapes::called(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         expected.type_(),
     )? {
         Some((_, Some(arguments))) if arguments.count() == 1 => {
@@ -446,7 +446,7 @@ fn float_at(
     let Some(double) = double else {
         let (single, double) = (bits(false)?, bits(true)?);
         let form = "a float at a precision that is a key";
-        let function = luminus_checker_asking::library::library(
+        let function = luminus_checker_unification::library::library(
             check.asking().checker,
             node,
             Role::FloatLiteral,
@@ -458,7 +458,7 @@ fn float_at(
             &subject,
             3,
             |check, parameter| match parameter.position {
-                0 => Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
+                0 => Ok::<_, Stop>(luminus_checker_unification::unify::written_back(
                     &mut check.asking(),
                     precision,
                     parameter.expected,
@@ -480,7 +480,7 @@ fn float_at(
     };
     let words = bits(double)?;
     let form = "a float";
-    let function = luminus_checker_asking::library::library(
+    let function = luminus_checker_unification::library::library(
         check.asking().checker,
         node,
         Role::FromBits,
@@ -492,7 +492,7 @@ fn float_at(
         &subject,
         2,
         |check, parameter| match parameter.position {
-            0 => Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
+            0 => Ok::<_, Stop>(luminus_checker_unification::unify::written_back(
                 &mut check.asking(),
                 precision,
                 parameter.expected,
@@ -512,8 +512,12 @@ fn float_at(
 /// the number and `1`, which computes its one spelling.
 fn fraction_of(check: &mut Walking<'_>, node: Node, fraction: Role) -> Stopping<Typed> {
     let form = "a number where a part or a rational is expected";
-    let function =
-        luminus_checker_asking::library::library(check.asking().checker, node, fraction, form)?;
+    let function = luminus_checker_unification::library::library(
+        check.asking().checker,
+        node,
+        fraction,
+        form,
+    )?;
     let natural = library(check.asking().checker, node, Role::Natural, form)?;
     let natural = check.typing().as_expected(&natural)?;
     let one = luminus_rules::Typing::part_apart(check, |check| {
@@ -540,8 +544,8 @@ pub(crate) fn list<'s>(
     let items: Vec<Node> = items.collect();
     let count = items.len();
     let step = check.typing().list(Fresh::NEW, expected, count)?;
-    luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
-        let asked = luminus_checker_asking::parts::asked(expected)?;
+    luminus_checker_unification::parts::driven(check, step, |check, position, expected| {
+        let asked = luminus_checker_unification::parts::asked(expected)?;
         let began = check.checker.rules.counting().began();
         let typed = check_against(check, items[position], asked)?;
         crate::front::bound_in_front::named(check, items[position], began, typed)
@@ -625,7 +629,7 @@ pub(crate) fn vector(
                 Some(written) => Some(written),
                 // A count that is not closed is the count of the lanes
                 // expected, or no count of lanes.
-                None => match luminus_checker_asking::unify::converted(
+                None => match luminus_checker_unification::unify::converted(
                     &mut check.asking(),
                     length,
                     counted,
@@ -681,7 +685,7 @@ pub(crate) fn vector(
     let lanes_type = check.checker.rules.writing().written_typed(lanes_type)?;
     let lanes_type = check.typing().as_expected(&lanes_type)?;
     let lanes = luminus_rules::Typing::part_apart(check, |check| {
-        Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
+        Ok::<_, Stop>(luminus_checker_unification::unify::written_back(
             &mut check.asking(),
             lanes,
             lanes_type,
@@ -775,8 +779,8 @@ fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping
         let expected = check.typing().as_expected(&written)?;
         let count = bytes.len();
         let step = check.typing().list(Fresh::NEW, expected, count)?;
-        luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
-            let asked = luminus_checker_asking::parts::asked(expected)?;
+        luminus_checker_unification::parts::driven(check, step, |check, position, expected| {
+            let asked = luminus_checker_unification::parts::asked(expected)?;
             let byte = luminus_structures::natural::from_word(u64::from(bytes[position]));
             Ok(check.typing().number(Fresh::NEW, asked, false, &byte)?)
         })

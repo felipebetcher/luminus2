@@ -73,18 +73,18 @@
 //! O(the fields of each addressing path) for a binder.
 
 use crate::walk::root::Walking;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+pub(crate) use luminus_abstract_syntax::Step;
+use luminus_abstract_syntax::{FunctionWritten, Name, Node, PartWithEnds};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
-pub(crate) use luminus_reduced::Step;
-use luminus_reduced::{FunctionWritten, Name, Node, PartWithEnds};
 use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -495,7 +495,7 @@ fn taken(
                         let array = luminus_checker_tokens::waits::stages::decided_for_the_block(
                             check,
                             |check| {
-                                luminus_checker_asking::library::array_type(
+                                luminus_checker_unification::library::array_type(
                                     &mut check.asking().checker.rules,
                                     value.type_(),
                                 )
@@ -567,7 +567,7 @@ fn taken(
                         let array = luminus_checker_tokens::waits::stages::decided_for_the_block(
                             check,
                             |check| {
-                                luminus_checker_asking::library::array_type(
+                                luminus_checker_unification::library::array_type(
                                     &mut check.asking().checker.rules,
                                     value.type_(),
                                 )
@@ -634,7 +634,7 @@ fn taken(
                         }
                     }
                     Step::Index(index) => {
-                        if luminus_checker_asking::library::array_type(
+                        if luminus_checker_unification::library::array_type(
                             &mut check.asking().checker.rules,
                             held,
                         )?
@@ -699,7 +699,7 @@ fn element_type(
     let Some(held) = check.typing().pointed(array.type_())? else {
         return Err(no_array(check, node));
     };
-    match luminus_checker_asking::library::array_type(&mut check.rules, held)? {
+    match luminus_checker_unification::library::array_type(&mut check.rules, held)? {
         Some(element) => Ok(element.held),
         None => Err(no_array(check, node)),
     }
@@ -710,9 +710,9 @@ fn element_type(
 fn read_where_it_stands(check: &mut Tokens<'_, '_>, node: Node, address: &Typed) -> Stopping<()> {
     let address = check.typing().value(address)?;
     if let Some(content) = luminus_checker_tokens::search::address::held_at(check, node, address)? {
-        luminus_checker_asking::heads::content_value(
+        luminus_checker_unification::heads::content_value(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            luminus_checker_unification::shapes::Stands::WhereTheStepStands,
             content,
         )?;
     }
@@ -873,9 +873,9 @@ fn closed(check: &mut Asking<'_, '_>, index: &Operand) -> Stopping<bool> {
         return Ok(false);
     };
     let value = check.typing().value(part)?;
-    luminus_checker_asking::shapes::literal(
+    luminus_checker_unification::shapes::literal(
         check,
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
         value,
     )
 }
@@ -884,9 +884,10 @@ fn closed(check: &mut Asking<'_, '_>, index: &Operand) -> Stopping<bool> {
 fn at_cell(check: &mut Walking<'_>, node: Node, array: Operand, index: Operand) -> Stopping<Typed> {
     let at_cell = crate::places::cells::role(check.checker(), node, Role::AtCell)?;
     let natural = crate::places::cells::role(check.checker(), node, Role::NaturalOf)?;
-    let at_cell = luminus_checker_asking::library::mentioned(check.asking().checker, at_cell)?;
+    let at_cell = luminus_checker_unification::library::mentioned(check.asking().checker, at_cell)?;
     let number = luminus_rules::Typing::part_apart(check, |check| {
-        let natural = luminus_checker_asking::library::mentioned(check.asking().checker, natural)?;
+        let natural =
+            luminus_checker_unification::library::mentioned(check.asking().checker, natural)?;
         crate::calls::written::call_written(check, node, natural, vec![(Some("x"), index)])
     })?;
     crate::calls::written::call_written(
@@ -908,14 +909,18 @@ fn index_type(check: &mut Walking<'_>, node: Node, array: &Typed) -> Stopping<Va
         return Err(no_array(&mut check.checker, node));
     };
     let Some(of) =
-        luminus_checker_asking::library::array_type(&mut check.asking().checker.rules, held)?
+        luminus_checker_unification::library::array_type(&mut check.asking().checker.rules, held)?
     else {
         return Err(no_array(&mut check.checker, node));
     };
     let at = check.typing().value(array)?;
     let mut telescope = check.checker.rules.converting().telescope(index.type_())?;
     for given in [of.held, of.length, at] {
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, given)?;
+        luminus_checker_unification::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            given,
+        )?;
     }
     Ok(check.checker.rules.converting().parameter(&telescope)?)
 }
@@ -940,7 +945,7 @@ fn element_written(
     let held = element_type(check.checker(), item, &array)?;
     let array = check.typing().value(&array)?;
     crate::places::cells::written_statement(check, item, move |check| {
-        let write = luminus_checker_asking::library::mentioned(check.asking().checker, write)?;
+        let write = luminus_checker_unification::library::mentioned(check.asking().checker, write)?;
         let at = luminus_checker_tokens::moves::value_operand(&mut check.tokens(), item, array)?;
         let value = held_at(check, value, held)?;
         crate::calls::written::call_written(
@@ -978,7 +983,7 @@ pub(super) fn write_cell(
     };
     let at = check.typing().value(&at)?;
     crate::places::cells::written_statement(check, item, move |check| {
-        let write = luminus_checker_asking::library::mentioned(check.asking().checker, write)?;
+        let write = luminus_checker_unification::library::mentioned(check.asking().checker, write)?;
         let at = luminus_checker_tokens::moves::value_operand(&mut check.tokens(), item, at)?;
         let value = match packed {
             false => held_at(check, value, held)?,
@@ -1050,7 +1055,7 @@ fn operand(check: &mut Tokens<'_, '_>, node: Node, at: &Typed) -> Stopping<Opera
 
 /// That a part is an address (`addresses::is_address_type`).
 fn pointer(check: &mut Asking<'_, '_>, node: Node, at: &Typed) -> Stopping<()> {
-    if luminus_checker_asking::addresses::is_address_type(check, at.type_())? {
+    if luminus_checker_unification::addresses::is_address_type(check, at.type_())? {
         Ok(())
     } else {
         Err(no_array(check.checker, node))
@@ -1253,7 +1258,7 @@ fn own_address(
         };
         for before in 0..position as u32 {
             let value = check.typing().field_of(whole, before)?;
-            luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
+            luminus_checker_unification::unify::give_fitted(check, &mut telescope, value)?;
         }
         type_ = check.checker.rules.converting().parameter(&telescope)?;
         whole = check.typing().field_of(whole, position as u32)?;
@@ -1301,7 +1306,7 @@ pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Name]) 
     for &name in names {
         let written = check.checker.here.statement().text(name);
         let Some((local, _)) =
-            luminus_checker_asking::heads::local_of(&check.checker.scope, written)
+            luminus_checker_unification::heads::local_of(&check.checker.scope, written)
         else {
             continue;
         };

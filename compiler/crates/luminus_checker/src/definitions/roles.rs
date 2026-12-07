@@ -8,13 +8,13 @@
 //! declaration plays.
 
 use crate::walk::root::Walking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
-use luminus_reduced::Node;
 use luminus_rules::terms::{Known, Member};
 
 /// What a statement owes of a role where it ends (`role_owed`): a

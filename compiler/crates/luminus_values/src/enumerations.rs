@@ -202,7 +202,7 @@ enumeration! {
 
 enumeration! {
     /// `Option` of the prelude: none, of no field, and some value, of
-    /// one, as the `kept` of a shell names a constructor (`luminus_typing`,
+    /// one, as the `kept` of a shell names a constructor (`luminus_rules_typing`,
     /// `access.rs`).
     OptionForm {
         0 None,
@@ -224,7 +224,7 @@ enumeration! {
     /// `Kind` of `invariant.lus`, who opens an invariant: any thread
     /// around one atomic instruction, of no field; one thread, of one;
     /// any thread around one instruction over one of some sequential
-    /// cells, of one (`luminus_count`, `replay/region.rs`).
+    /// cells, of one (`luminus_rules_use_count`, `replay/region.rs`).
     InvariantKind {
         0 Atomic,
         1 Local,

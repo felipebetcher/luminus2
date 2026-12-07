@@ -20,7 +20,7 @@
 //! **One list of forms.** The forms of a value are one generic enum,
 //! `ValueForm`, over what an unknown and a value not forced hold. A value
 //! read as it stands is it at `Flexible` and `Suspended`; the head of a
-//! settled value (`luminus_conversion`, `SettledHead`) is it at `Never`,
+//! settled value (`luminus_rules_conversion`, `SettledHead`) is it at `Never`,
 //! where neither can be written. Its questions are written once, for
 //! every instance, and `Value::without_a_wait` and `ValueForm::value` are
 //! the one narrowing and the one widening.
@@ -54,7 +54,7 @@ pub use crate::region::*;
 
 /// The forms of a value, written once: a value is one of them, and so
 /// are a value read as it stands and the head of a settled value
-/// (`luminus_conversion`, `weak_head.rs`), which differ only in what may
+/// (`luminus_rules_conversion`, `weak_head.rs`), which differ only in what may
 /// wait at the head. `Waiting` is what an unknown not solved holds and
 /// `Unforced` what a value not forced yet holds: at `Never` a form has
 /// neither, and a `match` on it by value has no arm for a wait. A form
@@ -86,7 +86,7 @@ pub enum ValueForm<Waiting, Unforced> {
 /// A value: any form, an unknown and a value not forced among them. Its
 /// form is private to this module. Whoever reads it outside asks
 /// `as_it_stands`, which settles nothing, or, in the rules, `Settled`
-/// (`luminus_conversion`, `weak_head.rs`), which waits where it must.
+/// (`luminus_rules_conversion`, `weak_head.rs`), which waits where it must.
 /// Whoever builds one names its form through a maker (`Value::local`) or
 /// `Value::from`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -270,7 +270,7 @@ impl Value {
     /// the questions of its head (`AsItStands`) for a reader that means
     /// the value as it is now, a printer, a quote, the machine, or a
     /// heuristic of a search. A rule that reads the head of a type asks
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`), whose head is no
+    /// `Settled` (`luminus_rules_conversion`, `weak_head.rs`), whose head is no
     /// unknown. O(1).
     #[inline]
     #[must_use]

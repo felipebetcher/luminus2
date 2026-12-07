@@ -30,7 +30,7 @@
 //! The types of a loop, and the value of each part in work while its
 //! body is walked (`under_binders`), are written over its binders in
 //! place of the locals they stand for, as its body reads them
-//! (`luminus_checker_asking`, `heads.rs`, `Rebinding`).
+//! (`luminus_checker_unification`, `heads.rs`, `Rebinding`).
 //!
 //! **An end** of a part is a block whose value is the part's. Which part
 //! a block ends is read from the walk by the block's node, never from the
@@ -63,9 +63,7 @@ use crate::loops::in_work::InWork;
 use crate::paths::labels::{jumps_out, label};
 use crate::walk::root::Walking;
 use crate::walk::root::lend;
-use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Children, Name, Node, NodeKind, Postfix};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
@@ -74,8 +72,10 @@ use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
 use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -333,9 +333,9 @@ pub(crate) fn handed_out<'s>(
 ///
 /// Which names a part's way out reads is told by the names written after
 /// it in the source, so this reads the origin of the statement
-/// (`luminus_reduced`, `origin.rs`), as `end` does.
+/// (`luminus_abstract_syntax`, `origin.rs`), as `end` does.
 // tidy(ends): the syntax of the statement, a tree
-pub(crate) fn places_of<'s>(statement: luminus_reduced::Statement<'s>) -> NamePlaces<'s> {
+pub(crate) fn places_of<'s>(statement: luminus_abstract_syntax::Statement<'s>) -> NamePlaces<'s> {
     let mut places: Map<&'s str, Vec<u32>> = Map::default();
     for (name, position) in statement.origin().written_names() {
         places.entry(name).or_default().push(position);
@@ -353,7 +353,7 @@ pub(crate) fn places_of<'s>(statement: luminus_reduced::Statement<'s>) -> NamePl
 
 /// Where a node ends in the order of the source: the position after its
 /// last token, which `places_of` counts the places of names in. O(1).
-pub(crate) fn end(statement: luminus_reduced::Statement<'_>, node: Node) -> u32 {
+pub(crate) fn end(statement: luminus_abstract_syntax::Statement<'_>, node: Node) -> u32 {
     statement.origin().end(node)
 }
 
@@ -394,7 +394,10 @@ pub(crate) fn written_locals<'s>(check: &mut Walking<'s>, node: Node) -> Stoppin
         let kept = crate::places::cells::cell_of(&check.cells, local).is_none()
             && (written.whole || {
                 let type_ = check.checker.rules.local_type(local);
-                !luminus_checker_asking::addresses::is_address_type(&mut check.asking(), type_)?
+                !luminus_checker_unification::addresses::is_address_type(
+                    &mut check.asking(),
+                    type_,
+                )?
             });
         if kept {
             locals.push((depth, written.name));
@@ -490,7 +493,7 @@ fn result_type<'s>(
     let level = WriterLevel::now(&check.asking());
     let first = fields.len();
     let count = first + carried.len();
-    luminus_checker_asking::function_drivers::tuple_type_driven(
+    luminus_checker_unification::function_drivers::tuple_type_driven(
         check,
         count,
         |check, position, _| {

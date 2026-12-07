@@ -48,7 +48,7 @@
 //!
 //! **Who takes a step up.** A step woken is taken up by the crate of the
 //! checker it is a step of (`TakenUpBy`): a comparison or a kind by the
-//! askers (`luminus_checker_asking`, `woken.rs`), the stages by their driver
+//! askers (`luminus_checker_unification`, `woken.rs`), the stages by their driver
 //! (`luminus_checker_tokens`, `stages.rs`), a walk by the walk (`luminus_checker`, `steps.rs`). Each
 //! crate drains its own and those below, never one above, as Lean's
 //! `MetaM` processes its postponed constraints and only the elaborator
@@ -194,7 +194,7 @@ impl Waiting {
 /// The crates of the checker that take up a step woken, lowest first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TakenUpBy {
-    /// A comparison the rules owe and a kind (`luminus_checker_asking`, `woken.rs`).
+    /// A comparison the rules owe and a kind (`luminus_checker_unification`, `woken.rs`).
     Asking,
     /// The stages of an unknown (`luminus_checker_tokens`, `stages.rs`).
     Tokens,
@@ -830,7 +830,7 @@ pub fn clear_ready(check: &mut Checker<'_>) {
 luminus_structures::field_setting!(
     /// A statement ends, for the extent of a walk (`luminus_structures`, `setting.rs`): what
     /// was held is taken up from there on, and is held again after where
-    /// none was ending before (`luminus_checker_asking`, `unify.rs`,
+    /// none was ending before (`luminus_checker_unification`, `unify.rs`,
     /// `at_an_end`).
     pub StatementEnding(bool) for ['s, L: crate::holder::HoldsChecker<'s>] L,
     |check| &mut crate::checker::unknowns(check.checker()).ending

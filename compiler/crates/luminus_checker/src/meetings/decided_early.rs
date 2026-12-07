@@ -12,8 +12,8 @@
 use crate::meetings::decision::decide;
 use crate::meetings::meeting::Change;
 use crate::walk::root::Walking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping};
-use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
 use luminus_rules::Value;

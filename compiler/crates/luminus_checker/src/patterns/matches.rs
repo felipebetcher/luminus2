@@ -16,11 +16,11 @@ use crate::walk::entries::infer;
 use crate::walk::root::Walking;
 use crate::walk::root::lend;
 use crate::walk::steps::{Step, postpone};
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Children, Node};
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_reduced::{Children, Node};
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -118,7 +118,7 @@ fn refined_path<'s>(
         return Ok(None);
     }
     let Some((mut at, _)) =
-        luminus_checker_asking::heads::local_of(&check.checker.scope, statement.text(head))
+        luminus_checker_unification::heads::local_of(&check.checker.scope, statement.text(head))
     else {
         return Ok(None);
     };
@@ -216,7 +216,7 @@ pub(crate) fn match_on<'s>(
 pub(crate) fn case_on<'s>(
     check: &mut Walking<'s>,
     (node, scrutinee): (Node, Node),
-    rows: &[luminus_reduced::Branch],
+    rows: &[luminus_abstract_syntax::Branch],
     rest: Option<Node>,
     walked: Settled<Scrutinee>,
     expected: Option<Expected>,

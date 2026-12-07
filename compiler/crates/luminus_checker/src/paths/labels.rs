@@ -26,14 +26,14 @@ use crate::loops::local_recursion::Recursive;
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use crate::writes::{Ends, begin_ends, end_ends, places_of, read_after, type_of, written_locals};
-use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, standing};
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_reduced::Node;
+use luminus_checker_unification::heads::{Handed, Rebinding, WriterLevel, standing};
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
@@ -51,7 +51,7 @@ pub(crate) fn label_bound<'s>(
     let declaring = check.typing().label_begins(Fresh::NEW, sequence, None)?;
     let written = written(check)?;
     let typed = declaring.answer(&mut check.typing(), written)?;
-    let typed = luminus_checker_asking::unify::next(&mut check.asking(), typed)?;
+    let typed = luminus_checker_unification::unify::next(&mut check.asking(), typed)?;
     Ok(typed.bound(&mut check.typing(), sequence)?)
 }
 
@@ -67,7 +67,7 @@ pub(crate) fn label_ended(
     names: &[Option<&str>],
 ) -> Stopping<Vec<luminus_rules::Local>> {
     let entry = binding.entry(&mut check.typing(), entry)?;
-    let entry = luminus_checker_asking::unify::next(check, entry)?;
+    let entry = luminus_checker_unification::unify::next(check, entry)?;
     let interned: Vec<Option<luminus_rules::terms::Name>> = names
         .iter()
         .map(|name| name.map(|name| check.checker.rules.name(name)))
@@ -193,7 +193,7 @@ pub(crate) fn label<'s>(
                     })?;
                     // The label is a name of the sequence with no name of the source.
                     check.checker.scope.enter(None, binding.name());
-                    luminus_checker_asking::woken::fits(
+                    luminus_checker_unification::woken::fits(
                         &mut check.asking(),
                         own.type_(),
                         result.type_(),
@@ -287,7 +287,7 @@ fn label_signature<'s>(
     }
     let rebinding = Rebinding::of(check.asking().checker, written, true, carried)?;
     let level = WriterLevel::now(&check.asking());
-    let typed = luminus_checker_asking::function_drivers::function_type_driven(
+    let typed = luminus_checker_unification::function_drivers::function_type_driven(
         check,
         given.len(),
         Some(kind),

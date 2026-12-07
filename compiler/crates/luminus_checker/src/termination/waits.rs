@@ -42,13 +42,13 @@
 //! for each until one holds.
 
 use crate::walk::root::Walking;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_goals::answer::Quietly;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
-use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::TypingReads;
@@ -59,7 +59,7 @@ use luminus_rules::Value;
 /// binder of the scope from `depth`, where the binders of its join point
 /// begin. None where it names none.
 pub(crate) fn signals_of(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     depth: usize,
 ) -> Stopping<Option<(Value, usize)>> {
     if check.checker.members.offered(Role::WaitsOn).is_none() {
@@ -82,14 +82,14 @@ pub(crate) fn signals_of(
 /// The first argument of a type whose head is the former that plays
 /// `role`. O(the head of the type).
 pub(super) fn argument_of_role(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     type_: Value,
     role: Role,
 ) -> Stopping<Option<Value>> {
     let type_ = check.checker.rules.converting().weak_head(type_)?;
-    let plays = match luminus_checker_asking::shapes::called(
+    let plays = match luminus_checker_unification::shapes::called(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         type_,
     )? {
         Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
@@ -129,8 +129,8 @@ pub(crate) fn wait(
     else {
         return Ok(Err(obligations));
     };
-    let head = luminus_checker_asking::token_requests::Head::Former(key);
-    let tokens = luminus_checker_asking::unify::tokens_here(&mut check.asking(), &head)?;
+    let head = luminus_checker_unification::token_requests::Head::Former(key);
+    let tokens = luminus_checker_unification::unify::tokens_here(&mut check.asking(), &head)?;
     for token in tokens {
         if (token.position() as usize) <= named_at {
             continue;
@@ -145,7 +145,7 @@ pub(crate) fn wait(
         }
         let part = luminus_rules::Typing::part_apart(check, |check| {
             let subject = check.checker.rules.counting().subject();
-            let function = luminus_checker_asking::library::library(
+            let function = luminus_checker_unification::library::library(
                 check.asking().checker,
                 node,
                 Role::Waited,
@@ -194,7 +194,7 @@ impl luminus_checker_state::checker::Leaves for Named {}
 // stands
 fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> Stopping<bool> {
     let tried = attempt(check, |check| {
-        let function = luminus_checker_asking::library::library(
+        let function = luminus_checker_unification::library::library(
             check.asking().checker,
             node,
             Role::Waited,
@@ -205,8 +205,12 @@ fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> 
             .rules
             .converting()
             .telescope(function.type_())?;
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut binders, signals)?;
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut binders, signal)?;
+        luminus_checker_unification::unify::give_fitted(
+            &mut check.asking(),
+            &mut binders,
+            signals,
+        )?;
+        luminus_checker_unification::unify::give_fitted(&mut check.asking(), &mut binders, signal)?;
         // The observation, which the goal does not read.
         check.checker.rules.converting().bind(&mut binders)?;
         let goal = check.checker.rules.converting().parameter(&binders)?;

@@ -69,18 +69,18 @@ use crate::search::errors::several;
 use crate::search::request::argument_of;
 use crate::search::request::candidates;
 use crate::view::Tokens;
-use luminus_checker_asking::token_requests::Asked;
-use luminus_checker_asking::token_requests::Held;
-use luminus_checker_asking::token_requests::is_open;
-use luminus_checker_asking::token_requests::read;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_reduced::Node;
+use luminus_checker_unification::token_requests::Asked;
+use luminus_checker_unification::token_requests::Held;
+use luminus_checker_unification::token_requests::is_open;
+use luminus_checker_unification::token_requests::read;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -165,12 +165,13 @@ pub(crate) fn under_each_case(
     // the door of a loop's head, which keeps a part it rests on. A probe
     // that meets a part not decided refuses as stuck; inside the door
     // that is an answer, so the door keeps the part and reads again.
-    let found = luminus_checker_asking::heads::where_it_stands(check, |check| {
-        match scrutinee(check, address, &live, at) {
-            Err(Stop::Waits(on)) => Ok(Err(on)),
-            found => found.map(Ok),
-        }
-    })?;
+    let found =
+        luminus_checker_unification::heads::where_it_stands(check, |check| {
+            match scrutinee(check, address, &live, at) {
+                Err(Stop::Waits(on)) => Ok(Err(on)),
+                found => found.map(Ok),
+            }
+        })?;
     let scrutinee = match found {
         Ok(Some(scrutinee)) => scrutinee,
         Ok(None) => return Ok(Cased::Not),
@@ -406,7 +407,8 @@ fn in_case(
 /// of. O(the equations with a side at its head).
 fn sides(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Vec<Value>> {
     let mut read = vec![value];
-    for (_, type_) in luminus_checker_asking::unify::equations_of_sides(check, (value, value))? {
+    for (_, type_) in luminus_checker_unification::unify::equations_of_sides(check, (value, value))?
+    {
         let Some([_, left, right]) = check.checker.rules.converting().equal_sides(type_)? else {
             continue;
         };
@@ -465,7 +467,7 @@ fn one_value(
 ) -> Stopping<Value> {
     // Whether it is one value reads the values where the step stands,
     // through the door of a loop's head.
-    let one = luminus_checker_asking::heads::where_it_stands(check, |check| {
+    let one = luminus_checker_unification::heads::where_it_stands(check, |check| {
         alike(check, scrutinee, values)
     })?;
     if let Some(one) = one {
@@ -482,7 +484,7 @@ fn one_value(
                 scrutinee,
                 motive,
                 &mut |check, case, expected| {
-                    Ok(luminus_checker_asking::unify::written_back(
+                    Ok(luminus_checker_unification::unify::written_back(
                         &mut check.asking(),
                         values[case],
                         expected,
@@ -556,7 +558,7 @@ fn written_in_front(
         let motive = if count == 1 {
             check.checker.rules.writing().written_typed(types[0])?
         } else {
-            luminus_checker_asking::function_drivers::tuple_type_driven(
+            luminus_checker_unification::function_drivers::tuple_type_driven(
                 check,
                 count,
                 |check, position, _| {
@@ -642,7 +644,7 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
                 .writing()
                 .written_typed(scrutinee.type_)?;
             let of = check.tokens().typing().as_expected(&of)?;
-            luminus_checker_asking::unify::written_back(
+            luminus_checker_unification::unify::written_back(
                 &mut check.asking(),
                 Value::from(value),
                 of,
@@ -711,7 +713,7 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
                 )
             }
             SplitStep::Waits(waiting) => {
-                luminus_checker_asking::unify::answered(&mut check.asking(), *waiting)?
+                luminus_checker_unification::unify::answered(&mut check.asking(), *waiting)?
             }
             SplitStep::Ends(ends) => {
                 return match ends {

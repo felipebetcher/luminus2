@@ -3,11 +3,11 @@
 
 use std::fmt::Write;
 
+use luminus_abstract_syntax::ReducedFile;
 use luminus_checker::check_block;
 use luminus_names::{
     Below, BlockSource, CheckedBlock, Header, Names, Program, Roles, blocks, roles_declared,
 };
-use luminus_reduced::ReducedFile;
 use luminus_rules::terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement};
 use luminus_rules::{Admissions, Collection, Limits, Region, Tuning};
 use luminus_structures::Set;

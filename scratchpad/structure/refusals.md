@@ -59,12 +59,12 @@ decides nothing.
 What I read: `CLAUDE.md` at the root, of `compiler/` and of the crates
 I read in; `compiler/architecture.md`, Who runs the rules, Limits and An
 error; `conventions.md`, its bottom line, method, inventory and rules 24
-to 34; the three `Wrong` enums and `malformed()` in `luminus_levels`,
-`luminus_values` and `luminus_work`; `blame.rs` of
+to 34; the three `Wrong` enums and `malformed()` in `luminus_universe_levels`,
+`luminus_values` and `luminus_rules_block_in_work`; `blame.rs` of
 `luminus_checker_report`, where each refusal becomes a code; the role
 table's header (`luminus_names`, `role_table.rs`) and
 `language/library.md`, Roles; `Region::argument`, `reserve`, `give` and
-`Arguments` in `luminus_values`; `parts.rs` of `luminus_checker_asking`;
+`Arguments` in `luminus_values`; `parts.rs` of `luminus_checker_unification`;
 `scratchpad/specification/failing.md`, its section on faults and the
 open cases; the bodies of 62 of the 67 fix commits named below, and of
 8 refactors that turned a refusal into a type; the header of
@@ -290,7 +290,7 @@ The rules read a term of the block in work or of a frozen block for its
 form: `self.work().form(term).function_type()`, `.sequence()`,
 `.list()`, a `Form::Primitive { primitive: Primitive::View { … } }`.
 
-15 of them, in `luminus_typing/src/forms.rs`, read a form the caller
+15 of them, in `luminus_rules_typing/src/forms.rs`, read a form the caller
 has just matched: the driver of a finished term matches
 `Primitive::View { .. } => self.infer_view(term, environment)`, and
 `infer_view` matches `Form::Primitive { primitive: Primitive::View {
@@ -445,7 +445,7 @@ is that every LUS9003 in the net fails the run, which it does.
 
 Of the 247 `expect`s, the most frequent outside the cache are agreements
 held by a panic where the rules hold the same by a refusal:
-`closure.applied(node).expect("a call")` (24, in `luminus_decide` and
+`closure.applied(node).expect("a call")` (24, in `luminus_decision_procedures` and
 `luminus_checker_search`'s copy of its closure), `innermost().expect("a
 binder is open")` (4), `expect("a frame of its kind")` (3),
 `expect("a path has a site")` (3). Five are bounds of 2^32 in the
@@ -457,7 +457,7 @@ them. The panics a program reached were all before 11-28 but one
 `8718baabb`, `3f5d447d8`, `c00064367`, `04fac17cd`, `75bbc1fa6`,
 `334cb0321`, and the overflows of the stack `27857d712`, `88bb0a8e5`.
 
-For the closure of `luminus_decide`, a typed index of the nodes that
+For the closure of `luminus_decision_procedures`, a typed index of the nodes that
 are calls would make `applied` total:
 
 ```rust
@@ -576,7 +576,7 @@ Options, ordered by the mistakes they prevent for what they touch.
 5. **Pass the fields a match took apart.** 15 refusals that cannot be
    reached; nothing spreads.
 6. **A call of the closure as its own index.** 24 panics; nothing
-   spreads outside `luminus_decide` and the search's equality.
+   spreads outside `luminus_decision_procedures` and the search's equality.
 7. **The rule that read a head hands what it read.** Prevents the
    disagreements of conversion and a reader (3 reached); touches each
    rule that reads a head. Count before choosing.

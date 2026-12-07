@@ -7,7 +7,7 @@
 //! (`driven`): each binder it asks is answered by the caller's walk of
 //! its entry or operand, the search for what is given last runs where
 //! the others are walked, and a comparison it finds blocked goes to
-//! unification (`luminus_checker_asking`, `unify.rs`, `undecided`) before the rule goes on.
+//! unification (`luminus_checker_unification`, `unify.rs`, `undecided`) before the rule goes on.
 //!
 //! **One order.** The entries stand in the order of the declaration and
 //! each is read by its place: one walk over the entries with a cursor
@@ -34,7 +34,7 @@
 //!
 //! **A binder with no entry** at a call is found: it becomes an unknown
 //! that carries its name and its default, which the end of its statement
-//! reads (`luminus_checker_asking`, `unify.rs`). A written binder that runs is never found, and
+//! reads (`luminus_checker_unification`, `unify.rs`). A written binder that runs is never found, and
 //! leaving it out is refused here. A token is an unknown that no
 //! comparison solves: the search fills it.
 //!
@@ -45,6 +45,7 @@
 
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
+use luminus_abstract_syntax::{Name, Node, Statement};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
@@ -55,7 +56,6 @@ use luminus_checker_tokens::call::called::{left_out, one_token};
 use luminus_checker_tokens::call::checked::Answer;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
@@ -479,5 +479,11 @@ pub(crate) fn hole(
         Err(stop) => return Err(stop),
     };
     let found = (role, luminus_rules::FoundFor::Hole);
-    Ok(luminus_checker_asking::unify::found_at(check.checker(), expected, at_node(node), found)?.1)
+    Ok(luminus_checker_unification::unify::found_at(
+        check.checker(),
+        expected,
+        at_node(node),
+        found,
+    )?
+    .1)
 }

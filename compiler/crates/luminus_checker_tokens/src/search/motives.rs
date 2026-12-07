@@ -11,12 +11,12 @@
 //! tidy(mentions_role): `Empty` as the type of a branch, taken by the rule of the branch
 
 use crate::view::Tokens;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
-use luminus_reduced::Node;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -122,7 +122,7 @@ fn family_motive(
 /// The `Equal` in scope at the type and the two sides of an equation.
 pub fn equal_of(check: &mut Asking<'_, '_>, node: Node, equation: &Equation) -> Stopping<Value> {
     let sides = [equation.left_type, equation.left, equation.right];
-    luminus_checker_asking::library::equal_of_role(check, at_node(node), sides)
+    luminus_checker_unification::library::equal_of_role(check, at_node(node), sides)
 }
 
 /// The type a branch states for a hypothesis the rule asks of: the
@@ -169,7 +169,7 @@ fn excluded(check: &mut Tokens<'_, '_>, node: Node, exclusion: &Exclusion) -> St
     // The fields' telescope, given each binder as it is bound, and the
     // binders bound so far.
     let state = std::cell::RefCell::new((fields, Vec::new()));
-    let typed = luminus_checker_asking::function_drivers::function_type_driven(
+    let typed = luminus_checker_unification::function_drivers::function_type_driven(
         check,
         count + 1,
         Some(luminus_rules::terms::Kind::Erased),
@@ -191,7 +191,7 @@ fn excluded(check: &mut Tokens<'_, '_>, node: Node, exclusion: &Exclusion) -> St
                             indexed_sides(check, &exclusion, family, indices, bound, value)?
                         }
                     };
-                    luminus_checker_asking::library::equal_of_role(
+                    luminus_checker_unification::library::equal_of_role(
                         &mut check.asking(),
                         at_node(node),
                         sides,
@@ -216,7 +216,7 @@ fn excluded(check: &mut Tokens<'_, '_>, node: Node, exclusion: &Exclusion) -> St
                     // A field given its value is read by the rule again,
                     // which refuses or waits where it does not fit.
                     #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
-                    let _ = luminus_checker_asking::unify::give_fitted(
+                    let _ = luminus_checker_unification::unify::give_fitted(
                         &mut check.asking(),
                         fields,
                         local.into(),
@@ -249,7 +249,7 @@ fn indexed_sides(
 ) -> Stopping<[Value; 3]> {
     let count = indices.len();
     let state = std::cell::RefCell::new((family, Vec::with_capacity(count)));
-    let typed = luminus_checker_asking::function_drivers::tuple_type_driven(
+    let typed = luminus_checker_unification::function_drivers::tuple_type_driven(
         check,
         count + 1,
         |check, position, _| {
@@ -276,7 +276,7 @@ fn indexed_sides(
                 // Read by the rule again, which refuses or waits where it
                 // does not fit.
                 #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
-                let _ = luminus_checker_asking::unify::give_fitted(
+                let _ = luminus_checker_unification::unify::give_fitted(
                     &mut check.asking(),
                     family,
                     local.into(),
@@ -293,8 +293,8 @@ fn indexed_sides(
     right.push(value);
     Ok([
         of,
-        luminus_checker_asking::unify::tuple_at(&mut check.asking(), of, &left)?,
-        luminus_checker_asking::unify::tuple_at(&mut check.asking(), of, &right)?,
+        luminus_checker_unification::unify::tuple_at(&mut check.asking(), of, &left)?,
+        luminus_checker_unification::unify::tuple_at(&mut check.asking(), of, &right)?,
     ])
 }
 

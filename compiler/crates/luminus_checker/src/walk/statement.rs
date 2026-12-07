@@ -14,7 +14,7 @@
 //! O(what changed) to take back.
 
 use crate::walk::root::Walking;
-use luminus_reduced::Node;
+use luminus_abstract_syntax::Node;
 use luminus_rules::terms::Member;
 use luminus_structures::TrailedMap;
 
@@ -51,10 +51,10 @@ pub(crate) struct StatementWalk<'s> {
     self_label: Option<(&'s str, Member)>,
     /// The binders `Self` is applied to first, inside a `type` a block
     /// binds.
-    self_closed: Option<Vec<luminus_checker_asking::function_drivers::Item>>,
+    self_closed: Option<Vec<luminus_checker_unification::function_drivers::Item>>,
     /// The binders `self` and the label are applied to first, inside a
     /// function a block binds that is a member of its own (`local.rs`).
-    self_value_closed: Option<Vec<luminus_checker_asking::function_drivers::Item>>,
+    self_value_closed: Option<Vec<luminus_checker_unification::function_drivers::Item>>,
     /// What the statement in work does with its locals (`luminus_names`, `blocks.rs`,
     /// `uses`), read when first asked.
     uses: Option<luminus_names::blocks::Uses<'s>>,
@@ -70,7 +70,7 @@ pub(crate) struct StatementWalk<'s> {
     defining: Option<Member>,
 }
 
-type Items = Vec<luminus_checker_asking::function_drivers::Item>;
+type Items = Vec<luminus_checker_unification::function_drivers::Item>;
 
 /// What a walk reads of the statement in work that a walk around it may
 /// have set for its own extent (`luminus_structures`, `setting.rs`).
@@ -321,7 +321,7 @@ luminus_structures::field_setting!(
 /// state read of it is (`luminus_checker_state`, `checker.rs`,
 /// `StatementApart`), and all of it is put back after.
 pub(crate) fn statement_apart(
-    statement: luminus_reduced::Statement<'_>,
+    statement: luminus_abstract_syntax::Statement<'_>,
 ) -> (
     WholeStatementWalk<'_>,
     luminus_checker_state::checker::StatementApart<'_>,

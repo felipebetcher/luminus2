@@ -15,11 +15,11 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Numeric, Value};
 
+use luminus_abstract_syntax::{Literal, Node};
 use luminus_checker_goals::answer::Failure;
 use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Stop, node as at_node};
 use luminus_names::names::{At, Place};
-use luminus_reduced::{Literal, Node};
 use luminus_structures::natural;
 
 /// The error of a failure, where the hole stands. Where the checker
@@ -79,9 +79,9 @@ pub(crate) fn reported(
                     .expression(node)
                     .literal()
                     .and_then(|(kind, token)| match kind {
-                        luminus_reduced::LiteralKind::Number => Some(token),
-                        luminus_reduced::LiteralKind::Float
-                        | luminus_reduced::LiteralKind::String => None,
+                        luminus_abstract_syntax::LiteralKind::Number => Some(token),
+                        luminus_abstract_syntax::LiteralKind::Float
+                        | luminus_abstract_syntax::LiteralKind::String => None,
                     })
             {
                 return crate::report::does_not_fit(check, node, token, type_, message);

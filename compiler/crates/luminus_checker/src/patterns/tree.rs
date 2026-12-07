@@ -13,8 +13,7 @@ use crate::patterns::quotient::respected;
 use crate::patterns::rows::{Gives, Kind, Place, Root, Row, Rows, Stands, Taken, Toward, in_block};
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Branch, Head, Node, Pattern, Statement};
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stopping, node as at_node};
@@ -24,9 +23,10 @@ use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::search::motives::{abstracts, motive_read_off, stated};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
-use luminus_reduced::{Branch, Head, Node, Pattern, Statement};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -260,7 +260,7 @@ impl Rows {
                     asking.answer(&mut check.typing(), branch?)
                 }
                 SplitStep::Waits(waiting) => {
-                    luminus_checker_asking::unify::answered(&mut check.asking(), *waiting)?
+                    luminus_checker_unification::unify::answered(&mut check.asking(), *waiting)?
                 }
                 SplitStep::Ends(ends) => return Ok(ends),
             };
@@ -630,7 +630,7 @@ pub(super) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option
 /// apart, reads it where its statement ends (`block.rs`). `rest` is
 /// the pattern of a binding. O(what `fits_wait` costs).
 pub(crate) fn split_waits(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     type_: Value,
     value: Value,
     branches: &[Branch],
@@ -667,14 +667,14 @@ pub(crate) fn split_waits(
 // tidy(waits refusal_stuck): the unknown a probe of a constructor meets is the answer of the
 // question the walk asks before the rule of a `match`, which then waits on it
 fn fits_wait(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     type_: Value,
     value: Value,
     patterns: &[Node],
 ) -> Stopping<Option<luminus_rules::terms::Unknown>> {
-    let stands = luminus_checker_asking::shapes::Stands::AsItStands;
+    let stands = luminus_checker_unification::shapes::Stands::AsItStands;
     let Some((asked, _)) =
-        luminus_checker_asking::shapes::called(&mut check.asking(), stands, type_)?
+        luminus_checker_unification::shapes::called(&mut check.asking(), stands, type_)?
     else {
         return Ok(None);
     };

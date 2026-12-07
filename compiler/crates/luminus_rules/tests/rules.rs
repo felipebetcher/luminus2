@@ -1,7 +1,6 @@
 //! The rules through its public interface: the rules run by someone who
 //! has unknowns.
 
-use luminus_levels::LeastRanks;
 use luminus_rules::ConversionReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -11,14 +10,15 @@ use luminus_rules::{
     Admissions, Blocked, Check, Conversion, End, Environment, Fault, Fresh, Levels, Limits,
     Refusal, Region, Value, Wrong, attempt,
 };
+use luminus_rules_block_in_work::layer::ReadsWork;
+use luminus_rules_block_in_work::run::Given;
+use luminus_rules_typing::rules_only::CheckedEntriesForRules;
 use luminus_structures::Map;
 use luminus_terms::{
     Binder, Block, Declaration, Default, Inferable, Kind, Measure, Member, Read, Target, Term,
     TermBuilder, Variable,
 };
-use luminus_typing::rules_only::CheckedEntriesForRules;
-use luminus_work::layer::ReadsWork;
-use luminus_work::run::Given;
+use luminus_universe_levels::LeastRanks;
 use std::sync::Arc;
 
 fn frozen(builder: TermBuilder) -> Block {
@@ -841,7 +841,7 @@ fn a_type_asked_in_an_attempt_given_up_is_refused() {
 }
 
 /// A step a rule hands its driver holds the attempt it was made in
-/// (`luminus_typing`, `in_attempt.rs`): a binding whose type is not
+/// (`luminus_rules_typing`, `in_attempt.rs`): a binding whose type is not
 /// written, a step asked of no type, made in an attempt given up, is
 /// refused before it leaves a position the count no longer holds; and
 /// so is a sequence opened there.
@@ -865,7 +865,7 @@ fn a_step_of_an_attempt_given_up_is_refused() {
     ));
 }
 
-/// An attempt is a bracket (`luminus_typing`, `layer.rs`): a statement
+/// An attempt is a bracket (`luminus_rules_typing`, `layer.rs`): a statement
 /// cannot end inside one (`LeftOpen`), and where it ends no attempt is
 /// open, so the statement ends after it.
 #[test]

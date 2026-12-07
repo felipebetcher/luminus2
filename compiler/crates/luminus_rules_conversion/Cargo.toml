@@ -1,0 +1,19 @@
+[package]
+name = "luminus_rules_conversion"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[package.metadata.luminus]
+group = "rules"
+
+[lints]
+workspace = true
+
+[dependencies]
+luminus_terms = { workspace = true }
+luminus_universe_levels = { workspace = true }
+luminus_values = { workspace = true }
+luminus_structures = { workspace = true }
+luminus_rules_block_in_work = { workspace = true }

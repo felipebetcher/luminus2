@@ -123,7 +123,7 @@ pub trait Read {
 
     /// Whether a declared member is stated to give, at any arguments, a
     /// result that names no value: a call of it is never computed by the
-    /// equation of its result (`luminus_conversion`, `equation.rs`).
+    /// equation of its result (`luminus_rules_conversion`, `equation.rs`).
     /// False where nothing is stated, and a call is then asked.
     fn names_no_value(&self, member: Member) -> bool {
         self.stated(member)

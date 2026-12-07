@@ -146,9 +146,7 @@ use crate::search::answered;
 use crate::search::errors::budget;
 use crate::search::request::{Same, same_argument};
 use crate::view::Tokens;
-use luminus_checker_asking::token_requests::is_open;
-use luminus_checker_asking::token_requests::{Asked, Held, read};
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::checker::Checker;
@@ -156,8 +154,10 @@ use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::{PlaceOfMoves, Waiting, Waits};
+use luminus_checker_unification::token_requests::is_open;
+use luminus_checker_unification::token_requests::{Asked, Held, read};
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::names::At;
-use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -534,7 +534,7 @@ fn left_in_place(check: &mut Tokens<'_, '_>, depth: usize) -> Stopping<Vec<Held>
     // statement (`language/tokens.md`, A request that waits).
     let standing = luminus_checker_state::path_index::StandingAt(None);
     let live = luminus_structures::setting::with(check, standing, |check| {
-        luminus_checker_asking::unify::live_held_of(&mut check.asking(), |_, position, _| {
+        luminus_checker_unification::unify::live_held_of(&mut check.asking(), |_, position, _| {
             Ok(position >= depth)
         })
     });
@@ -603,7 +603,7 @@ fn taken_from(check: &mut Tokens<'_, '_>, node: Node, type_: Value, held: Held) 
 /// The tuple type of these types, its binders unnamed.
 fn tuple_type_of(check: &mut Tokens<'_, '_>, types: &[Value]) -> Stopping<Expected> {
     let depth = check.checker.scope.entries().len();
-    let tuple = luminus_checker_asking::function_drivers::tuple_type_driven(
+    let tuple = luminus_checker_unification::function_drivers::tuple_type_driven(
         check,
         types.len(),
         |check, position, _| {
@@ -760,9 +760,11 @@ pub(crate) fn blocking(
             let (address, their_address) = (asked.arguments[at], theirs.arguments[their_at]);
             if !is_open(&mut check.asking(), address)? {
                 let asked_address =
-                    luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
-                let held_address =
-                    luminus_checker_asking::addresses::read(&mut check.asking(), their_address)?;
+                    luminus_checker_unification::addresses::read(&mut check.asking(), address)?;
+                let held_address = luminus_checker_unification::addresses::read(
+                    &mut check.asking(),
+                    their_address,
+                )?;
                 // A claim blocks at an address not proved apart
                 // (`language/tokens.md`, A request that waits): one whose
                 // decision waits is not, and blocks.

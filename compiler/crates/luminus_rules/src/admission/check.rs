@@ -9,17 +9,17 @@
 //! Time: a check is made in O(1), and a view of it too. Space: what its
 //! parts keep.
 
-use luminus_conversion::kept::ConversionKept;
-use luminus_count::log::CountKept;
-use luminus_levels::{Keeping, Ranks};
+use luminus_rules_block_in_work::builder::Writer;
+use luminus_rules_block_in_work::entries::Entries;
+use luminus_rules_block_in_work::kept::WorkKept;
+use luminus_rules_block_in_work::layer::{HoldsWork, Layer, ReadsWork, Working};
+use luminus_rules_block_in_work::run::{Limits, Spot, Wrong};
+use luminus_rules_block_in_work::stated::StatedRow;
+use luminus_rules_conversion::kept::ConversionKept;
+use luminus_rules_typing::layer::{HoldsTyping, HoldsTypingKept, Typing, TypingKept};
+use luminus_rules_use_count::log::CountKept;
 use luminus_terms::{Site, Term, TermBuilder};
-use luminus_typing::layer::{HoldsTyping, HoldsTypingKept, Typing, TypingKept};
-use luminus_work::builder::Writer;
-use luminus_work::entries::Entries;
-use luminus_work::kept::WorkKept;
-use luminus_work::layer::{HoldsWork, Layer, ReadsWork, Working};
-use luminus_work::run::{Limits, Spot, Wrong};
-use luminus_work::stated::StatedRow;
+use luminus_universe_levels::{Keeping, Ranks};
 
 use crate::evaluate::State;
 use crate::value::{Environment, Region, Value};
@@ -69,7 +69,7 @@ impl<'s> Check<'s> {
         region: Region,
         limits: Limits,
         ranks: impl Ranks + 'static,
-        in_force: luminus_work::rules_in_force::InForceForBlock<'s>,
+        in_force: luminus_rules_block_in_work::rules_in_force::InForceForBlock<'s>,
     ) -> Self {
         Self::over(TermBuilder::new(), region, limits, ranks, in_force)
     }
@@ -81,18 +81,21 @@ impl<'s> Check<'s> {
         region: Region,
         limits: Limits,
         ranks: impl Ranks + 'static,
-        in_force: luminus_work::rules_in_force::InForceForBlock<'s>,
+        in_force: luminus_rules_block_in_work::rules_in_force::InForceForBlock<'s>,
     ) -> Self {
         let stack = luminus_structures::GrowingStack::new(limits.stack, limits.tuning.stacks);
         let keeping = Keeping::new(limits.steps, stack, Box::new(ranks));
         let (writer, machine, entries, work) =
-            luminus_work::layer::new_work(builder, region, limits, in_force);
+            luminus_rules_block_in_work::layer::new_work(builder, region, limits, in_force);
         Self {
             writer,
             machine,
             entries,
             work,
-            conversion: ConversionKept::new(Some(Box::new(keeping)), luminus_layout::EXTERNALS),
+            conversion: ConversionKept::new(
+                Some(Box::new(keeping)),
+                luminus_rules_layout::EXTERNALS,
+            ),
             count: CountKept::new(),
             typing: TypingKept::new(),
             ended: crate::admission::ends::Ended::default(),
@@ -203,21 +206,21 @@ impl<'s> HoldsWork<'s> for Check<'s> {
 }
 
 /// The check reads what conversion reads through a shared borrow.
-impl<'s> luminus_conversion::layer::ConversionReads<'s> for Check<'s> {
+impl<'s> luminus_rules_conversion::layer::ConversionReads<'s> for Check<'s> {
     fn conversion_kept(&self) -> &ConversionKept<'s> {
         &self.conversion
     }
 }
 
 /// The check reads what the count reads of the region.
-impl<'s> luminus_count::CountReads<'s> for Check<'s> {}
+impl<'s> luminus_rules_use_count::CountReads<'s> for Check<'s> {}
 
 /// The check reads what typing reads of the parts of work.
-impl<'s> luminus_typing::reads::TypingReads<'s> for Check<'s> {}
+impl<'s> luminus_rules_typing::reads::TypingReads<'s> for Check<'s> {}
 
 impl<'s> Layer<'s> for Check<'s> {
-    fn steps(&mut self) -> luminus_work::layer::Steps<'_, 's> {
-        luminus_work::layer::steps_of(&mut self.machine)
+    fn steps(&mut self) -> luminus_rules_block_in_work::layer::Steps<'_, 's> {
+        luminus_rules_block_in_work::layer::steps_of(&mut self.machine)
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
@@ -225,10 +228,10 @@ impl<'s> Layer<'s> for Check<'s> {
     }
 }
 
-impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Check<'s> {
+impl<'s> luminus_rules_conversion::layer::HoldsConverting<'s> for Check<'s> {
     #[inline]
-    fn converting(&mut self) -> luminus_conversion::layer::Converting<'_, 's> {
-        luminus_conversion::layer::converting_of(
+    fn converting(&mut self) -> luminus_rules_conversion::layer::Converting<'_, 's> {
+        luminus_rules_conversion::layer::converting_of(
             Working {
                 writer: &mut self.writer,
                 machine: &mut self.machine,
@@ -240,10 +243,10 @@ impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Check<'s> {
     }
 }
 
-impl<'s> luminus_count::layer::HoldsCounting<'s> for Check<'s> {
+impl<'s> luminus_rules_use_count::layer::HoldsCounting<'s> for Check<'s> {
     #[inline]
-    fn counting(&mut self) -> luminus_count::layer::Counting<'_, 's> {
-        luminus_count::layer::counting_of(
+    fn counting(&mut self) -> luminus_rules_use_count::layer::Counting<'_, 's> {
+        luminus_rules_use_count::layer::counting_of(
             Working {
                 writer: &mut self.writer,
                 machine: &mut self.machine,
@@ -274,7 +277,7 @@ impl<'s> HoldsTyping<'s> for Check<'s> {
             // Kept where a statement ends, which no attempt cuts.
             ended: _,
         } = self;
-        luminus_typing::layer::typing_of(
+        luminus_rules_typing::layer::typing_of(
             Working {
                 writer,
                 machine,
@@ -288,9 +291,9 @@ impl<'s> HoldsTyping<'s> for Check<'s> {
     }
 }
 
-impl<'s> luminus_writer::layer::HoldsWriting<'s> for Check<'s> {
+impl<'s> luminus_rules_writer::layer::HoldsWriting<'s> for Check<'s> {
     #[inline]
-    fn writing(&mut self) -> luminus_writer::layer::Writing<'_, 's> {
+    fn writing(&mut self) -> luminus_rules_writer::layer::Writing<'_, 's> {
         let Self {
             writer,
             machine,
@@ -302,7 +305,7 @@ impl<'s> luminus_writer::layer::HoldsWriting<'s> for Check<'s> {
             // Kept where a statement ends, which no attempt cuts.
             ended: _,
         } = self;
-        luminus_writer::layer::writing_of(
+        luminus_rules_writer::layer::writing_of(
             Working {
                 writer,
                 machine,
@@ -328,21 +331,21 @@ impl HoldsTypingKept for Check<'_> {
     }
 }
 
-impl luminus_count::layer::ReadsCountKept for Check<'_> {
+impl luminus_rules_use_count::layer::ReadsCountKept for Check<'_> {
     #[inline]
     fn count_kept(&self) -> &CountKept {
         &self.count
     }
 }
 
-impl luminus_count::layer::HoldsCountKept for Check<'_> {
+impl luminus_rules_use_count::layer::HoldsCountKept for Check<'_> {
     #[inline]
     fn count_kept_mut(&mut self) -> &mut CountKept {
         &mut self.count
     }
 }
 
-impl<'s> luminus_typing::brackets::Driver<'s> for Check<'s> {
+impl<'s> luminus_rules_typing::brackets::Driver<'s> for Check<'s> {
     type Mark = ();
 
     fn attempt_marks(&mut self) {}

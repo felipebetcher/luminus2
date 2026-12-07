@@ -151,10 +151,10 @@ Counts of a pattern are text counts: they see a name, not a type.
 
 ## Ours, in the same terms
 
-- Units: 24 crates; the rules are six (`luminus_work` 3,900,
-  `luminus_conversion` 28,900, `luminus_count` 12,000, `luminus_typing`
-  28,000, `luminus_writer` 3,900, `luminus_rules` 7,800: 84,500 lines),
-  over `luminus_values` 12,600, `luminus_terms` 11,600, `luminus_levels`
+- Units: 24 crates; the rules are six (`luminus_rules_block_in_work` 3,900,
+  `luminus_rules_conversion` 28,900, `luminus_rules_use_count` 12,000, `luminus_rules_typing`
+  28,000, `luminus_rules_writer` 3,900, `luminus_rules` 7,800: 84,500 lines),
+  over `luminus_values` 12,600, `luminus_terms` 11,600, `luminus_universe_levels`
   2,500. The checker is six more (`checker_state` 7,700, `_report` 3,300,
   `_asking` 7,500, `_search` 15,300, `_tokens` 17,100, `luminus_checker`
   31,100) (counted from `compiler/crates/*/src`).
@@ -269,7 +269,7 @@ Counts of a pattern are text counts: they see a name, not a type.
 Options, each with its evidence. None is chosen here.
 
 1. **A settled view of values (Rocq's `EConstr`).** Make the variants of
-   `Value` private to `luminus_conversion` and below; above, a value is read
+   `Value` private to `luminus_rules_conversion` and below; above, a value is read
    through one view that takes the check and answers a head or the unknown
    it waits on. For: Rocq made the move after the same class of bugs and
    reports many fixed; CEP 10 measured the alternative, eager

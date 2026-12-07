@@ -74,17 +74,17 @@ MEASURES = (
 # Each pin: the measure, the crate (or unit), the count held, and why it
 # is not lower. A count of `None` holds nothing and says why.
 PINS = [
-    ("files_over_1500_lines", "luminus_checker_asking", 1,
+    ("files_over_1500_lines", "luminus_checker_unification", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_report", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_tokens", 0,
      "the modules are in folders by concept, and `lib.rs` holds none"),
-    ("files_over_1500_lines", "luminus_conversion", 2,
+    ("files_over_1500_lines", "luminus_rules_conversion", 2,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("files_over_1500_lines", "luminus_count", 1,
+    ("files_over_1500_lines", "luminus_rules_use_count", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("files_over_1500_lines", "luminus_reduced", 1,
+    ("files_over_1500_lines", "luminus_abstract_syntax", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_rules", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
@@ -92,10 +92,10 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_terms", 2,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("files_over_1500_lines", "luminus_typing", 5,
+    ("files_over_1500_lines", "luminus_rules_typing", 5,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("item_knot", "luminus_checker", 279, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_checker_asking", 22,
+    ("item_knot", "luminus_checker_unification", 22,
      "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_checker_goals", 3,
      "the door and the part: the part (`SearchKept`) holds the door (`DriverAbove`), whose "
@@ -116,23 +116,23 @@ PINS = [
      "The call driver and the driver of stages reach the search through the door (`view.rs`, "
      "`SearchAbove`)"),
     ("item_knot", "luminus_cli", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_conversion", None,
-     "the theory's own recursion (`luminus_conversion/CLAUDE.md`): a rule added grows it, so it is "
+    ("item_knot", "luminus_rules_conversion", None,
+     "the theory's own recursion (`luminus_rules_conversion/CLAUDE.md`): a rule added grows it, so it is "
      "measured and not held"),
-    ("item_knot", "luminus_layout", 6,
+    ("item_knot", "luminus_rules_layout", 6,
      "the theory's own recursion over a type: a record and a choice of constructors lay out each "
      "field's type (`layout.rs`, `laid`; `records.rs`). Conversion reaches the layout through "
      "`Externals` and names nothing of it"),
-    ("item_knot", "luminus_count", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_rules_use_count", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_names", 6, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_rules", 10, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_terms", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_typing", 39, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_rules_typing", 39, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_values", 22,
      "a recursive data type: the forms of a value (`ValueForm`, held by the struct `Value`) and "
      "the nodes that hold values (`value.rs`, `nodes/`)"),
-    ("item_knot", "luminus_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("items_nobody_names", "luminus_layout", 1,
+    ("item_knot", "luminus_rules_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("items_nobody_names", "luminus_rules_layout", 1,
      "what the layout_nodes! macro writes for each call, which another call reads"),
     ("items_nobody_names", "luminus_structures", 2,
      "`is_empty` beside a public `len`, which clippy asks for"),
@@ -142,7 +142,7 @@ PINS = [
     ("modules_in_cycles", "luminus_checker", 76,
      "cycles of modules not cut yet; the move of the walk into folders by concept and the split "
      "of its long files put their modules in the cycle they were in"),
-    ("modules_in_cycles", "luminus_checker_asking", 12,
+    ("modules_in_cycles", "luminus_checker_unification", 12,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_report", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
@@ -167,16 +167,16 @@ PINS = [
      "crates would cut it (`verify-search.md`, part 7)"),
     ("modules_in_cycles", "luminus_cli", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_conversion", 55,
+    ("modules_in_cycles", "luminus_rules_conversion", 55,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. "
      "The part conversion keeps (`kept.rs`) is a module of its own, so that its fields are "
      "private to it, and it holds the state of the modules that read it through the view. "
      "The stack of the machine (`comparison/stack.rs`) left `machine.rs`, and stands in the "
      "cycle the machine was in: a rest holds the machine's turn"),
-    ("modules_in_cycles", "luminus_layout", 2,
+    ("modules_in_cycles", "luminus_rules_layout", 2,
      "the theory's own recursion over a type: a record lays out each field's type (`records.rs`) "
      "by the walk of `layout.rs`, which lays out a record by `records.rs`"),
-    ("modules_in_cycles", "luminus_count", 26,
+    ("modules_in_cycles", "luminus_rules_use_count", 26,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. The search's "
      "index is held in the count beside the log it reads (`CountKept::paths`), and `paths` is the "
      "reading the replay and the index share, so both stand in the cycle of the log and its layer. "
@@ -184,7 +184,7 @@ PINS = [
      "methods, which read the fields of what the count keeps"),
     ("modules_in_cycles", "luminus_names", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_reduced", 4,
+    ("modules_in_cycles", "luminus_abstract_syntax", 4,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_rules", 9,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
@@ -192,7 +192,7 @@ PINS = [
      "cycles of modules not cut yet; the split of form.rs put its modules in the cycle it was in"),
     ("modules_in_cycles", "luminus_tidy", 4,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_typing", 43,
+    ("modules_in_cycles", "luminus_rules_typing", 43,
      "cycles of modules not cut yet; the move of typing into folders by concept and the split of "
      "its long files put their modules in the cycle they were in, and the shared reads of the "
      "parts of work (`kernel::reads`) name the shapes of `shape.rs`, whose rules read the view"),
@@ -202,15 +202,15 @@ PINS = [
      "fields are private to them. The nodes hold values and a value's form names the handles of "
      "the nodes (`nodes` and `value`, a recursive data type), and the node of a refinement names "
      "the readings, which reach the region (`nodes`, `readings`, `region`)"),
-    ("modules_in_cycles", "luminus_work", 2,
+    ("modules_in_cycles", "luminus_rules_block_in_work", 2,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_writer", 2,
+    ("modules_in_cycles", "luminus_rules_writer", 2,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("pub_items_only_own_crate", "luminus_cache", 26,
      "the interface of a crate no crate uses yet, which its root re-exports"),
     ("pub_items_only_own_crate", "luminus_checker", 8,
      "fields the field_setting! macro of luminus_structures writes for each call"),
-    ("pub_items_only_own_crate", "luminus_checker_asking", 2,
+    ("pub_items_only_own_crate", "luminus_checker_unification", 2,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_checker_report", 2,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
@@ -222,22 +222,22 @@ PINS = [
      "and the mark of each part, the `Mark` of its `Part`"),
     ("pub_items_only_own_crate", "luminus_checker_tokens", 1,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
-    ("pub_items_only_own_crate", "luminus_conversion", 10,
+    ("pub_items_only_own_crate", "luminus_rules_conversion", 10,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and "
      "two fields the field_setting! macro writes"),
-    ("pub_items_only_own_crate", "luminus_count", 1,
+    ("pub_items_only_own_crate", "luminus_rules_use_count", 1,
      "the field the field_setting! macro of luminus_structures writes for `CountPlace`"),
-    ("pub_items_only_own_crate", "luminus_levels", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
+    ("pub_items_only_own_crate", "luminus_universe_levels", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_structures", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_syntax", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_terms", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
-    ("pub_items_only_own_crate", "luminus_typing", 13,
+    ("pub_items_only_own_crate", "luminus_rules_typing", 13,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
      "field a checker crate's pattern of the whole tuple reads"),
     ("pub_items_only_own_crate", "luminus_values", 3,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
      "method the enumeration! macro writes"),
-    ("pub_items_only_own_crate", "luminus_work", 1,
+    ("pub_items_only_own_crate", "luminus_rules_block_in_work", 1,
      "what rustc asks to be public: `WorkKeptMark`, the mark of the public trait `Part` for `WorkKept`"),
     ("reexports_no_source_names", "luminus_rules", 5,
      "re-exports only tests name: the tunings the runner sets, `Certified` among them"),

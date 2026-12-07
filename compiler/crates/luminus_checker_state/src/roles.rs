@@ -40,8 +40,8 @@ use luminus_rules::TypingReads;
 use luminus_rules::ValueForm;
 use std::sync::{Arc, OnceLock};
 
+use luminus_abstract_syntax::{Declaring, Node, ReducedFile, Statement};
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Declaring, Node, ReducedFile, Statement};
 use luminus_rules::terms::{Block, Member, Target};
 use luminus_rules::{Asked, EliminationShape, Fresh, Typed, Value};
 

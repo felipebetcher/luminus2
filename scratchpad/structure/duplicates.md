@@ -71,7 +71,7 @@ copy with names and literals kept. A high `raw` means the code was copied
 by hand. A low one means only the shape agrees.
 
 **What it misses.** Copies under 50 tokens (most one-variant views of a
-small enum, and every `unkept` of `Kept` in `luminus_conversion`, which
+small enum, and every `unkept` of `Kept` in `luminus_rules_conversion`, which
 are 6 lines). Statements reordered. Near-misses outside a `fn` body:
 tables, `impl` headers and match arms that are not functions. Code a
 macro writes. Type 4 (the same computation written otherwise) is out of
@@ -138,25 +138,25 @@ checker that the script showed (`state.role(`, 50 calls, and every
 
 | crate | lines with code | lines in a copy | share | families touching it |
 |---|---:|---:|---:|---:|
-| luminus_typing | 18,965 | 2,261 | 11.9% | 63 |
+| luminus_rules_typing | 18,965 | 2,261 | 11.9% | 63 |
 | luminus_rules | 5,759 | 1,179 | 20.5% | 11 |
 | luminus_terms | 8,194 | 1,101 | 13.4% | 28 |
-| luminus_reduced | 2,919 | 1,060 | 36.3% | 14 |
-| luminus_conversion | 20,905 | 1,049 | 5.0% | 46 |
+| luminus_abstract_syntax | 2,919 | 1,060 | 36.3% | 14 |
+| luminus_rules_conversion | 20,905 | 1,049 | 5.0% | 46 |
 | luminus_values | 8,663 | 996 | 11.5% | 32 |
 | luminus_checker_search | 11,690 | 780 | 6.7% | 30 |
 | luminus_checker_tokens | 12,343 | 713 | 5.8% | 39 |
 | luminus_syntax | 4,006 | 620 | 15.5% | 8 |
 | luminus_checker | 23,480 | 545 | 2.3% | 31 |
-| luminus_count | 8,085 | 423 | 5.2% | 24 |
-| luminus_checker_asking | 5,090 | 405 | 8.0% | 28 |
+| luminus_rules_use_count | 8,085 | 423 | 5.2% | 24 |
+| luminus_checker_unification | 5,090 | 405 | 8.0% | 28 |
 | luminus_checker_report | 2,793 | 242 | 8.7% | 9 |
 | luminus_checker_state | 5,008 | 201 | 4.0% | 17 |
-| luminus_writer | 2,625 | 161 | 6.1% | 10 |
-| luminus_work | 2,285 | 138 | 6.0% | 9 |
-| luminus_decide | 2,848 | 135 | 4.7% | 7 |
+| luminus_rules_writer | 2,625 | 161 | 6.1% | 10 |
+| luminus_rules_block_in_work | 2,285 | 138 | 6.0% | 9 |
+| luminus_decision_procedures | 2,848 | 135 | 4.7% | 7 |
 | luminus_structures | 2,366 | 133 | 5.6% | 9 |
-| luminus_levels | 1,707 | 121 | 7.1% | 3 |
+| luminus_universe_levels | 1,707 | 121 | 7.1% | 3 |
 | luminus_names | 2,456 | 103 | 4.2% | 7 |
 | luminus_diagnostics | 688 | 16 | 2.3% | 2 |
 | luminus_cache, luminus_cli, luminus_backend | 2,942 | 0 | 0 | 0 |
@@ -170,8 +170,8 @@ Two shapes no pass reports as a family, counted on their own:
   By what they answer: 231 something else, 137 `None`, 41 `false`, 36 an
   error, 9 `true`. 1,700 of the 12,382 lines in a copy are such list
   lines.
-- **Forwarders.** The four `for_rules.rs` traits (`luminus_conversion`,
-  `luminus_count`, `luminus_typing`, `luminus_work`) hold 322 methods,
+- **Forwarders.** The four `for_rules.rs` traits (`luminus_rules_conversion`,
+  `luminus_rules_use_count`, `luminus_rules_typing`, `luminus_rules_block_in_work`) hold 322 methods,
   1,873 lines, each repeating the signature of the method it forwards
   to. Their header says why: a layer is reached by the layers above it
   and by no driver. The compiler checks every signature against its
@@ -186,18 +186,18 @@ The number is the rank in the script's output at `5720a014a`.
 |---:|---:|---|---|
 | 1 | 1,001 | `luminus_rules/src/known.rs` (recognisers), 3 in typing | the same shape; part is one rule (below) |
 | 2 | 776 | one-variant views of `Form` (terms) and `Expression` (reduced) | the same shape: the variant list |
-| 3, 5, 6 | 1,026 | `luminus_syntax/src/form.rs` and `luminus_reduced/src/form.rs`: `statement`, `expression`, `attributes`, `optional_list`, `branch` | the same shape over two layouts |
+| 3, 5, 6 | 1,026 | `luminus_syntax/src/form.rs` and `luminus_abstract_syntax/src/form.rs`: `statement`, `expression`, `attributes`, `optional_list`, `branch` | the same shape over two layouts |
 | 4 | 312 | `luminus_values/src/value.rs`, views of `AsItStands` and `Head` | the same shape: the variant list |
-| 7, 12 | 296 | `luminus_typing/src/forms.rs`, the `infer_*` drivers | the same shape: each half is a `Form` list ending in `malformed` |
-| 8 | 152 | `luminus_conversion/src/walk.rs` `leaf`, `unkept` in 4 files | the same shape: a memo per answer kind |
+| 7, 12 | 296 | `luminus_rules_typing/src/forms.rs`, the `infer_*` drivers | the same shape: each half is a `Form` list ending in `malformed` |
+| 8 | 152 | `luminus_rules_conversion/src/walk.rs` `leaf`, `unkept` in 4 files | the same shape: a memo per answer kind |
 | 9, 29 | 213 | `luminus_checker_search/src/contents.rs`, `valid.rs` | one rule written several times: whether a value is a role's former applied (below) |
-| 10 | 139 | `luminus_typing/src/cells.rs`, `equality.rs` | the same shape |
-| 11, 15 | 224 | `luminus_typing/src/shape.rs` against `luminus_values/src/value.rs` | the same shape: `Shape` mirrors `Value` and repeats its views |
-| 13 | 109 | `luminus_reduced/src/form.rs` | the same shape |
+| 10 | 139 | `luminus_rules_typing/src/cells.rs`, `equality.rs` | the same shape |
+| 11, 15 | 224 | `luminus_rules_typing/src/shape.rs` against `luminus_values/src/value.rs` | the same shape: `Shape` mirrors `Value` and repeats its views |
+| 13 | 109 | `luminus_abstract_syntax/src/form.rs` | the same shape |
 | 14, 16, 21, 43 | 362 | `new` in typing, search, count, decide, names, levels, syntax, values | alike by chance: constructors (#16 also holds a fragment of the path table below) |
-| 34 | 64 | `luminus_levels/src/facts.rs` and `ranks.rs`, `luminus_count/src/replay/uses.rs` | the same structure twice: a table of paths of sites (below) |
+| 34 | 64 | `luminus_universe_levels/src/facts.rs` and `ranks.rs`, `luminus_rules_use_count/src/replay/uses.rs` | the same structure twice: a table of paths of sites (below) |
 | 17 | 104 | `reduced/nodes.rs kind_of` against `checker_report/usage.rs code` | alike by chance (`raw` 0.39): two big matches on a kind |
-| 18, 23, 26 | 272 | `luminus_typing` `answer` in binders, call, matching, join | the same shape |
+| 18, 23, 26 | 272 | `luminus_rules_typing` `answer` in binders, call, matching, join | the same shape |
 | 19, 40 | 154 | `layer.rs` in conversion, count, typing, writer, and rules' `check.rs` | the same shape: `Deref`, `DerefMut`, `Layer` per layer |
 | 20 | 97 | `checker/layer.rs mark_own`, `typing/termination.rs mark` | the same shape: the whole destructuring a checkpoint must keep (`conventions.md` covers it) |
 | 22, 28 | 170 | values `binder`, typing `array_*_stated`, small views | alike by chance: the `Form` list |
@@ -220,7 +220,7 @@ them.
 given a role, the member that plays it in this run, applied to these
 values, as a value. One lookup answers who plays the role,
 `CheckerState::played` (`luminus_checker_state/src/roles.rs`), read as
-`needed`, `offered` or `proved`, and `luminus_checker_asking/src/library.rs`
+`needed`, `offered` or `proved`, and `luminus_checker_unification/src/library.rs`
 applies the member (`applied`, `offered_applied`). No place writes it out
 again.
 
@@ -238,14 +238,14 @@ differently from `played_call`, below.
 
 **The family of a known former of one parameter.** `fractional_family`
 (`luminus_rules/src/known.rs:215`), `divisible_family` and
-`shelled_family` (`luminus_typing/src/known.rs:19`, `:42`) are equal but
+`shelled_family` (`luminus_rules_typing/src/known.rs:19`, `:42`) are equal but
 for the `Known` they test. Each is `known_member_of`
-(`luminus_conversion/src/known.rs`) narrowed to one name and one
+(`luminus_rules_conversion/src/known.rs`) narrowed to one name and one
 argument. One function there, `known_argument(type_, known)`, would serve
-all three. `luminus_conversion` is below both crates.
+all three. `luminus_rules_conversion` is below both crates.
 
 **Taking up what woke since a mark.** `drain_since` in
-`luminus_checker_asking/src/woken.rs:66` and
+`luminus_checker_unification/src/woken.rs:66` and
 `luminus_checker_tokens/src/stages.rs:59` are equal but for the layer's
 type and `TakenUpBy`. The second's comment says it mirrors the first.
 The policy (stop where the run holds what is woken, else take up each
@@ -254,13 +254,13 @@ made to the other. One function in `luminus_checker_state`, next to
 `unknowns::next_ready`, given `TakenUpBy` and the function that takes a
 step up, would hold it.
 
-**A table of paths of sites.** `luminus_levels/src/facts.rs` (`node`,
+**A table of paths of sites.** `luminus_universe_levels/src/facts.rs` (`node`,
 `found`, `sites`) and `ranks.rs` (`reach`, `found`, `path`) each intern
 a path of sites as a tree keyed by `(parent, site)`. `found` is equal in
-both. `luminus_count/src/replay/uses.rs` (`path_of`) walks such a tree
+both. `luminus_rules_use_count/src/replay/uses.rs` (`path_of`) walks such a tree
 back the same way. This is one structure rather than a rule of the
-language. One `Paths` type in `luminus_levels` would hold it, with the
-per-node data beside it, and `luminus_count` already depends on that
+language. One `Paths` type in `luminus_universe_levels` would hold it, with the
+per-node data beside it, and `luminus_rules_use_count` already depends on that
 crate.
 
 ### The same shape, not the same rule
@@ -280,7 +280,7 @@ crate.
   beside it would write the preamble once. That is better: it is one
   place for "the type of a declared member, by the kind of declaration".
 - **Two readers of one grammar** (#3, #5, #6). `luminus_syntax/src/form.rs`
-  reads forms off the syntax tree, and `luminus_reduced/src/form.rs`
+  reads forms off the syntax tree, and `luminus_abstract_syntax/src/form.rs`
   reads the same forms off the reduced nodes. The reducer
   (`reduced/src/nodes.rs`) translates between them. They differ where
   the reduction merges forms (one `Literal` for `Number`, `Float` and
@@ -303,7 +303,7 @@ warns of.
 1. **A refusal read as "no".** `lemma`
    (`luminus_checker_search/src/contents.rs:730`) turns a refusal of the
    application into `None` (`refused_as_none`). `library_value`
-   (`luminus_checker_asking/src/library.rs:26`) and the other copies
+   (`luminus_checker_unification/src/library.rs:26`) and the other copies
    pass it on with `?`. Its doc comment says a lemma's own proof never
    steps by itself, so this looks meant: a lemma that does not apply is
    not offered. If the one copy is made, it has to keep both readings,
@@ -322,7 +322,7 @@ warns of.
    comments write `T: Type`, so this looks meant. I did not find the
    rule in `language/` that says which sorts `Equal` may range over.
 4. **As it stands or settled.** `former_of` in
-   `luminus_conversion/src/rep.rs:131` reads the head with
+   `luminus_rules_conversion/src/rep.rs:131` reads the head with
    `weak_head(..).as_it_stands()`, where `known_member_of` waits on an
    unknown head (`settled_head`). An unknown type under a record layout
    then reads as a tuple, by projection. `structure.rs` lists `rep.rs`
@@ -334,29 +334,29 @@ warns of.
 ## Ten to make one, and where
 
 1. The library member a role names, applied: 12 copies into
-   `library::library_value` (`luminus_checker_asking`), answering the
+   `library::library_value` (`luminus_checker_unification`), answering the
    value and its type. Keep `lemma`'s "none where refused" as its own
    named reading.
 2. Whether a value is a role's former applied: about 10 copies into
    `roles::plays` and `played_call` (`luminus_checker_state`), after
    checking point 2 above.
 3. One-variant views: 178 lists into `if let` or a macro, in each enum's
-   own crate (`luminus_terms`, `luminus_values`, `luminus_reduced`,
-   `luminus_syntax`, `luminus_typing`). Less to trust and less to grow.
+   own crate (`luminus_terms`, `luminus_values`, `luminus_abstract_syntax`,
+   `luminus_syntax`, `luminus_rules_typing`). Less to trust and less to grow.
 4. The `known.rs` preamble: 36 copies into `external_type` and
    `definition_type` next to `former_type` (`luminus_rules`).
 5. `drain_since`: 2 copies into one function in `luminus_checker_state`.
 6. The family of a known former: 3 copies into `known_argument` in
-   `luminus_conversion/src/known.rs`.
+   `luminus_rules_conversion/src/known.rs`.
 7. Collecting the arguments of an applied node into a `Vec`: written in
    `known_member_of`, `rep.rs former_of`, `cells.rs number_and_fields`
    and `played_call`. One method on the region in `luminus_values`
    (`arguments(given) -> Result<Vec<Value>, Wrong>`).
 8. The table of paths of sites: `facts.rs` and `ranks.rs` into one
-   `Paths` in `luminus_levels`, which `replay/uses.rs` reads too.
+   `Paths` in `luminus_universe_levels`, which `replay/uses.rs` reads too.
 9. `attributes`, `optional_list` and `branch`, equal in syntax and
    reduced. Only if a trait over children is wanted for other reasons.
-10. Layer boilerplate and forwarders: a macro in `luminus_work`, beside
+10. Layer boilerplate and forwarders: a macro in `luminus_rules_block_in_work`, beside
     `Layer`. Only shorter. Last.
 
 ## What I did not get to

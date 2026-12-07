@@ -42,21 +42,21 @@
 //! whose answer is not known is bound the same way, as a binding that
 //! keeps the call for its value and the members it leans on: that is a
 //! valid term whichever way the members are decided, and the end of the
-//! block reads whether a rule opened the value (`luminus_checker_asking`, `actions.rs`).
+//! block reads whether a rule opened the value (`luminus_checker_unification`, `actions.rs`).
 //!
 //! Time: O(1) for each part asked, and for one that is bound its type
 //! written back. Space: one statement for each part bound.
 
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::in_front::{
     Front, InFront, Reservation, bind, decided_late, with_sequence,
 };
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::Node;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;

@@ -33,7 +33,7 @@ use luminus_terms::TermBuilder;
 // tidy(constant): a mark: a variable read whole, not a field of it
 pub const WHOLE: u32 = u32::MAX;
 
-/// What two closures of one term are compared at (`luminus_conversion`, `matches.rs`): the
+/// What two closures of one term are compared at (`luminus_rules_conversion`, `matches.rs`): the
 /// `inner` values innermost of their environments, each whole, then what
 /// the term reads of the values outside those (`State::reads`), or each
 /// of them whole where the term may read all it sees.

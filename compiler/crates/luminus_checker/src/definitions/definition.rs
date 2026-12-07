@@ -21,15 +21,15 @@ use crate::functions::function::{Awaited, Before, expected_kind, function, lambd
 use crate::statement_end::ends::finish;
 use crate::walk::entries::{check_against, infer};
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{FunctionWritten, Name, Node, Statement};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::{checked, stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::marks::{Marking, marking};
-use luminus_reduced::{FunctionWritten, Name, Node, Statement};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -161,8 +161,8 @@ pub(super) fn declaration_converts(
         "syntax.md#definitions",
     )));
     luminus_structures::setting::with(check, asked, |check| {
-        luminus_checker_asking::woken::fits(&mut check.asking(), written, declared_type, at)?;
-        luminus_checker_asking::woken::fits(&mut check.asking(), declared_type, written, at)
+        luminus_checker_unification::woken::fits(&mut check.asking(), written, declared_type, at)?;
+        luminus_checker_unification::woken::fits(&mut check.asking(), declared_type, written, at)
     })
 }
 

@@ -146,9 +146,9 @@
 //! instance each, among C(n + 1, 3) matches; the arithmetic is told that
 //! its two atoms are one. Space: the nodes, and the matches tried.
 
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::in_work::{InWork, Scope, working};
-use luminus_decide::closure::{Closed, Node};
+use luminus_checker_unification::view::HoldsAsking;
+use luminus_decision_procedures::closure::{Closed, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
 use luminus_rules::{Budget, ProofPart, ProofStep, Value};
@@ -456,7 +456,7 @@ fn applied<'s>(
 ) -> Stopping<Applied> {
     let (block, member) = matched.rule.lemma();
     let target = check.checker.rules.import(block, member);
-    let (lemma, type_) = luminus_checker_asking::unify::applied(
+    let (lemma, type_) = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &[],
@@ -479,7 +479,7 @@ fn applied<'s>(
         // one occurrence of it read: where the binder stands twice, as `T`
         // in `Valid(T, to_bytes(item))`, the value read at one may not be
         // of the type the other gives it, and then the rule does not match.
-        match luminus_checker_asking::unify::give_fitted(
+        match luminus_checker_unification::unify::give_fitted(
             &mut check.asking(),
             &mut telescope,
             argument,
@@ -499,7 +499,7 @@ fn applied<'s>(
     // type is the rule's own is the lemma itself.
     let lemma = match matched.rule.lemma_is_a_function() {
         true => {
-            luminus_checker_asking::unify::called_on(
+            luminus_checker_unification::unify::called_on(
                 &mut check.asking(),
                 luminus_rules::Callee::Value(lemma),
                 &arguments,
@@ -519,12 +519,12 @@ fn applied<'s>(
 /// a variable of its type there. O(the binders of the lemma, and the
 /// walk of the right side for each condition).
 fn right_side<'s>(
-    check: &mut luminus_checker_asking::view::Asking<'_, 's>,
+    check: &mut luminus_checker_unification::view::Asking<'_, 's>,
     matched: &luminus_rules::Matched<'s>,
 ) -> Stopping<Option<Value>> {
     let (block, member) = matched.rule.lemma();
     let target = check.checker.rules.import(block, member);
-    let (_, type_) = luminus_checker_asking::unify::applied(
+    let (_, type_) = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &[],
@@ -543,7 +543,7 @@ fn right_side<'s>(
         };
         // A value of another type than its binder's: the rule does not
         // match (`applied`), and no right side is known.
-        match luminus_checker_asking::unify::give_fitted(
+        match luminus_checker_unification::unify::give_fitted(
             &mut check.asking(),
             &mut telescope,
             argument,
@@ -640,7 +640,7 @@ fn decided(
     if let Ok(named) = goal.named_part_of_procedures(check, condition, proof)? {
         return Ok(Some(Some(named)));
     }
-    let Some(negation) = luminus_checker_asking::library::offered_applied(
+    let Some(negation) = luminus_checker_unification::library::offered_applied(
         &mut check.asking(),
         Role::Not,
         &[condition],

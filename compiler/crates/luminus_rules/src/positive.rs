@@ -43,7 +43,7 @@
 //!   scrutinee reads. A `match` on an address reads the value in a cell
 //!   through the token at it, and holds no occurrence in its branches;
 //! - a call of a definition, a member of a block or a function written
-//!   in a body that calls itself, which is a join point (`luminus_typing`,
+//!   in a body that calls itself, which is a join point (`luminus_rules_typing`,
 //!   `join.rs`): its head opened, what stands over it run on that, and
 //!   read on. A call of it inside its own opening is not opened again: an
 //!   argument for a parameter it uses only positively is read on, any
@@ -99,26 +99,26 @@
 //! for where a call of it inside its opening is met. Space: the answers
 //! kept for each `type`, each definition and each join point met.
 
-use luminus_conversion::layer::HoldsConverting;
-use luminus_conversion::layer::{Aside, Gives};
-use luminus_conversion::rules_only::ConstructorsForRules;
-use luminus_conversion::rules_only::MentionsForRules;
-use luminus_conversion::rules_only::TelescopeForRules;
+use luminus_rules_block_in_work::layer::HoldsWork;
+use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::layer::{Aside, Gives};
+use luminus_rules_conversion::rules_only::ConstructorsForRules;
+use luminus_rules_conversion::rules_only::MentionsForRules;
+use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_terms::{Branch, ConstructorNumber, Declaration, Member, Polarity, Target};
 use luminus_values::value::ValueForm;
-use luminus_work::layer::HoldsWork;
 
 use crate::admission::check::Check;
 use crate::value::{
     ClosureNode, Elimination, Environment, Head, Instance, Local, Mention, Neutral, RigidNode,
     Value,
 };
-use luminus_conversion::mentions::{Mentions, Met, Walk};
+use luminus_rules_block_in_work::layer::Nesting;
+use luminus_rules_block_in_work::run::Rule;
+use luminus_rules_block_in_work::run::{Refusal, Wrong};
+use luminus_rules_conversion::mentions::{Mentions, Met, Walk};
 use luminus_structures::{Heads, Map, SettledMap};
 use luminus_terms::{Primitive, Term};
-use luminus_work::layer::Nesting;
-use luminus_work::run::Rule;
-use luminus_work::run::{Refusal, Wrong};
 
 /// What is looked for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -131,7 +131,7 @@ enum Sought {
 
 /// A definition that calls itself: a member of a block, or a function
 /// written in a body that calls itself, which is a join point
-/// (`luminus_typing`, `join.rs`) read in the scope it was made in.
+/// (`luminus_rules_typing`, `join.rs`) read in the scope it was made in.
 #[derive(Clone, Copy)]
 enum Itself {
     Member(Mention),

@@ -6,7 +6,7 @@
 //! written variables, what it carries, and its invariants: it carries the
 //! values used once around it that its body names and each local whose
 //! type names one of those, a hypothesis among them, each found by the
-//! local it stands for and not by its name (`luminus_checker_asking`, `heads.rs`, `Handed`), and the tokens the
+//! local it stands for and not by its name (`luminus_checker_unification`, `heads.rs`, `Handed`), and the tokens the
 //! search could take inside; its result is the tuple of the written
 //! variables, its value and what it carries, which the statement in front
 //! opens. The entry is a path of the loop: its invariants are found in
@@ -27,7 +27,7 @@
 //!
 //! A join point, a loop and a label are handed the values used once that
 //! their body reads and every local whose type names one handed, with a
-//! name or with none, each found by the local it stands for (`luminus_checker_asking`, `heads.rs`,
+//! name or with none, each found by the local it stands for (`luminus_checker_unification`, `heads.rs`,
 //! `Handed`; `Scope::standing_for`), the dependents by an index of the scope
 //! (`Dependents`). A loop's exits meet as the ends of a `match` do
 //! (`meetings.rs`): its result is decided once its body is walked, the
@@ -35,7 +35,7 @@
 //! solves. A loop none of whose binders takes a value used once carries no
 //! token and is decided before its body. Where a value it carries has a
 //! type that is a former called on arguments, those arguments are parts
-//! its head decides once the body is walked (`luminus_checker_asking`, `heads.rs`): each is an
+//! its head decides once the body is walked (`luminus_checker_unification`, `heads.rs`): each is an
 //! unknown made outside the join point (`part_unknowns`), the join point
 //! has one more erased binder, after its written variables, with a field
 //! for each part (`opened_tuple`), and a call is a path that waits on the

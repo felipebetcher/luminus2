@@ -6,7 +6,7 @@
 //!
 //! **What the checker proposes.** At a call of a loop on a path of its
 //! head, for each `Effects` it carries, the head found what the turn did
-//! (`luminus_checker_asking`, `heads.rs`, `grown`, `Turned`): `done`, the
+//! (`luminus_checker_unification`, `heads.rs`, `grown`, `Turned`): `done`, the
 //! trace at the head of the turn, taken off the trace of the token on the
 //! path, gives `did`, and the first of the casts the head writes on the
 //! token, each along a law of the monoid, make its trace `now`, `did` in
@@ -63,16 +63,16 @@
 //! for each `Effects` until one holds; the taking off is the head's.
 
 use crate::walk::root::Walking;
-use luminus_checker_asking::heads::Answered;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_goals::answer::Quietly;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
+use luminus_checker_unification::heads::Answered;
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
-use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -131,13 +131,15 @@ pub(crate) fn progressed_at(
         {
             continue;
         }
-        let logs =
-            luminus_checker_asking::log_entries::logs_of(&mut check.asking(), answer.held.type_)?;
+        let logs = luminus_checker_unification::log_entries::logs_of(
+            &mut check.asking(),
+            answer.held.type_,
+        )?;
         let Some(log) = logs.iter().find(|log| log.position == 0) else {
             continue;
         };
         // The token's index once cast along the casts to the turn.
-        let now = luminus_checker_asking::log_entries::joined(
+        let now = luminus_checker_unification::log_entries::joined(
             &mut check.asking(),
             log,
             turned.done,
@@ -169,7 +171,7 @@ pub(crate) fn given(
     token: Typed,
 ) -> Stopping<Typed> {
     let subject = check.checker.rules.counting().subject();
-    let function = luminus_checker_asking::library::library(
+    let function = luminus_checker_unification::library::library(
         check.asking().checker,
         node,
         Role::Progressed,
@@ -216,7 +218,7 @@ fn made_progress(
     turn: &Progressed,
 ) -> Stopping<bool> {
     let tried = attempt(check, |check| {
-        let function = luminus_checker_asking::library::library(
+        let function = luminus_checker_unification::library::library(
             check.asking().checker,
             node,
             Role::Progressed,
@@ -228,7 +230,11 @@ fn made_progress(
             .converting()
             .telescope(function.type_())?;
         for value in [turn.done, turn.did, turn.now] {
-            luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut binders, value)?;
+            luminus_checker_unification::unify::give_fitted(
+                &mut check.asking(),
+                &mut binders,
+                value,
+            )?;
         }
         // That `now` is `did` in front of `done`: by conversion, as the
         // taking off found it where it used no law of the monoid.

@@ -2,7 +2,7 @@
 //! `Equal(a, b)` at any type or `Empty`, under the binders of a function
 //! type the driver opened as `Not(Equal(a, b))` (`driver.rs`), decided
 //! by the congruence closure of the `Equal`
-//! hypotheses in scope (`luminus_decide`, `closure.rs`), and its
+//! hypotheses in scope (`luminus_decision_procedures`, `closure.rs`), and its
 //! explanation written as the proof.
 //!
 //! The hypotheses are the equations, the differences and the constructors
@@ -47,11 +47,11 @@ pub(crate) use reading::intern;
 pub use refutation::refuted_by_scope;
 pub use rounds::{Constructed, constructed};
 
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_decide::closure::{
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
+use luminus_decision_procedures::closure::{
     By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
 };
 use luminus_diagnostics::{Code, Message};
@@ -247,8 +247,12 @@ pub fn empty_type(check: &mut Asking<'_, '_>) -> Stopping<Option<Value>> {
     };
     let import = empty.target(check.checker);
     Ok(Some(
-        luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(import), &[])?
-            .0,
+        luminus_checker_unification::unify::applied(
+            check,
+            luminus_rules::Callee::Member(import),
+            &[],
+        )?
+        .0,
     ))
 }
 
@@ -385,7 +389,7 @@ pub(crate) fn of_atoms(
         if let Some(played) = check.checker.members.offered(name) {
             let import = played.target(check.checker);
             types[at] = Some(
-                luminus_checker_asking::unify::applied(
+                luminus_checker_unification::unify::applied(
                     &mut check.asking(),
                     luminus_rules::Callee::Member(import),
                     &[],

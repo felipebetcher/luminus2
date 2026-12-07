@@ -35,7 +35,7 @@
 //!   reading that may wait does not pass through it. The programs
 //!   `*_fixed_later.lus` of `tests/` show each decision.
 //! - A rule that reads the head of a type asks it of `Settled`
-//!   (`luminus_conversion`, `weak_head.rs`), which only the opening that
+//!   (`luminus_rules_conversion`, `weak_head.rs`), which only the opening that
 //!   passes the wait up makes, so a "no" there is a "no" under every
 //!   solution. The form of a value is private to `luminus_values`
 //!   (`Value`), so above that crate rustc refuses every read of it but
@@ -73,7 +73,7 @@ pub(crate) struct Question {
 #[rustfmt::skip]
 pub(crate) const QUESTIONS: &[Question] = &[
     // What a position is has one answer, which the rules make as they
-    // enter it and everyone reads (`luminus_count`, `here.rs`, `Here`).
+    // enter it and everyone reads (`luminus_rules_use_count`, `here.rs`, `Here`).
     // Fifteen places once read it each their own way: the class of a
     // binding, whether a statement stood in front, a flag read for
     // "erased", "nothing runs" and "counts nothing" alike; a left-out

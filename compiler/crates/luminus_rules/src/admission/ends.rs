@@ -41,27 +41,27 @@
 //! statements reserved it reaches (`leaned_actions`); and what each
 //! judgment costs, once for the block. Space: the logs of the block.
 
-use luminus_conversion::layer::HoldsConverting;
-use luminus_conversion::rules_only::EquationForRules;
-use luminus_conversion::rules_only::JudgmentForRules;
-use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
-use luminus_count::rules_only::EntriesForRules;
-use luminus_count::rules_only::LogForRules;
-use luminus_count::rules_only::LogReadsForRules;
-use luminus_count::rules_only::ReplayForRules;
-use luminus_typing::layer::HoldsTyping;
-use luminus_typing::layer::HoldsTypingKept;
-use luminus_typing::rules_only::DeclarationsForRules;
-use luminus_typing::rules_only::HoldsForRules;
-use luminus_typing::rules_only::LayerReadsForRules;
-use luminus_typing::rules_only::OpenEntriesForRules;
-use luminus_typing::rules_only::OwedForRules;
-use luminus_typing::rules_only::PropositionForRules;
-use luminus_typing::rules_only::RecursionForRules;
-use luminus_typing::rules_only::TypedPartsForRules;
-use luminus_typing::rules_only::VerdictForRules;
-use luminus_typing::rules_only::WholeMarkForRules;
-use luminus_work::layer::HoldsWork;
+use luminus_rules_block_in_work::layer::HoldsWork;
+use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::EquationForRules;
+use luminus_rules_conversion::rules_only::JudgmentForRules;
+use luminus_rules_typing::layer::HoldsTyping;
+use luminus_rules_typing::layer::HoldsTypingKept;
+use luminus_rules_typing::rules_only::DeclarationsForRules;
+use luminus_rules_typing::rules_only::HoldsForRules;
+use luminus_rules_typing::rules_only::LayerReadsForRules;
+use luminus_rules_typing::rules_only::OpenEntriesForRules;
+use luminus_rules_typing::rules_only::OwedForRules;
+use luminus_rules_typing::rules_only::PropositionForRules;
+use luminus_rules_typing::rules_only::RecursionForRules;
+use luminus_rules_typing::rules_only::TypedPartsForRules;
+use luminus_rules_typing::rules_only::VerdictForRules;
+use luminus_rules_typing::rules_only::WholeMarkForRules;
+use luminus_rules_use_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_rules_use_count::rules_only::EntriesForRules;
+use luminus_rules_use_count::rules_only::LogForRules;
+use luminus_rules_use_count::rules_only::LogReadsForRules;
+use luminus_rules_use_count::rules_only::ReplayForRules;
 use std::sync::Arc;
 
 use luminus_structures::Set;
@@ -71,20 +71,20 @@ use crate::admission::admitted::{Admissions, Refused, Shown};
 use crate::admission::check::Check;
 use crate::copies::{CopiesWalked, Cycles};
 use crate::value::{Environment, Region, Value};
-use luminus_conversion::class::TypeClass;
-use luminus_count::action::Reason;
-use luminus_count::faults::Fault;
-use luminus_typing::declarations::Defined;
-use luminus_typing::holds::HoldsQuestion;
-use luminus_typing::kernel::types::Fields;
-use luminus_typing::owed::Unmet;
-use luminus_typing::quote::{Escape, Target};
-use luminus_typing::termination::recursion::CycleMention;
-use luminus_work::builder::{NotFrozen, Writer};
-use luminus_work::entries::Made;
-use luminus_work::run::Spot;
-use luminus_work::run::{FaultKind, Refusal, Wrong};
-use luminus_work::stated::StatedRow;
+use luminus_rules_block_in_work::builder::{NotFrozen, Writer};
+use luminus_rules_block_in_work::entries::Made;
+use luminus_rules_block_in_work::run::Spot;
+use luminus_rules_block_in_work::run::{FaultKind, Refusal, Wrong};
+use luminus_rules_block_in_work::stated::StatedRow;
+use luminus_rules_conversion::class::TypeClass;
+use luminus_rules_typing::declarations::Defined;
+use luminus_rules_typing::holds::HoldsQuestion;
+use luminus_rules_typing::kernel::types::Fields;
+use luminus_rules_typing::owed::Unmet;
+use luminus_rules_typing::quote::{Escape, Target};
+use luminus_rules_typing::termination::recursion::CycleMention;
+use luminus_rules_use_count::action::Reason;
+use luminus_rules_use_count::faults::Fault;
 
 /// What the statements that ended logged, kept until the block ends.
 #[derive(Default)]
@@ -116,7 +116,7 @@ pub(in crate::admission) struct Ended {
 /// another; it has no method that lowers it but going back to a mark.
 #[must_use]
 pub struct ErrorsSaid {
-    check: luminus_work::kept::Identity,
+    check: luminus_rules_block_in_work::kept::Identity,
     errors: u32,
 }
 
@@ -129,7 +129,7 @@ pub struct ErrorsSaidMark(u32);
 
 impl ErrorsSaid {
     /// The note of a check, of no error yet.
-    pub(in crate::admission) fn of(check: luminus_work::kept::Identity) -> Self {
+    pub(in crate::admission) fn of(check: luminus_rules_block_in_work::kept::Identity) -> Self {
         Self { check, errors: 0 }
     }
 
@@ -301,7 +301,7 @@ pub struct BlockEnd {
 pub struct Judged<'s> {
     check: Check<'s>,
     end: BlockEnd,
-    stood: luminus_typing::layer::Stood<'s>,
+    stood: luminus_rules_typing::layer::Stood<'s>,
 }
 
 impl BlockEnd {
@@ -601,8 +601,8 @@ impl<'s> Check<'s> {
                 // answered (`Check::failed`), which the driver read where
                 // it binds the member's name; one it did not fail is bound
                 // by no name, so what it is left as is read by none.
-                luminus_work::builder::FailedMember::KeepsItsType
-                | luminus_work::builder::FailedMember::HasNoType => {}
+                luminus_rules_block_in_work::builder::FailedMember::KeepsItsType
+                | luminus_rules_block_in_work::builder::FailedMember::HasNoType => {}
             }
         }
         self.ended.statement_failed = true;
@@ -633,7 +633,7 @@ impl<'s> Check<'s> {
     /// member it declared whose type has a proposition for its result is
     /// stated to give a proof at any arguments, and each declared member
     /// whose result names no value at any arguments is stated so
-    /// (`luminus_conversion`, `equation.rs`), which the rules read.
+    /// (`luminus_rules_conversion`, `equation.rs`), which the rules read.
     fn statement_closes(&mut self) {
         let members: Vec<Member> = self
             .writer
@@ -763,7 +763,7 @@ impl<'s> Judged<'s> {
         } = self;
         check
             .typing()
-            .back_to(stood, luminus_typing::layer::Levels::Back);
+            .back_to(stood, luminus_rules_typing::layer::Levels::Back);
         let refused = |reason| {
             Some(Refused {
                 member: None,
@@ -1009,7 +1009,7 @@ fn instances_grow(mentions: &[CycleMention]) -> bool {
 /// check in work and one that ended (`Judged`) are read so, so one text
 /// says what each refused; what a read of a `Judged` wrote is taken back
 /// before its block is frozen.
-pub trait Reads<'s>: luminus_typing::reads::TypingReads<'s> {
+pub trait Reads<'s>: luminus_rules_typing::reads::TypingReads<'s> {
     /// The writer of the block, to read.
     fn writer(&self) -> &Writer<'s>;
     /// The site whose level was refused (`Check::level_blamed`).
@@ -1077,31 +1077,31 @@ macro_rules! reads_of {
         }
         fn standing_spot(&self) -> Spot {
             let $check = self;
-            luminus_count::layer::ReadsCountKept::count_kept($shared).standing_spot()
+            luminus_rules_use_count::layer::ReadsCountKept::count_kept($shared).standing_spot()
         }
         fn logged_an_error(&self) -> bool {
             let $check = self;
-            luminus_count::layer::ReadsCountKept::count_kept($shared).logged_an_error()
+            luminus_rules_use_count::layer::ReadsCountKept::count_kept($shared).logged_an_error()
         }
         fn take_made(&mut self) -> Vec<Made> {
             let $check = self;
-            luminus_work::layer::HoldsWork::working($unique).take_made()
+            luminus_rules_block_in_work::layer::HoldsWork::working($unique).take_made()
         }
         fn quote_settled(&mut self, value: Value, target: Target) -> Result<Term, Escape> {
             let $check = self;
-            luminus_typing::quote::quote_settled(
-                &mut luminus_typing::layer::HoldsTyping::typing($unique),
+            luminus_rules_typing::quote::quote_settled(
+                &mut luminus_rules_typing::layer::HoldsTyping::typing($unique),
                 value,
                 target,
             )
         }
         fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
             let $check = self;
-            luminus_conversion::layer::HoldsConverting::converting($unique).class_of(type_)
+            luminus_rules_conversion::layer::HoldsConverting::converting($unique).class_of(type_)
         }
         fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Refusal> {
             let $check = self;
-            luminus_typing::layer::HoldsTyping::typing($unique).fields(type_)
+            luminus_rules_typing::layer::HoldsTyping::typing($unique).fields(type_)
         }
         fn field_type(
             &mut self,
@@ -1110,12 +1110,12 @@ macro_rules! reads_of {
             field: u32,
         ) -> Result<(Option<Class>, Value), Refusal> {
             let $check = self;
-            luminus_count::layer::HoldsCounting::counting($unique)
+            luminus_rules_use_count::layer::HoldsCounting::counting($unique)
                 .field_type(value_type, whole, field)
         }
         fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
             let $check = self;
-            luminus_typing::layer::HoldsTyping::typing($unique).field_of(value, field)
+            luminus_rules_typing::layer::HoldsTyping::typing($unique).field_of(value, field)
         }
     };
 }
@@ -1125,22 +1125,22 @@ impl<'s> Reads<'s> for Check<'s> {
 }
 
 /// A check that ended is read as the check it holds.
-impl<'s> luminus_work::layer::ReadsWork<'s> for Judged<'s> {
+impl<'s> luminus_rules_block_in_work::layer::ReadsWork<'s> for Judged<'s> {
     fn work(&self) -> &Writer<'s> {
         &self.check.writer
     }
     fn state(&self) -> &crate::evaluate::State<'s> {
         &self.check.machine
     }
-    fn entries(&self) -> &luminus_work::entries::Entries {
+    fn entries(&self) -> &luminus_rules_block_in_work::entries::Entries {
         &self.check.entries
     }
-    fn work_kept(&self) -> &luminus_work::kept::WorkKept<'s> {
+    fn work_kept(&self) -> &luminus_rules_block_in_work::kept::WorkKept<'s> {
         &self.check.work
     }
 }
 
-impl<'s> luminus_typing::reads::TypingReads<'s> for Judged<'s> {}
+impl<'s> luminus_rules_typing::reads::TypingReads<'s> for Judged<'s> {}
 
 impl<'s> Reads<'s> for Judged<'s> {
     reads_of!(judged => &judged.check, &mut judged.check);

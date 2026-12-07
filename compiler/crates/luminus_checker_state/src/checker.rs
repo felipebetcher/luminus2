@@ -27,7 +27,7 @@
 //! from another, the rules answer from the environments
 //! (`Check::local_level`, `scope_within`). So making an unknown is O(1)
 //! in time and in space whatever the scope, and writing a solution costs
-//! the solution alone (`luminus_checker_asking`, `unify.rs`, `quote.rs`).
+//! the solution alone (`luminus_checker_unification`, `unify.rs`, `quote.rs`).
 //!
 //! **Giving up.** An attempt marks the rules' checkpoint and every field
 //! of the holder it is given (`holder.rs`), here each part of the checker
@@ -60,8 +60,8 @@ use luminus_rules::HoldsConverting;
 use luminus_rules::TypingReads;
 use std::sync::Arc;
 
+use luminus_abstract_syntax::{Name, Node, Statement};
 use luminus_diagnostics::{Code, Diagnostic, Message};
-use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::terms::{Block, Member, Unknown};
 use luminus_rules::{
     Budget, Check, End, Environment, Escape, Kind, Levels, MadeAs, Refusal, Stack, Wrong,
@@ -760,7 +760,7 @@ impl From<Wrong> for Stop {
 pub type Stopping<T> = Result<T, Stop>;
 
 /// A comparison kept to the end of the block: it waited on the value of
-/// a binding decided there (`luminus_checker_asking`, `Asking::compared_late`).
+/// a binding decided there (`luminus_checker_unification`, `Asking::compared_late`).
 pub struct LateComparison {
     pub owed: luminus_rules::Owed,
     pub place: Place,

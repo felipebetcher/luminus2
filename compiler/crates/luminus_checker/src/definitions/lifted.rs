@@ -7,11 +7,11 @@
 
 use crate::functions::function::{Awaited, Before, expected_kind, function, kind_asked, lambda};
 use crate::walk::root::Walking;
+use luminus_abstract_syntax::{Children, Node};
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
@@ -55,7 +55,7 @@ fn lifted<'s>(
 
 /// The member `lifted` writes, which nothing mentions yet: a field's
 /// function, or a value the block states beside its terms, as the
-/// monoid of a log (`luminus_checker_asking`, `log_entries.rs`).
+/// monoid of a log (`luminus_checker_unification`, `log_entries.rs`).
 pub(super) fn lifted_member<'s>(
     check: &mut Walking<'s>,
     node: Node,

@@ -35,18 +35,18 @@ use crate::search::request::{
     Proved, Same, argument_of, at_class, candidates, prove, same_argument,
 };
 use crate::view::Tokens;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::token_requests::Head;
-use luminus_checker_asking::token_requests::is_open;
-use luminus_checker_asking::token_requests::{Asked, Held, read};
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::token_requests::Head;
+use luminus_checker_unification::token_requests::is_open;
+use luminus_checker_unification::token_requests::{Asked, Held, read};
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
-use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -90,7 +90,7 @@ impl<'s> Instance<'s> {
         };
         let target = check.checker.rules.import(block, member);
         Ok(Some(
-            luminus_checker_asking::unify::applied(
+            luminus_checker_unification::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Member(target),
                 &[],
@@ -122,7 +122,7 @@ pub enum Applied {
 
 /// The instance of `Fractional` at the head of a token.
 fn fractional<'s>(
-    check: &mut luminus_checker_asking::view::Asking<'_, 's>,
+    check: &mut luminus_checker_unification::view::Asking<'_, 's>,
     held: &Held,
 ) -> Stopping<Option<Instance<'s>>> {
     let Some(asked) = read(&mut check.asking(), held.type_)? else {
@@ -143,7 +143,7 @@ fn fractional<'s>(
 /// field of a class of Lean that is an instance of another is one at its
 /// own projection (`instance` on a structure's parent projection).
 pub fn instance_of<'s>(
-    check: &mut luminus_checker_asking::view::Asking<'_, 's>,
+    check: &mut luminus_checker_unification::view::Asking<'_, 's>,
     role: Role,
     asked: &Asked,
     applied: Applied,
@@ -179,12 +179,12 @@ pub fn instance_of<'s>(
 
 /// The field of the record a spine `r.f` projects from that is an instance
 /// of the trait at it: the record and the number of the field, of those the
-/// rules read (`luminus_conversion`, `known.rs`, `instances_at_field`), the one
+/// rules read (`luminus_rules_conversion`, `known.rs`, `instances_at_field`), the one
 /// whose type is headed by the trait. None where the spine is no
 /// projection or no field is. O(the fields of the record), each read past
 /// its binders.
 fn field_instance(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     function: Value,
     trait_: Role,
 ) -> Stopping<Option<(Value, u32)>> {
@@ -194,9 +194,9 @@ fn field_instance(
         .converting()
         .instances_at_field(function)?
     {
-        let Some((asked, _)) = luminus_checker_asking::shapes::called(
+        let Some((asked, _)) = luminus_checker_unification::shapes::called(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             instance.type_,
         )?
         else {
@@ -213,7 +213,7 @@ fn field_instance(
 /// where it has none: a token whose former has no instance has no part
 /// that splits (`language/proofs.md`, `Splits`).
 fn fractional_or_refused<'s>(
-    check: &mut luminus_checker_asking::view::Asking<'_, 's>,
+    check: &mut luminus_checker_unification::view::Asking<'_, 's>,
     node: Node,
     held: &Held,
 ) -> Stopping<Instance<'s>> {
@@ -335,8 +335,11 @@ pub(crate) fn part_taken(
     let rest = check
         .checker
         .needed(Role::PartRest, at_node(node), "a part taken from a token")?;
-    let rest =
-        luminus_checker_asking::library::applied(&mut check.asking(), rest, &[has, wanted, below])?;
+    let rest = luminus_checker_unification::library::applied(
+        &mut check.asking(),
+        rest,
+        &[has, wanted, below],
+    )?;
     // Of two closed parts the rest is written as the closed part it
     // computes to, which converts with it.
     let rest = match closed_rest(&mut check.asking(), node, has, wanted)? {
@@ -408,8 +411,11 @@ fn part_compared(
             check
                 .checker
                 .needed(Role::PartLess, at_node(node), "a part taken from a token")?;
-        let goal =
-            luminus_checker_asking::library::applied(&mut check.asking(), less, &[wanted, has])?;
+        let goal = luminus_checker_unification::library::applied(
+            &mut check.asking(),
+            less,
+            &[wanted, has],
+        )?;
         Ok(match prove(check, node, goal)? {
             Proved::Yes(proof) => Parts::Below(proof),
             Proved::Stopped(spent) => return Err(budget(check.checker, node, spent)),
@@ -424,7 +430,7 @@ fn part_compared(
 
 /// `a / b` less `c / d`, where both are closed: `(a d - c b) / (b d)`.
 fn closed_rest(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     node: Node,
     has: Value,
     wanted: Value,
@@ -454,7 +460,7 @@ fn closed_rest(
         .checker
         .members
         .proved(Role::PartFraction, Role::PartRest)?;
-    Ok(Some(luminus_checker_asking::library::applied(
+    Ok(Some(luminus_checker_unification::library::applied(
         &mut check.asking(),
         fraction,
         &[top, bottom],
@@ -464,7 +470,7 @@ fn closed_rest(
 /// The part 1, the whole, as a value: `part_fraction(1, 1)`, which the
 /// whole access a contradiction answers with reads.
 pub fn whole_part(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     node: Node,
 ) -> Stopping<Value> {
     const WHOLE: &str = "the whole access a contradiction answers with";
@@ -473,14 +479,14 @@ pub fn whole_part(
         .needed(Role::PartFraction, at_node(node), WHOLE)?;
     let natural = check.checker.needed(Role::Natural, at_node(node), WHOLE)?;
     let one = closed_natural(&mut check.asking(), natural, &[1])?;
-    luminus_checker_asking::library::applied(&mut check.asking(), fraction, &[one, one])
+    luminus_checker_unification::library::applied(&mut check.asking(), fraction, &[one, one])
 }
 
 /// The top and the bottom of a closed part, in lowest terms.
 fn closed_part(check: &mut Asking<'_, '_>, part: Value) -> Stopping<Option<(Vec<u32>, Vec<u32>)>> {
     let (Some(top), Some(bottom)) = (
-        luminus_checker_asking::library::offered_applied(check, Role::PartTop, &[part])?,
-        luminus_checker_asking::library::offered_applied(check, Role::PartBottom, &[part])?,
+        luminus_checker_unification::library::offered_applied(check, Role::PartTop, &[part])?,
+        luminus_checker_unification::library::offered_applied(check, Role::PartBottom, &[part])?,
     ) else {
         return Ok(None);
     };
@@ -510,7 +516,7 @@ fn closed_natural<'s>(
     natural: luminus_checker_state::roles::Played<'s>,
     words: &[u32],
 ) -> Stopping<Value> {
-    let of = luminus_checker_asking::library::applied(check, natural, &[])?;
+    let of = luminus_checker_unification::library::applied(check, natural, &[])?;
     let typed = check.checker.rules.writing().written_typed(of)?;
     let expected = check.typing().as_expected(&typed)?;
     let typed = check.typing().number(Fresh::NEW, expected, false, words)?;
@@ -562,9 +568,9 @@ pub(crate) fn content_taken(
     if moves
         && empty_as_it_stands(&mut check.asking(), has)?
         && matches!(
-            luminus_checker_asking::heads::content_value(
+            luminus_checker_unification::heads::content_value(
                 &mut check.asking(),
-                luminus_checker_asking::shapes::Stands::AsItStands,
+                luminus_checker_unification::shapes::Stands::AsItStands,
                 wanted,
             )?,
             Some(Some(_))
@@ -605,9 +611,9 @@ pub(crate) fn content_taken(
     }
     // A value the call leaves open inside the content is fixed by the
     // token found, which nothing compares.
-    let open = match luminus_checker_asking::heads::content_value(
+    let open = match luminus_checker_unification::heads::content_value(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
         wanted,
     )? {
         Some(Some(value)) => is_open(&mut check.asking(), value)?,
@@ -734,9 +740,9 @@ fn content_proved(
 /// loop's head not read (`Check::content_value`).
 fn empty_as_it_stands(check: &mut Asking<'_, '_>, content: Value) -> Stopping<bool> {
     Ok(matches!(
-        luminus_checker_asking::heads::content_value(
+        luminus_checker_unification::heads::content_value(
             check,
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             content
         )?,
         Some(None)
@@ -752,13 +758,14 @@ fn cells_asked_empty(check: &mut Asking<'_, '_>, token: Value, content: Value) -
     let Some([of, ..]) = check.typing().access_parts(token)? else {
         return Ok(false);
     };
-    let Some(shape) = luminus_checker_asking::library::array_type(&mut check.checker.rules, of)?
+    let Some(shape) =
+        luminus_checker_unification::library::array_type(&mut check.checker.rules, of)?
     else {
         return Ok(false);
     };
-    let Some(Some(asked)) = luminus_checker_asking::heads::content_value(
+    let Some(Some(asked)) = luminus_checker_unification::heads::content_value(
         check,
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
         content,
     )?
     else {
@@ -769,16 +776,20 @@ fn cells_asked_empty(check: &mut Asking<'_, '_>, token: Value, content: Value) -
     let Some(replicate) = check.checker.members.offered(Role::Replicate) else {
         return Ok(false);
     };
-    let empty =
-        luminus_checker_asking::library::empty_cells(check, shape.held, shape.length, replicate)?;
+    let empty = luminus_checker_unification::library::empty_cells(
+        check,
+        shape.held,
+        shape.length,
+        replicate,
+    )?;
     check.converts_where_it_stands(asked, empty)
 }
 
 fn is_empty(check: &mut Asking<'_, '_>, content: Value) -> Stopping<bool> {
     Ok(matches!(
-        luminus_checker_asking::heads::content_value(
+        luminus_checker_unification::heads::content_value(
             check,
-            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            luminus_checker_unification::shapes::Stands::WhereTheStepStands,
             content
         )?,
         Some(None)
@@ -790,9 +801,9 @@ pub(crate) fn pointed(check: &mut Asking<'_, '_>, asked: &Asked) -> Stopping<Opt
     let Some(at) = asked.roles.address else {
         return Ok(None);
     };
-    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
+    let Some((_, Some(arguments))) = luminus_checker_unification::shapes::called(
         check,
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
         asked.types[at],
     )?
     else {
@@ -992,7 +1003,7 @@ pub(crate) fn move_binder<'s>(
             if !instance.arguments.is_empty() {
                 let callee = check.typing().value(&applied)?;
                 check.typing().given_up(applied);
-                let (value, _) = luminus_checker_asking::unify::applied(
+                let (value, _) = luminus_checker_unification::unify::applied(
                     &mut check.asking(),
                     luminus_rules::Callee::Value(callee),
                     &instance.arguments,
@@ -1019,7 +1030,11 @@ pub(crate) fn move_binder<'s>(
     };
     let mut telescope = check.checker.rules.converting().telescope(type_)?;
     for &value in given {
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, value)?;
+        luminus_checker_unification::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            value,
+        )?;
     }
     Ok(Some(
         check.checker.rules.converting().parameter(&telescope)?,

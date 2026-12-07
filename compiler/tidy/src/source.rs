@@ -1,7 +1,7 @@
 //! What the checker reads of the source, and what it tells the rules.
 //!
 //! - Where a part of the source was written is its origin
-//!   (`luminus_reduced`, `origin.rs`), which a rule never reads: what
+//!   (`luminus_abstract_syntax`, `origin.rs`), which a rule never reads: what
 //!   reports reads it, to say where, to write a fix or to quote the source.
 //!   Each module of a crate that reads the reduced form, a crate that
 //!   depends on one of the group `source`, and reads an origin says why at

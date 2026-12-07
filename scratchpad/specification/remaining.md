@@ -37,7 +37,7 @@ round was given.
 | 10 | `Self` in an argument of another type of its own cycle | refused, by the owner: the reading of a cycle in `model/` goes through fields alone, and Rocq and Lean refuse it too; the type is written as one more type of the cycle | syntax.md, Positivity, "No type of the cycle stands in an argument of a type of the cycle" | `inductive/nested_in_its_cycle.lus` | yes, LUS5004 |
 | 11 | A record that holds what may not end "may be a key", against the bullet after it? | the bullet: a key's argument is computed as a `constant` is, where such a record stands only under a former or a projection of a field that ends | syntax.md, Termination, In a record, "The argument of a key is computed as a `constant` is" | `termination/bound_then_given.lus`, `record_to_a_key` | yes, LUS5003 |
 | 12 | Is `natural(1)` (values.md, Integers) a program? | no: an example written short. The text writes `natural(width = .Bits8, 1)`, and says nothing fixes the width in `natural(1)` | values.md, Literals, Integers, "`natural(width = .Bits8, 1)`" | `literals/numbers.lus`, `one`; `literals/view_with_no_width.lus`, `no_width` (LUS2002) | yes |
-| 13 | A field mentions "after evaluation with definitions folded", or as written? | as written: the cells follow from the declaration alone, and a mention that computes away costs only a check at the mend | memory.md, The cells of the fields, "as the declaration writes it" | none: the two readings differ only on a field type written with a redex, which no program writes; `memory/some_type_cells.lus` and `memory/index_through_a_dependent_field.lus` show mentions as written | yes (`luminus_typing`, `cells.rs`) |
+| 13 | A field mentions "after evaluation with definitions folded", or as written? | as written: the cells follow from the declaration alone, and a mention that computes away costs only a check at the mend | memory.md, The cells of the fields, "as the declaration writes it" | none: the two readings differ only on a field type written with a redex, which no program writes; `memory/some_type_cells.lus` and `memory/index_through_a_dependent_field.lus` show mentions as written | yes (`luminus_rules_typing`, `cells.rs`) |
 | 14 | Is a cell of no size apart from every allocation? | yes: apart is what the search reads, no cell of one in the other, which a cell of no size holds; its number may still be another's, which `==` on addresses reads, and only two cells with a size are at two addresses | memory.md, Addresses, "Apart is what The search for tokens reads" | `memory/allocations_apart.lus`, `beside_empty`; `memory/a_cell_of_no_size.lus` | yes (`addresses.rs`) |
 | 16 | A server loop where nothing runs: accepted, or checked that only a function that runs makes an `Observable` event? | accepted as anywhere: each external that makes such an event is an action, which rule 6 keeps out of code where nothing runs, so such a loop has no turn with one. That the library declares them so is an assumption of the library, as the type of each `external` is, and needs no check of its own | library.md, The trace, "each external that puts one on the trace is an action" | `loops/server.lus`, `tracked_serve` (LUS4021 at the event) | yes |
 | 17 | Are the names library.md lists as roles (`Below`, `make_signal`, ...) roles with `#[role]`? | no: a role is a definition a form of the language reads, as rustc's lang items; the fifteen no form reads are named apart as read by their type alone | library.md, Roles, "A definition the chapters name that no form reads" | `modules/no_such_role` (LUS1015 at `#[role(Below)]`) | yes |
@@ -92,7 +92,7 @@ the text accepts).
 **The evidence of the facts of a capture.** A capture whose type has a
 part left open is judged by the facts in the scope it stands in, which
 the rules read off its environment themselves
-(`luminus_conversion/src/judgment.rs`, `facts_among`): the locals and the
+(`luminus_rules_conversion/src/judgment.rs`, `facts_among`): the locals and the
 fields of their records at any depth, O(those) once for each capture
 that meets such a part. A decided hole is given its hypotheses by the
 checker instead, which finds them in its index of the scope, and the
@@ -105,7 +105,7 @@ elaborate an instance argument into a written term; RefinedC holds
 instance, so the proof term holds the projection. What is known of it:
 
 - No obligation of the count goes to the checker: each is judged by the
-  count from the class of a type (`luminus_count/src/log.rs`, `judge`).
+  count from the class of a type (`luminus_rules_use_count/src/log.rs`, `judge`).
 - The facts at a capture include the lambda's own binders and what its
   body bound before the mention, so the evidence cannot stand in front
   of the lambda.
@@ -159,18 +159,18 @@ rule begins. The named probes are second readers of their rules:
 with `fits_wait`, `code_waits` and `functions::open_binder`, five,
 beside the `waits_on` of a head at each of 18 `postpone` sites. The rules
 hold the structure that would remove them: a rule written as a value
-(`luminus_typing`, `parts.rs`, `Parts`, `PartStep::Rests`) reads a part
+(`luminus_rules_typing`, `parts.rs`, `Parts`, `PartStep::Rests`) reads a part
 before it takes it, writing nothing, and where its reading meets an
 unknown it answers `Rests` with its state and its parts held, so its
 driver keeps the wait as data and only the reading is done again.
 Moving a step onto it is writing its rule as such a value and keeping
-`Rests` on any unknown in the one driver (`luminus_checker_asking`,
+`Rests` on any unknown in the one driver (`luminus_checker_unification`,
 `parts.rs`, `driven`, which keeps only a part of a loop's head now). No
 failing program needs it. A closure run in an attempt and kept where it
 waits does not serve: an attempt takes back the region, the log and the
 unknowns, not the values a rule consumed, and `Typed`, which holds what
 may not end, is not `Clone`, and a `Subject` is taken once
-(`luminus_count`, `log.rs`); and a checkpoint is not O(1) by its code:
+(`luminus_rules_use_count`, `log.rs`); and a checkpoint is not O(1) by its code:
 `Typing::checkpoint` costs the depth of the walk, the conversion layer
 clones its stacks of comparisons and walks, and the machine marks the
 depth of its own.

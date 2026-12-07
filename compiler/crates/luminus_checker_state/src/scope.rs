@@ -92,7 +92,7 @@ struct Surrounding<'s> {
 /// environment of the next node there, and what it stood under in its
 /// statement, by the version of it (`Surrounding`). Each unknown holds
 /// the one it was made in, and a stage that reads a scope for it stands
-/// there (`luminus_checker_asking`, `unify.rs`, `in_own_scope`); a walk kept to be taken up
+/// there (`luminus_checker_unification`, `unify.rs`, `in_own_scope`); a walk kept to be taken up
 /// and a call of a join point with a fuel stand where their unknown
 /// does.
 #[derive(Clone, Copy)]
@@ -310,12 +310,12 @@ impl<'s> Scope<'s> {
 
     /// How a message names a local: the name of its binder, or the part
     /// as written it was bound for in front, or `_`, as for a name nobody
-    /// wrote (`luminus_reduced::unwritten`).
+    /// wrote (`luminus_abstract_syntax::unwritten`).
     pub fn named_local(&self, local: Local) -> &str {
         self.locals
             .get(&local)
             .and_then(|&binder| self.binders[binder as usize].name)
-            .filter(|name| !luminus_reduced::unwritten(name))
+            .filter(|name| !luminus_abstract_syntax::unwritten(name))
             .or_else(|| self.as_written.get(&local).map(String::as_str))
             .unwrap_or("_")
     }

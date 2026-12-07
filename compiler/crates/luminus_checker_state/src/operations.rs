@@ -8,7 +8,7 @@ use luminus_names::operations::{FUNCTIONS, Operation};
 use luminus_names::role_table::Role;
 
 use crate::members::Members;
-use luminus_reduced::Operator;
+use luminus_abstract_syntax::Operator;
 use luminus_rules::Numeric;
 
 /// The operation a member of the library is the function of, where it

@@ -1,4 +1,4 @@
-# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on 188642e6b. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
+# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on 188642e6b+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
 struct	field	package_or_hint	state_md	exact	exact_set	exact_lend	exact_within_only	reading
 Asking	heads		2/1					0 fields of the workspace match
 Asking	premises		2/2					0 fields of the workspace match
@@ -38,17 +38,17 @@ CheckerState	statements	checker.rs:791	0/0					0 fields of the workspace match
 CheckerState	surrounding	checker.rs:791	7/1					0 fields of the workspace match
 CheckerState	surroundings	checker.rs:791	1/1					0 fields of the workspace match
 CheckerState	unknowns	checker.rs:791	1/1					0 fields of the workspace match
-Converting	comparing	luminus_conversion/src/layer.rs	5/3					0 fields of the workspace match
-Converting	comparisons	luminus_conversion/src/layer.rs	3/2					0 fields of the workspace match
-Converting	conversion_memos	luminus_conversion/src/layer.rs	8/2					0 fields of the workspace match
-Converting	keeping	luminus_conversion/src/layer.rs	1/1					0 fields of the workspace match
-Converting	levels_refused	luminus_conversion/src/layer.rs	2/2					0 fields of the workspace match
-Converting	walking	luminus_conversion/src/layer.rs	3/2 (7 writes)					0 fields of the workspace match
+Converting	comparing	luminus_rules_conversion/src/layer.rs	5/3					0 fields of the workspace match
+Converting	comparisons	luminus_rules_conversion/src/layer.rs	3/2					0 fields of the workspace match
+Converting	conversion_memos	luminus_rules_conversion/src/layer.rs	8/2					0 fields of the workspace match
+Converting	keeping	luminus_rules_conversion/src/layer.rs	1/1					0 fields of the workspace match
+Converting	levels_refused	luminus_rules_conversion/src/layer.rs	2/2					0 fields of the workspace match
+Converting	walking	luminus_rules_conversion/src/layer.rs	3/2 (7 writes)					0 fields of the workspace match
 Count	place		28 sets in 7 files					0 fields of the workspace match
-Counting	count	luminus_count	27/3	0/0	0	0	0	scan higher: 42 other fields named `count`
-Counting	count_memos	luminus_count/src/layer.rs	1/1					0 fields of the workspace match
-Counting	leans_at	luminus_count/src/layer.rs	3/1					0 fields of the workspace match
-Counting	replaced	luminus_count/src/layer.rs	2/2					0 fields of the workspace match
+Counting	count	luminus_rules_use_count	27/3	0/0	0	0	0	scan higher: 42 other fields named `count`
+Counting	count_memos	luminus_rules_use_count/src/layer.rs	1/1					0 fields of the workspace match
+Counting	leans_at	luminus_rules_use_count/src/layer.rs	3/1					0 fields of the workspace match
+Counting	replaced	luminus_rules_use_count/src/layer.rs	2/2					0 fields of the workspace match
 Searching	closing		2/1					0 fields of the workspace match
 Searching	conditions_asked		3/2					0 fields of the workspace match
 Searching	question_budget		3/2					0 fields of the workspace match
@@ -62,17 +62,17 @@ Tokens	kept		4/1					0 fields of the workspace match
 Tokens	reservations_open		3/2					0 fields of the workspace match
 Tokens	sequences_ended		2/1					0 fields of the workspace match
 Tokens	unreached		3/1					0 fields of the workspace match
-Typing	checkpoints	luminus_typing/src/layer.rs	1/1					0 fields of the workspace match
-Typing	declaration_refused	luminus_typing/src/layer.rs	2/1					0 fields of the workspace match
+Typing	checkpoints	luminus_rules_typing/src/layer.rs	1/1					0 fields of the workspace match
+Typing	declaration_refused	luminus_rules_typing/src/layer.rs	2/1					0 fields of the workspace match
 Typing	declaration_refused		`declaration_refuses`					0 fields of the workspace match
-Typing	field_levels	luminus_typing/src/layer.rs	1/1					0 fields of the workspace match
+Typing	field_levels	luminus_rules_typing/src/layer.rs	1/1					0 fields of the workspace match
 Typing	field_levels		`binders.rs:569`					0 fields of the workspace match
-Typing	formers_owed	luminus_typing/src/layer.rs	2/2					0 fields of the workspace match
-Typing	judging	luminus_typing/src/layer.rs	3/2					0 fields of the workspace match
-Typing	owing	luminus_typing/src/layer.rs	4/2					0 fields of the workspace match
-Typing	reading_back	luminus_typing/src/layer.rs	2/1					0 fields of the workspace match
-Typing	recursion	luminus_typing/src/layer.rs	12/3					0 fields of the workspace match
-Typing	typing_memos	luminus_typing/src/layer.rs	2/2					0 fields of the workspace match
+Typing	formers_owed	luminus_rules_typing/src/layer.rs	2/2					0 fields of the workspace match
+Typing	judging	luminus_rules_typing/src/layer.rs	3/2					0 fields of the workspace match
+Typing	owing	luminus_rules_typing/src/layer.rs	4/2					0 fields of the workspace match
+Typing	reading_back	luminus_rules_typing/src/layer.rs	2/1					0 fields of the workspace match
+Typing	recursion	luminus_rules_typing/src/layer.rs	12/3					0 fields of the workspace match
+Typing	typing_memos	luminus_rules_typing/src/layer.rs	2/2					0 fields of the workspace match
 Walking	closed		3/3					0 fields of the workspace match
 Walking	fields		1–3 files each					0 fields of the workspace match
 Walking	local_members	luminus_checker	1–3 files each	5/3	0	5	1	not a count
@@ -81,14 +81,14 @@ Walking	reading_role		3/2					0 fields of the workspace match
 Walking	shapes	luminus_checker	1–3 files each	3/1	0	3	1	not a count
 Walking	statement_walk	luminus_checker	2/1	34/17	1	33	14	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Walking	statements_made		1/1					0 fields of the workspace match
-Work	entries	luminus_work/src/layer.rs	1/1					0 fields of the workspace match
-Work	identity	luminus_work/src/layer.rs	0/0					0 fields of the workspace match
-Work	in_force	luminus_work/src/layer.rs	0/0					0 fields of the workspace match
-Work	limits	luminus_work/src/layer.rs	2/1					0 fields of the workspace match
-Work	rows_asked	luminus_work/src/layer.rs	2/1					0 fields of the workspace match
+Work	entries	luminus_rules_block_in_work/src/layer.rs	1/1					0 fields of the workspace match
+Work	identity	luminus_rules_block_in_work/src/layer.rs	0/0					0 fields of the workspace match
+Work	in_force	luminus_rules_block_in_work/src/layer.rs	0/0					0 fields of the workspace match
+Work	limits	luminus_rules_block_in_work/src/layer.rs	2/1					0 fields of the workspace match
+Work	rows_asked	luminus_rules_block_in_work/src/layer.rs	2/1					0 fields of the workspace match
 Work	rows_asked		the rules, as they ask					0 fields of the workspace match
-Work	serials	luminus_work/src/layer.rs	0/0					0 fields of the workspace match
-Work	sites_made	luminus_work/src/layer.rs	1/1					0 fields of the workspace match
-Work	standing	luminus_work/src/layer.rs	1/1					0 fields of the workspace match
-Work	state	luminus_work/src/layer.rs	3/2					0 fields of the workspace match
-Work	work	luminus_work/src/layer.rs	1/1					0 fields of the workspace match
+Work	serials	luminus_rules_block_in_work/src/layer.rs	0/0					0 fields of the workspace match
+Work	sites_made	luminus_rules_block_in_work/src/layer.rs	1/1					0 fields of the workspace match
+Work	standing	luminus_rules_block_in_work/src/layer.rs	1/1					0 fields of the workspace match
+Work	state	luminus_rules_block_in_work/src/layer.rs	3/2					0 fields of the workspace match
+Work	work	luminus_rules_block_in_work/src/layer.rs	1/1					0 fields of the workspace match

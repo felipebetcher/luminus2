@@ -14,7 +14,7 @@
 //!
 //! The marks nest: the last one made is the first one ended, and each is
 //! moved into the one call that ends it. The rules end every mark in a
-//! bracket (`luminus_typing`, `attempt`), so none is left open.
+//! bracket (`luminus_rules_typing`, `attempt`), so none is left open.
 //!
 //! The design is the trail of a Prolog machine (Warren, 1983), one for
 //! each table: an attempt backtracks only to the states before it

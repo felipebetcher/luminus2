@@ -18,15 +18,15 @@ use crate::loops::in_work::{InWork, loop_named};
 use crate::loops::local_recursion::FunctionBody;
 use crate::walk::root::Walking;
 use crate::writes::{Ends, exit, opened};
-use luminus_checker_asking::heads::Handed;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Children, Node, Postfix};
 use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::heads::Handed;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Node, Postfix};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -258,10 +258,10 @@ pub(crate) fn jumped<'s>(
     // A call of a loop stands where it is written.
     let node = jump.call;
     // A call of a loop whose head is not decided is a path of the head,
-    // and waits for it (`luminus_checker_asking`, `heads.rs`).
+    // and waits for it (`luminus_checker_unification`, `heads.rs`).
     if let Some(head) = check.frames.get::<InWork>(jump.of).head
-        && luminus_checker_asking::heads::waits(&check.asking, head)
-        && let Some(on) = luminus_checker_asking::heads::waited_on(&check.asking, head)
+        && luminus_checker_unification::heads::waits(&check.asking, head)
+        && let Some(on) = luminus_checker_unification::heads::waited_on(&check.asking, head)
     {
         let path = crate::loops::loop_heads::path(check, node, head)?;
         let step = crate::walk::steps::Step::Turn {
@@ -275,7 +275,7 @@ pub(crate) fn jumped<'s>(
             crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node))?;
         let value = check.typing().value(&placeholder)?;
         if let Some(at) = check.checker.rules.converting().waits_on(value)? {
-            luminus_checker_asking::heads::stands(check.asking().asking, head, path, at);
+            luminus_checker_unification::heads::stands(check.asking().asking, head, path, at);
         }
         return Ok(placeholder);
     }

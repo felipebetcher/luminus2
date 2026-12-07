@@ -15,9 +15,9 @@ use super::*;
 /// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
 /// field a part. LUS3005 where none holds.
 pub fn kept(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(call) = luminus_checker_asking::library::former_call(
+    let Some(call) = luminus_checker_unification::library::former_call(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         goal.type_(),
         &[Role::Kept],
     )?
@@ -58,7 +58,7 @@ fn kept_of(
         Err(not_played) => return Ok(Unread::NotPlayed(not_played).answer("Kept")),
     };
     let asked =
-        luminus_checker_asking::library::applied(&mut check.asking(), valid, &[held, bytes])?;
+        luminus_checker_unification::library::applied(&mut check.asking(), valid, &[held, bytes])?;
     // The proof as it was built, not a local that names it: its value is
     // the one read.
     let valid = match goal.part(check, asked, &[])? {
@@ -109,7 +109,7 @@ fn alone_proved(
     constructor: Target,
     first: &[Value],
 ) -> Stopping<Option<Value>> {
-    let (member, declared) = luminus_checker_asking::unify::applied(
+    let (member, declared) = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(constructor),
         &[],
@@ -121,13 +121,17 @@ fn alone_proved(
         .telescope(declared)
         .map_err(luminus_checker_state::checker::Stop::from)?;
     for value in first {
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, *value)?;
+        luminus_checker_unification::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            *value,
+        )?;
     }
     let whole_goal = check.checker.rules.converting().parameter(&telescope)?;
     let Ok(whole) = goal.named_part(check, whole_goal, &[], steps)? else {
         return Ok(None);
     };
-    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, whole)?;
+    luminus_checker_unification::unify::give_fitted(&mut check.asking(), &mut telescope, whole)?;
     // `alone` by conversion alone: a variable part is below 1.
     let alone_goal = check.checker.rules.converting().parameter(&telescope)?;
     let Some([of, left, right]) = check.checker.rules.converting().equal_sides(alone_goal)? else {
@@ -144,7 +148,7 @@ fn alone_proved(
     let mut given = first.to_vec();
     given.extend([whole, alone]);
     Ok(Some(
-        luminus_checker_asking::unify::applied(
+        luminus_checker_unification::unify::applied(
             &mut check.asking(),
             luminus_rules::Callee::Value(member),
             &given,

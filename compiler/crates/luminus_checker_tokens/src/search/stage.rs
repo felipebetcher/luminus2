@@ -9,13 +9,13 @@
 
 use crate::view::Tokens;
 use crate::waits::stages::{Ending, Open, Staged, used_at_binder};
-use luminus_checker_asking::unify::in_own_scope;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_unification::unify::in_own_scope;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -165,7 +165,7 @@ pub(super) fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> 
                 .rules
                 .writing()
                 .fill_unknown(unknown, built?)?;
-            luminus_checker_asking::unify::fitted_at(&mut check.asking(), fitted, at)?;
+            luminus_checker_unification::unify::fitted_at(&mut check.asking(), fitted, at)?;
             return Ok(Staged::Solved);
         };
         let (value, path) = match settled {
@@ -245,7 +245,7 @@ fn fixed_by(
     };
     luminus_checker_state::checker::attempt(check, |check| {
         Ok(
-            match luminus_checker_asking::unify::fit(&mut check.asking(), held, type_)
+            match luminus_checker_unification::unify::fit(&mut check.asking(), held, type_)
                 .refused_as_none()?
                 .is_some()
             {

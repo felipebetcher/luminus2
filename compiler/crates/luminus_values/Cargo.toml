@@ -13,5 +13,5 @@ workspace = true
 
 [dependencies]
 luminus_terms = { workspace = true }
-luminus_levels = { workspace = true }
+luminus_universe_levels = { workspace = true }
 luminus_structures = { workspace = true }

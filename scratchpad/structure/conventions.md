@@ -18,7 +18,7 @@ to build.
   where they should have waited. The lists that guard it name readers
   after the fact. In 4 of the 8 I read, the reader opened a value with
   `weak_head` and read its head off the public enum `Value`. A `Value`
-  whose variants no crate above `luminus_conversion` can name would have
+  whose variants no crate above `luminus_rules_conversion` can name would have
   refused those 4 at compile time. It is the largest change here (415
   mentions in 9 crates) and the one with the most mistakes behind it.
 - Four cheap changes close a rule each, and need no list: the codes of
@@ -49,7 +49,7 @@ What I read: `structure.rs` whole (the lists by their first lines and
 the tests in full); `CLAUDE.md` at the root, of `compiler/`, of every
 crate; `compiler/architecture.md`, the sections A block to The checker,
 Depth, Space and Limits; `clippy.toml`, the workspace `Cargo.toml`,
-`check.sh`; `stack.rs`, `setting.rs`, `layer.rs` of `luminus_work`, the
+`check.sh`; `stack.rs`, `setting.rs`, `layer.rs` of `luminus_rules_block_in_work`, the
 top of `weak_head.rs` and `run.rs`; the bodies of about 20 fix commits
 named below; and the classification of every fix commit up to 11-29 in
 `scratchpad/health/faults.md`, deleted in `f8a0c2820` (read at
@@ -87,7 +87,7 @@ mechanism is shown on the compiler's types; what it touches is counted.
 
 | # | Rule | Kept today | Record | Strongest mechanism | Touches | Verdict |
 |---|---|---|---|---|---|---|
-| 1 | A wait is not read as "no" | `WAITS` 82, `BOUNDARIES` 15, `WAITING_ENUMS` 13, `AS_IT_STANDS` 79 + 16 modules | 26 fixes to 11-29; 25 by subject since `WAITS` | `Value` opaque above `luminus_conversion`; heads read only by `Settled` or `as_it_stands` | 415 mentions in 9 crates; a lint for conversion's 637 | Build |
+| 1 | A wait is not read as "no" | `WAITS` 82, `BOUNDARIES` 15, `WAITING_ENUMS` 13, `AS_IT_STANDS` 79 + 16 modules | 26 fixes to 11-29; 25 by subject since `WAITS` | `Value` opaque above `luminus_rules_conversion`; heads read only by `Settled` or `as_it_stands` | 415 mentions in 9 crates; a lint for conversion's 637 | Build |
 | 2 | A code of several sections names its section | a scan of literal `Code::` first arguments; a `debug_assert`; the net of programs | born with a fix (`3d8d51610`); the scan misses a code passed by a variable | two enums from `codes!` | 86 makers | Build |
 | 3 | A mark is an index of one table | nothing | `06d886f12` (a drain past its mark, an overflow) | a newtype per table | 20 methods | Build |
 | 4 | A destructuring relied on to name every field names every field | a scan of one file (`forms.rs`); 6 comments | 8 rows of state closed by `579145a6e` | a macro with no `..` in its grammar | 7 places | Build |
@@ -126,7 +126,7 @@ the other way (`compiler/architecture.md`, Unknowns;
 `BOUNDARIES` (who forces one: 15), `WAITING_ENUMS` (enums of the checker
 with a variant named for a wait: 13), `AS_IT_STANDS` (who calls
 `.as_it_stands()`: 79 functions, and 16 modules whole). The type
-`Settled` (`luminus_conversion`, `weak_head.rs`) has a head with no
+`Settled` (`luminus_rules_conversion`, `weak_head.rs`) has a head with no
 variant for an unknown, and only `settled_head` and `settled_forced`
 make one; 260 calls use them.
 
@@ -153,7 +153,7 @@ after each fix: `WAITS` 90 added and 8 removed in 17 commits,
 
 **The strongest mechanism.** `Value` is a public enum, and 1,052
 mentions of its variants stand outside `luminus_values`, 637 of them in
-`luminus_conversion`. Any crate can open a value and `match` it. Make
+`luminus_rules_conversion`. Any crate can open a value and `match` it. Make
 the variants unreachable above the machine:
 
 ```rust
@@ -170,7 +170,7 @@ impl Value {
     /// The two-valued door, listed where it is called (`AS_IT_STANDS`).
     pub fn as_it_stands(self) -> AsItStands { /* … */ }
     /// The machine's door: refused by clippy outside `luminus_values` and
-    /// `luminus_conversion` (`disallowed_methods`).
+    /// `luminus_rules_conversion` (`disallowed_methods`).
     #[doc(hidden)]
     pub fn form(self) -> Form { self.0 }
 }
@@ -184,10 +184,10 @@ for conversion is a lint, not a type: `clippy.toml` refuses
 checker's crates do for `disallowed_methods` today.
 
 **What it touches.** 415 mentions of a variant in 9 crates above
-conversion (`luminus_typing` 130, `luminus_count` 86,
+conversion (`luminus_rules_typing` 130, `luminus_rules_use_count` 86,
 `luminus_checker_search` 61, `luminus_checker_tokens` 43,
-`luminus_writer` 33, `luminus_rules` 32, `luminus_checker` 19,
-`luminus_checker_asking` 9, two more 1 each). Many are makers
+`luminus_rules_writer` 33, `luminus_rules` 32, `luminus_checker` 19,
+`luminus_checker_unification` 9, two more 1 each). Many are makers
 (`Value::Unknown(x)`), which become functions. 127 calls of
 `weak_head` stand outside conversion; they keep working, since a raw
 `Value` can no longer be matched. `AS_IT_STANDS_MODULES` shrinks to the
@@ -308,9 +308,9 @@ not compile until it says how it comes back, the pattern names every
 field and holds no `..`.
 
 **Kept today.** For the forms of terms, by a scan of
-`luminus_typing/src/forms.rs` (`the_driver_names_every_part_of_a_form`).
+`luminus_rules_typing/src/forms.rs` (`the_driver_names_every_part_of_a_form`).
 Elsewhere by a comment: 6 places say "does not compile until"
-(`luminus_work/src/layer.rs:470`, `luminus_typing/src/layer.rs:115`,
+(`luminus_rules_block_in_work/src/layer.rs:470`, `luminus_rules_typing/src/layer.rs:115`,
 `luminus_checker_state/src/layer.rs:23`, `checker.rs:54`, `logs.rs:7`,
 `luminus_terms/src/form.rs:365`). A `..` written there later compiles
 and the comment lies.
@@ -330,7 +330,7 @@ macro_rules! whole {
         let $type { $($field),+ } = $value;     // no arm takes `..`
     };
 }
-// luminus_work/src/layer.rs, in CheckpointPart::checkpoint_mark
+// luminus_rules_block_in_work/src/layer.rs, in CheckpointPart::checkpoint_mark
 whole!(Work { writer, state, entries, attempts, limits, /* … */ } = self);
 ```
 
@@ -361,7 +361,7 @@ saves by copy.
 rests on. `7de8f1586` (12-03) moved "the last hand-kept brackets of the
 checker" to settings; 9 pairs in the checker's crates remain by the
 scan. Two pairs have a way out between the set and the put back:
-`luminus_conversion/src/reading.rs:1498` and `:3102` set
+`luminus_rules_conversion/src/reading.rs:1498` and `:3102` set
 `reader.source` (and the first sets `reader.goal`), then call
 `self.proposition(reader, ..)?`. On an error the reader keeps
 `Source::Goal`. I did not trace whether a reader is read after an
@@ -416,8 +416,8 @@ a sort is what a rule answered.
 
 **Kept today.** A scan for `Value::sort(` in the crates of the checker.
 
-**Record.** None. All 34 calls are in `luminus_typing` (17),
-`luminus_writer` (10), `luminus_rules` (4) and `luminus_conversion`
+**Record.** None. All 34 calls are in `luminus_rules_typing` (17),
+`luminus_rules_writer` (10), `luminus_rules` (4) and `luminus_rules_conversion`
 (3).
 
 **The strongest mechanism.** What a lower layer offers only the layers
@@ -425,7 +425,7 @@ above is a trait of its crate that `luminus_rules` does not re-export
 (`WorkForRules` and the like). Put the maker there:
 
 ```rust
-// luminus_work/src/for_rules.rs
+// luminus_rules_block_in_work/src/for_rules.rs
 pub trait WorkForRules<'s> {
     fn sort_value(&mut self, class: Option<Class>, level: Found) -> Value;
     // …
@@ -691,8 +691,8 @@ what the list says.
 - **19. An origin is read by what reports.** `ORIGIN_READERS` lists 3
   files of the checker that read `.origin()`. A crate of origins that
   only the report and the command depend on would make it a crate
-  edge. The other 19 of the 28 calls are in `luminus_count`,
-  conversion and typing, which do not depend on `luminus_reduced`, so
+  edge. The other 19 of the 28 calls are in `luminus_rules_use_count`,
+  conversion and typing, which do not depend on `luminus_abstract_syntax`, so
   they read another `origin`. Keep.
 - **20. The search names no library thing by its role.**
   `TOKEN_ROLES` 47, `VALID_ROLES` 23, `ROLE_MENTIONS` 5. 78 entries
@@ -723,7 +723,7 @@ it is broken, as an error and not a panic:
   by the serial of the attempt). A brand per attempt, a lifetime made by
   a closure, would refuse it at compile time; it would spread into
   every signature that names `Typed`, `Expected` or `InAttempt`: 586
-  signatures in 79 files (`luminus_typing` 242, `luminus_checker` 225,
+  signatures in 79 files (`luminus_rules_typing` 242, `luminus_checker` 225,
   `luminus_checker_tokens` 78, 6 more crates), and a value kept past
   its attempt would need a re-branding at each commit. rustc cut
   `TyCtxt` from three lifetimes to two for less. Keep.
@@ -749,9 +749,9 @@ stay whole: 6 places kept by a comment), 5 (31 hand-kept pairs) and 6
 - **31. A type that holds an invariant has no public field and no
   public constructor** (`compiler/CLAUDE.md`). 220 of 582 public
   structs have a public field, 802 fields in all
-  (`luminus_conversion` 107, `luminus_typing` 81, `luminus_terms` 78,
-  `luminus_work` 77, `luminus_checker_asking` 66, …). Which hold an
-  invariant only a reading can say. `KindQuestion` (`luminus_work`,
+  (`luminus_rules_conversion` 107, `luminus_rules_typing` 81, `luminus_terms` 78,
+  `luminus_rules_block_in_work` 77, `luminus_checker_unification` 66, …). Which hold an
+  invariant only a reading can say. `KindQuestion` (`luminus_rules_block_in_work`,
   `run.rs`) has a public `unknown` and a method `unknown()` beside it:
   two ways to one fact, against One place for each piece of
   information. The mechanism is privacy itself; no lint tells an
@@ -769,7 +769,7 @@ stay whole: 6 places kept by a comment), 5 (31 hand-kept pairs) and 6
 - **33. Nothing held across `deeper` depends on its thread** (`stack.rs`:
   no guard of a lock, no value of a thread-local, since the level may
   run on another thread). No check. Two process-wide locks stand in the
-  rules (`luminus_conversion/src/equality.rs:161`,
+  rules (`luminus_rules_conversion/src/equality.rs:161`,
   `luminus_rules/src/admitted.rs`); the one I read takes and drops its
   guard in a few lines, with no walk inside. No type can say it, since
   the work handed over is not `Send` by design. Verdict: keep it as the

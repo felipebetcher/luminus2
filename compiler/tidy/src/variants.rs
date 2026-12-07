@@ -19,7 +19,7 @@
 //! `Head` of values, `Shape`, `HeadShape` and `LiteralShape` only some
 //! variants are listed, and a test for another of their variants passes.
 //! The question of a type whose head may be an unknown has three answers
-//! (`luminus_conversion`, `weak_head.rs`, `Settled`); the view of a value
+//! (`luminus_rules_conversion`, `weak_head.rs`, `Settled`); the view of a value
 //! as it stands has two (`AsItStands`).
 //!
 //! Time: O(the bytes of the sources times the variants).

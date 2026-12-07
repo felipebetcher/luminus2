@@ -13,8 +13,8 @@ use std::rc::Rc;
 
 use crate::goal::Goal;
 use crate::view::Searching;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
 

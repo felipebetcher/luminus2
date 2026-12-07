@@ -505,7 +505,7 @@ fn the_pairs_the_closure_asks_are_asked_of_one_problem() {
 #[test]
 fn the_atoms_of_a_problem_are_found_by_their_keys() {
     // `g(a_i)` and `g(a_j)` are two atoms whose keys differ, the call at
-    // two variables (`luminus_conversion`, `atom_keys.rs`), so each new
+    // two variables (`luminus_rules_conversion`, `atom_keys.rs`), so each new
     // atom is compared by conversion with none: the steps grow as the
     // atoms do, under 80,000 at 64 and 120,000 at 128. Compared with every
     // atom of its sort before it, in each reading of the hypotheses, the
@@ -534,7 +534,7 @@ fn a_split_no_conflict_reads_is_taken_once() {
     // Each `e_i` holds for `c_i < d_i` and for `c_i >= d_i`, so the search
     // splits on the guard of each and finds both sides possible; only `r`
     // and the goal refute. No conflict reads a split on an `e_i`, so its
-    // second branch is never taken (`luminus_decide`, `search.rs`, Back to
+    // second branch is never taken (`luminus_decision_procedures`, `search.rs`, Back to
     // the split the conflict read): the operations grow as the guards
     // do, under 64 at 16 and 128 at 32. Taken, the branches are `2^n`.
     for count in [16_u64, 32] {

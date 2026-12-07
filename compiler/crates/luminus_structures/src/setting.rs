@@ -5,7 +5,7 @@
 //! are written once, for the rules and the checker alike. A setting is
 //! a field of a layer (`field_setting!`), or a place in the state whose
 //! put moves more than a field, as the refinement in force
-//! (`luminus_conversion`, `layer.rs`, `Refined`) or where the checker's
+//! (`luminus_rules_conversion`, `layer.rs`, `Refined`) or where the checker's
 //! walk stands (`luminus_checker_state`, `checker.rs`, `Surroundings`).
 //! Several set together are one setting as a tuple, put in order and
 //! put back the last first; one that a walk may leave as it is, is an

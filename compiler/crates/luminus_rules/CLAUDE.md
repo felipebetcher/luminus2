@@ -18,17 +18,17 @@ thing meet in a check, and each has one place:
   and the rules check it where it is stated: whether a definition is an
   action and how it ends (`ends.rs`), a name the rules know, the rules
   of computation in force where the block was written, and the ranks
-  that show the facts about levels stand together (`luminus_levels`,
+  that show the facts about levels stand together (`luminus_universe_levels`,
   `LevelsKept::state`).
 - Nothing is made by the rules and then checked by them: a check that
   passes by construction is no check.
 
 Evaluating a term to compare it is part of checking.
 
-It depends on the crates of the layers beneath (`luminus_writer`,
-`luminus_typing`, `luminus_count`, `luminus_layout`,
-`luminus_conversion`, `luminus_work`), on `luminus_terms`, `luminus_structures`,
-`luminus_levels`, which keeps the facts about levels the rules ask and
+It depends on the crates of the layers beneath (`luminus_rules_writer`,
+`luminus_rules_typing`, `luminus_rules_use_count`, `luminus_rules_layout`,
+`luminus_rules_conversion`, `luminus_rules_block_in_work`), on `luminus_terms`, `luminus_structures`,
+`luminus_universe_levels`, which keeps the facts about levels the rules ask and
 knows no value, and on `luminus_values`, which holds values and their
 evaluation and knows no rule. A block freezes
 only with no open entry (`Check::freeze`), so a block that stood holds

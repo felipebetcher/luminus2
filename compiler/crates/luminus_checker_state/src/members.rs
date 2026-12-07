@@ -58,7 +58,7 @@ enum Change {
 /// work.
 pub struct Members<'s> {
     /// The roles a decider of the search answers a goal of, which the
-    /// askers read (`luminus_checker_asking`, `unify.rs`, `answers`): data the search
+    /// askers read (`luminus_checker_unification`, `unify.rs`, `answers`): data the search
     /// registers (`luminus_checker_search`, `table.rs`, `DECIDED`), given where the
     /// checker is made.
     decided: &'static [Role],
@@ -99,7 +99,7 @@ pub struct Members<'s> {
     admissions: &'s mut luminus_rules::Admissions,
     /// Where each member of the block was reserved, by its number.
     places: Vec<Place>,
-    /// The externals of the block that cross to C (`luminus_checker_asking`, `crossing.rs`).
+    /// The externals of the block that cross to C (`luminus_checker_unification`, `crossing.rs`).
     symbols: Appended<luminus_names::names::ExternalSymbol>,
     /// The reasons found for the members that have their bodies.
     reasons: Appended<(Member, luminus_rules::Reason)>,

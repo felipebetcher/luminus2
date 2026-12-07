@@ -20,9 +20,9 @@
 //! Space: the levels a check reads, each once, and the parts of each
 //! `max` found.
 
-use luminus_levels::up;
 use luminus_structures::{Id, Memo, Table};
 use luminus_terms::Site;
+use luminus_universe_levels::up;
 
 use crate::limits::Wrong;
 use crate::value::{Instance, Region, Value};

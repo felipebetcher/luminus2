@@ -10,12 +10,12 @@ use crate::calls::written::call_with;
 use crate::loops::join_point::join_ended;
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Name, Node};
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -160,7 +160,7 @@ fn recursive_join<'s>(
     let expected = binding.expected();
     let recursive = Recursive { label, join, depth };
     let (_, function) = crate::walk::root::framed(check, recursive, |check, _| {
-        luminus_checker_asking::function_drivers::function_driven(
+        luminus_checker_unification::function_drivers::function_driven(
             check,
             (expected, Some(awaited)),
             None,

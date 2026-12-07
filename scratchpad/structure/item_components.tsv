@@ -1,8 +1,6 @@
-# Each item component: its least cut (places and edges), how many shared edges, removed one by one, leave no component of more than half its items (for components of 10 items or more), the sizes left then, and the modules it spans. Measured on 188642e6b. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges as in `function_cycles.tsv`. The cut is exact where the column says so. The unravelling is greedy: each step takes the edge most cycles of a cover share (Falleri et al.'s cover, CycleTable's shared edge, OZONE's choice), not the fewest edges that halve the component.
+# Each item component: its least cut (places and edges), how many shared edges, removed one by one, leave no component of more than half its items (for components of 10 items or more), the sizes left then, and the modules it spans. Measured on 188642e6b+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges as in `function_cycles.tsv`. The cut is exact where the column says so. The unravelling is greedy: each step takes the edge most cycles of a cover share (Falleri et al.'s cover, CycleTable's shared edge, OZONE's choice), not the fewest edges that halve the component.
 unit	component	items	edges	cut	cut_is	lower_bound	cut_edges	edges_to_halve	sizes_left	modules
 luminus_checker	1	279	588	19	exact	19	6	3	8,6,2	places::place:22,places::cells:13,termination::order:11,definitions::local:10,statement_end::ends:10,functions::function:9
-luminus_checker_asking	1	22	24	2	exact	2	1	1		unify:10,heads:6,shapes:3,woken:3
-luminus_checker_asking	2	3	4	4	exact	4	2			token_requests:3
 luminus_checker_goals	1	3	3	2	exact	2	1			view:2,goal:1
 luminus_checker_goals	2	2	2	3	exact	3	1			goal:2
 luminus_checker_propositions	1	4	5	3	exact	3	1			valid::reading:4
@@ -15,28 +13,30 @@ luminus_checker_tokens	4	5	5	3	exact	3	1			waits::stages:5
 luminus_checker_tokens	5	3	3	2	exact	2	1			view:3
 luminus_checker_tokens	6	2	2	3	exact	3	1			call::proof_casts:2
 luminus_checker_tokens	7	2	2	3	exact	3	1			moves::divided:2
+luminus_checker_unification	1	22	24	2	exact	2	1	1		unify:10,heads:6,shapes:3,woken:3
+luminus_checker_unification	2	3	4	4	exact	4	2			token_requests:3
 luminus_cli	1	2	2	3	exact	3	1			parallel:2
-luminus_conversion	1	223	494	62	exact	62	17	2	104,26,4,3	types::equality:23,reduction::equation:20,types::walk:17,comparison::machine:15,arithmetic::atom_keys:12,comparison::opened:8
-luminus_conversion	2	4	4	2	exact	2	1			reduction::equation:2,kept:1,layer:1
-luminus_conversion	3	4	6	3	exact	3	3			types::mentions:4
-luminus_conversion	4	3	4	4	exact	4	1			types::judgment:3
-luminus_count	1	2	2	1	exact	1	1			action:2
-luminus_count	2	2	2	3	exact	3	1			action:2
-luminus_count	3	2	2	3	exact	3	1			replay::uses:2
-luminus_layout	1	6	8	2	exact	2	2			layout:4,records:2
 luminus_names	1	6	8	2	exact	2	1			names:6
 luminus_rules	1	10	19	6	exact	6	2	1	4	positive:10
+luminus_rules_conversion	1	223	494	62	exact	62	17	2	104,26,4,3	types::equality:23,reduction::equation:20,types::walk:17,comparison::machine:15,arithmetic::atom_keys:12,comparison::opened:8
+luminus_rules_conversion	2	4	4	2	exact	2	1			reduction::equation:2,kept:1,layer:1
+luminus_rules_conversion	3	4	6	3	exact	3	3			types::mentions:4
+luminus_rules_conversion	4	3	4	4	exact	4	1			types::judgment:3
+luminus_rules_layout	1	6	8	2	exact	2	2			layout:4,records:2
+luminus_rules_typing	1	39	80	11	exact	11	5	1	11	finished::walk:39
+luminus_rules_typing	2	30	63	20	exact	20	3	1	8	kernel::readback::quote:30
+luminus_rules_typing	3	3	3	5	exact	5	1			kernel::termination::holds:3
+luminus_rules_typing	4	2	2	5	exact	5	1			kernel::termination::arguments:2
+luminus_rules_use_count	1	2	2	1	exact	1	1			action:2
+luminus_rules_use_count	2	2	2	3	exact	3	1			action:2
+luminus_rules_use_count	3	2	2	3	exact	3	1			replay::uses:2
+luminus_rules_writer	1	7	16	3	exact	3	1			proof:7
+luminus_rules_writer	2	5	10	8	exact	8	4			proof:5
+luminus_rules_writer	3	4	6	3	exact	3	1			rule_stands:4
+luminus_rules_writer	4	3	3	3	exact	3	1			applied:3
 luminus_terms	1	2	2	2	exact	2	1			block:1,store:1
-luminus_typing	1	39	80	11	exact	11	5	1	11	finished::walk:39
-luminus_typing	2	30	63	20	exact	20	3	1	8	kernel::readback::quote:30
-luminus_typing	3	3	3	5	exact	5	1			kernel::termination::holds:3
-luminus_typing	4	2	2	5	exact	5	1			kernel::termination::arguments:2
 luminus_values	1	22	35	8	exact	8	4	1	5,2	nodes:20,value:2
 luminus_values	2	19	32	4	exact	4	1	1		evaluate::machine:10,evaluate::sequences:6,evaluate::program:2,evaluate::opening:1
 luminus_values	3	3	3	2	exact	2	1			nodes:2,environment:1
 luminus_values	4	2	2	2	exact	2	1			nodes:2
 luminus_values	5	2	2	2	exact	2	1			nodes:1,readings:1
-luminus_writer	1	7	16	3	exact	3	1			proof:7
-luminus_writer	2	5	10	8	exact	8	4			proof:5
-luminus_writer	3	4	6	3	exact	3	1			rule_stands:4
-luminus_writer	4	3	3	3	exact	3	1			applied:3

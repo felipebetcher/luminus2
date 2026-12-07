@@ -14,8 +14,8 @@
 //!
 //! Time: each method is O(1). Space: the statement and its facts.
 
+use luminus_abstract_syntax::{Node, Statement};
 use luminus_names::names::{At, Failure, Place, WrittenAt};
-use luminus_reduced::{Node, Statement};
 use luminus_structures::Part;
 
 /// Which statement the walk stands in, and what the state read of it.

@@ -1,0 +1,17 @@
+[package]
+name = "luminus_decision_procedures"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[package.metadata.luminus]
+group = "solvers"
+
+[lints]
+workspace = true
+
+[dependencies]
+luminus_terms = { workspace = true }
+luminus_structures = { workspace = true }
+luminus_rules = { workspace = true }

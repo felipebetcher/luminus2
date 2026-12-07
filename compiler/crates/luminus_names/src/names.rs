@@ -45,8 +45,8 @@
 
 use std::sync::{Arc, OnceLock};
 
+use luminus_abstract_syntax::{Node, Statement, Text};
 use luminus_diagnostics::Diagnostic;
-use luminus_reduced::{Node, Statement, Text};
 use luminus_rules::terms::{AskedBy, Block, Known, Member, Read as _, Target};
 use luminus_rules::{Admitted, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows};
 use luminus_structures::{Map, PersistentMap, Set};
@@ -310,7 +310,7 @@ pub struct CheckedBlock {
     /// The roles it read of other modules, each once: a block that did
     /// not stand rests on their declarations.
     pub roles_read: Vec<Role>,
-    /// The instances its members are, each by its slot (`luminus_checker_asking`, `instances.rs`,
+    /// The instances its members are, each by its slot (`luminus_checker_unification`, `instances.rs`,
     /// The table of instances), a former of the block itself at the
     /// address zero.
     pub instances: Vec<(Slot, Member)>,

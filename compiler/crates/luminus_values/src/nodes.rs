@@ -598,7 +598,7 @@ pub enum Head {
     /// it and a call of it wait for ever.
     Member(Rigid),
     /// A term nothing opens, the closure its term in its environment: a
-    /// cut or a mend of an access (`luminus_typing`, `cut_and_mend.rs`), a move of tokens, and an
+    /// cut or a mend of an access (`luminus_rules_typing`, `cut_and_mend.rs`), a move of tokens, and an
     /// array where code runs that repeats an item a count that is no
     /// closed number, which a copy closes (`machine.rs`, `array_at`).
     Unopened(Closure),
@@ -1064,7 +1064,7 @@ pub struct NeutralNode {
     /// head is kept for a neutral that opened through it.
     pub(crate) compared: bool,
     /// Whether each elimination from the head on is a call or a
-    /// projection: such a neutral over a proof is a proof (`luminus_conversion`, `one_value.rs`).
+    /// projection: such a neutral over a proof is a proof (`luminus_rules_conversion`, `one_value.rs`).
     pub(crate) plain: bool,
     /// Whether the cell holds a step that went past a variable with no
     /// value (`Readings::passed`), listed in `Readings::passed_cells`.

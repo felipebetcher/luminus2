@@ -50,7 +50,7 @@
 //! tidy(raw_constructor_number): the role table, which states the type of a constructor at its
 //! number
 
-use luminus_reduced::Statement;
+use luminus_abstract_syntax::Statement;
 use luminus_rules::enumerations;
 use luminus_rules::terms::{
     FractionLaw, Instruction, Judgment, Known, Memory, NumberOf, Operation, RepWord, Table, Target,
@@ -308,7 +308,7 @@ roles! {
     IntegerMaximum = "integer_maximum"
         known(of = Integer => Known::Operation { operation: Operation::Maximum, of }),
     // The declared formers the backend's table lays out, or the rules of
-    // a record in a cell read (`luminus_layout`, `layout.rs`; `cells.rs`),
+    // a record in a cell read (`luminus_rules_layout`, `layout.rs`; `cells.rs`),
     // and `Frozen`, which the search for tokens thaws (`luminus_checker_tokens`, `frozen.rs`).
     Frozen = "Frozen": "function (T: Type = _, at: Pointer(T), content: Content(T)) -> ghost Type",
     Thread = "Thread"
@@ -344,7 +344,7 @@ roles! {
     EqualContentsGiveEqualArrays = "equal_contents_give_equal_arrays": "function (T: linear Type = _, n: Natural = _, a: ghost Array(T, n) = _, b: ghost Array(T, n) = _, same: Equal(T = List(Content(T)), a, b)) -> a == b",
     // The token of an invariant that is open, the instructions of the
     // target an atomic region admits, and the resolution of a prophecy it
-    // admits (`luminus_count`, `replay/region.rs`).
+    // admits (`luminus_rules_use_count`, `replay/region.rs`).
     Opened = "Opened": "function (name: _, kind: Kind, thread: ThreadId, bound: Bound) -> tracked Type"
         known(Known::Opened),
     Fence = "fence" known(Known::Instruction(Instruction::Atomic)),
@@ -412,7 +412,7 @@ roles! {
     BelowFrozen = "below_frozen": "tracked function (T: Type, at: Pointer(T), x: Content(T), y: Content(T), part: Part, sized: _, access: Access(at, x, part = part), frozen: Frozen(at, y)) -> (access, fact: _, same: Equal(x, y))",
     Placed = "placed": "tracked function (T: Type = _, at: Pointer(T), content: ghost Content(T) = _, part: Part = _, access: Access(at, content, part = part) = _) -> (access, aligned: _, not_null: _, inside: _)",
     // A view of a type into a number system, and the facts the checker
-    // makes through one (`luminus_checker_asking`, `views.rs`).
+    // makes through one (`luminus_checker_unification`, `views.rs`).
     View = "View": "ghost function (T: Type, N: Type) -> ghost Type" known(Known::View),
     ViewEqual = "equal_have_equal_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: a == b) -> view.number(a) == view.number(b)",
     ViewDiffer = "differing_have_differing_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, differ: a != b) -> view.number(a) != view.number(b)",
@@ -528,7 +528,7 @@ roles! {
     PartLessOrEqual = "PartLessOrEqual"
         known(of = PartFraction, unit = Unit, empty = Empty => Known::Operation { operation: Operation::LessOrEqual { unit, empty }, of }),
     // What decided arithmetic reads of a part and of a rational
-    // (`luminus_conversion`, `fractions.rs`).
+    // (`luminus_rules_conversion`, `fractions.rs`).
     PartTop = "part_top": "function (p: Part) -> Natural",
     PartBottom = "part_bottom": "function (p: Part) -> Natural",
     PartHalf = "part_half"

@@ -17,32 +17,32 @@ its count. The tidy reads this table against the manifests.
 |---|---|---|---|
 | `luminus_structures` | base | the structures every crate uses | nothing |
 | `luminus_terms` | base | core terms, their constructors, the frozen block | structures |
-| `luminus_levels` | base | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
-| `luminus_values` | base | values and their evaluation: values and their nodes, environments, the region and what a reading read, the state of a check and the machine (`evaluate/`), collection, numbers as values | levels, terms, structures |
-| `luminus_work` | rules | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the view of these parts of the check | values, levels, terms, structures |
-| `luminus_conversion` | rules | the second layer of the rules: weak head, the rules of computation in force and the steps a comparison opens (`reduction/`), conversion and what it leaves blocked (`comparison/`), what conversion asks of a type (`types/`), and the reading of numbers (`arithmetic/`) | work, values, levels, terms, structures |
-| `luminus_layout` | rules | how a type lies in memory: `layout(T)` and `rep(T, v)`, the externals conversion opens and does not define, which it reaches through the two functions the check is made with (`Externals`), and how a value crosses to C | conversion, work, values, terms, structures |
-| `luminus_count` | rules | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | layout, conversion, work, values, terms, structures |
-| `luminus_typing` | rules | the fourth layer of the rules: `Typed`, `Expected` and the steps, which only it makes, the brackets, the open entries, quote and what may not end (`kernel/`), the rules of memory cells (`cells/`), every other rule of a form (`forms/`), and the driver of a finished term (`finished/`) | count, layout, conversion, work, values, terms, structures |
-| `luminus_writer` | rules | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | typing, count, layout, conversion, work, values, terms, structures |
-| `luminus_rules` | rules, facade | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | writer, typing, count, layout, conversion, work, values, levels, terms, structures |
+| `luminus_universe_levels` | base | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
+| `luminus_values` | base | values and their evaluation: values and their nodes, environments, the region and what a reading read, the state of a check and the machine (`evaluate/`), collection, numbers as values | universe_levels, terms, structures |
+| `luminus_rules_block_in_work` | rules | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the view of these parts of the check | values, universe_levels, terms, structures |
+| `luminus_rules_conversion` | rules | the second layer of the rules: weak head, the rules of computation in force and the steps a comparison opens (`reduction/`), conversion and what it leaves blocked (`comparison/`), what conversion asks of a type (`types/`), and the reading of numbers (`arithmetic/`) | rules_block_in_work, values, universe_levels, terms, structures |
+| `luminus_rules_layout` | rules | how a type lies in memory: `layout(T)` and `rep(T, v)`, the externals conversion opens and does not define, which it reaches through the two functions the check is made with (`Externals`), and how a value crosses to C | rules_conversion, rules_block_in_work, values, terms, structures |
+| `luminus_rules_use_count` | rules | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | rules_layout, rules_conversion, rules_block_in_work, values, terms, structures |
+| `luminus_rules_typing` | rules | the fourth layer of the rules: `Typed`, `Expected` and the steps, which only it makes, the brackets, the open entries, quote and what may not end (`kernel/`), the rules of memory cells (`cells/`), every other rule of a form (`forms/`), and the driver of a finished term (`finished/`) | rules_use_count, rules_layout, rules_conversion, rules_block_in_work, values, terms, structures |
+| `luminus_rules_writer` | rules | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | rules_typing, rules_use_count, rules_layout, rules_conversion, rules_block_in_work, values, terms, structures |
+| `luminus_rules` | rules, facade | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | rules_writer, rules_typing, rules_use_count, rules_layout, rules_conversion, rules_block_in_work, values, universe_levels, terms, structures |
 | `luminus_diagnostics` | base | errors as data, and how one is written | structures |
 | `luminus_syntax` | syntax | tokens and the tree of the source | diagnostics, structures |
-| `luminus_reduced` | source | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |
-| `luminus_decide` | solvers | the search that decides a hole | terms, rules, structures |
-| `luminus_names` | checker | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | reduced, rules, diagnostics, structures |
-| `luminus_checker_state` | checker | the checker over a block, below its other crates: the rules' check and the state's parts side by side, the unknowns, the logs, the parts in work, the lookups, the holder that code of a crate above runs over | names, reduced, rules, diagnostics, structures |
-| `luminus_checker_report` | checker | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker_asking` | checker | the readers and askers of the rules, what they keep and their view | checker_report, checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker_goals` | checker | what a decider of the search for proofs is given and answers: the goal and its door up to the driver, the answer, what the search keeps and its view | checker_asking, checker_report, checker_state, names, rules, diagnostics, structures |
-| `luminus_checker_theories` | checker | the decided theories of the search for proofs: arithmetic, equality, the rules with a condition, the facts of tokens | checker_goals, checker_asking, checker_report, checker_state, names, rules, decide, diagnostics, structures |
-| `luminus_checker_propositions` | checker | the deciders of the propositions about values and memory: contents, `Valid`, the judgments, the disjunctions | checker_theories, checker_goals, checker_asking, checker_report, checker_state, names, rules, diagnostics, structures |
-| `luminus_checker_search` | checker | the search for proofs: the driver of the deciders, its table, cases and the report | checker_propositions, checker_theories, checker_goals, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_propositions, checker_goals, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_goals, checker_asking, checker_report, checker_state, names, reduced, levels, rules, diagnostics, structures |
+| `luminus_abstract_syntax` | source | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |
+| `luminus_decision_procedures` | solvers | the search that decides a hole | terms, rules, structures |
+| `luminus_names` | checker | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | abstract_syntax, rules, diagnostics, structures |
+| `luminus_checker_state` | checker | the checker over a block, below its other crates: the rules' check and the state's parts side by side, the unknowns, the logs, the parts in work, the lookups, the holder that code of a crate above runs over | names, abstract_syntax, rules, diagnostics, structures |
+| `luminus_checker_report` | checker | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, abstract_syntax, rules, diagnostics, structures |
+| `luminus_checker_unification` | checker | the readers and askers of the rules, what they keep and their view | checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
+| `luminus_checker_goals` | checker | what a decider of the search for proofs is given and answers: the goal and its door up to the driver, the answer, what the search keeps and its view | checker_unification, checker_report, checker_state, names, rules, diagnostics, structures |
+| `luminus_checker_theories` | checker | the decided theories of the search for proofs: arithmetic, equality, the rules with a condition, the facts of tokens | checker_goals, checker_unification, checker_report, checker_state, names, rules, decision_procedures, diagnostics, structures |
+| `luminus_checker_propositions` | checker | the deciders of the propositions about values and memory: contents, `Valid`, the judgments, the disjunctions | checker_theories, checker_goals, checker_unification, checker_report, checker_state, names, rules, diagnostics, structures |
+| `luminus_checker_search` | checker | the search for proofs: the driver of the deciders, its table, cases and the report | checker_propositions, checker_theories, checker_goals, checker_unification, checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
+| `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_propositions, checker_goals, checker_unification, checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
+| `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_goals, checker_unification, checker_report, checker_state, names, abstract_syntax, universe_levels, rules, diagnostics, structures |
 | `luminus_cache` | base | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | base | erasure and code | nothing |
-| `luminus_cli` | run | the program `luminus` | checker, names, rules, reduced, syntax, diagnostics, structures |
+| `luminus_cli` | run | the program `luminus` | checker, names, rules, abstract_syntax, syntax, diagnostics, structures |
 
 The checker checks: it turns the source into terms, searches and
 proposes. The rules decide: each is written once, in `luminus_rules`,
@@ -82,7 +82,7 @@ back. Every block the block imports
 stood; what it states it read in a role is the member the rows of its
 scope answer, for every row its rules asked; and the levels its check
 kept, which the block states from then on, stand with the ranks found
-(`luminus_levels`, `LevelsKept::state`); and each lemma it holds that
+(`luminus_universe_levels`, `LevelsKept::state`); and each lemma it holds that
 states a rule of computation is one (Rules of computation). It is admitted before it is
 shared, and given back shared. What must read only blocks that stood, as
 the backend, takes an `Admitted`. What a block gives the file
@@ -108,7 +108,7 @@ judged then, and it states the levels the facts kept so far give its
 sites.
 From then on the check reads the sort of that `type` as the block of the
 shape states it, the `max` of its fields, and nothing asked after makes
-it greater (`Check::close_sorts`, `luminus_levels`, `Keeping::close`).
+it greater (`Check::close_sorts`, `luminus_universe_levels`, `Keeping::close`).
 The block that wrote the shape imports its block when it freezes
 (`freeze_apart`). No module owns it: a file reads its constructors
 through an earlier block of the file or a module below it that writes it
@@ -124,12 +124,12 @@ the parts side by side, none inside another:
 
 | Concept | Where | Its part | Its rules |
 |---|---|---|---|
-| Work | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, and beside them (`WorkKept`) the attempts, the limits, the rows and the rules of computation in force, made with the check | evaluating, the attempts, the entries, the rows |
-| Conversion | `luminus_conversion` | `ConversionKept`: the answers of conversion and the walk beside the region, the comparisons and walks in work, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
-| The layout | `luminus_layout` | none | `layout(T)` and `rep(T, v)` over conversion's view, which conversion reaches through `Externals`, held in its part; the C type of a value |
-| The count | `luminus_count` | `CountKept`: the log of the count of uses, where the walk stands, the faults found, what the replays leave, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
-| Typing | `luminus_typing` | `TypingKept`: what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
-| The writer | `luminus_writer` | none | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
+| Work | `luminus_rules_block_in_work` | the writer of the block in work, the machine of evaluation, the open entries, and beside them (`WorkKept`) the attempts, the limits, the rows and the rules of computation in force, made with the check | evaluating, the attempts, the entries, the rows |
+| Conversion | `luminus_rules_conversion` | `ConversionKept`: the answers of conversion and the walk beside the region, the comparisons and walks in work, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
+| The layout | `luminus_rules_layout` | none | `layout(T)` and `rep(T, v)` over conversion's view, which conversion reaches through `Externals`, held in its part; the C type of a value |
+| The count | `luminus_rules_use_count` | `CountKept`: the log of the count of uses, where the walk stands, the faults found, what the replays leave, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
+| Typing | `luminus_rules_typing` | `TypingKept`: what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
+| The writer | `luminus_rules_writer` | none | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
 | The check | `luminus_rules` | every part above, and what the statements that ended logged | the end of a statement and of a block, the rules of a declaration, admission, positivity, copies, crossing to C |
 
 Each crate names only the crates of the concepts before it in the
@@ -188,15 +188,15 @@ Each concept is a part and a view of the parts, and forwards nothing:
   those it reads: the open entries' rules that read only the parts of
   work are methods of the view of work (`OpenEntriesForRules` on
   `Working`), and the check of whether a lemma states a rule holds the
-  parts of work and conversion's and makes no other (`luminus_writer`,
+  parts of work and conversion's and makes no other (`luminus_rules_writer`,
   `rule_stands.rs`). Code given a view back, as a closure of a rule, is
   written over the view (`&mut Converting<'_, 's>`), not over what lent
   it.
 - An operation a driver may call is a public method of the view. One
   that only the concepts after it may call is a method of a trait
   declared beside its body, one for each module (`SitesForRules`), and
-  gathered under the crate's `rules_only` (`luminus_conversion::rules_only`,
-  `luminus_layout::rules_only`, `luminus_count::rules_only`, `luminus_typing::rules_only`), which
+  gathered under the crate's `rules_only` (`luminus_rules_conversion::rules_only`,
+  `luminus_rules_layout::rules_only`, `luminus_rules_use_count::rules_only`, `luminus_rules_typing::rules_only`), which
   `luminus_rules` does not re-export. A part is made by a function of
   its crate (`new_work`, `ConversionKept::new`, `CountKept::new`,
   `TypingKept::new`), which only the check calls and no driver can
@@ -211,7 +211,7 @@ Each concept is a part and a view of the parts, and forwards nothing:
 The traits a driver cannot name are the signature of a nucleus that a client cannot pass, as Andromeda's `nucleus.mli` over
 its internal modules and the abstract `thm` of an LCF kernel. What a
 rule hands its driver (`Typed`, `Expected`, the steps) has its fields
-and its makers private to `luminus_typing`: a crate above has one only
+and its makers private to `luminus_rules_typing`: a crate above has one only
 from a rule, and an `Admitted` only `luminus_rules` makes. No concept
 names a field of another's part, each part's fields being private to
 its crate. Code a concept runs for one after it, as a walk nested on
@@ -226,7 +226,7 @@ their own order: the open entries are given back through the writer
 (`Working::mark`), and the answers beside the region are marked with
 the region (`ConversionKept::mark`). An attempt ends in the reverse of
 the order it marked. An attempt is a
-bracket (`luminus_typing`, `layer.rs`, `attempt`, `commit_if_ok`,
+bracket (`luminus_rules_typing`, `layer.rs`, `attempt`, `commit_if_ok`,
 `probe`, `attempts`): one function marks the check and its driver's own
 state (`Driver`), runs the driver's code, and keeps or takes back what
 it did as the code answers, on every path, as rustc's `commit_if_ok`
@@ -296,7 +296,7 @@ rule remembers to forget it.
 The form of a value is private to `luminus_values`: `Value` is a struct
 of 8 bytes over the one list of forms (`ValueForm`), and is built by a
 maker of its form (`Value::local`) or `Value::from`. Above that crate a
-reader of a value's head reads it settled (`luminus_conversion`,
+reader of a value's head reads it settled (`luminus_rules_conversion`,
 `weak_head.rs`, `Settled`), which waits where an unknown or a value not
 forced stands at the head, or as it stands, through the one door
 `Value::as_it_stands`, which settles nothing. rustc refuses any other
@@ -372,8 +372,8 @@ attempt given up takes back the check, the unknowns, the logs and where
 the writer stood, and a statement that failed leaves nothing past
 itself; what a rule handed out inside it, a part, a step, a sequence
 open, a walk kept, a subject, a comparison, is refused where it is
-taken (`luminus_work`, `layer.rs`, `Attempts`; a step and a sequence by
-the one wrapper that holds them, `luminus_typing`, `InAttempt`). A rule writes its own node, through the writer of its check,
+taken (`luminus_rules_block_in_work`, `layer.rs`, `Attempts`; a step and a sequence by
+the one wrapper that holds them, `luminus_rules_typing`, `InAttempt`). A rule writes its own node, through the writer of its check,
 which holds the builder of the block and gives no one else a term of
 it: a node to write, or the term read where it exists (`Fresh`). So
 the checker writes no term and types none, and a rule has one
@@ -418,19 +418,19 @@ checks to one that infers is the sequence that binds it with its type and
 gives its name, `{ x: T = e; x }`: one function writes it
 (`TermBuilder::bound_with_type`), and one rule types it over the term
 written, for a part a driver gives where the rules infer
-(`Check::with_its_type`, `luminus_writer`). A type stays a term of any
+(`Check::with_its_type`, `luminus_rules_writer`). A type stays a term of any
 class: the rules check that it is one.
 
 ## The checker
 
-The checker reads the source as its reduced form (`luminus_reduced`,
+The checker reads the source as its reduced form (`luminus_abstract_syntax`,
 The source) and what a block is read from in `luminus_names` (the
 blocks and names of a file, what a block asks of what is outside it,
 the marks, the roles and their table, the operations of numbers). It is
 nine crates, lowest first, each depending on those below it alone:
 `luminus_checker_state` (the `Checker`, its scope, the unknowns, the
 logs, the parts in work and the lookups), `luminus_checker_report`
-(what it says), `luminus_checker_asking` (the readers and askers of the
+(what it says), `luminus_checker_unification` (the readers and askers of the
 rules), the search for proofs in four (`luminus_checker_goals`, what a
 decider is given and answers; `luminus_checker_theories`, the decided
 theories; `luminus_checker_propositions`, the propositions about values
@@ -472,7 +472,7 @@ holds (`Driver`): the root's mark names every part. A
 step woken is taken up by the crate it is a step of, which drains its
 own and those below and never one above (`luminus_checker_state`,
 `unknowns.rs`, `TakenUpBy`): a comparison or a kind by the askers
-(`luminus_checker_asking`, `woken.rs`), the stages by their driver
+(`luminus_checker_unification`, `woken.rs`), the stages by their driver
 (`luminus_checker_tokens`, `stages.rs`), a walk by the walk alone, where
 a part is walked and where a statement, a block or a definition ends
 (`luminus_checker`, `steps.rs`, `drain`). So a reading where a step
@@ -578,7 +578,7 @@ of its one constructor, a variant in a cell that of the one its token
 states), a range, a cell, a view of a cell of a some-type, and a cell
 seen at another type, `retype` (its bytes, a cell over bytes, a narrower
 cell). Each kind of step gives its relation to
-another (`luminus_checker_asking`, `addresses.rs`), its cut and its mend. A
+another (`luminus_checker_unification`, `addresses.rs`), its cut and its mend. A
 field step is cut and mended by a rule, since its pieces
 are the record's fields, a tuple no declaration states for every record:
 an access with its shell, a token of another former that holds its
@@ -645,14 +645,14 @@ is given as an argument. Its statement states the binders its calls go
 down by, or that it is `unbounded`. A call that does not go down is a
 turn that waits where it gives, at the `Obligations` the loop carries, a
 wait the library makes of it and of an observation, which the call
-spends (`luminus_typing`, `arguments.rs`, `Passed::Waited`); an
+spends (`luminus_rules_typing`, `arguments.rs`, `Passed::Waited`); an
 observation stands only after the one instruction of an atomic region
 (`replay/region.rs`). The checker gives the wait where an observation of
 a signal the loop names is in hand (`luminus_checker`, `waits.rs`). A
 call that does not go down is a turn of a server loop where it gives, at
 an `Effects` the loop carries, what `progressed` gives of the trace that
 binder has at the head of the turn, read through the casts of the head,
-and the join point carries `Obligations(_, .Nil)` (`luminus_typing`,
+and the join point carries `Obligations(_, .Nil)` (`luminus_rules_typing`,
 `arguments.rs`, `Passed::Progressed`); the type of `progressed`, which
 the checker checks at its role, says the turn did an event `Observable`
 holds of. The checker gives it where the trace at the head taken off the
@@ -678,7 +678,7 @@ statement of its own, so what was thawed for it is frozen again right
 after it. A path that ends where nothing is given, a `match` none of
 whose branches returns or a value no constructor of which can be built,
 is read by the count, which excuses what such a path leaves
-(`luminus_count`, `replay.rs`, `never_returns`).
+(`luminus_rules_use_count`, `replay.rs`, `never_returns`).
 
 Where a statement ends, each index of a token it made that is built over
 the index before, as `.Prepend(e, done)` of a trace or
@@ -704,7 +704,7 @@ waits on that head, which each level holds, so no level walks to it. The
 parser, the scan of a file into blocks, freeze and the cycles of
 termination loop over stacks of their own, and so does conversion, a
 machine whose stack of rests is in the heap and bounded by the bytes of
-the check (`luminus_conversion`, `machine.rs`): a value nested a hundred thousand deep through
+the check (`luminus_rules_conversion`, `machine.rs`): a value nested a hundred thousand deep through
 any of its fields is compared in one loop. Every other walk nests as
 what it reads nests, a term, a value or a type, and is a recursion: the
 typing rules under both drivers, quote, and a question conversion asks
@@ -819,7 +819,7 @@ crossing.
 
 The head of a loop, where its entry and its calls meet, is the same
 rule over paths the body has not reached yet (`luminus_checker`,
-`luminus_checker_asking`, `heads.rs`). Each argument of the type of a value carried with parts is
+`luminus_checker_unification`, `heads.rs`). Each argument of the type of a value carried with parts is
 an unknown made outside the join point, a function of its written
 variables and of one erased binder that holds a field for each part. The
 body is walked once; each call records the token that answers each value
@@ -838,7 +838,7 @@ are parts, the cut, the mend and the address of a field among them,
 reads each part before it takes it, writing nothing, and where that
 reading meets an unknown the step rests (`PartStep::Rests`): its one
 driver keeps through the door what the reading met and asks again
-(`luminus_checker_asking`, `parts.rs`). A token whose address starts from a
+(`luminus_checker_unification`, `parts.rs`). A token whose address starts from a
 part not decided is kept by the search under no root
 (`addresses::Root::Waiting`) and read only where a search at an address
 compares with it, so an address no step reads stays open to the
@@ -1052,7 +1052,7 @@ rule of computation; a number written in the left side of a rule is one
 position of it.
 
 Conversion reads two values with an arithmetic head as linear forms
-(`luminus_conversion`, `reader.rs`, `linear_one`). Two integers of a fixed type are equal where their
+(`luminus_rules_conversion`, `reader.rs`, `linear_one`). Two integers of a fixed type are equal where their
 numbers are. The type is declared before the members that read its
 numbers, so no statement of its block can name them: the block in work
 states the member it read, as it states a rule of computation.
@@ -1102,13 +1102,13 @@ table.
 
 A goal of arithmetic is decided so (`decided.rs`). Three crates share the work, each
 once. The rules read the goal and the types of the hypotheses into a
-problem (`luminus_conversion`, `reader.rs`): unknowns, facts, differences and
-guarded facts (`luminus_terms`, `arithmetic.rs`). `luminus_decide`
+problem (`luminus_rules_conversion`, `reader.rs`): unknowns, facts, differences and
+guarded facts (`luminus_terms`, `arithmetic.rs`). `luminus_decision_procedures`
 searches it with a simplex and gives a certificate. The rules check
 the certificate by adding and multiplying integers (`certificate.rs`),
 and every step must be read: an end reaches it through the facts each
 step reads. The searcher cuts its certificate to the steps the rules'
-check reads (`luminus_rules`, `reach`; `luminus_decide`, `cut`), so the
+check reads (`luminus_rules`, `reach`; `luminus_decision_procedures`, `cut`), so the
 rule that checks a certificate is the one that trims it.
 The checker runs the reading to search and the rule of a decided term
 runs it to check, so nothing of a reading is stored in a term and the
@@ -1116,7 +1116,7 @@ two cannot read two problems. A closed number is read as what it
 computes to, whatever was computed before, for the same reason. Two
 atoms that convert are one unknown: a reading finds a new atom by its
 shape, then compares it by conversion with the atoms of its key alone
-(`luminus_conversion`, `atom_keys.rs`), a number two atoms that convert
+(`luminus_rules_conversion`, `atom_keys.rs`), a number two atoms that convert
 share, so the problem is the one a comparison with every atom gives. To
 search, a question holds one reading open (`luminus_checker_theories`,
 `held.rs`): each hypothesis read once, what the checker states of each
@@ -1126,8 +1126,8 @@ and pops; a pair is first looked at in a solution of the problem kept
 while the problem does not change. The certificate of a goal refuted is
 then found again over the hypotheses it names: the checker writes the
 goal of the term over them, typed as the rule types it
-(`luminus_writer`, `Check::closed_goal`), and searches what the rule
-reads of that goal (`luminus_typing`, `decided_reading`), the one
+(`luminus_rules_writer`, `Check::closed_goal`), and searches what the rule
+reads of that goal (`luminus_rules_typing`, `decided_reading`), the one
 reading of a decided hole. The term holds that goal, so its certificate
 is over the problem the rule checks, whatever the scope read.
 
@@ -1163,7 +1163,7 @@ run of constructors of its operands, or by the body of a fraction type
 A hole of `Equal` at any type, or one the arithmetic does not refute,
 is decided by the congruence closure of the equations in scope
 (`luminus_checker_theories`, `equality/`). The checker reads the goal and
-the hypotheses into nodes, `luminus_decide` closes them and explains
+the hypotheses into nodes, `luminus_decision_procedures` closes them and explains
 what it found (`closure.rs`), and the explanation is written as a term
 of the lemmas of the prelude, one statement for each step, which the
 rules write and type where the hole stands (`luminus_rules`,
@@ -1182,7 +1182,7 @@ that one. A binder of a trait left out takes the instance of the table
 `#[instance]` at the slot of the trait and the former at the head of the
 type, or of the body of a family of types, as `Fractional` of a token as a
 function of its part (`Check::family_head`). The table is the checker's (`luminus_checker`,
-`luminus_checker_asking`, `instances.rs`). Each module holds the instances it declares by slot, and
+`luminus_checker_unification`, `instances.rs`). Each module holds the instances it declares by slot, and
 only the module of the trait or of the former may declare one, so a slot
 is read in at most two modules and coherence needs no check across the
 run. An operator is the member the field of the instance of its trait
@@ -1246,7 +1246,7 @@ finding the kinds wakes it. A block is written once. Freezing writes each kind f
 term, so a frozen block states every kind and the rules read it as
 stated.
 
-What a position is has one answer (`luminus_count`, `here.rs`, `Here`):
+What a position is has one answer (`luminus_rules_use_count`, `here.rs`, `Here`):
 a rule enters the position of each part before it asks for it, and
 every reader asks the count where the walk stands, the rules and the
 checker alike, as Idris 2 passes the multiplicity of a position to its
@@ -1490,7 +1490,7 @@ the comparison that finds two mentions of one member to be one. Nobody
 writes a level, so these facts are no statement that could be wrong:
 they are what the rules ask of the terms, derived where they type
 (`luminus_rules`, `level.rs`). The check that writes a block keeps each
-fact it asks in a `Keeping` of `luminus_levels` (`Check::new`), by the
+fact it asks in a `Keeping` of `luminus_universe_levels` (`Check::new`), by the
 path of each level and with the block the first site of the path reads,
 which is all the facts know of the check: they know no value, no
 instance and no rule. A comparison given up takes back what it kept with
@@ -1506,7 +1506,7 @@ blocks read, must go up a level around no cycle. The evidence is a rank
 for each level the block raised, and a path it did not raise has the
 rank the block it reads gave it. Finding the ranks is a search, and no
 rule makes it: whoever proposes the block hands in who finds them
-(`luminus_levels`, `Ranks`, `LeastRanks`), which the check is given with
+(`luminus_universe_levels`, `Ranks`, `LeastRanks`), which the check is given with
 the facts and asks as each fact comes whether it can stand, since a rule
 needs the answer where it asks: two calls of one definition whose
 arguments are one are one mention only where their levels can be equal,
@@ -1518,7 +1518,7 @@ one link, kept once and read wherever a level under one is read as the
 same path under the other; no fact is kept for it a level at a time.
 When the block is admitted the ranks are checked against every fact the
 check kept, and each path the block raised against each edge and link
-that leaves it; each is a lookup (`luminus_levels`, `check.rs`,
+that leaves it; each is a lookup (`luminus_universe_levels`, `check.rs`,
 `check_table`, whose top says why that misses no cycle). A table is
 stated only where it is checked (`LevelsKept::state`). So the admission
 keeps no graph and makes no search, and no step of it passes by
@@ -1531,7 +1531,7 @@ at: a mention at the site or the path of its reading, a sort at one
 level at that level. So the term asks of its levels what was asked of
 the value, and is not typed again for them. A sort at a `max`, or steps
 above a level, is written at a site of its own with each of those
-levels kept at most it (`luminus_conversion`, `Converting::sort_written`):
+levels kept at most it (`luminus_rules_conversion`, `Converting::sort_written`):
 it stands at least as high as the value, so what its place asks above
 it holds of each level of the value.
 
@@ -1551,7 +1551,7 @@ mentions, and every other path that reaches the shape is linked to that
 one (`luminus_terms`, `Reached`): the facts the check kept of the shape
 are stated under its mention, as what the writer's terms need of it. A
 level no term of the block reaches is eliminated between the facts into
-it and those out of it (`luminus_levels`, `recorded.rs`). The block of a
+it and those out of it (`luminus_universe_levels`, `recorded.rs`). The block of a
 shape states only what its own terms need: a fact with no end of its
 own, between levels of an earlier shape or the lowest, is what the
 writer did with that shape, and is dropped. A shape states no rule the
@@ -1706,7 +1706,7 @@ another. A search has its own: the merges of one closure
 goal asked while it is, the questions of proof by cases (`cases.rs`)
 and the operations of every search of the arithmetic (`decided.rs`),
 each operation a term of a pivot weighed by the words of its numbers
-(`luminus_decide`, `simplex.rs`). So what one goal spends is no part of
+(`luminus_decision_procedures`, `simplex.rs`). So what one goal spends is no part of
 what another may, and a goal that splits spends one budget for all its
 cases.
 The attribute `budget(n)` that raises them is read by no stage yet.
@@ -1720,14 +1720,14 @@ under each tuning (`Tuning`) and compare what it says.
 ## The source
 
 `luminus_syntax` turns the text of a file into a `SyntaxTree`: its tokens,
-its top-level statements and its syntax errors. `luminus_reduced` reads
+its top-level statements and its syntax errors. `luminus_abstract_syntax` reads
 the tree, and the checker reads its reduced form and never the tree: a
 `ReducedFile` owns the tree of a file, and makes the nodes of a top-level
 statement once, when the statement is first asked for, a flat array in
 the order of the nodes of the tree. Each node is read through a form,
 whose names, literals, operators and marks are fields: the form the
 grammar writes, but where written forms of one meaning are merged into
-one, which the checker reads by one path (`luminus_reduced`,
+one, which the checker reads by one path (`luminus_abstract_syntax`,
 `CLAUDE.md`): a constructor is one head, with its name or none, and
 its entries the call after it; a literal is one form, with its kind; a
 function with no body is a function type; a pattern is a binder or

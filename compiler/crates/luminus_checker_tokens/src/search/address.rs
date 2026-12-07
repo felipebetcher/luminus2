@@ -46,24 +46,24 @@ use crate::search::request::of_class;
 use crate::search::request::same_argument;
 use crate::search::request::sorted;
 use crate::view::Tokens;
-use luminus_checker_asking::token_requests::Asked;
-use luminus_checker_asking::token_requests::Held;
-use luminus_checker_asking::token_requests::address_of;
-use luminus_checker_asking::token_requests::is_open;
-use luminus_checker_asking::token_requests::read;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::members::Members;
+use luminus_checker_unification::token_requests::Asked;
+use luminus_checker_unification::token_requests::Held;
+use luminus_checker_unification::token_requests::address_of;
+use luminus_checker_unification::token_requests::is_open;
+use luminus_checker_unification::token_requests::read;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
 use luminus_diagnostics::Value as Named;
 use luminus_names::role_table::Role;
-use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -174,7 +174,7 @@ pub(crate) fn by_address(
     } else if moves
         && !covered.is_empty()
         && let content = asked_content(&mut check.asking(), asked)?
-        && let target = luminus_checker_asking::addresses::read(&mut check.asking(), address)?
+        && let target = luminus_checker_unification::addresses::read(&mut check.asking(), address)?
         && let Some(mended) =
             crate::moves::sliced::mended(check, node, (asked, content), at, &target, covered)?
     {
@@ -183,7 +183,7 @@ pub(crate) fn by_address(
         same.push((mended, None, true));
     } else if moves
         && let Some(position) = asked.roles.content
-        && let target = luminus_checker_asking::addresses::read(&mut check.asking(), address)?
+        && let target = luminus_checker_unification::addresses::read(&mut check.asking(), address)?
         && let Some(mended) = mended_at(
             check,
             node,
@@ -200,7 +200,7 @@ pub(crate) fn by_address(
         same.push((back, None, true));
     } else if moves
         && asks_access(&mut check.checker.members, asked)
-        && let target = luminus_checker_asking::addresses::read(&mut check.asking(), address)?
+        && let target = luminus_checker_unification::addresses::read(&mut check.asking(), address)?
         && let Some(back) = viewed_back(check, node, &target)?
     {
         // A cell of a some-type held at a view of it is taken back.
@@ -421,7 +421,8 @@ pub(crate) fn mended_below(
     if covered.is_empty() {
         return Ok(None);
     }
-    let target = luminus_checker_asking::addresses::read(&mut check.asking(), asked.arguments[at])?;
+    let target =
+        luminus_checker_unification::addresses::read(&mut check.asking(), asked.arguments[at])?;
     crate::moves::sliced::mended(check, node, (asked, None), at, &target, covered)
 }
 
@@ -553,7 +554,7 @@ fn is_access(check: &mut Asking<'_, '_>, held: &Held) -> Stopping<bool> {
 type AtAddress = (Held, Option<Value>, bool);
 
 /// A token above the address asked, with the steps down to it.
-type Above = (Held, Vec<luminus_checker_asking::addresses::Step>);
+type Above = (Held, Vec<luminus_checker_unification::addresses::Step>);
 
 /// A token compared with the address asked: kept among those proved the
 /// same, with the proof where its address does not convert and whether it
@@ -581,8 +582,8 @@ pub(crate) fn compare(
 ) -> Stopping<()> {
     use crate::search::relation::Relation;
     let theirs = argument_of(check, held.type_, at)?;
-    let asked_address = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
-    let held_address = luminus_checker_asking::addresses::read(&mut check.asking(), theirs)?;
+    let asked_address = luminus_checker_unification::addresses::read(&mut check.asking(), address)?;
+    let held_address = luminus_checker_unification::addresses::read(&mut check.asking(), theirs)?;
     // A token whose relation waits answers nothing where another is the
     // same: what it waits on is kept, as a doubt is (`Undecided`), and the
     // request waits on it where no token answers (`by_address`).
@@ -643,15 +644,15 @@ pub(crate) fn compare(
 }
 
 /// A token cut down to the address a request asks, one step at a time,
-/// each by the cut of its kind (`luminus_checker_asking`, `addresses.rs`, The steps): a field step
+/// each by the cut of its kind (`luminus_checker_unification`, `addresses.rs`, The steps): a field step
 /// by the cut of the record, the piece at the cell of the field.
 pub(crate) fn cut_down(
     check: &mut Tokens<'_, '_>,
     node: Node,
     held: Held,
-    steps: &[luminus_checker_asking::addresses::Step],
+    steps: &[luminus_checker_unification::addresses::Step],
 ) -> Stopping<Held> {
-    use luminus_checker_asking::addresses::Step;
+    use luminus_checker_unification::addresses::Step;
     let mut held = held;
     for &step in steps {
         let asked = match step {
@@ -748,11 +749,11 @@ fn at_its_constructor(
     let Some([of, _, content, _]) = check.typing().access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let stands = luminus_checker_asking::shapes::Stands::WhereTheStepStands;
-    match luminus_checker_asking::heads::content_value(&mut check.asking(), stands, content)? {
+    let stands = luminus_checker_unification::shapes::Stands::WhereTheStepStands;
+    match luminus_checker_unification::heads::content_value(&mut check.asking(), stands, content)? {
         Some(None) => Ok(Some(held)),
         Some(Some(_)) => {
-            match luminus_checker_asking::heads::content_constructor(
+            match luminus_checker_unification::heads::content_constructor(
                 &mut check.asking(),
                 of,
                 content,
@@ -788,14 +789,14 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
     // The type of what it gives, at the cell type and the content: its
     // result, which reads no proof.
     let target = lemma.target(check.checker);
-    let (_, lemma_type) = luminus_checker_asking::unify::applied(
+    let (_, lemma_type) = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &[],
     )?;
     let mut telescope = check.checker.rules.converting().telescope(lemma_type)?;
-    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, of)?;
-    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, content)?;
+    luminus_checker_unification::unify::give_fitted(&mut check.asking(), &mut telescope, of)?;
+    luminus_checker_unification::unify::give_fitted(&mut check.asking(), &mut telescope, content)?;
     check.checker.rules.converting().bind(&mut telescope)?;
     let gives = check.checker.rules.converting().result(&telescope)?;
     // Bound in front held as its type holds it, erased, as a binding of
@@ -809,13 +810,13 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, gives, |check| {
                 let head =
-                    luminus_checker_asking::library::mentioned(check.asking().checker, lemma)?;
+                    luminus_checker_unification::library::mentioned(check.asking().checker, lemma)?;
                 let subject = check.checker.rules.counting().subject();
                 crate::call::checked::called(check, head, &subject, 3, |check, parameter| {
                     match parameter.position {
                         0 => Ok::<_, Stop>(check.checker.rules.writing().written_typed(of)?),
                         1 => Ok(check.checker.rules.writing().written_typed(content)?),
-                        _ => Ok(luminus_checker_asking::unify::unknown_at(
+                        _ => Ok(luminus_checker_unification::unify::unknown_at(
                             check.checker(),
                             parameter.expected,
                             at,
@@ -845,14 +846,14 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
         &[of, Value::local(value)],
     )?;
     let content_type =
-        luminus_checker_asking::library::applied(&mut check.asking(), content, &[of])?;
+        luminus_checker_unification::library::applied(&mut check.asking(), content, &[of])?;
     // The content is the third argument of `Access(T, at, content, part)`.
     let path = vec![
         luminus_rules::Step::Unfold,
         luminus_rules::Step::Argument(2),
     ];
     let expected = check.typing().replaced(held.type_, &path, initialized)?;
-    let step = luminus_checker_asking::heads::Along {
+    let step = luminus_checker_unification::heads::Along {
         path,
         of: content_type,
         to: initialized,
@@ -958,7 +959,7 @@ pub(crate) fn cast_in_front<'s, L: crate::view::HoldsTokens<'s>>(
     check: &mut L,
     node: Node,
     walk: &(dyn Fn(&mut L) -> Stopping<Typed> + Sync),
-    steps: &[luminus_checker_asking::heads::Along],
+    steps: &[luminus_checker_unification::heads::Along],
     (has, expected): (Value, Value),
 ) -> Stopping<Local> {
     let Some(statement) = crate::in_front::statement_began(check.tokens().tokens) else {
@@ -1007,13 +1008,13 @@ pub fn token_of_field(
     let Some(access) = role_head(&mut check.checker.members, Role::Access) else {
         return Ok(None);
     };
-    let asked = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
+    let asked = luminus_checker_unification::addresses::read(&mut check.asking(), address)?;
     let (live, _) = candidates(check, (&access, None))?;
     for held in live {
         let Some([_, theirs, _, _]) = check.typing().access_parts(held.type_)? else {
             continue;
         };
-        let theirs = luminus_checker_asking::addresses::read(&mut check.asking(), theirs)?;
+        let theirs = luminus_checker_unification::addresses::read(&mut check.asking(), theirs)?;
         let held = match crate::search::relation::relation(check, node, &asked, &theirs)? {
             Relation::Same => held,
             Relation::Inside(steps) => cut_down(check, node, held, &steps)?,
@@ -1042,14 +1043,14 @@ pub fn token_of_field(
 /// reader of what is at an address by its root: the tokens of the roots
 /// of its class (`request.rs`, `of_class`), each address read through
 /// what its root is bound to and compared by the relation of two
-/// addresses (`luminus_checker_asking`, `addresses.rs`), so a token kept under one name an
+/// addresses (`luminus_checker_unification`, `addresses.rs`), so a token kept under one name an
 /// equation binds to an address is found under another bound to the
 /// same. A token above is found only where `above` asks it. O(the
 /// tokens of the class), each one relation.
 // tidy(decides addresses_root): the key of the class of the tokens at an address, each then
 // compared by the relation of two addresses
 // tidy(as_it_stands): the root an address is kept by, as it stands, as the hypotheses of the scope
-// keep it (`luminus_checker_asking`, `addresses.rs`, `key`)
+// keep it (`luminus_checker_unification`, `addresses.rs`, `key`)
 pub fn at_address(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -1058,7 +1059,7 @@ pub fn at_address(
 ) -> Stopping<(Vec<Held>, Vec<Held>)> {
     use crate::search::relation::Relation;
     let Some(root) =
-        luminus_checker_asking::addresses::root(&mut check.asking().checker.rules, address)?
+        luminus_checker_unification::addresses::root(&mut check.asking().checker.rules, address)?
             .as_it_stands()
             .local()
     else {
@@ -1066,17 +1067,17 @@ pub fn at_address(
     };
     let tokens = of_class(
         &mut check.asking(),
-        luminus_checker_asking::addresses::Root::Local(root),
+        luminus_checker_unification::addresses::Root::Local(root),
     )?;
     let (live, spent) = sorted(check, tokens)?;
-    let asked = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
+    let asked = luminus_checker_unification::addresses::read(&mut check.asking(), address)?;
     let placed = |check: &mut Tokens<'_, '_>, tokens: Vec<Held>| -> Stopping<Vec<Held>> {
         let mut found = Vec::new();
         for held in tokens {
             let Some(theirs) = address_of(&mut check.asking(), held.type_)? else {
                 continue;
             };
-            let theirs = luminus_checker_asking::addresses::read(&mut check.asking(), theirs)?;
+            let theirs = luminus_checker_unification::addresses::read(&mut check.asking(), theirs)?;
             match crate::search::relation::relation(check, node, &asked, &theirs)? {
                 Relation::Same => found.push(held),
                 Relation::Inside(_) if above => found.push(held),
@@ -1139,7 +1140,7 @@ pub fn stated_constructor(
     let (live, _) = at_address(check, node, address, false)?;
     for held in live {
         if let Some([_, _, content, _]) = check.typing().access_parts(held.type_)? {
-            return luminus_checker_asking::heads::content_constructor(
+            return luminus_checker_unification::heads::content_constructor(
                 &mut check.asking(),
                 of,
                 content,
@@ -1147,9 +1148,12 @@ pub fn stated_constructor(
         }
         if let Some([_, _, content, _, _, kept, _]) = check.typing().shell_parts(held.type_)? {
             return Ok(
-                match luminus_checker_asking::heads::kept_constructor(&mut check.asking(), kept)? {
+                match luminus_checker_unification::heads::kept_constructor(
+                    &mut check.asking(),
+                    kept,
+                )? {
                     Some(kept) => Some(kept),
-                    None => luminus_checker_asking::heads::content_constructor(
+                    None => luminus_checker_unification::heads::content_constructor(
                         &mut check.asking(),
                         of,
                         content,
@@ -1165,7 +1169,7 @@ pub fn stated_constructor(
 /// place of the one it has, the content held of type `held`; none for
 /// any other type.
 pub fn access_holding(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     type_: Value,
     held: Value,
     value: Value,
@@ -1173,9 +1177,9 @@ pub fn access_holding(
     if access_parts(&mut check.checker.rules, type_)?.is_none() {
         return Ok(None);
     }
-    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
+    let Some((_, Some(arguments))) = luminus_checker_unification::shapes::called(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
         type_,
     )?
     else {
@@ -1206,7 +1210,7 @@ pub fn access_holding(
         return Ok(None);
     };
     let target = content.of_its_block(check.checker, initialized);
-    values[2] = luminus_checker_asking::unify::applied(
+    values[2] = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &[held, value],
@@ -1214,7 +1218,7 @@ pub fn access_holding(
     .0;
     // The type is an `Access`.
     let access = check.checker.members.proved(Role::Access, Role::Access)?;
-    Ok(Some(luminus_checker_asking::library::applied(
+    Ok(Some(luminus_checker_unification::library::applied(
         &mut check.asking(),
         access,
         &values,

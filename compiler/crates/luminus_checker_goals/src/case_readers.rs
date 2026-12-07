@@ -6,11 +6,11 @@
 //! constructors, a probe and a weak head each) for an inversion.
 
 use crate::view::Searching;
-use luminus_checker_asking::shapes::ConstructorHead;
-use luminus_checker_asking::shapes::constructor_head;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_unification::shapes::ConstructorHead;
+use luminus_checker_unification::shapes::constructor_head;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -35,9 +35,9 @@ pub fn case_bound(
         let Some(equal) = check.checker.members.offered(Role::Equal) else {
             return Ok(None);
         };
-        let equal = luminus_checker_asking::library::value(check, equal)?;
+        let equal = luminus_checker_unification::library::value(check, equal)?;
         let sides = [equation.left_type, equation.left, equation.right];
-        let type_ = luminus_checker_asking::unify::applied(
+        let type_ = luminus_checker_unification::unify::applied(
             check,
             luminus_rules::Callee::Value(equal),
             &sides,
@@ -93,13 +93,13 @@ pub fn inverse(
 /// head, its type, and how many constructors that type splits into;
 /// none for any other value. What `bounds` and `inverse` probe.
 pub fn waited_variable(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     value: Value,
 ) -> Stopping<Option<(Local, Value, usize)>> {
     let weak = check.checker.rules.converting().weak_head(value)?;
-    let Some(neutral) = luminus_checker_asking::shapes::stuck(
+    let Some(neutral) = luminus_checker_unification::shapes::stuck(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         weak,
     )?
     else {

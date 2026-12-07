@@ -21,7 +21,7 @@
 //!   the axioms of `Seq#Index` over each function that builds one.
 //! - `Filled(v)`: a fact in scope, or `Solid` of the type at `v`; an
 //!   array, whose `Filled` computes to `FilledCells` of its cells
-//!   (`luminus_layout`, `rep.rs`), that a part, and nothing else of the
+//!   (`luminus_rules_layout`, `rep.rs`), that a part, and nothing else of the
 //!   type, since its value is the list of its cells; a type whose layout
 //!   holds no array, `has_array(layout(T)) == .No` a part, by
 //!   `value_without_array_is_filled`; a value in hand by `held`, which
@@ -59,9 +59,9 @@
 //! heads of the goal and of `rep` at each link; a step of a length, O(1)
 //! beside the reading of `array_length`.
 
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::lemmas::lemma;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -70,11 +70,11 @@ use luminus_rules::{ProofPart, ProofStep, Value};
 
 use luminus_diagnostics::{Code, Message};
 
-use luminus_checker_asking::library::offered_applied;
 use luminus_checker_goals::answer::{Answer, Failure, Proof};
 use luminus_checker_goals::goal::Goal;
 use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Reading as _, Stopping};
+use luminus_checker_unification::library::offered_applied;
 use luminus_names::role_table::Role;
 
 /// The decider of `Full(content)` (`table.rs`): a content
@@ -82,9 +82,9 @@ use luminus_names::role_table::Role;
 /// the constructor of `Full` at `v` with `Filled(v)` a part. Any other
 /// content is the rules' (`Gives`).
 pub fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(call) = luminus_checker_asking::library::former_call(
+    let Some(call) = luminus_checker_unification::library::former_call(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         goal.type_(),
         &[Role::Full],
     )?
@@ -109,7 +109,8 @@ pub fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> 
         None => {
             // `Full`'s row names `Content`.
             let of = check.checker.members.proved(Role::Content, Role::Full)?;
-            let of = luminus_checker_asking::library::applied(&mut check.asking(), of, &[held])?;
+            let of =
+                luminus_checker_unification::library::applied(&mut check.asking(), of, &[held])?;
             match luminus_checker_theories::equality::constructed(check, goal, of, content)? {
                 luminus_checker_theories::equality::Constructed::Found(found, conditions) => {
                     match initialized_value(&mut check.asking(), found)? {
@@ -147,7 +148,7 @@ pub fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> 
         return Ok(Answer::NotMine);
     };
     let constructor = full.of_its_block(check.checker, constructor);
-    let proof = luminus_checker_asking::unify::applied(
+    let proof = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(constructor),
         &[held, value, filled],
@@ -157,7 +158,7 @@ pub fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> 
         return Ok(proved(steps, proof));
     };
     let former = full.target(check.checker);
-    let (built, sort) = luminus_checker_asking::unify::applied(
+    let (built, sort) = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(former),
         &[held, found],
@@ -189,9 +190,9 @@ pub fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> 
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand, a record field by field.
 pub fn filled_goal(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(read) = luminus_checker_asking::library::library_call(
+    let Some(read) = luminus_checker_unification::library::library_call(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         goal.type_(),
         &[Role::Filled],
     )?
@@ -299,9 +300,9 @@ fn by_fields(
     value: Value,
     steps: &mut Vec<ProofStep>,
 ) -> Stopping<Result<Value, Answer>> {
-    if let Some(read) = luminus_checker_asking::library::library_call(
+    if let Some(read) = luminus_checker_unification::library::library_call(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         held,
         &[Role::Unaligned],
     )? && let [inner] = read[..]
@@ -328,11 +329,11 @@ fn by_fields(
     }
     let mut asked = check.checker.rules.converting().weak_head(goal.type_())?;
     let mut links = Vec::new();
-    while luminus_checker_asking::shapes::kind(
+    while luminus_checker_unification::shapes::kind(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         asked,
-    )? == luminus_checker_asking::shapes::Kind::TupleType
+    )? == luminus_checker_unification::shapes::Kind::TupleType
     {
         if reps.as_it_stands().tuple().is_none() {
             return Ok(Err(Answer::NotMine));
@@ -345,9 +346,9 @@ fn by_fields(
             return Ok(Err(Answer::NotMine));
         };
         let field_rep = check.checker.rules.field_of(reps, 0)?;
-        let Some(read) = luminus_checker_asking::library::library_call(
+        let Some(read) = luminus_checker_unification::library::library_call(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             field_rep,
             &[Role::Rep],
         )?
@@ -366,8 +367,11 @@ fn by_fields(
             Ok(head) => head,
             Err(answer) => return Ok(Err(answer)),
         };
-        match luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, head)
-        {
+        match luminus_checker_unification::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            head,
+        ) {
             Ok(()) => {}
             Err(
                 luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Unfitted)
@@ -392,7 +396,11 @@ fn by_fields(
         return Ok(Err(Answer::NotMine));
     };
     for (pair, head) in links.into_iter().rev() {
-        proof = luminus_checker_asking::unify::tuple_at(&mut check.asking(), pair, &[head, proof])?;
+        proof = luminus_checker_unification::unify::tuple_at(
+            &mut check.asking(),
+            pair,
+            &[head, proof],
+        )?;
     }
     Ok(Ok(proof))
 }
@@ -409,9 +417,9 @@ fn side_of_choice(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<V
     };
     let sides: Vec<_> = sides.iter().map(|side| side.member).collect();
     Ok(
-        match luminus_checker_asking::shapes::called(
+        match luminus_checker_unification::shapes::called(
             check,
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             value,
         )? {
             // The two types of the `Result`, then what the side holds.
@@ -431,9 +439,9 @@ fn side_of_choice(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<V
 /// of an array in hand, a list written out.
 // tidy(decides type_of_waiting): the array type of cells in hand, which `held` is at
 pub fn filled_cells(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(read) = luminus_checker_asking::library::library_call(
+    let Some(read) = luminus_checker_unification::library::library_call(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         goal.type_(),
         &[Role::FilledCells],
     )?
@@ -468,9 +476,9 @@ pub fn filled_cells(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<
     let mut nil = false;
     loop {
         let weak = check.typing().constructor_written(rest)?;
-        let Some((_, Some(fields))) = luminus_checker_asking::shapes::called(
+        let Some((_, Some(fields))) = luminus_checker_unification::shapes::called(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             weak,
         )?
         else {
@@ -588,7 +596,7 @@ fn by_lemma(
         return Ok(Err(Answer::NotMine));
     };
     let target = lemma.target(check.checker);
-    let (lemma, type_) = luminus_checker_asking::unify::applied(
+    let (lemma, type_) = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &[],
@@ -606,10 +614,14 @@ fn by_lemma(
                 }
             }
         };
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, argument)?;
+        luminus_checker_unification::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            argument,
+        )?;
         arguments.push(argument);
     }
-    Ok(Ok(luminus_checker_asking::unify::applied(
+    Ok(Ok(luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Value(lemma),
         &arguments,
@@ -662,9 +674,9 @@ pub(crate) fn initialized_value(
         })
         .map(|constructor| constructor.member);
     Ok(
-        match luminus_checker_asking::shapes::called(
+        match luminus_checker_unification::shapes::called(
             check,
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             content,
         )? {
             Some((written, Some(fields)))
@@ -681,9 +693,9 @@ pub(crate) fn initialized_value(
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
 fn array_element(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Value>> {
-    let call = luminus_checker_asking::library::former_call(
+    let call = luminus_checker_unification::library::former_call(
         check,
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         type_,
         &[Role::Array],
     )?;
@@ -695,7 +707,7 @@ fn array_element(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Va
 
 /// `FilledCells(cells)` of a `held`, in the decider of `FilledCells`.
 fn goal_at(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     held: Value,
     cells: Value,
 ) -> Stopping<Value> {
@@ -703,5 +715,5 @@ fn goal_at(
         .checker
         .members
         .proved(Role::FilledCells, Role::FilledCells)?;
-    luminus_checker_asking::library::applied(&mut check.asking(), filled_cells, &[held, cells])
+    luminus_checker_unification::library::applied(&mut check.asking(), filled_cells, &[held, cells])
 }

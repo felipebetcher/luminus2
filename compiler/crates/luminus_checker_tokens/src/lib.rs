@@ -15,14 +15,14 @@
 //! what the value it made for one it leaves out holds open
 //! (`CallInWork`, `left_out`),
 //! waits as an unknown for the end of its statement
-//! (`luminus_checker_asking`, `token_requests.rs`,
+//! (`luminus_checker_unification`, `token_requests.rs`,
 //! `waits_for_its_statement`; `search/stage.rs`, `token`), where only a token
 //! as it stands answers it. A request whose part the deciders
 //! cannot compare yet waits with its token, its moves reserved in front
 //! and written once what it waited on is solved (`waiting.rs`).
 //!
 //! **A request** is the type of the binder: a head and its arguments
-//! (`Head`, `luminus_checker_asking`, `token_requests.rs`, `headed`). The head is what the type reduces to:
+//! (`Head`, `luminus_checker_unification`, `token_requests.rs`, `headed`). The head is what the type reduces to:
 //! a declared former, or a value that does not reduce, a type variable
 //! `P`, a spine such as `A.Owned` of a key record `A`, or a `match` that
 //! waits on a variable, the arguments being those of its last call; one
@@ -46,7 +46,7 @@
 //! **Candidates** are the tokens of the scope whose type has that head,
 //! each a local or a field at any depth of one held `tracked`
 //! (`Check::held_local`, so a field of a value held `tracked` of a
-//! `ghost type` is one; `luminus_checker_asking`, `unify.rs`, `Hypotheses`), that no use on the
+//! `ghost type` is one; `luminus_checker_unification`, `unify.rs`, `Hypotheses`), that no use on the
 //! path to here spent
 //! (`Check::spent`). A local bound to a value is read through its value.
 //!
@@ -71,7 +71,7 @@
 //! (`matching`), and several are LUS4020; the unifier then fixes what
 //! was open where the token is written at its binder. An argument at a
 //! log that the request leaves open as `join(t, u)` is answered by the
-//! entries of the candidate's taken `t` off (`luminus_checker_asking`, `log_entries.rs`): the
+//! entries of the candidate's taken `t` off (`luminus_checker_unification`, `log_entries.rs`): the
 //! candidate is cast along what the laws show, and what stands in the
 //! place of `u` is given the entries, which no comparison of the two
 //! indices would fix (`found_for_last`); a candidate whose index does not
@@ -101,7 +101,7 @@
 //! pieces that answer it (`taken`).
 //!
 //! **Where the address is read.** An address is read as a root and steps
-//! (`luminus_checker_asking`, `addresses.rs`). The candidates at the roots of the class of the
+//! (`luminus_checker_unification`, `addresses.rs`). The candidates at the roots of the class of the
 //! address asked answer first, each through the equations in scope that
 //! define a root; where none of those answers, every other does. A token
 //! above the address asked is cut down to it a step at a time, and pieces
@@ -171,7 +171,7 @@
 //! tidy(scope ends): the checker, whose every walk ends
 
 // The questions of the head of a value asked as it stands, until this
-// crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
+// crate asks them of `Settled` (`luminus_rules_conversion`, `weak_head.rs`).
 // An error here may be a wait: read past only by a way of `Reading`
 // (`luminus_checker_state`, `checker.rs`).
 #![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]

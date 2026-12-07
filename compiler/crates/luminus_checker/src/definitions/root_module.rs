@@ -36,18 +36,18 @@
 
 use crate::calls::written::call_written;
 use crate::walk::root::Walking;
-use luminus_checker_asking::function_drivers::Item;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{FunctionWritten, Name, Node};
 use luminus_checker_state::checker::{Reading as _, Stopping, Tried};
 use luminus_checker_state::holder::HoldsChecker;
 pub use luminus_checker_state::main_of_build::MAIN;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::function_drivers::Item;
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
-use luminus_reduced::{FunctionWritten, Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -310,7 +310,7 @@ fn cell_access(
         return Ok(None);
     };
     let Some(former) =
-        luminus_checker_asking::library::offered_value(&mut check.asking(), Role::Access)?
+        luminus_checker_unification::library::offered_value(&mut check.asking(), Role::Access)?
     else {
         return Ok(None);
     };
@@ -326,7 +326,7 @@ fn cell_access(
             given.push((Some("content"), content));
         }
         Open::Found => {
-            let Some(content) = luminus_checker_asking::library::offered_applied(
+            let Some(content) = luminus_checker_unification::library::offered_applied(
                 &mut check.asking(),
                 Role::Content,
                 &[held],
@@ -334,15 +334,17 @@ fn cell_access(
             else {
                 return Ok(None);
             };
-            let Some(part) =
-                luminus_checker_asking::library::offered_value(&mut check.asking(), Role::Part)?
+            let Some(part) = luminus_checker_unification::library::offered_value(
+                &mut check.asking(),
+                Role::Part,
+            )?
             else {
                 return Ok(None);
             };
             for (name, type_) in [("content", content), ("part", part)] {
                 let type_ = check.checker.rules.writing().written_typed(type_)?;
                 let expected = check.typing().as_expected(&type_)?;
-                let (_, value) = luminus_checker_asking::unify::unknown_at(
+                let (_, value) = luminus_checker_unification::unify::unknown_at(
                     check.checker(),
                     expected,
                     luminus_checker_state::checker::node(node),
@@ -367,27 +369,27 @@ fn cell_access(
 /// `Mask(first, .Top)`, where the run plays the three.
 fn mask_at_top(check: &mut Asking<'_, '_>, node: Node) -> Stopping<Option<Value>> {
     let (Some(first), Some(bound)) = (
-        luminus_checker_asking::library::offered_value(check, Role::FirstThread)?,
-        luminus_checker_asking::library::offered_value(check, Role::Bound)?,
+        luminus_checker_unification::library::offered_value(check, Role::FirstThread)?,
+        luminus_checker_unification::library::offered_value(check, Role::Bound)?,
     ) else {
         return Ok(None);
     };
     let top = luminus_rules::enumerations::BoundForm::Top.number();
-    let Some(top) = luminus_checker_asking::unify::constructor_fields(check, bound, top, &[])?
+    let Some(top) = luminus_checker_unification::unify::constructor_fields(check, bound, top, &[])?
         .and_then(|at| at.value)
     else {
         return Ok(None);
     };
     let _ = node;
-    luminus_checker_asking::library::offered_applied(check, Role::Mask, &[first, top])
+    luminus_checker_unification::library::offered_applied(check, Role::Mask, &[first, top])
 }
 
 /// `Obligations(first, owed)`: with nothing owed where `nothing`, and
 /// else owing an unknown the search finds.
 fn obligations(check: &mut Asking<'_, '_>, node: Node, nothing: bool) -> Stopping<Option<Value>> {
     let (Some(former), Some(first)) = (
-        luminus_checker_asking::library::offered_value(check, Role::Obligations)?,
-        luminus_checker_asking::library::offered_value(check, Role::FirstThread)?,
+        luminus_checker_unification::library::offered_value(check, Role::Obligations)?,
+        luminus_checker_unification::library::offered_value(check, Role::FirstThread)?,
     ) else {
         return Ok(None);
     };
@@ -395,11 +397,11 @@ fn obligations(check: &mut Asking<'_, '_>, node: Node, nothing: bool) -> Stoppin
         return Ok(None);
     };
     let mut telescope = check.checker.rules.converting().telescope(declared)?;
-    luminus_checker_asking::unify::give_fitted(check, &mut telescope, first)?;
+    luminus_checker_unification::unify::give_fitted(check, &mut telescope, first)?;
     let list = check.checker.rules.converting().parameter(&telescope)?;
     let owed = if nothing {
         let empty = luminus_rules::enumerations::ListForm::Nil.number();
-        match luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
+        match luminus_checker_unification::unify::constructor_fields(check, list, empty, &[])?
             .and_then(|at| at.value)
         {
             Some(empty) => empty,
@@ -408,7 +410,7 @@ fn obligations(check: &mut Asking<'_, '_>, node: Node, nothing: bool) -> Stoppin
     } else {
         let list = check.checker.rules.writing().written_typed(list)?;
         let expected = check.typing().as_expected(&list)?;
-        let (_, owed) = luminus_checker_asking::unify::unknown_at(
+        let (_, owed) = luminus_checker_unification::unify::unknown_at(
             check.checker(),
             expected,
             luminus_checker_state::checker::node(node),
@@ -416,7 +418,7 @@ fn obligations(check: &mut Asking<'_, '_>, node: Node, nothing: bool) -> Stoppin
         )?;
         check.typing().value(&owed)?
     };
-    luminus_checker_asking::library::offered_applied(check, Role::Obligations, &[first, owed])
+    luminus_checker_unification::library::offered_applied(check, Role::Obligations, &[first, owed])
 }
 
 /// The declared values of the module of type `Pointer(T)`, each an
@@ -492,7 +494,7 @@ fn whole_device(
     (address, held): (Value, Value),
 ) -> Stopping<Option<Value>> {
     let Some(former) =
-        luminus_checker_asking::library::offered_value(&mut check.asking(), Role::Device)?
+        luminus_checker_unification::library::offered_value(&mut check.asking(), Role::Device)?
     else {
         return Ok(None);
     };
@@ -551,7 +553,7 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
             };
             // What the type asked left open, what the thread owes, is what
             // the token found says.
-            luminus_checker_asking::unify::fit(&mut check.asking(), held.type_, type_)?;
+            luminus_checker_unification::unify::fit(&mut check.asking(), held.type_, type_)?;
             let token = luminus_rules::Typing::part_apart(check, |check| {
                 luminus_checker_tokens::moves::written(&mut check.tokens(), &held)
             })?;

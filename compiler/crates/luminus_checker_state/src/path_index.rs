@@ -1,5 +1,5 @@
 //! Where the search stands on the paths, as the checker keeps it, and
-//! its questions of the count's index of the log (`luminus_count`,
+//! its questions of the count's index of the log (`luminus_rules_use_count`,
 //! `paths/index.rs`), which is the count's reading of a statement in work.
 //!
 //! The checker keeps what is its own: where the search stands

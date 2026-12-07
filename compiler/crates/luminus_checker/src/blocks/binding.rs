@@ -22,16 +22,16 @@ use crate::construction::constructors::marked_type;
 use crate::statement_end::ends::ended;
 use crate::walk::entries::{check_against, infer, written_type};
 use crate::walk::root::Walking;
-use luminus_checker_asking::unify::unknown_at;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Name, Node};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::unify::unknown_at;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::marks::{Marking, marking};
-use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -294,7 +294,7 @@ pub(crate) fn bind_with<'s>(
             .and_then(|written| {
                 let name = written.map(|written| check.checker.rules.name(written));
                 let valued = binding.answer(&mut check.typing(), typed)?;
-                let valued = luminus_checker_asking::unify::next(&mut check.asking(), valued)?;
+                let valued = luminus_checker_unification::unify::next(&mut check.asking(), valued)?;
                 let binding = valued.bound(&mut check.typing(), &mut writing.sequence, name)?;
                 Ok((
                     writing.entered(&mut check.tokens(), written, binding),

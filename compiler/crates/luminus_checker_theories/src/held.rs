@@ -23,10 +23,10 @@
 //! canonical form first and finds it by its shape, so that two terms
 //! equal only after computing are one where their canonical forms are.
 //! Rocq's `lia` reads its atoms into a table the same way as `omega`.
-//! Here an atom is found by its shape (`luminus_conversion`,
+//! Here an atom is found by its shape (`luminus_rules_conversion`,
 //! `reader.rs`, An atom found; `luminus_values`, `shape.rs`), as
 //! `grind` finds a term, and a value whose shape is new by its key
-//! (`luminus_conversion`, `atom_keys.rs`), which two atoms that convert
+//! (`luminus_rules_conversion`, `atom_keys.rs`), which two atoms that convert
 //! share, and is compared by conversion with the atoms of its key alone,
 //! once in a problem, which `language/proofs.md` asks ("Two atoms of one
 //! type are one unknown when they convert") and no shape says. The
@@ -65,8 +65,8 @@
 //! Space: the problem, its hypotheses, the numbers read, and one
 //! solution.
 
-use luminus_checker_asking::view::HoldsAsking;
-use luminus_decide::{Answer as Searched, decide};
+use luminus_checker_unification::view::HoldsAsking;
+use luminus_decision_procedures::{Answer as Searched, decide};
 use luminus_rules::HoldsConverting;
 use luminus_rules::terms::arithmetic::Form;
 use luminus_rules::{Budget, HeldGoal, HeldReading, Local, ProofStep, Reading, StandsFor, Value};

@@ -4,7 +4,7 @@ The program `luminus`, and the library it is made of.
 
 - `sources`: the files of a run and the graph of its modules. Each file
   is parsed into its syntax tree and held as a `ReducedFile`
-  (`luminus_reduced`), whose statements the scan and the checker read;
+  (`luminus_abstract_syntax`), whose statements the scan and the checker read;
   the tree itself is read here for its text and its syntax errors. The
   files the paths name are read, each is scanned for the paths it writes from a
   root, and the files those end in are read in turn, a wave at a time on

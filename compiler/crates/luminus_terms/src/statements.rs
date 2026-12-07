@@ -209,7 +209,7 @@ pub struct Case<'t> {
 /// Which constructors are left to a default branch, and which need no
 /// branch since no value of them reaches the case, the type does not
 /// say: a `type` declares its constructors, and the rule of the case
-/// reads the declaration (`luminus_typing`, `matching.rs`).
+/// reads the declaration (`luminus_rules_typing`, `matching.rs`).
 #[derive(Clone, Copy, Debug)]
 pub enum Arms<'t> {
     /// The branch of each constructor that has one of its own, by its

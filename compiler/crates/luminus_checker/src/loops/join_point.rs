@@ -27,16 +27,16 @@ use crate::walk::root::lend;
 use crate::writes::{
     Ends, end_ends, ends_at, hand_on, handed_out, opened, read_after, under_binders, written_locals,
 };
-use luminus_checker_asking::function_drivers::Item;
-use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of};
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Children, Name, Node};
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::function_drivers::Item;
+use luminus_checker_unification::heads::{Handed, Rebinding, WriterLevel, local_of};
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -323,10 +323,11 @@ fn join_in<'s>(
         crate::meetings::decided_early::decided_unless_carried(check, node, meeting, join)?;
     }
     // Where what it carries has parts, its head decides them once the
-    // body is walked (`luminus_checker_asking`, `heads.rs`).
+    // body is walked (`luminus_checker_unification`, `heads.rs`).
     let head = opened.map(|opened| {
         let made = (binding.name(), written.to_vec(), carried.to_vec());
-        let head = luminus_checker_asking::heads::Head::new(node, made, Some(opened), head_parts);
+        let head =
+            luminus_checker_unification::heads::Head::new(node, made, Some(opened), head_parts);
         check.asking.push_head(head)
     });
     // The join point is a name of the sequence with no name of the
@@ -358,7 +359,7 @@ fn join_in<'s>(
         let source = SourceBinders::new(check, invariants);
         let expected = binding.expected();
         let rebinding = Rebinding::of(check.asking().checker, written, layout.opened, carried)?;
-        luminus_checker_asking::function_drivers::function_driven(
+        luminus_checker_unification::function_drivers::function_driven(
             check,
             (expected, Some(awaited)),
             Some(kind),
@@ -426,7 +427,12 @@ fn join_in<'s>(
                         .map(|entry| entry.local)
                         .collect();
                     let reads = (rebinding.clone(), level, layout.given());
-                    luminus_checker_asking::heads::enters(&mut check.asking, head, reads, &binders);
+                    luminus_checker_unification::heads::enters(
+                        &mut check.asking,
+                        head,
+                        reads,
+                        &binders,
+                    );
                 }
                 under_binders(check, (&rebinding, level), |check| {
                     luminus_checker_tokens::in_front::body(check, (asked, Some(ends)), |check| {
@@ -533,6 +539,6 @@ pub(crate) fn join_ended(
     order: Option<&[u32]>,
 ) -> Stopping<Value> {
     let walked = binding.function(&mut check.typing(), function)?;
-    let walked = luminus_checker_asking::unify::next(check, walked)?;
+    let walked = luminus_checker_unification::unify::next(check, walked)?;
     Ok(walked.ends(&mut check.typing(), sequence, order)?)
 }

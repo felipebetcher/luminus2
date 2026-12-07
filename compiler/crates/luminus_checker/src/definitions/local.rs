@@ -63,16 +63,16 @@
 use crate::calls::written::call_with;
 use crate::functions::function::SettledSignature;
 use crate::walk::root::Walking;
-use luminus_checker_asking::operands::Operand;
+use luminus_abstract_syntax::{Children, FunctionWritten, Name, Node};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Parts, Stop, Stopping, Surroundings, name as at_name, node as at_node,
 };
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::roles::own;
+use luminus_checker_unification::operands::Operand;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::At;
-use luminus_reduced::{Children, FunctionWritten, Name, Node};
 use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -304,7 +304,7 @@ fn names_a_local(check: &Walking<'_>, node: Node) -> Option<At> {
         statement,
         node,
         &|name| {
-            luminus_checker_asking::heads::local_of(&check.checker.scope, name).is_some()
+            luminus_checker_unification::heads::local_of(&check.checker.scope, name).is_some()
                 || label(check, name).is_some_and(|label| label.closed.is_some())
         },
         &mut |_, at, _| {
@@ -326,7 +326,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
         statement,
         node,
         &|name| {
-            luminus_checker_asking::heads::local_of(&check.checker.scope, name).is_some()
+            luminus_checker_unification::heads::local_of(&check.checker.scope, name).is_some()
                 || label(check, name).is_some_and(|label| label.closed.is_some())
         },
         &mut |text, _, _| {
@@ -338,7 +338,8 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
     );
     let mut closed: Vec<(usize, Closed<'s>)> = Vec::new();
     for name in named {
-        let locals = match luminus_checker_asking::heads::local_of(&check.checker.scope, name) {
+        let locals = match luminus_checker_unification::heads::local_of(&check.checker.scope, name)
+        {
             Some((local, depth)) => vec![(depth, name, local)],
             None => label(check, name)
                 .and_then(|label| label.closed)
@@ -391,11 +392,11 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
 /// the local it closes over, and the binder.
 fn standing_for<'s>(
     check: &Walking<'s>,
-    items: &[luminus_checker_asking::function_drivers::Item],
+    items: &[luminus_checker_unification::function_drivers::Item],
 ) -> Stopping<Vec<(usize, &'s str, Local)>> {
     let mut locals = Vec::new();
     for item in items {
-        let luminus_checker_asking::function_drivers::Item::Closed(index, _) = *item else {
+        let luminus_checker_unification::function_drivers::Item::Closed(index, _) = *item else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let closed = check.local_members.closed(index);
@@ -505,7 +506,7 @@ fn function_member<'s>(
     check: &mut Walking<'s>,
     member: Member,
     node: Node,
-    prefix: Vec<luminus_checker_asking::function_drivers::Item>,
+    prefix: Vec<luminus_checker_unification::function_drivers::Item>,
     signature: SettledSignature,
 ) -> Stopping<Member> {
     // The signature is the member's declared type before the body is
@@ -697,7 +698,7 @@ fn over_locals<'s>(
     (name, node, former): (Option<Name>, Node, bool),
     write: impl FnOnce(
         &mut Walking<'s>,
-        Vec<luminus_checker_asking::function_drivers::Item>,
+        Vec<luminus_checker_unification::function_drivers::Item>,
     ) -> Stopping<Member>,
 ) -> Stopping<(Member, Vec<Local>)> {
     let mut closed = mentioned(check, node)?;
@@ -708,8 +709,10 @@ fn over_locals<'s>(
     let first = check.local_members.closed.len();
     check.local_members.closed.extend(closed);
     let count = check.local_members.closed.len() - first;
-    let prefix: Vec<luminus_checker_asking::function_drivers::Item> = (first..first + count)
-        .map(|index| luminus_checker_asking::function_drivers::Item::Closed(index as u32, node))
+    let prefix: Vec<luminus_checker_unification::function_drivers::Item> = (first..first + count)
+        .map(|index| {
+            luminus_checker_unification::function_drivers::Item::Closed(index as u32, node)
+        })
         .collect();
     // The member stands at the top of the block: no local of the body
     // is in scope, nothing is bound in front, and no loop is in work.
@@ -737,14 +740,14 @@ fn over_locals<'s>(
             labels.push(label);
             continue;
         };
-        let inside: Option<Vec<luminus_checker_asking::function_drivers::Item>> =
+        let inside: Option<Vec<luminus_checker_unification::function_drivers::Item>> =
             standing_for(check, items)?
                 .into_iter()
                 .map(|(_, _, local)| {
                     (first..first + count)
                         .find(|&index| check.local_members.closed[index].local == local)
                         .map(|index| {
-                            luminus_checker_asking::function_drivers::Item::Closed(
+                            luminus_checker_unification::function_drivers::Item::Closed(
                                 index as u32,
                                 node,
                             )
@@ -868,7 +871,7 @@ pub(crate) fn not_called(check: &mut Checker<'_>, name: Name) -> Stop {
 pub(crate) struct TypeLabel<'s> {
     pub(super) name: &'s str,
     pub(crate) former: Member,
-    pub(crate) closed: Option<Vec<luminus_checker_asking::function_drivers::Item>>,
+    pub(crate) closed: Option<Vec<luminus_checker_unification::function_drivers::Item>>,
 }
 
 /// The label of a `type` being written that a name is, where no binder
@@ -913,13 +916,16 @@ pub(crate) fn self_called<'s>(
 pub(crate) fn member_at<'s>(
     check: &mut Walking<'s>,
     node: Node,
-    (former, closed): (Member, &[luminus_checker_asking::function_drivers::Item]),
+    (former, closed): (
+        Member,
+        &[luminus_checker_unification::function_drivers::Item],
+    ),
     entries: Option<Children<'s>>,
     subject: Subject,
 ) -> Stopping<Typed> {
     let mut levels = Vec::new();
     for item in closed {
-        let luminus_checker_asking::function_drivers::Item::Closed(index, _) = *item else {
+        let luminus_checker_unification::function_drivers::Item::Closed(index, _) = *item else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let level = check

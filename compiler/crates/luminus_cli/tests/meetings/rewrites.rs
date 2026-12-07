@@ -573,13 +573,15 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
     let in_program = in_program(tree);
     // The compiler's readers of a mark and of a start read the reduced
     // form: a written node is the first reduced node made from it.
-    let reduced =
-        luminus_reduced::ReducedFile::parse(tree.text().to_owned()).expect("the text parsed once");
+    let reduced = luminus_abstract_syntax::ReducedFile::parse(tree.text().to_owned())
+        .expect("the text parsed once");
     for (index, statement) in tree.statements().enumerate() {
         let reduced_statement = reduced.statement(index);
         let origin = reduced_statement.origin();
         let mut made = vec![None; statement.node_count()];
-        for node in (0..reduced_statement.node_count()).map(luminus_reduced::Node::from_index) {
+        for node in
+            (0..reduced_statement.node_count()).map(luminus_abstract_syntax::Node::from_index)
+        {
             made[origin.written_node(node).index()].get_or_insert(node);
         }
         // A block that only groups gives no node: its value stands for it.
@@ -714,7 +716,7 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
             // binds.
             let under = luminus_names::marks::marking(reduced_statement, as_reduced(value))
                 .operand(as_reduced(value));
-            if reduced_statement.kind(under) == luminus_reduced::NodeKind::Type {
+            if reduced_statement.kind(under) == luminus_abstract_syntax::NodeKind::Type {
                 continue;
             }
             // A start is a form of the binding, not a value: its
@@ -1672,7 +1674,7 @@ fn rows_behind_name(tree: &SyntaxTree) -> Vec<Site> {
 /// there or the type at the defaults of its parameters, and the former
 /// itself where no type is expected; and the statement of a rule of
 /// computation or of a goal, which is one by its `Computes` or its
-/// `Gives` as written (`luminus_work`, `rules_in_force.rs`, `stated`).
+/// `Gives` as written (`luminus_rules_block_in_work`, `rules_in_force.rs`, `stated`).
 fn reads_what_is_expected(
     tree: &SyntaxTree,
     statement: Statement<'_>,

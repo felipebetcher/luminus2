@@ -54,32 +54,32 @@
 //! copies of its member so far. Space: the copies and their values, and
 //! one entry of the work list for each part waiting to be walked.
 
-use luminus_conversion::checked::ComputedArgument;
-use luminus_conversion::layer::HoldsConverting;
-use luminus_conversion::rules_only::CheckedForRules;
-use luminus_conversion::rules_only::ClassForRules;
-use luminus_conversion::rules_only::ConstructorsForRules;
-use luminus_conversion::rules_only::KnownForRules;
-use luminus_conversion::rules_only::QuestionsForRules;
-use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::layer::{HoldsCountKept, HoldsCounting};
-use luminus_count::rules_only::CompiledForRules;
-use luminus_count::rules_only::ConstantForRules;
+use luminus_rules_block_in_work::layer::HoldsWork;
+use luminus_rules_conversion::checked::ComputedArgument;
+use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::CheckedForRules;
+use luminus_rules_conversion::rules_only::ClassForRules;
+use luminus_rules_conversion::rules_only::ConstructorsForRules;
+use luminus_rules_conversion::rules_only::KnownForRules;
+use luminus_rules_conversion::rules_only::QuestionsForRules;
+use luminus_rules_conversion::rules_only::TelescopeForRules;
+use luminus_rules_use_count::layer::{HoldsCountKept, HoldsCounting};
+use luminus_rules_use_count::rules_only::CompiledForRules;
+use luminus_rules_use_count::rules_only::ConstantForRules;
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 use luminus_values::value::ValueForm;
-use luminus_work::layer::HoldsWork;
 
 use crate::admission::check::Check;
 use crate::crossing::Prototype;
 use crate::value::{ClosureNode, Environment, Instance, Mention, RigidNode, Value};
-use luminus_conversion::class::Held;
-use luminus_conversion::undecided::Conversion;
-use luminus_count::faults::StuckAt;
-use luminus_count::replay::compiled::Copy;
+use luminus_rules_block_in_work::run::CopyStopped;
+use luminus_rules_block_in_work::run::Spot;
+use luminus_rules_block_in_work::run::{Refusal, Rule, Wrong};
+use luminus_rules_conversion::class::Held;
+use luminus_rules_conversion::undecided::Conversion;
+use luminus_rules_use_count::faults::StuckAt;
+use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_structures::Map;
-use luminus_work::run::CopyStopped;
-use luminus_work::run::Spot;
-use luminus_work::run::{Refusal, Rule, Wrong};
 
 /// What stops a copy.
 #[derive(Clone, Copy, Debug)]
@@ -419,7 +419,7 @@ impl<'s> Check<'s> {
         };
         let mut parts = vec![Part2 {
             term: inside,
-            environment: luminus_conversion::layer::Converting::inside(&telescope),
+            environment: luminus_rules_conversion::layer::Converting::inside(&telescope),
         }];
         while let Some(part) = parts.pop() {
             if let Some(fails) =
@@ -631,7 +631,7 @@ impl<'s> Check<'s> {
         };
         parts.push(Part2 {
             term: body,
-            environment: luminus_conversion::layer::Converting::inside(&telescope),
+            environment: luminus_rules_conversion::layer::Converting::inside(&telescope),
         });
         Ok(None)
     }
@@ -834,9 +834,9 @@ impl<'s> Check<'s> {
             let as_declared = self.converting().parameter(&declared)?;
             if !matches!(mark, Some(Class::Ghost | Class::Tracked))
                 && self.converting().in_program(as_declared)?
-                    != Some(luminus_conversion::class::Answer::No)
+                    != Some(luminus_rules_conversion::class::Answer::No)
                 && self.converting().in_program(at_copy)?
-                    == Some(luminus_conversion::class::Answer::No)
+                    == Some(luminus_rules_conversion::class::Answer::No)
             {
                 return Ok(Some(CopyFails::Erases));
             }

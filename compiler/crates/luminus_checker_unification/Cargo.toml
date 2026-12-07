@@ -1,0 +1,21 @@
+[package]
+name = "luminus_checker_unification"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[package.metadata.luminus]
+group = "checker"
+
+[lints]
+workspace = true
+
+[dependencies]
+luminus_checker_state = { workspace = true }
+luminus_checker_report = { workspace = true }
+luminus_names = { workspace = true }
+luminus_abstract_syntax = { workspace = true }
+luminus_rules = { workspace = true }
+luminus_diagnostics = { workspace = true }
+luminus_structures = { workspace = true }

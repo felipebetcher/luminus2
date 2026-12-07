@@ -119,7 +119,7 @@ pub(super) fn search(
             match opened.goal {
                 Goal::Empty => empty,
                 Goal::Equal { of, left, right } => {
-                    let motive = luminus_checker_asking::unify::applied(
+                    let motive = luminus_checker_unification::unify::applied(
                         &mut check.asking(),
                         luminus_rules::Callee::Member(lemmas.equal),
                         &[of, left, right],
@@ -230,7 +230,7 @@ pub(crate) struct Exchange {
     /// one: the arithmetic reads a value of it by its number.
     // tidy(table): an answer read again: the view of the type of a node, by the node of the one
     // reader of the search, whose type the search does not change
-    views: Map<Node, Option<luminus_checker_asking::views::ViewOf>>,
+    views: Map<Node, Option<luminus_checker_unification::views::ViewOf>>,
 }
 
 impl Exchange {
@@ -322,13 +322,13 @@ impl Exchange {
         check: &mut Searching<'_, '_>,
         reader: &Reader,
         node: Node,
-    ) -> Stopping<Option<luminus_checker_asking::views::ViewOf>> {
+    ) -> Stopping<Option<luminus_checker_unification::views::ViewOf>> {
         if let Some(&view) = self.views.get(&node) {
             return Ok(view);
         }
         let view = match self.is_number(check, reader, node)? {
             true => None,
-            false => luminus_checker_asking::views::view_of(
+            false => luminus_checker_unification::views::view_of(
                 &mut check.asking(),
                 reader.nodes[node.0 as usize].type_,
             )?,
@@ -440,7 +440,7 @@ pub(super) fn is_asked_of_the_arithmetic(
     type_: Value,
 ) -> Stopping<bool> {
     Ok(is_number_type(check.checker(), type_)?
-        || luminus_checker_asking::views::view_of(&mut check.asking(), type_)?.is_some())
+        || luminus_checker_unification::views::view_of(&mut check.asking(), type_)?.is_some())
 }
 
 /// What the arithmetic is asked of for a pair of nodes that would make
@@ -454,7 +454,10 @@ fn numbers_of_pair(
     reader: &Reader,
     left: Node,
     right: Node,
-) -> Stopping<([Value; 3], Option<luminus_checker_asking::views::ViewOf>)> {
+) -> Stopping<(
+    [Value; 3],
+    Option<luminus_checker_unification::views::ViewOf>,
+)> {
     let (of, one, other) = (
         reader.nodes[left.0 as usize].type_,
         reader.nodes[left.0 as usize].value,
@@ -463,11 +466,11 @@ fn numbers_of_pair(
     if is_number_type(check.checker(), of)? {
         return Ok(([of, one, other], None));
     }
-    let Some(view) = luminus_checker_asking::views::view_of(&mut check.asking(), of)? else {
+    let Some(view) = luminus_checker_unification::views::view_of(&mut check.asking(), of)? else {
         return Ok(([of, one, other], None));
     };
-    let one = luminus_checker_asking::views::number(&mut check.asking(), view, one)?;
-    let other = luminus_checker_asking::views::number(&mut check.asking(), view, other)?;
+    let one = luminus_checker_unification::views::number(&mut check.asking(), view, one)?;
+    let other = luminus_checker_unification::views::number(&mut check.asking(), view, other)?;
     Ok(([view.system, one, other], Some(view)))
 }
 
@@ -707,7 +710,7 @@ pub(super) fn shared(
         };
         let stated = match exchange.view(check, reader, node)? {
             None => Some(proof),
-            Some(view) => luminus_checker_asking::views::lemma(
+            Some(view) => luminus_checker_unification::views::lemma(
                 &mut check.asking(),
                 Role::ViewEqual,
                 view,
@@ -724,13 +727,13 @@ fn reflexivity(check: &mut Asking<'_, '_>, lemmas: &Lemmas, opened: &Opened) -> 
     let Goal::Equal { of, left, .. } = opened.goal else {
         unreachable!("an equation");
     };
-    let type_ = luminus_checker_asking::unify::applied(
+    let type_ = luminus_checker_unification::unify::applied(
         check,
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, left, left],
     )?
     .0;
-    Ok(luminus_checker_asking::unify::constructor_fields(
+    Ok(luminus_checker_unification::unify::constructor_fields(
         check,
         type_,
         ConstructorNumber::ONLY,
@@ -767,7 +770,7 @@ fn numbers_equal(
     right: Node,
 ) -> Stopping<Option<Given>> {
     let ([of, one, other], view) = numbers_of_pair(check, reader, left, right)?;
-    let goal = luminus_checker_asking::unify::applied(
+    let goal = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, one, other],
@@ -809,7 +812,7 @@ fn numbers_equal(
         reader.nodes[left.0 as usize].value,
         reader.nodes[right.0 as usize].value,
     );
-    Ok(luminus_checker_asking::views::lemma(
+    Ok(luminus_checker_unification::views::lemma(
         &mut check.asking(),
         Role::ViewInjective,
         view,
@@ -836,13 +839,13 @@ fn numbers_apart(
     right: Node,
 ) -> Stopping<bool> {
     let ([of, one, other], _) = numbers_of_pair(check, reader, left, right)?;
-    let equation = luminus_checker_asking::unify::applied(
+    let equation = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, one, other],
     )?
     .0;
-    let Some(goal) = luminus_checker_asking::library::offered_applied(
+    let Some(goal) = luminus_checker_unification::library::offered_applied(
         &mut check.asking(),
         Role::Not,
         &[equation],

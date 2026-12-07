@@ -1,5 +1,5 @@
 //! The two moves of a view as the search writes them
-//! (`language/memory.md`, Views; `luminus_typing`, `views.rs`): an
+//! (`language/memory.md`, Views; `luminus_rules_typing`, `views.rs`): an
 //! access to a cell of a some-type taken at a view of its address, and
 //! back. Each is a statement in front of the one in work, as a cut is
 //! (`pieces.rs`): the rule takes the token and gives the access
@@ -22,11 +22,11 @@
 use crate::moves::mend::{Held, at_class, held_local, no_room, role_head, token_walked};
 use crate::moves::piece_at;
 use crate::view::Tokens;
-use luminus_checker_asking::addresses::{Address, Step};
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_unification::addresses::{Address, Step};
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
-use luminus_reduced::Node;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -49,9 +49,9 @@ pub(crate) fn into_view(
         return Ok(None);
     };
     let value_type = check.typing().view_binder(some, &values)?;
-    let viewed = match luminus_checker_asking::heads::content_value(
+    let viewed = match luminus_checker_unification::heads::content_value(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
         content,
     )? {
         Some(None) => {
@@ -71,7 +71,7 @@ pub(crate) fn into_view(
     };
     // The token at the view is an access.
     let access = check.checker.members.proved(Role::Access, Role::Access)?;
-    let stated = luminus_checker_asking::library::applied(
+    let stated = luminus_checker_unification::library::applied(
         &mut check.asking(),
         access,
         &[value_type, view, viewed, part],
@@ -114,7 +114,7 @@ pub(crate) fn viewed_back(
             let Some(at) = at else {
                 continue;
             };
-            let mut read = luminus_checker_asking::addresses::read(&mut check.asking(), at)?;
+            let mut read = luminus_checker_unification::addresses::read(&mut check.asking(), at)?;
             if !matches!(read.steps.pop(), Some(Step::View(_))) {
                 continue;
             }
@@ -130,7 +130,7 @@ pub(crate) fn viewed_back(
         return Ok(None);
     };
     for at in views {
-        let read = luminus_checker_asking::addresses::read(&mut check.asking(), at)?;
+        let read = luminus_checker_unification::addresses::read(&mut check.asking(), at)?;
         let Some(held) = piece_at(check, node, &read, (None, &access))? else {
             continue;
         };
@@ -146,9 +146,9 @@ pub(crate) fn viewed_back(
         let Some(some) = check.typing().pointed(pointer)? else {
             continue;
         };
-        let back = match luminus_checker_asking::heads::content_value(
+        let back = match luminus_checker_unification::heads::content_value(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            luminus_checker_unification::shapes::Stands::WhereTheStepStands,
             content,
         )? {
             Some(None) => {
@@ -157,15 +157,18 @@ pub(crate) fn viewed_back(
             Some(Some(value)) => {
                 let mut fields = values;
                 fields.push(value);
-                let packed =
-                    luminus_checker_asking::unify::tuple_at(&mut check.asking(), some, &fields)?;
+                let packed = luminus_checker_unification::unify::tuple_at(
+                    &mut check.asking(),
+                    some,
+                    &fields,
+                )?;
                 crate::moves::mend::pieces::content(&mut check.asking(), node, some, Some(packed))?
             }
             None => continue,
         };
         // The token taken back is an access.
         let access = check.checker.members.proved(Role::Access, Role::Access)?;
-        let stated = luminus_checker_asking::library::applied(
+        let stated = luminus_checker_unification::library::applied(
             &mut check.asking(),
             access,
             &[some, of, back, part],
@@ -195,7 +198,7 @@ fn moved(
         let mut token = Some(token);
         let step = check.typing().viewed(Fresh::NEW, into);
         let moved =
-            luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
+            luminus_checker_unification::parts::driven(check, step, |check, part, _| match part {
                 ViewedPart::Type => Ok(check.checker.rules.writing().written_typed(stated)?),
                 ViewedPart::Token => Ok(token.take().ok_or(luminus_rules::Wrong::malformed())?),
             })?;

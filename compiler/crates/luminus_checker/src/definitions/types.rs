@@ -21,16 +21,16 @@ use crate::functions::signatures::{as_written, binders_to};
 use crate::statement_end::ends::finish;
 use crate::walk::entries::{infer, not_built};
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{InductiveType, Name, Naming, Node, Statement};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Checker, Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::roles::own;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{At, Constructor, Place};
-use luminus_reduced::{InductiveType, Name, Naming, Node, Statement};
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
@@ -105,7 +105,7 @@ pub(super) fn type_definition(
 pub(super) fn type_in_block(
     check: &mut Walking<'_>,
     (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
-    closed: (&[luminus_checker_asking::function_drivers::Item], bool),
+    closed: (&[luminus_checker_unification::function_drivers::Item], bool),
 ) -> Stopping<Member> {
     let first = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let mut constructors = Vec::new();
@@ -135,7 +135,7 @@ fn type_over<'s>(
     first: usize,
     constructors: &mut Vec<Constructor>,
     declaration: (Option<Member>, Option<(Value, At)>),
-    closed: (&[luminus_checker_asking::function_drivers::Item], bool),
+    closed: (&[luminus_checker_unification::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
     let mut label = None;
@@ -165,7 +165,7 @@ fn type_labelled<'s>(
     ),
     constructors: &mut Vec<Constructor>,
     (ahead, declared_at): (Option<Member>, Option<(Value, At)>),
-    (closed, unbound): (&[luminus_checker_asking::function_drivers::Item], bool),
+    (closed, unbound): (&[luminus_checker_unification::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
     let statement = check.checker.here.statement();
@@ -217,7 +217,9 @@ fn type_labelled<'s>(
         .typing()
         .declare_former(former, &former_type, stated as u32, tag)
     {
-        Ok(fitted) => luminus_checker_asking::unify::fitted_at(&mut check.asking(), fitted, at),
+        Ok(fitted) => {
+            luminus_checker_unification::unify::fitted_at(&mut check.asking(), fitted, at)
+        }
         Err(refusal) => Err(refusal.into()),
     };
     if declared_at.is_some() {

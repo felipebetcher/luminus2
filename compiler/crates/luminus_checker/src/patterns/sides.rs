@@ -9,7 +9,7 @@
 use crate::patterns::rows::{Join, Named, Place, Row, Rows, Stands, Taken};
 use crate::patterns::tree::Arms;
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Name, Node, Pattern};
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
@@ -18,9 +18,9 @@ use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::search::motives::{motive_read_off, stated};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
-use luminus_reduced::{Name, Node, Pattern};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -320,7 +320,8 @@ impl Rows {
         let step = match asking.answer(&mut check.typing(), motive)? {
             Next::Step(step) => step,
             Next::Waits(waiting) => {
-                let step = luminus_checker_asking::unify::answered(&mut check.asking(), *waiting)?;
+                let step =
+                    luminus_checker_unification::unify::answered(&mut check.asking(), *waiting)?;
                 self.answered(&mut check.checker, place, constructors, step)?
             }
         };

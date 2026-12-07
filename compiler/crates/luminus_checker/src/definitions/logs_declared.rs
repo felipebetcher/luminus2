@@ -1,15 +1,15 @@
 //! The logs a former declares (`#[log(binder = monoid)]`,
-//! `luminus_checker_asking`, `log_entries.rs`): each monoid written as a member of its own over the
+//! `luminus_checker_unification`, `log_entries.rs`): each monoid written as a member of its own over the
 //! former's binders up to its index (`monoid_member`), and stated on the
 //! former (`declared`).
 //!
 //! Time: one member written for each log declared.
 
 use crate::walk::root::Walking;
-use luminus_checker_asking::log_entries::monoid_type;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Name, Node};
 use luminus_checker_state::checker::Stopping;
-use luminus_reduced::{Name, Node};
+use luminus_checker_unification::log_entries::monoid_type;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -74,7 +74,7 @@ fn monoid_member(
             .writing()
             .written_signature(asked.type_(), written)?;
         let depth = check.checker.scope.entries().len();
-        let function = luminus_checker_asking::function_drivers::function_driven(
+        let function = luminus_checker_unification::function_drivers::function_driven(
             check,
             (asked, Some(awaited)),
             Some(Kind::Erased),

@@ -9,15 +9,15 @@ use crate::calls::written::call_with;
 use crate::loops::entry::handed_operands;
 use crate::loops::in_work::InWork;
 use crate::walk::root::Walking;
-use luminus_checker_asking::heads::{Handed, standing};
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Children, Node};
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::heads::{Handed, standing};
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -60,7 +60,7 @@ pub(super) fn call_join<'s>(
     (join, written, carried): (luminus_rules::Local, &[&'s str], &[Handed<'s>]),
     (opened, answered): (
         Option<Operand>,
-        Vec<luminus_checker_asking::heads::Answered>,
+        Vec<luminus_checker_unification::heads::Answered>,
     ),
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
@@ -87,7 +87,7 @@ fn join_called<'s>(
     (join, written, carried): (luminus_rules::Local, &[&'s str], &[Handed<'s>]),
     (opened, answered): (
         Option<Operand>,
-        Vec<luminus_checker_asking::heads::Answered>,
+        Vec<luminus_checker_unification::heads::Answered>,
     ),
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
@@ -215,9 +215,9 @@ fn waited_at<'s>(
         let local = standing(&check.checker, handed)?;
         let type_ = check.checker.rules.local_type(local);
         let type_ = check.checker.rules.converting().weak_head(type_)?;
-        let is_obligations = match luminus_checker_asking::shapes::called(
+        let is_obligations = match luminus_checker_unification::shapes::called(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             type_,
         )? {
             Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
@@ -253,13 +253,13 @@ fn waited_at<'s>(
 /// of their values there, at the entry where `path` is none; left out
 /// where a value is missing, so that the call says what is wrong.
 pub(super) fn opened_operand(
-    asking: &luminus_checker_asking::view::AskingKept<'_>,
+    asking: &luminus_checker_unification::view::AskingKept<'_>,
     node: Node,
     head: usize,
     path: Option<usize>,
 ) -> Operand {
     let values: Option<Vec<Value>> =
-        luminus_checker_asking::heads::opened_values(asking, head, path)
+        luminus_checker_unification::heads::opened_values(asking, head, path)
             .into_iter()
             .collect();
     match values {
@@ -293,7 +293,7 @@ pub(super) fn call_on_path<'s>(
         (at.join, at.written.clone(), at.carried.clone())
     };
     let opened = opened_operand(&check.asking, node, head, Some(path));
-    let answered = luminus_checker_asking::heads::answers(&check.asking, head, path);
+    let answered = luminus_checker_unification::heads::answers(&check.asking, head, path);
     call_join(
         check,
         node,

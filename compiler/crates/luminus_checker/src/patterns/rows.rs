@@ -93,8 +93,7 @@ use crate::patterns::matches::Scrutinee;
 use crate::patterns::sides::{has_sides, same_names};
 use crate::statement_end::ends::Settled;
 use crate::walk::root::Walking;
-use luminus_checker_asking::heads::Handed;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Branch, Children, Head, Name, Node, Pattern, Statement};
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
@@ -104,9 +103,10 @@ use luminus_checker_tokens::call::called::unknown_constructor;
 use luminus_checker_tokens::call::checked::{inferred_here, stand_at};
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::heads::Handed;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
-use luminus_reduced::{Branch, Children, Head, Name, Node, Pattern, Statement};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -1139,9 +1139,9 @@ pub(super) fn opens(
         } => name.map(|name| statement.text(name)),
         Pattern::Binder { .. } | Pattern::Alternatives { .. } | Pattern::Error => None,
     };
-    let (of, known) = match luminus_checker_asking::shapes::called(
+    let (of, known) = match luminus_checker_unification::shapes::called(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         type_,
     )? {
         Some((mentioned, _)) if !of_tuple => (

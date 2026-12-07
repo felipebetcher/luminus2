@@ -12,7 +12,7 @@ group = "checker"
 workspace = true
 
 [dependencies]
-luminus_reduced = { workspace = true }
+luminus_abstract_syntax = { workspace = true }
 luminus_rules = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_structures = { workspace = true }

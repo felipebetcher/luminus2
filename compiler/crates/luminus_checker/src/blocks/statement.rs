@@ -14,18 +14,18 @@ use crate::blocks::block::unit_typed;
 use crate::places::operand::operand;
 use crate::walk::entries::{infer, not_built};
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{
+    Binding, Declaring, Expression, FunctionWritten, Name, Node, PartWithEnds, Statement,
+    StatementForm,
+};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Answered as _, Stopping, node as at_node};
 use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::Stands;
-use luminus_reduced::{
-    Binding, Declaring, Expression, FunctionWritten, Name, Node, PartWithEnds, Statement,
-    StatementForm,
-};
 use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::Typed;

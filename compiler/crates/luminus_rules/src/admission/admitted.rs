@@ -7,7 +7,7 @@
 //! it imports stood; what it states it read in a role is the member the
 //! rows of its scope answer, for every row its rules asked; and the
 //! levels it states, which the check kept as its rules asked them,
-//! stand with the ranks found (`luminus_levels`, `LevelsKept::state`);
+//! stand with the ranks found (`luminus_universe_levels`, `LevelsKept::state`);
 //! and each lemma it holds that states a rule of computation is one
 //! (`rule_stands`), with the rules in force where it is declared and
 //! the order of the definitions of the program (`Lemmas`), so no block
@@ -34,11 +34,11 @@ use std::sync::{Arc, Mutex};
 use luminus_structures::Map;
 use luminus_terms::{Block, Known, Member, Reached, Read, Shape, Site, Stating, Target, Term};
 
-use luminus_levels::{LevelsKept, Of};
-use luminus_work::rules_in_force::{Rule, Rules, RulesByBlock, Symbol};
-use luminus_work::run::{Limits, Wrong};
-use luminus_work::stated::{RowsInForce, StatedRow};
-use luminus_writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
+use luminus_rules_block_in_work::rules_in_force::{Rule, Rules, RulesByBlock, Symbol};
+use luminus_rules_block_in_work::run::{Limits, Wrong};
+use luminus_rules_block_in_work::stated::{RowsInForce, StatedRow};
+use luminus_rules_writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
+use luminus_universe_levels::{LevelsKept, Of};
 
 /// What a block states it reads beside what its terms mention: the
 /// mention of each member stated, by the role it is stated in and the
@@ -137,7 +137,7 @@ fn stated_member(block: &Block, mention: Term) -> Option<(&Arc<Block>, Member)> 
 fn role_of(lemma: &Arc<Block>, member: Member) -> Option<(Stating, Option<Symbol>)> {
     let (stating, named) = lemma.known(member).and_then(Known::stating)?;
     let named = named.map(|named| {
-        let (of, named) = luminus_work::rules_in_force::named(lemma, named);
+        let (of, named) = luminus_rules_block_in_work::rules_in_force::named(lemma, named);
         Symbol::of(of, named)
     });
     Some((stating, named))

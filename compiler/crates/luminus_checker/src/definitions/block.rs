@@ -4,10 +4,10 @@
 //! the place of each member, its diagnostics and what was not checked.
 //! Whether each definition is an action is stated when the block ends,
 //! from the reasons the rules found in each body
-//! (`luminus_checker_asking`, `actions.rs`), and how each cycle of calls ends as it closes
+//! (`luminus_checker_unification`, `actions.rs`), and how each cycle of calls ends as it closes
 //! (`luminus_checker_state`, `termination.rs`). The block is
 //! written once: the end of the block decides each binding that waited
-//! for the answer (`luminus_checker_asking`, `actions.rs`).
+//! for the answer (`luminus_checker_unification`, `actions.rs`).
 //!
 //! Where the block ends the rules run every judgment it owes there
 //! (`Check::block_ends`), which takes the check: what they refuse is said
@@ -33,16 +33,16 @@ use crate::definitions::statement::{statement, undefined};
 use crate::definitions::types::field_place;
 use crate::statement_end::members_owed::statement_ends;
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Statement;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_report::blame::said;
 use luminus_checker_state::checker::{Answered as _, Checker, Stop, node as at_node};
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::blocks::BlockSource;
 use luminus_names::names::{
     CheckedBlock, Constructor, Gives, Names, Place, Program, Standing, Stands,
 };
-use luminus_reduced::Statement;
 use luminus_rules::HoldsConverting;
 use luminus_rules::terms::{Block, FreezeError, Member, Site};
 use luminus_rules::{Admissions, Check, Limits, NotFrozen, Refused, Region, RuleRefused, Wrong};
@@ -97,7 +97,7 @@ pub fn check_block<'s>(
 ) -> (CheckedBlock, Region) {
     let first = statements[source.statements[0] as usize];
     // The levels of the block are what its rules ask of them.
-    let ranks = luminus_levels::LeastRanks::new(limits.steps);
+    let ranks = luminus_universe_levels::LeastRanks::new(limits.steps);
     // The rules of the lemmas of the blocks of the file before this one
     // and of the modules below that state one; the members of the file,
     // of the modules of the blocks it reads and of the modules of roles
@@ -146,7 +146,7 @@ pub fn check_block<'s>(
     // hold where it ends: how each cycle left open ends, and which
     // definitions are actions.
     luminus_checker_state::termination::block_ends(&mut check.checker);
-    luminus_checker_asking::actions::settle(&mut check.asking());
+    luminus_checker_unification::actions::settle(&mut check.asking());
     luminus_checker_state::roles::rows_told(&mut check.checker);
     let (block_check, mut walked) = check.into_parts();
     let mut ended = block_check.with_rules(Check::block_ends);

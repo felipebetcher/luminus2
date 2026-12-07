@@ -46,14 +46,14 @@ pub enum Known {
     /// `type` of one parameter, a family of tokens over a cell's type, its
     /// address and a part. The cut through an instance gives the token
     /// at each field of the record in the program, at the same part, and
-    /// the mend takes them all back (`luminus_typing`, `cut_and_mend.rs`).
+    /// the mend takes them all back (`luminus_rules_typing`, `cut_and_mend.rs`).
     Divisible,
     /// `Shelled(Token)` of `memory.lus`, the trait of what is cut by field
     /// with a shell (`language/tokens.md`, Cutting and mending): a `type`
     /// of one parameter, a family of tokens over a cell's type, its
     /// address, its content and a part. The cut through an instance is
     /// that of an access, its pieces and its shell of the family
-    /// (`luminus_typing`, `cut_and_mend.rs`).
+    /// (`luminus_rules_typing`, `cut_and_mend.rs`).
     Shelled,
     /// The instance of a judgment at a former, the slot of the table of
     /// instances it is declared at (`language/tokens.md`, The table of
@@ -128,7 +128,7 @@ pub enum Known {
     /// alignment 1, `Unaligned(T)` of the former `unaligned`, or back.
     /// Each undoes the other by computation, and the frame of a cell of
     /// `Unaligned` of a record reads its fields through them
-    /// (`luminus_typing`, `frame.rs`).
+    /// (`luminus_rules_typing`, `frame.rs`).
     Packing { packs: bool, unaligned: Target },
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function of
     /// a precision and an unsigned word to the tuple of a float and a
@@ -151,12 +151,12 @@ pub enum Known {
     /// `layout(T)`, a declared function of one type to `Layout`, a `type`
     /// of no binder whose twelve constructors are those of
     /// `language/memory.md`, Layout: the checker computes it
-    /// (`luminus_layout`, `layout.rs`).
+    /// (`luminus_rules_layout`, `layout.rs`).
     Layout,
     /// `rep(T, value)`, a declared function of a type and a value of it,
     /// with `layout` beside it: the value seen through the layout of its
     /// type, which the checker computes by that layout
-    /// (`luminus_layout`, `rep.rs`).
+    /// (`luminus_rules_layout`, `rep.rs`).
     Rep { layout: Target },
     /// What `rep` of the member `rep` gives at a kind of layout whose
     /// words are written by the library, each a definition: of the cells
@@ -225,7 +225,7 @@ pub enum Known {
     /// which spends an observation of a signal among those named
     /// (`language/concurrency.md`, A turn that waits). A call of a join
     /// point that gives one at its binder of that `Obligations`, made of
-    /// that binder, is a turn that waits (`luminus_typing`, `join.rs`).
+    /// that binder, is a turn that waits (`luminus_rules_typing`, `join.rs`).
     Waited { obligations: Target },
     /// `progressed` of `effects.lus`, a declared `tracked` function whose
     /// first binder is a `List`, the trace at the head of a turn, and
@@ -233,7 +233,7 @@ pub enum Known {
     /// the `Effects` the loop carries, with the proof that it made
     /// progress (`language/values.md`, How it ends, 4). A call of a join
     /// point that gives one at a binder of an `Effects` whose trace is the
-    /// first argument is a turn of a server loop (`luminus_typing`,
+    /// first argument is a turn of a server loop (`luminus_rules_typing`,
     /// `join.rs`).
     Progressed,
     /// `static(T, value)` of `memory.lus`, a declared function of a type
@@ -273,7 +273,7 @@ pub enum Known {
     /// whose value decided arithmetic reads as the rational `top(x) /
     /// bottom(x)`, `top` of the `Integer` where `signed` and of the
     /// `Natural` otherwise, `bottom` of the `Natural`, and this member the
-    /// value of the ratio `t / b` (`luminus_conversion`, `fractions.rs`). The
+    /// value of the ratio `t / b` (`luminus_rules_conversion`, `fractions.rs`). The
     /// laws, the functions and the orders of the type name this member.
     Fraction {
         of: Target,
@@ -288,7 +288,7 @@ pub enum Known {
     /// An operation of the number system `of`: the `Natural`, the
     /// `Integer`, or the member `fraction` of a fraction type. Conversion
     /// and decided arithmetic read it as that operation, whatever its
-    /// body (`luminus_conversion`, `reader.rs`), and the rules check the
+    /// body (`luminus_rules_conversion`, `reader.rs`), and the rules check the
     /// body computes it (`Operation`).
     Operation { operation: Operation, of: Target },
     /// The number of a literal in the number system `of`, the `Natural`
@@ -402,7 +402,7 @@ impl Table {
 }
 
 /// What a declared former of `memory.lus` is to the rules of a record in
-/// a cell (`luminus_typing`, `cells.rs`).
+/// a cell (`luminus_rules_typing`, `cells.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Memory {
     /// `Pointer(T)`, an address.

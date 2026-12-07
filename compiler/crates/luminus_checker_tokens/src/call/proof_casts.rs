@@ -18,7 +18,7 @@
 //! Where the two types hold unknowns, the cast first asks where they
 //! differ (`Check::blocked_beside`): the pairs their comparison leaves
 //! blocked beside the pairs apart, past every one of those, which it
-//! solves by the one function that solves from pairs (`luminus_checker_asking`, `unify.rs`,
+//! solves by the one function that solves from pairs (`luminus_checker_unification`, `unify.rs`,
 //! `undecided`), all or none (`solved_beside`). So what an unknown is
 //! solved with, and whether the cast stands, does not follow which pair
 //! of the two types comes first.
@@ -40,22 +40,22 @@
 //! Time: nothing where the two types convert. Otherwise O(the parts of
 //! the two types on the paths that differ) comparisons, for each pair
 //! O(the equations in scope kept under the head of either side) for an
-//! equation (`luminus_checker_asking`, `unify.rs`, `equations_of_sides`), and decided equality only
+//! equation (`luminus_checker_unification`, `unify.rs`, `equations_of_sides`), and decided equality only
 //! where the arguments of a pair do not come out. The casts planned are
 //! written in a loop, innermost first (`casts_over`).
 
 use crate::call::checked::{checked, sort, with_its_type};
 use crate::view::Tokens;
-use luminus_checker_asking::heads::Along;
-use luminus_checker_asking::library::equation_goal;
-use luminus_checker_asking::parts::asked;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_asking::woken::fits;
+use luminus_abstract_syntax::Node;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_reduced::Node;
+use luminus_checker_unification::heads::Along;
+use luminus_checker_unification::library::equation_goal;
+use luminus_checker_unification::parts::asked;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
+use luminus_checker_unification::woken::fits;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -92,7 +92,7 @@ pub fn cast_over<'s, L: crate::view::HoldsTokens<'s>>(
     let applied = |check: &mut Tokens<'_, 's>, function: Typed, side: Value| {
         let subject = check.checker.rules.counting().subject();
         crate::call::checked::called(check, function, &subject, 1, |check, parameter| {
-            Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
+            Ok::<_, Stop>(luminus_checker_unification::unify::written_back(
                 &mut check.asking(),
                 side,
                 parameter.expected,
@@ -101,7 +101,7 @@ pub fn cast_over<'s, L: crate::view::HoldsTokens<'s>>(
     };
     let mut value = Some(value);
     let step = check.tokens().typing().cast(Fresh::NEW);
-    luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
+    luminus_checker_unification::parts::driven(check, step, |check, part, expected| match part {
         CastPart::From => {
             let made = family_of(&mut check.tokens(), of, whole, leaf)?;
             let function = check.tokens().typing().again(&made)?;
@@ -114,24 +114,26 @@ pub fn cast_over<'s, L: crate::view::HoldsTokens<'s>>(
         }
         CastPart::Proof => {
             let step = check.tokens().typing().ap(Fresh::NEW);
-            luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
-                ApPart::Family => again(&mut check.tokens(), &family),
-                ApPart::Left => Ok(luminus_checker_asking::unify::written_back(
-                    &mut check.asking(),
-                    from_side,
-                    asked(expected)?,
-                )?),
-                ApPart::Right => Ok(luminus_checker_asking::unify::written_back(
-                    &mut check.asking(),
-                    to_side,
-                    asked(expected)?,
-                )?),
-                // The rule infers the proof: one written out that no name
-                // was made for is bound with its type here (`named_proofs`).
-                ApPart::Proof => {
-                    let began = check.checker().rules.counting().began();
-                    let proof = proved(&mut check.tokens(), proof, [of, from_side, to_side])?;
-                    Ok(with_its_type(&mut check.tokens().checker.rules, proof, began)?.into())
+            luminus_checker_unification::parts::driven(check, step, |check, part, expected| {
+                match part {
+                    ApPart::Family => again(&mut check.tokens(), &family),
+                    ApPart::Left => Ok(luminus_checker_unification::unify::written_back(
+                        &mut check.asking(),
+                        from_side,
+                        asked(expected)?,
+                    )?),
+                    ApPart::Right => Ok(luminus_checker_unification::unify::written_back(
+                        &mut check.asking(),
+                        to_side,
+                        asked(expected)?,
+                    )?),
+                    // The rule infers the proof: one written out that no name
+                    // was made for is bound with its type here (`named_proofs`).
+                    ApPart::Proof => {
+                        let began = check.checker().rules.counting().began();
+                        let proof = proved(&mut check.tokens(), proof, [of, from_side, to_side])?;
+                        Ok(with_its_type(&mut check.tokens().checker.rules, proof, began)?.into())
+                    }
                 }
             })
         }
@@ -147,7 +149,7 @@ pub fn cast_over<'s, L: crate::view::HoldsTokens<'s>>(
 /// a function type and of a function, and bound with its type.
 fn family_of(check: &mut Tokens<'_, '_>, of: Value, whole: Value, leaf: Value) -> Stopping<Typed> {
     let began = check.checker.rules.counting().began();
-    let family_type = luminus_checker_asking::function_drivers::function_type_driven(
+    let family_type = luminus_checker_unification::function_drivers::function_type_driven(
         check,
         1,
         Some(Kind::Erased),
@@ -166,7 +168,7 @@ fn family_of(check: &mut Tokens<'_, '_>, of: Value, whole: Value, leaf: Value) -
     );
     let (family_type, _) = family_type?;
     let asked = check.typing().as_expected(&family_type)?;
-    let family = luminus_checker_asking::function_drivers::function_driven(
+    let family = luminus_checker_unification::function_drivers::function_driven(
         check,
         (asked, None),
         Some(Kind::Erased),
@@ -222,15 +224,15 @@ fn proved(check: &mut Tokens<'_, '_>, proof: Value, equation: [Value; 3]) -> Sto
             else {
                 return Ok(check.checker.rules.writing().written_typed(proof)?);
             };
-            let goal = luminus_checker_asking::library::value(&mut check.asking(), goal)?;
-            let goal = luminus_checker_asking::unify::applied(
+            let goal = luminus_checker_unification::library::value(&mut check.asking(), goal)?;
+            let goal = luminus_checker_unification::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Value(goal),
                 &equation,
             )?
             .0;
             let expected = check.typing().as_type(goal)?;
-            Ok(luminus_checker_asking::unify::written_back(
+            Ok(luminus_checker_unification::unify::written_back(
                 &mut check.asking(),
                 proof,
                 expected,
@@ -249,7 +251,9 @@ fn equation_in_scope(
     (one, other): (Value, Value),
     of: Option<Value>,
 ) -> Stopping<Option<Equation>> {
-    for (proof, type_) in luminus_checker_asking::unify::equations_of_sides(check, (one, other))? {
+    for (proof, type_) in
+        luminus_checker_unification::unify::equations_of_sides(check, (one, other))?
+    {
         let Some([stated, left, right]) = check.checker.rules.converting().equal_sides(type_)?
         else {
             continue;
@@ -324,7 +328,11 @@ fn goal_at_the_lists(
     of: Value,
     (one, other): (Value, Value),
 ) -> Stopping<Option<Value>> {
-    match luminus_checker_asking::library::equal_of_role(check, at_node(node), [of, one, other]) {
+    match luminus_checker_unification::library::equal_of_role(
+        check,
+        at_node(node),
+        [of, one, other],
+    ) {
         Ok(goal) => Ok(Some(goal)),
         Err(Stop::Refusal(refused))
             if matches!(
@@ -555,7 +563,11 @@ fn arguments(
     let mut telescope = check.checker.rules.converting().telescope(type_)?;
     for argument in &asked {
         types.push(check.checker.rules.converting().parameter(&telescope)?);
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, *argument)?;
+        luminus_checker_unification::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            *argument,
+        )?;
     }
     let mut open = check.checker.rules.converting().telescope(type_)?;
     let mut binders = Vec::with_capacity(asked.len());
@@ -642,7 +654,7 @@ pub(crate) fn planned_where_equal(
 ) -> Stopping<Option<Vec<Cast>>> {
     // The cast is written here, so the two types are read where it
     // stands; that they are one holds whatever a part becomes.
-    if luminus_checker_asking::heads::found_where_it_stands(check, |check, _| {
+    if luminus_checker_unification::heads::found_where_it_stands(check, |check, _| {
         Ok(solved_beside(check, found, expected)?.then_some(()))
     })?
     .is_none()
@@ -720,7 +732,7 @@ pub(crate) fn planned_where_equal(
 /// front (`address.rs`, `cast_in_front`). A value written out may have no
 /// type of its own, and the rule of `ap` infers its proof; a local keeps
 /// its type, and is written back as its value bound with it
-/// (`luminus_typing`, `quote.rs`, `by_value`), as a record that reads the
+/// (`luminus_rules_typing`, `quote.rs`, `by_value`), as a record that reads the
 /// cast through its value is. Named before the statement of the casts
 /// begins, so no statement in front is written from inside another; and
 /// in the place that statement takes, so the name reads only what the
@@ -792,7 +804,7 @@ pub(crate) fn planned_along(
 /// the unknowns the comparison of the two fixes are solved: the pairs it
 /// leaves blocked beside where they differ, past every pair apart
 /// (`beside`), solved by the one function that solves from pairs
-/// (`luminus_checker_asking`, `unify.rs`, `undecided`). All of them or
+/// (`luminus_checker_unification`, `unify.rs`, `undecided`). All of them or
 /// none: where a pair asked again comes out apart or stays blocked, what
 /// was solved is given up, so what an unknown is solved with does not
 /// follow which pair came first. An unknown that stands alike on both
@@ -826,7 +838,7 @@ pub(crate) fn solved_beside(
         beside(&mut check.asking(), (found, expected), &mut blocked)?;
         for pairs in blocked {
             if !matches!(
-                luminus_checker_asking::unify::undecided(&mut check.asking(), pairs)?,
+                luminus_checker_unification::unify::undecided(&mut check.asking(), pairs)?,
                 Conversion::Equal
             ) {
                 return Ok(Tried::GivenUp(()));
@@ -851,11 +863,11 @@ pub(crate) fn solved_beside(
 /// computes to may be one where its arguments are not. O(two weak heads
 /// and the parts of the two on the paths read, each compared once).
 fn beside(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     (found, expected): (Value, Value),
     blocked: &mut Vec<luminus_rules::Blocked>,
 ) -> Stopping<()> {
-    use luminus_checker_asking::shapes::{Stands, called, same_member};
+    use luminus_checker_unification::shapes::{Stands, called, same_member};
     if let (Some((member, Some(given))), Some((asked_member, Some(asked)))) = (
         called(&mut check.asking(), Stands::AsItStands, found)?,
         called(&mut check.asking(), Stands::AsItStands, expected)?,
@@ -921,7 +933,7 @@ fn waiting_hole(
     types: (Value, Value),
 ) -> Stopping<Value> {
     let goal = check.typing().as_type(goal)?;
-    let (hole, typed) = luminus_checker_asking::unify::unknown_at(
+    let (hole, typed) = luminus_checker_unification::unify::unknown_at(
         check.checker(),
         goal,
         at_node(node),

@@ -22,13 +22,13 @@ use crate::termination::fuel::fueled_type;
 use crate::termination::measure::{Recursion, binder_entered};
 use crate::termination::order::decide;
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::termination::Source;
 use luminus_checker_tokens::call::fuel::{Callee, Fuel, Measured, measure_of};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_rules::HoldsCounting;
@@ -41,9 +41,9 @@ use luminus_rules::{Typed, Value};
 /// function written with its binders and its body; none for any other
 /// value, which is not walked again.
 pub(crate) fn source_of(
-    statement: luminus_reduced::Statement<'_>,
+    statement: luminus_abstract_syntax::Statement<'_>,
     index: u32,
-    value: luminus_reduced::Node,
+    value: luminus_abstract_syntax::Node,
 ) -> Option<Source> {
     own_function(statement, value)?;
     Some(Source {
@@ -56,7 +56,7 @@ pub(crate) fn source_of(
 /// Walks again each part owed it (`walks_again`).
 pub(crate) fn again_owed<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_reduced::Statement<'s>],
+    statements: &[luminus_abstract_syntax::Statement<'s>],
 ) {
     while let Some(part) = check.checker.cycles.take_again() {
         again_part(check, statements, &part);
@@ -95,7 +95,7 @@ struct Again<'s> {
     /// The definition with a fuel it is rewritten to.
     fueled: Member,
     source: Source,
-    function: luminus_reduced::Node,
+    function: luminus_abstract_syntax::Node,
     names: Vec<Option<&'s str>>,
     /// The type of the definition with a fuel, and the position of its
     /// fuel.
@@ -121,7 +121,7 @@ struct Again<'s> {
 /// measure's decisions, and a call for each definition.
 fn again_part<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_reduced::Statement<'s>],
+    statements: &[luminus_abstract_syntax::Statement<'s>],
     members: &[Member],
 ) {
     let mut sources = Vec::with_capacity(members.len());
@@ -169,7 +169,7 @@ fn again_part<'s>(
 // its cycle is walked
 fn walk_part<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_reduced::Statement<'s>],
+    statements: &[luminus_abstract_syntax::Statement<'s>],
     members: &[Member],
     sources: &[Source],
 ) -> Stopping<(Vec<Again<'s>>, Value)> {
@@ -252,9 +252,9 @@ fn walk_part<'s>(
 fn in_statement<'s>(
     here: &mut luminus_checker_state::here::StatementInWork<'s>,
     statement_walk: &mut crate::walk::statement::StatementWalk<'s>,
-    statements: &[luminus_reduced::Statement<'s>],
+    statements: &[luminus_abstract_syntax::Statement<'s>],
     index: u32,
-) -> luminus_reduced::Statement<'s> {
+) -> luminus_abstract_syntax::Statement<'s> {
     let statement = statements[index as usize];
     if here.statement_index() != index {
         statement_walk.stand_in_another();
@@ -285,29 +285,31 @@ fn declared_type(
 /// type: each binder it writes by its name, and each `_` in the place of
 /// an argument in the type of one, a binder of its own before it, by
 /// none, as the walk of its signature reads them
-/// (`luminus_checker_asking`, `function_drivers.rs`, `of_signature`).
+/// (`luminus_checker_unification`, `function_drivers.rs`, `of_signature`).
 fn binder_names<'s>(
     check: &Walking<'s>,
-    statement: luminus_reduced::Statement<'s>,
-    function: luminus_reduced::Node,
+    statement: luminus_abstract_syntax::Statement<'s>,
+    function: luminus_abstract_syntax::Node,
 ) -> Vec<Option<&'s str>> {
     match statement.expression(function).function() {
-        Some(luminus_reduced::FunctionWritten::Function { binders, .. }) => {
-            let binders: Vec<luminus_reduced::Node> = binders.collect();
-            luminus_checker_asking::function_drivers::of_signature(&check.checker, &binders)
+        Some(luminus_abstract_syntax::FunctionWritten::Function { binders, .. }) => {
+            let binders: Vec<luminus_abstract_syntax::Node> = binders.collect();
+            luminus_checker_unification::function_drivers::of_signature(&check.checker, &binders)
                 .into_iter()
                 .map(|item| match item {
-                    luminus_checker_asking::function_drivers::Item::Binder(binder) => statement
-                        .binder(binder)
-                        .bound()
-                        .map(|(name, _)| statement.text(name)),
-                    luminus_checker_asking::function_drivers::Item::Hole(_)
-                    | luminus_checker_asking::function_drivers::Item::Closed(..)
-                    | luminus_checker_asking::function_drivers::Item::Stated(..) => None,
+                    luminus_checker_unification::function_drivers::Item::Binder(binder) => {
+                        statement
+                            .binder(binder)
+                            .bound()
+                            .map(|(name, _)| statement.text(name))
+                    }
+                    luminus_checker_unification::function_drivers::Item::Hole(_)
+                    | luminus_checker_unification::function_drivers::Item::Closed(..)
+                    | luminus_checker_unification::function_drivers::Item::Stated(..) => None,
                 })
                 .collect()
         }
-        Some(luminus_reduced::FunctionWritten::Lambda { parameters, .. }) => parameters
+        Some(luminus_abstract_syntax::FunctionWritten::Lambda { parameters, .. }) => parameters
             .map(|parameter| {
                 statement
                     .pattern(parameter)
@@ -315,7 +317,7 @@ fn binder_names<'s>(
                     .map(|name| statement.text(name))
             })
             .collect(),
-        Some(luminus_reduced::FunctionWritten::Type { .. }) | None => Vec::new(),
+        Some(luminus_abstract_syntax::FunctionWritten::Type { .. }) | None => Vec::new(),
     }
 }
 
@@ -324,7 +326,7 @@ fn binder_names<'s>(
 /// work.
 fn walk_fueled<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_reduced::Statement<'s>],
+    statements: &[luminus_abstract_syntax::Statement<'s>],
     again: &Again<'s>,
 ) -> Stopping<Typed> {
     let statement = in_statement(
@@ -337,7 +339,7 @@ fn walk_fueled<'s>(
     let label = statement
         .expression(again.function)
         .function()
-        .and_then(luminus_reduced::FunctionWritten::label);
+        .and_then(luminus_abstract_syntax::FunctionWritten::label);
     let label = label.map(|label| (statement.text(label), again.member));
     let names = &again.names;
     let count = again.position + 1;
@@ -348,7 +350,7 @@ fn walk_fueled<'s>(
                 .as_expected(&again.typed)
                 .map_err(luminus_checker_state::checker::Stop::from)?;
             luminus_rules::Typing::definition_walk(check, |check| {
-                luminus_checker_asking::function_drivers::function_driven(
+                luminus_checker_unification::function_drivers::function_driven(
                     check,
                     (expected, Some(awaited)),
                     None,
@@ -390,7 +392,7 @@ fn walk_fueled<'s>(
 /// binders and the fuel of its measure, which `maker` makes.
 fn rewritten<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_reduced::Statement<'s>],
+    statements: &[luminus_abstract_syntax::Statement<'s>],
     again: &Again<'s>,
     maker: Value,
 ) {
@@ -409,7 +411,7 @@ fn rewritten<'s>(
     let body = luminus_rules::Typing::definition_body(check, again.member, |check, awaited, _| {
         crate::definitions::definition::body_driven(check, again.member, |check, expected| {
             let depth = check.checker.scope.entries().len();
-            luminus_checker_asking::function_drivers::function_driven(
+            luminus_checker_unification::function_drivers::function_driven(
                 check,
                 (expected, Some(awaited)),
                 None,
@@ -460,7 +462,7 @@ fn rewritten<'s>(
                                         &mut check.asking(),
                                         parameter.expected.type_(),
                                     )?;
-                                    let value = luminus_checker_asking::unify::applied(
+                                    let value = luminus_checker_unification::unify::applied(
                                         &mut check.asking(),
                                         luminus_rules::Callee::Value(maker),
                                         &[measure],
@@ -507,9 +509,9 @@ fn rewritten<'s>(
 /// with its body: a function with its binders, or a lambda whose
 /// parameters are names.
 fn own_function(
-    statement: luminus_reduced::Statement<'_>,
-    value: luminus_reduced::Node,
-) -> Option<luminus_reduced::Node> {
+    statement: luminus_abstract_syntax::Statement<'_>,
+    value: luminus_abstract_syntax::Node,
+) -> Option<luminus_abstract_syntax::Node> {
     let form = match luminus_names::marks::marking(statement, value) {
         luminus_names::marks::Marking::Kind(_, operand) => operand,
         luminus_names::marks::Marking::Plain
@@ -519,22 +521,22 @@ fn own_function(
         | luminus_names::marks::Marking::Holding { .. } => value,
     };
     let walked = match statement.expression(form).function() {
-        Some(luminus_reduced::FunctionWritten::Function { .. }) => true,
-        Some(luminus_reduced::FunctionWritten::Lambda { mut parameters, .. }) => {
+        Some(luminus_abstract_syntax::FunctionWritten::Function { .. }) => true,
+        Some(luminus_abstract_syntax::FunctionWritten::Lambda { mut parameters, .. }) => {
             parameters.all(|parameter| statement.pattern(parameter).bare().is_some())
         }
-        Some(luminus_reduced::FunctionWritten::Type { .. }) | None => false,
+        Some(luminus_abstract_syntax::FunctionWritten::Type { .. }) | None => false,
     };
     walked.then_some(form)
 }
 
 /// The body of the function a definition is (`own_function`).
 fn function_body(
-    statement: luminus_reduced::Statement<'_>,
-    function: luminus_reduced::Node,
-) -> Option<luminus_reduced::Node> {
+    statement: luminus_abstract_syntax::Statement<'_>,
+    function: luminus_abstract_syntax::Node,
+) -> Option<luminus_abstract_syntax::Node> {
     statement
         .expression(function)
         .function()
-        .and_then(luminus_reduced::FunctionWritten::body)
+        .and_then(luminus_abstract_syntax::FunctionWritten::body)
 }

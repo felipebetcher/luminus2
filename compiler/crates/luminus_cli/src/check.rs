@@ -1032,9 +1032,9 @@ fn symbols_agree(
 }
 
 /// The bytes of a place in its file: what a report says where, read from
-/// the origin of the statement (`luminus_reduced`, `origin.rs`).
+/// the origin of the statement (`luminus_abstract_syntax`, `origin.rs`).
 pub(crate) fn bytes_of(
-    statement: luminus_reduced::Statement<'_>,
+    statement: luminus_abstract_syntax::Statement<'_>,
     at: luminus_names::At,
 ) -> Range<u32> {
     let origin = statement.origin();

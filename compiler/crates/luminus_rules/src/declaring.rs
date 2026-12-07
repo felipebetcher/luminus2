@@ -11,10 +11,20 @@
 
 use crate::ConversionReads;
 use crate::value::Environment;
-use luminus_conversion::layer::HoldsConverting;
-use luminus_conversion::rules_only::RefiningForRules;
-use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
-use luminus_count::rules_only::LogReadsForRules;
+use luminus_rules_block_in_work::builder::Fresh;
+use luminus_rules_block_in_work::builder::NotFrozen;
+use luminus_rules_block_in_work::builder::Writer;
+use luminus_rules_block_in_work::layer::HoldsWork;
+use luminus_rules_block_in_work::run::Refusal;
+use luminus_rules_block_in_work::run::Wrong;
+use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::RefiningForRules;
+use luminus_rules_typing::layer::HoldsTyping;
+use luminus_rules_typing::rules_only::OpenEntriesForRules;
+use luminus_rules_typing::rules_only::TypedPartsForRules;
+use luminus_rules_typing::typed::Typed;
+use luminus_rules_use_count::layer::{HoldsCountKept, ReadsCountKept};
+use luminus_rules_use_count::rules_only::LogReadsForRules;
 use luminus_terms::Block;
 use luminus_terms::Depth;
 use luminus_terms::Known;
@@ -23,16 +33,6 @@ use luminus_terms::Name;
 use luminus_terms::Read;
 use luminus_terms::Target;
 use luminus_terms::Unknown;
-use luminus_typing::layer::HoldsTyping;
-use luminus_typing::rules_only::OpenEntriesForRules;
-use luminus_typing::rules_only::TypedPartsForRules;
-use luminus_typing::typed::Typed;
-use luminus_work::builder::Fresh;
-use luminus_work::builder::NotFrozen;
-use luminus_work::builder::Writer;
-use luminus_work::layer::HoldsWork;
-use luminus_work::run::Refusal;
-use luminus_work::run::Wrong;
 use std::sync::Arc;
 
 impl<'s> crate::admission::check::Check<'s> {
@@ -111,7 +111,7 @@ impl<'s> crate::admission::check::Check<'s> {
         mark: Option<luminus_terms::Class>,
         variadic: Option<u32>,
         stated: ExternalStated,
-    ) -> luminus_work::run::Rule<()> {
+    ) -> luminus_rules_block_in_work::run::Rule<()> {
         self.is_type_of_member(member, type_)?;
         let ExternalStated {
             polarities,
@@ -147,7 +147,7 @@ impl<'s> crate::admission::check::Check<'s> {
         &mut self,
         type_: crate::value::Value,
         written: &ExternalWritten<'_>,
-    ) -> luminus_work::run::Rule<Result<ExternalStated, WrittenRefused>> {
+    ) -> luminus_rules_block_in_work::run::Rule<Result<ExternalStated, WrittenRefused>> {
         if written.on_values && !self.operation_on_values_fits(type_)? {
             return Ok(Err(WrittenRefused::OnValues));
         }
@@ -208,7 +208,7 @@ impl<'s> crate::admission::check::Check<'s> {
     fn operation_on_values_fits(
         &mut self,
         type_: crate::value::Value,
-    ) -> luminus_work::run::Rule<bool> {
+    ) -> luminus_rules_block_in_work::run::Rule<bool> {
         if self
             .converting()
             .settled_head(type_)?
@@ -245,7 +245,7 @@ impl<'s> crate::admission::check::Check<'s> {
     /// with its type, or of a closed type, and the block is not admitted.
     /// What it is left as: a declared type that still reaches an unknown
     /// its value was to fill is none, and what mentions it is not checked.
-    pub fn failed(&mut self, member: Member) -> luminus_work::builder::FailedMember {
+    pub fn failed(&mut self, member: Member) -> luminus_rules_block_in_work::builder::FailedMember {
         self.work_mut().fail(member, false)
     }
 
@@ -298,7 +298,7 @@ impl<'s> crate::admission::check::Check<'s> {
         &mut self,
         member: Member,
         known: Option<Known>,
-    ) -> Result<(), luminus_work::run::Refusal> {
+    ) -> Result<(), luminus_rules_block_in_work::run::Refusal> {
         self.work_mut().state_known(member, known);
         let held = self.stated_known(member);
         if held.is_err() {
@@ -318,7 +318,7 @@ impl<'s> crate::admission::check::Check<'s> {
             .filter(|&unknown| {
                 matches!(
                     self.entries.row(unknown),
-                    luminus_work::entries::Entry::Of { .. }
+                    luminus_rules_block_in_work::entries::Entry::Of { .. }
                 )
             })
             .collect();
@@ -383,13 +383,13 @@ impl<'s> crate::admission::check::Check<'s> {
         &mut self,
         unknown: Unknown,
         type_: crate::value::Value,
-    ) -> Result<(), luminus_work::run::Wrong> {
+    ) -> Result<(), luminus_rules_block_in_work::run::Wrong> {
         let made = self.entries.row(unknown);
-        if !matches!(made, luminus_work::entries::Entry::GivenUp)
+        if !matches!(made, luminus_rules_block_in_work::entries::Entry::GivenUp)
             || self.writer.builder.unknown_depth(unknown) != Depth::OUTERMOST
             || unknown.index() < self.entries.made()
         {
-            return Err(luminus_work::run::Wrong::malformed());
+            return Err(luminus_rules_block_in_work::run::Wrong::malformed());
         }
         self.working()
             .entry_made(unknown, type_, (Environment::EMPTY, None))

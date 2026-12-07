@@ -11,7 +11,7 @@
 //! and no nesting for their number. The value of a statement is computed
 //! when the statement is reached, with no definition opened, so reading a
 //! name later never computes through the names before it. The same layout
-//! serves the rules of a sequence (`luminus_typing`, `scope.rs`), which give each slot a
+//! serves the rules of a sequence (`luminus_rules_typing`, `scope.rs`), which give each slot a
 //! binding: a local that has the value.
 //!
 //! A sequence that stops at a case is taken up from there once the value

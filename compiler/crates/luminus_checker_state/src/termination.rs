@@ -733,7 +733,7 @@ fn type_names_any(writer: &luminus_rules::Writer<'_>, member: Member, members: &
 #[derive(Clone, Copy)]
 pub struct Source {
     pub statement: u32,
-    pub value: luminus_reduced::Node,
+    pub value: luminus_abstract_syntax::Node,
     /// Whether it was walked again already.
     pub walked: bool,
 }

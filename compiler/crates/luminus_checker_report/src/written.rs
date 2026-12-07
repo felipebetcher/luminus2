@@ -1,12 +1,12 @@
 //! What the source writes, read where a message quotes it or a fix
-//! writes over it: the origin of a node (`luminus_reduced`, `origin.rs`),
+//! writes over it: the origin of a node (`luminus_abstract_syntax`, `origin.rs`),
 //! which no rule reads.
 //!
 //! Time: O(the length of the tokens read). Space: the text made.
 //!
 //! tidy(reads_origin): what reports: where a part was written, to quote it as written
 
-use luminus_reduced::{Node, Statement};
+use luminus_abstract_syntax::{Node, Statement};
 
 /// A part as written, from its first token to its last.
 #[must_use]

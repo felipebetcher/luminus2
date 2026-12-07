@@ -2,7 +2,7 @@
 //!
 //! `infer` gives the term of an expression and its type; `check_against`
 //! gives its term where its type is expected. Neither holds a rule: each
-//! form asks the rule for it (`luminus_typing`, `forms.rs`)
+//! form asks the rule for it (`luminus_rules_typing`, `forms.rs`)
 //! and gives the rule the type of each part by walking that part here,
 //! writing its term on the way, through the dispatch on its form
 //! (`dispatch/forms.rs`). What a rule refuses is blamed on the node
@@ -39,6 +39,7 @@
 use crate::dispatch::forms::{check_form, infer_form};
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
+use luminus_abstract_syntax::{Node, OperationForm};
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
@@ -46,7 +47,6 @@ use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Node, OperationForm};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::{Expected, Nesting, Typed};
@@ -169,7 +169,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
         // each end: a comparison there is its proposition
         // (`language/values.md`, Operators), and the branches of a
         // `match` need not share one class (`language/theory.md`, The
-        // class). A block under a mark is one (`luminus_reduced`,
+        // class). A block under a mark is one (`luminus_abstract_syntax`,
         // `grouped`): `ghost { 0 < n }`.
         None if statement.expression(node).part_with_ends().is_some() => {
             let expected = check.typing().any_type()?;

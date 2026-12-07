@@ -30,8 +30,8 @@
 use luminus_rules::HoldsTyping;
 use std::sync::Arc;
 
+use luminus_abstract_syntax::{Name, Node};
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Name, Node};
 use luminus_rules::terms::{Block, Member};
 use luminus_rules::{Fresh, Local, Typed};
 

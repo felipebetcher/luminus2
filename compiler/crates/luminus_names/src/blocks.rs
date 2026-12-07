@@ -74,7 +74,7 @@ use luminus_structures::{Map, Set};
 
 use crate::attribute_names;
 use crate::names::At;
-use luminus_reduced::{
+use luminus_abstract_syntax::{
     BinderForm, Children, Declaring, Expression, FunctionWritten, Name, Node, OfPlace, Postfix,
     Statement, StatementForm, Step,
 };

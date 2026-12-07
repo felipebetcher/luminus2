@@ -22,14 +22,14 @@
 //! locals used whole of the statement's scope.
 
 use crate::walk::root::Walking;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Name, Node};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -136,7 +136,11 @@ fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Optio
             Some(held) => Value::local(held),
             None => check.typing().field_of(Value::local(local), field)?,
         };
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, current)?;
+        luminus_checker_unification::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            current,
+        )?;
     }
     Ok(Some((
         number as u32,
@@ -153,7 +157,7 @@ fn field_written(
     value: Node,
 ) -> Stopping<()> {
     let type_ = check.checker.rules.local_type(local);
-    if luminus_checker_asking::unify::private_constructor(&mut check.asking(), type_)? {
+    if luminus_checker_unification::unify::private_constructor(&mut check.asking(), type_)? {
         return Err(check.checker.error_found_by(
             Code::TokensOpenedOutsideModule,
             "memory.md#the-cut",
@@ -199,7 +203,7 @@ pub(super) fn path_written(
         return field_written(check, item, local, first, value);
     }
     let type_ = check.checker.rules.local_type(local);
-    if luminus_checker_asking::unify::private_constructor(&mut check.asking(), type_)? {
+    if luminus_checker_unification::unify::private_constructor(&mut check.asking(), type_)? {
         return Err(private(&mut check.checker, first));
     }
     let Some((number, type_)) = field_of(check, local, first)? else {
@@ -239,7 +243,7 @@ fn rebuilt(
     let [first, ref rest @ ..] = fields[..] else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    if luminus_checker_asking::unify::private_constructor(&mut check.asking(), type_)? {
+    if luminus_checker_unification::unify::private_constructor(&mut check.asking(), type_)? {
         return Err(private(&mut check.checker, first));
     }
     let Some((record, signs)) =
@@ -293,7 +297,11 @@ fn rebuilt(
         };
         parts.push(Operand::Walked { node, part });
         let given = check.typing().field_of(whole, field)?;
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, given)?;
+        luminus_checker_unification::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            given,
+        )?;
     }
     crate::construction::constructors::record_of(check, node, type_, parts)
 }
@@ -385,7 +393,7 @@ pub(crate) fn whole<'s>(
                             let typed = check.checker.rules.writing().written_typed(type_now)?;
                             let expected = check.typing().as_expected(&typed)?;
                             let role = luminus_checker_state::unknowns::Purpose::Hole;
-                            let (_, hole) = luminus_checker_asking::unify::unknown_at(
+                            let (_, hole) = luminus_checker_unification::unify::unknown_at(
                                 check.checker(),
                                 expected,
                                 at_node(node),
@@ -399,8 +407,8 @@ pub(crate) fn whole<'s>(
                 }
             }
         };
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), now, value)?;
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), was, as_it_was)?;
+        luminus_checker_unification::unify::give_fitted(&mut check.asking(), now, value)?;
+        luminus_checker_unification::unify::give_fitted(&mut check.asking(), was, as_it_was)?;
         parts.push(Operand::Walked { node, part });
     }
     let began = check.checker.rules.counting().began();

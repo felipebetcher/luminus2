@@ -18,9 +18,9 @@ use luminus_rules::terms::Unknown;
 use luminus_structures::Part;
 use luminus_structures::TrailedMap;
 
-use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
 use luminus_checker_state::checker::{Checker, Parts};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_unification::view::{Asking, AskingKept, HoldsAsking};
 
 /// What the search for proofs keeps over one block.
 pub struct SearchKept {
@@ -276,7 +276,7 @@ impl<'s> HoldsAsking<'s> for Searching<'_, 's> {
 impl<'s> luminus_rules::Driver<'s> for Searching<'_, 's> {
     type Mark = (
         Mark,
-        luminus_checker_asking::view::Mark,
+        luminus_checker_unification::view::Mark,
         <Checker<'s> as luminus_rules::Driver<'s>>::Mark,
     );
 
@@ -338,7 +338,7 @@ impl<'s> HoldsChecker<'s> for Searching<'_, 's> {
         self.checker
     }
 
-    type Aside = luminus_checker_asking::view::Aside<'s>;
+    type Aside = luminus_checker_unification::view::Aside<'s>;
 
     fn set_aside(&mut self, parts: Parts) -> Self::Aside {
         self.asking.set_aside(parts)
@@ -350,7 +350,7 @@ impl<'s> HoldsChecker<'s> for Searching<'_, 's> {
 }
 
 /// The hypotheses of the scope a hole that waits keeps, to be decided
-/// again from them where it was made (`luminus_checker_asking`, `unify.rs`, `in_own_scope`).
+/// again from them where it was made (`luminus_checker_unification`, `unify.rs`, `in_own_scope`).
 #[derive(Clone)]
 pub(crate) struct Kept {
     hypotheses: Given,

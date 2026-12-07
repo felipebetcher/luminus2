@@ -12,7 +12,7 @@
 //! body gives no candidate); then for each written variable or binder of
 //! an unsigned type, `natural(x)`; of the `Natural`, `x`; of a `List`,
 //! `length(x)`; of another inductive type, `nodes(x)`, which the reading
-//! reads on a value written with a constructor (`luminus_conversion`,
+//! reads on a value written with a constructor (`luminus_rules_conversion`,
 //! `depth.rs`).
 //!
 //! **The fuel's type** is `Accessible(T, less, m)` with the three
@@ -29,11 +29,11 @@
 //! them
 
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::call::fuel::{Candidate, Made, type_argument};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -57,7 +57,7 @@ pub(crate) fn available(members: &mut luminus_checker_state::members::Members<'_
 /// refusal is said.
 pub(crate) fn binder<'s>(
     check: &mut Walking<'s>,
-    node: luminus_reduced::Node,
+    node: luminus_abstract_syntax::Node,
     binders: &[(Option<&str>, luminus_rules::Local)],
     measured: usize,
 ) -> Stopping<(Typed, Made)> {
@@ -66,7 +66,8 @@ pub(crate) fn binder<'s>(
         .checker
         .needed(Role::Accessible, at_node(node), MEASURE)?;
     let subject = check.checker.rules.counting().subject();
-    let function = luminus_checker_asking::library::mentioned(check.asking().checker, accessible)?;
+    let function =
+        luminus_checker_unification::library::mentioned(check.asking().checker, accessible)?;
     let type_ = luminus_checker_tokens::call::checked::called(
         check,
         function,
@@ -126,7 +127,7 @@ pub(crate) fn binder<'s>(
 // the rule reads it again, and refuses or waits where it does not fit
 pub(crate) fn fueled_type<'s>(
     check: &mut Walking<'s>,
-    node: luminus_reduced::Node,
+    node: luminus_abstract_syntax::Node,
     type_: Value,
     names: &[Option<&'s str>],
 ) -> Stopping<(Typed, Made, usize)> {
@@ -141,7 +142,7 @@ pub(crate) fn fueled_type<'s>(
     let depth = check.checker.scope.entries().len();
     let telescope = std::cell::RefCell::new(telescope);
     let mut made = None;
-    let typed = luminus_checker_asking::function_drivers::function_type_driven(
+    let typed = luminus_checker_unification::function_drivers::function_type_driven(
         check,
         count + 1,
         kind,
@@ -204,7 +205,7 @@ pub(crate) fn fueled_type<'s>(
             // Read by the rule again, which refuses or waits where it does
             // not fit.
             #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
-            let _ = luminus_checker_asking::unify::give_fitted(
+            let _ = luminus_checker_unification::unify::give_fitted(
                 &mut check.asking(),
                 &mut telescope.borrow_mut(),
                 local.into(),
@@ -235,16 +236,16 @@ pub(crate) fn fueled_type<'s>(
 // tidy(ends): the syntax of the body, a tree, each node once by `walked`
 fn tests_of(
     check: &mut Walking<'_>,
-    node: luminus_reduced::Node,
-) -> Vec<(luminus_reduced::Node, luminus_reduced::Node)> {
-    use luminus_reduced::{Binding, FunctionWritten, Naming, PartWithEnds};
+    node: luminus_abstract_syntax::Node,
+) -> Vec<(luminus_abstract_syntax::Node, luminus_abstract_syntax::Node)> {
+    use luminus_abstract_syntax::{Binding, FunctionWritten, Naming, PartWithEnds};
     let statement = check.checker.here.statement();
     let stands_for = &check
         .statement_walk
         .uses(|| luminus_names::blocks::uses(statement))
         .stands_for;
     let taken_apart =
-        |value: luminus_reduced::Node| stands_for.get(&value).copied().unwrap_or(value);
+        |value: luminus_abstract_syntax::Node| stands_for.get(&value).copied().unwrap_or(value);
     // The name that calls it, and for a function `self` too.
     let expression = statement.expression(node);
     let (body, name, by_self) = match expression.function() {
@@ -261,7 +262,7 @@ fn tests_of(
     // A call is the name followed by its arguments, or `self` followed by
     // them, since every occurrence of `self` or a label is a call
     // (`language/syntax.md`, Termination); `walk.break()` leaves.
-    let calls_it = |part: luminus_reduced::Node| {
+    let calls_it = |part: luminus_abstract_syntax::Node| {
         let mut work = vec![part];
         while let Some(at) = work.pop() {
             if let Some((primary, mut postfixes)) = statement.expression(at).operand()
@@ -307,7 +308,7 @@ fn tests_of(
                 }
             }
             Some(PartWithEnds::Block { items, .. }) => {
-                let items: Vec<luminus_reduced::Node> = items.collect();
+                let items: Vec<luminus_abstract_syntax::Node> = items.collect();
                 for (place, &item) in items.iter().enumerate() {
                     if let Some(Binding {
                         value,
@@ -335,17 +336,23 @@ fn tests_of(
 
 /// The operands of `a < b`, or of `b > a`, where an expression is one.
 fn less(
-    statement: luminus_reduced::Statement<'_>,
-    node: luminus_reduced::Node,
-) -> Option<(luminus_reduced::Node, luminus_reduced::Node)> {
+    statement: luminus_abstract_syntax::Statement<'_>,
+    node: luminus_abstract_syntax::Node,
+) -> Option<(luminus_abstract_syntax::Node, luminus_abstract_syntax::Node)> {
     let operands = match statement.expression(node).operation()? {
-        luminus_reduced::OperationForm::Comparison(operands) => operands,
-        luminus_reduced::OperationForm::Arithmetic(_) => return None,
+        luminus_abstract_syntax::OperationForm::Comparison(operands) => operands,
+        luminus_abstract_syntax::OperationForm::Arithmetic(_) => return None,
     };
     let operands: Vec<_> = operands.collect();
     match operands[..] {
-        [(None, a), (Some(luminus_reduced::Operator::Less), b)] => Some((a, b)),
-        [(None, b), (Some(luminus_reduced::Operator::Greater), a)] => Some((a, b)),
+        [
+            (None, a),
+            (Some(luminus_abstract_syntax::Operator::Less), b),
+        ] => Some((a, b)),
+        [
+            (None, b),
+            (Some(luminus_abstract_syntax::Operator::Greater), a),
+        ] => Some((a, b)),
         _ => None,
     }
 }
@@ -356,13 +363,14 @@ fn less(
 /// two are of no number it reads.
 fn gap(
     check: &mut Walking<'_>,
-    node: luminus_reduced::Node,
-    below: luminus_reduced::Node,
-    above: luminus_reduced::Node,
+    node: luminus_abstract_syntax::Node,
+    below: luminus_abstract_syntax::Node,
+    above: luminus_abstract_syntax::Node,
 ) -> Stopping<Option<Candidate>> {
     let statement = check.checker.here.statement();
-    let text =
-        |node: luminus_reduced::Node| luminus_checker_report::written::spaced(statement, node);
+    let text = |node: luminus_abstract_syntax::Node| {
+        luminus_checker_report::written::spaced(statement, node)
+    };
     let (a_text, b_text) = (text(below), text(above));
     // The type of the test is what an operand that is a name reads, which
     // for a local with a cell is its content; else of the first that
@@ -437,7 +445,7 @@ fn gap(
 // candidate (`language/values.md`, How it ends), and one that waits waits
 fn operand(
     check: &mut Walking<'_>,
-    node: luminus_reduced::Node,
+    node: luminus_abstract_syntax::Node,
     type_: Option<Value>,
 ) -> Stopping<Option<(Value, Value)>> {
     use luminus_checker_state::checker::Tried;
@@ -474,8 +482,8 @@ fn operand(
 /// The measure a binder gives, where its type gives one: `natural(x)`
 /// at an unsigned type, `x` at the `Natural`, `length(x)` at a `List`.
 fn candidate(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
-    node: luminus_reduced::Node,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
+    node: luminus_abstract_syntax::Node,
     name: Option<&str>,
     of: luminus_rules::Local,
 ) -> Stopping<Option<Candidate>> {
@@ -515,9 +523,9 @@ fn candidate(
         | luminus_rules::Numeric::Rational
         | luminus_rules::Numeric::Float { .. }
         | luminus_rules::Numeric::Other => {
-            let is_list = match luminus_checker_asking::shapes::called(
+            let is_list = match luminus_checker_unification::shapes::called(
                 &mut check.asking(),
-                luminus_checker_asking::shapes::Stands::AsItStands,
+                luminus_checker_unification::shapes::Stands::AsItStands,
                 type_,
             )? {
                 Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
@@ -560,10 +568,10 @@ const MEASURE: &str = "a measure of termination";
 /// A role a measure of termination reads, applied.
 fn measured(
     check: &mut Asking<'_, '_>,
-    node: luminus_reduced::Node,
+    node: luminus_abstract_syntax::Node,
     role: Role,
     arguments: &[Value],
 ) -> Stopping<Value> {
     let played = check.checker.needed(role, at_node(node), MEASURE)?;
-    luminus_checker_asking::library::applied(check, played, arguments)
+    luminus_checker_unification::library::applied(check, played, arguments)
 }

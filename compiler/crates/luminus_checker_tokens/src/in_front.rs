@@ -11,15 +11,15 @@
 use crate::call::checked::stand_at;
 use crate::view::Tokens;
 use crate::view::TokensKept;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Name, Node};
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -345,7 +345,7 @@ pub fn taken_apart(
     // A refusal is the rule's to say.
     let type_ = check.checker.rules.local_type(proof);
     let environment = check.checker.rules.writer().environment_now();
-    let probed = luminus_checker_asking::heads::where_it_stands(check, |check| {
+    let probed = luminus_checker_unification::heads::where_it_stands(check, |check| {
         let asked = (type_, Value::local(proof), constructor, environment);
         // A refusal is the rule's to say where the statement is written.
         luminus_rules::Typing::probing(check, asked, |_, _| ()).refused_as_none()?;
@@ -387,7 +387,7 @@ pub fn taken_apart(
         // expected as a variable is: the motive reads nothing of it.
         let motive = luminus_rules::Motive::Constant(asking.expected());
         let stated = asking.answer(&mut check.typing(), motive)?;
-        let step = luminus_checker_asking::unify::next(&mut check.asking(), stated)?;
+        let step = luminus_checker_unification::unify::next(&mut check.asking(), stated)?;
         // It has no other branch: the type leaves one constructor.
         let SplitStep::Ends(rest) = step else {
             return Err(luminus_rules::Wrong::malformed().into());
@@ -482,7 +482,7 @@ where
             let binding = declaring.answer(&mut check.tokens().typing(), None)?;
             let value = value(check)?;
             let valued = binding.answer(&mut check.tokens().typing(), value)?;
-            let valued = luminus_checker_asking::unify::next(&mut check.asking(), valued)?;
+            let valued = luminus_checker_unification::unify::next(&mut check.asking(), valued)?;
             Ok::<_, Stop>(valued.bound(
                 &mut check.tokens().typing(),
                 &mut writing.sequence,
@@ -735,7 +735,7 @@ pub(crate) fn alone(
     check: &mut Tokens<'_, '_>,
     type_: Value,
 ) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
-    match luminus_checker_asking::heads::refusing_where_it_stands(check, |check| {
+    match luminus_checker_unification::heads::refusing_where_it_stands(check, |check| {
         check.checker.rules.converting().alone(type_)
     })? {
         Ok(alone) => Ok(alone),
@@ -809,7 +809,7 @@ impl<'s> Writing<'s> {
             |check| {
                 let of = check.checker.rules.writing().written_typed(type_)?;
                 let asked = check.typing().as_expected(&of)?;
-                Ok(luminus_checker_asking::unify::written_back(
+                Ok(luminus_checker_unification::unify::written_back(
                     &mut check.asking(),
                     value,
                     asked,
@@ -845,7 +845,7 @@ impl<'s> Writing<'s> {
         let binding = declaring.answer(&mut check.tokens().typing(), written_type)?;
         let value = value(check)?;
         let valued = binding.answer(&mut check.tokens().typing(), value)?;
-        let valued = luminus_checker_asking::unify::next(&mut check.asking(), valued)?;
+        let valued = luminus_checker_unification::unify::next(&mut check.asking(), valued)?;
         let name = written.map(|written| check.checker().rules.name(written));
         Ok(valued.bound(&mut check.tokens().typing(), &mut self.sequence, name)?)
     }
@@ -951,7 +951,7 @@ impl<'s> Writing<'s> {
             .typing()
             .sequence_ends(Fresh::NEW, sequence, result)
             .map_err(Stop::from)
-            .and_then(|ended| luminus_checker_asking::unify::next(&mut check.asking(), ended));
+            .and_then(|ended| luminus_checker_unification::unify::next(&mut check.asking(), ended));
         check.checker.scope.leave(depth);
         ended
     }
@@ -967,7 +967,7 @@ impl<'s> Writing<'s> {
 /// is of, how many lambdas were open in its body, where its reaches
 /// begin in the log, and whether its type is solved.
 pub struct EnvironmentInWork {
-    pub node: luminus_reduced::Node,
+    pub node: luminus_abstract_syntax::Node,
     pub binder: Local,
     pub kept: Unknown,
     pub lambdas: usize,

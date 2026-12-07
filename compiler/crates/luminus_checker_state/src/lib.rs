@@ -46,7 +46,7 @@
 //! Nor through that trait, which it cannot name:
 //!
 //! ```compile_fail,E0433
-//! use luminus_conversion::rules_only::UndecidedForRules;
+//! use luminus_rules_conversion::rules_only::UndecidedForRules;
 //! ```
 //!
 //! Nor a literal:
@@ -101,7 +101,7 @@
 //! tidy(scope ends): the checker, whose every walk ends
 
 // The questions of the head of a value asked as it stands, until this
-// crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
+// crate asks them of `Settled` (`luminus_rules_conversion`, `weak_head.rs`).
 // An error here may be a wait: read past only by a way of `Reading`
 // (`luminus_checker_state`, `checker.rs`).
 #![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]

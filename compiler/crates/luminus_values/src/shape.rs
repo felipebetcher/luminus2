@@ -19,7 +19,7 @@
 //! cursor, what it waits on and what its sequence reads of its
 //! environment from there, each value it reads whole or at the field it
 //! reads (`reads.rs`), which is when two such cases of one term are one
-//! (`luminus_conversion`, `matches.rs`, `reads_begin`). So two values of
+//! (`luminus_rules_conversion`, `matches.rs`, `reads_begin`). So two values of
 //! one shape are one value up to conversion, and two of different shapes
 //! may still be one after computing, which a shape does not say. Nothing
 //! is computed but the field a case reads of a value.

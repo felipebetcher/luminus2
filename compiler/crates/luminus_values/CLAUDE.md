@@ -6,7 +6,7 @@ Rocq's kernels hold the same apart from their typing). The rules type,
 convert and write back; they hold one `State` of this crate for a check
 and reach it only through its interface (`luminus_rules`, `Check`).
 
-It depends on `luminus_terms`, `luminus_levels` and
+It depends on `luminus_terms`, `luminus_universe_levels` and
 `luminus_structures`, and `luminus_rules` depends on it. It reads the
 block in work through its `TermBuilder`, which the rules' writer lends
 (`Writer` derefs to it), and frozen blocks alike: a closure names its

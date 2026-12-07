@@ -43,13 +43,13 @@ import sqlite3
 
 DATABASE = "compiler/target/structure/facts.sqlite"
 PROPOSE = {
-    "luminus_checker_state", "luminus_checker_report", "luminus_checker_asking",
+    "luminus_checker_state", "luminus_checker_report", "luminus_checker_unification",
     "luminus_checker_search", "luminus_checker_tokens", "luminus_checker",
-    "luminus_decide",
+    "luminus_decision_procedures",
 }
 DECIDE = {
-    "luminus_work", "luminus_conversion", "luminus_count", "luminus_typing",
-    "luminus_writer", "luminus_rules", "luminus_values",
+    "luminus_rules_block_in_work", "luminus_rules_conversion", "luminus_rules_use_count", "luminus_rules_typing",
+    "luminus_rules_writer", "luminus_rules", "luminus_values",
 }
 BODIES = ("function", "method", "impl_method", "trait_method")
 # An item named by more bodies than this says nothing of what two share.

@@ -1,4 +1,4 @@
-//! The decision of the parts of a loop's head (`luminus_checker_asking`, `heads.rs`, The
+//! The decision of the parts of a loop's head (`luminus_checker_unification`, `heads.rs`, The
 //! decision): a call of the loop read as a path (`path`), each part
 //! decided over the paths once the body is walked (`decide`), a part
 //! decided where a step read it (`decided_where_read`), and what a step
@@ -8,13 +8,13 @@
 //! in an attempt given up after.
 
 use crate::walk::root::Walking;
-use luminus_checker_asking::heads::{
-    Choice, Handed, LogStart, Path, answering, applied, grown, keeps, next, number, opens, waits,
-};
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::{Parts, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_reduced::Node;
+use luminus_checker_unification::heads::{
+    Choice, Handed, LogStart, Path, answering, applied, grown, keeps, next, number, opens, waits,
+};
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Read as _, Unknown};
 
@@ -35,9 +35,11 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         seen.dedup();
         seen.into_iter().map(|at| (at, head.carried[at])).collect()
     };
-    let mut answers: Vec<(usize, Option<luminus_checker_asking::token_requests::Held>)> =
-        Vec::new();
-    let mut taken: Vec<luminus_checker_asking::token_requests::Held> = Vec::new();
+    let mut answers: Vec<(
+        usize,
+        Option<luminus_checker_unification::token_requests::Held>,
+    )> = Vec::new();
+    let mut taken: Vec<luminus_checker_unification::token_requests::Held> = Vec::new();
     for (index, handed) in carried {
         let held = answering(&mut check.asking(), handed, &taken)?;
         if let Some(held) = &held {
@@ -54,8 +56,8 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
     let mut types = Vec::with_capacity(parts.len());
     let mut casts: Vec<(
         usize,
-        Vec<luminus_checker_asking::heads::Along>,
-        Option<luminus_checker_asking::heads::Turned>,
+        Vec<luminus_checker_unification::heads::Along>,
+        Option<luminus_checker_unification::heads::Turned>,
     )> = Vec::new();
     for (carried, argument, log) in parts {
         let held = answers
@@ -76,7 +78,7 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
                     grown(&mut check.asking(), (&log, start), done, index, argument)?
                 else {
                     let at = at_node(node);
-                    return Err(luminus_checker_asking::log_entries::not_held(
+                    return Err(luminus_checker_unification::log_entries::not_held(
                         check.asking().checker,
                         at,
                         (index, start),
@@ -98,7 +100,7 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
                 [(_, _, turned)] => *turned,
                 _ => None,
             };
-            Some(luminus_checker_asking::heads::Answered {
+            Some(luminus_checker_unification::heads::Answered {
                 carried: index,
                 held,
                 casts: logs
@@ -119,7 +121,7 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         at.paths.push(path);
         (
             at.paths.len() - 1,
-            luminus_checker_asking::heads::Change::PathPushed,
+            luminus_checker_unification::heads::Change::PathPushed,
         )
     }))
 }
@@ -162,7 +164,7 @@ pub(super) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     check.asking.change_head(head, |at| {
         (
             (),
-            luminus_checker_asking::heads::Change::Decided(at.decided.replace(choices)),
+            luminus_checker_unification::heads::Change::Decided(at.decided.replace(choices)),
         )
     });
     crate::walk::steps::part_ends(check, woken)?;

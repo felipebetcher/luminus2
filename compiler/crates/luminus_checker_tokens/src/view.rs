@@ -18,12 +18,12 @@ use luminus_structures::Part;
 use luminus_structures::{TrailMark, TrailedMap};
 
 use crate::waits::waiting::{Claim, Postponed, TokensStep};
-use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
 use luminus_checker_goals::view::{HoldsSearching, SearchKept, Searching};
 use luminus_checker_state::checker::{Checker, Parts};
 use luminus_checker_state::context::{Context, Framed, PushedFrame};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::logs::Appended;
+use luminus_checker_unification::view::{Asking, AskingKept, HoldsAsking};
 
 /// What the search for tokens and the stages keep over one block.
 pub struct TokensKept<'s> {
@@ -74,7 +74,7 @@ pub(crate) struct SearchAbove {
     /// (`search.rs`, `search_call`).
     pub(crate) call: fn(
         &mut Tokens<'_, '_>,
-        luminus_reduced::Node,
+        luminus_abstract_syntax::Node,
     ) -> luminus_checker_state::checker::Stopping<()>,
     /// A request taken up by the stages, answered as it stands where
     /// `ending` says (`stage.rs`, `token`).
@@ -422,7 +422,7 @@ impl<'s> luminus_rules::Driver<'s> for Tokens<'_, 's> {
     type Mark = (
         Mark,
         luminus_checker_goals::view::Mark,
-        luminus_checker_asking::view::Mark,
+        luminus_checker_unification::view::Mark,
         <Checker<'s> as luminus_rules::Driver<'s>>::Mark,
     );
 
@@ -487,7 +487,7 @@ impl<'s> HoldsChecker<'s> for Tokens<'_, 's> {
         self.checker
     }
 
-    type Aside = (Aside<'s>, luminus_checker_asking::view::Aside<'s>);
+    type Aside = (Aside<'s>, luminus_checker_unification::view::Aside<'s>);
 
     fn set_aside(&mut self, parts: Parts) -> Self::Aside {
         (self.tokens.set_aside(parts), self.asking.set_aside(parts))

@@ -22,12 +22,12 @@
 
 use crate::termination::measure::Recursion;
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::answer::Quietly;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_tokens::call::fuel::{Call, Fuel, Measured, measure_of, type_argument};
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
@@ -352,7 +352,7 @@ fn waited(check: &mut Walking<'_>, maker: Value, call: &Call) -> Stopping<()> {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let measure = measure_of(&mut check.asking(), asked)?;
-    let passed = luminus_checker_asking::unify::applied(
+    let passed = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Value(maker),
         &[measure],
@@ -384,7 +384,11 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
     };
     let below_type = check.checker.rules.converting().parameter(&telescope)?;
     let mut binders = check.checker.rules.converting().telescope(below_type)?;
-    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut binders, smaller_measure)?;
+    luminus_checker_unification::unify::give_fitted(
+        &mut check.asking(),
+        &mut binders,
+        smaller_measure,
+    )?;
     let goal = check.checker.rules.converting().parameter(&binders)?;
     // The measure is searched where its part ends, and nothing holds the
     // search until later: a column whose decision waits is kept as one
@@ -409,7 +413,7 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
         Quietly::Stopped(budget) => return Ok(Err(NotBelow::Stopped(budget))),
     }
     let smaller = check.typing().value(&typed)?;
-    let passed = luminus_checker_asking::unify::applied(
+    let passed = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Field(fuel, 0),
         &[smaller_measure, smaller],
@@ -434,7 +438,7 @@ pub(super) fn fitted(
     measure: Value,
 ) -> Stopping<()> {
     let given = made_at(&mut check.asking(), maker_type, measure)?;
-    match luminus_checker_asking::unify::fit(&mut check.asking(), given, fuel.fuel_type) {
+    match luminus_checker_unification::unify::fit(&mut check.asking(), given, fuel.fuel_type) {
         Ok(()) => crate::walk::steps::drain(check),
         Err(refusal) => Err(refusal.into()),
     }
@@ -444,7 +448,7 @@ pub(super) fn fitted(
 /// `Accessible(T, less, m)`.
 fn made_at(check: &mut Asking<'_, '_>, maker_type: Value, measure: Value) -> Stopping<Value> {
     let mut telescope = check.checker.rules.converting().telescope(maker_type)?;
-    luminus_checker_asking::unify::give_fitted(check, &mut telescope, measure)?;
+    luminus_checker_unification::unify::give_fitted(check, &mut telescope, measure)?;
     Ok(check.checker.rules.converting().result(&telescope)?)
 }
 
@@ -671,7 +675,7 @@ fn below_goal(
     };
     let below_type = check.checker.rules.converting().parameter(&telescope)?;
     let mut binders = check.checker.rules.converting().telescope(below_type)?;
-    luminus_checker_asking::unify::give_fitted(check, &mut binders, smaller_measure)?;
+    luminus_checker_unification::unify::give_fitted(check, &mut binders, smaller_measure)?;
     Ok(check.checker.rules.converting().parameter(&binders)?)
 }
 
@@ -793,7 +797,7 @@ fn nested_fuel(
             .rules
             .converting()
             .parameter(&pairs_telescope)?;
-        measure = luminus_checker_asking::unify::tuple_at(
+        measure = luminus_checker_unification::unify::tuple_at(
             &mut check.asking(),
             measure_type,
             &[value, measure],
@@ -810,7 +814,7 @@ pub(super) fn natural(check: &mut Walking<'_>, number: u32) -> Stopping<Value> {
         .checker
         .members
         .proved(Role::Natural, Role::EveryNaturalIsAccessible)?;
-    let natural = luminus_checker_asking::library::applied(&mut check.asking(), natural, &[])?;
+    let natural = luminus_checker_unification::library::applied(&mut check.asking(), natural, &[])?;
     let written = check.checker.rules.writing().written_typed(natural)?;
     let expected = check.typing().as_expected(&written)?;
     let magnitude: &[u32] = if number == 0 { &[] } else { &[number] };
@@ -827,7 +831,7 @@ pub(super) fn solve_call(check: &mut Walking<'_>, call: &Call, value: Value) -> 
     if check.checker.rules.writer().solution(call.fuel).is_none() {
         return solve(check, call.fuel, value);
     }
-    luminus_checker_asking::unify::fits_or_waits(&mut check.asking(), call.passed, value)?;
+    luminus_checker_unification::unify::fits_or_waits(&mut check.asking(), call.passed, value)?;
     crate::walk::steps::drain(check)
 }
 
@@ -850,5 +854,5 @@ pub(super) fn measured(
     arguments: &[Value],
 ) -> Stopping<(Value, Value)> {
     let played = check.checker.needed(role, at, "a measure of termination")?;
-    luminus_checker_asking::library::applied_typed(check, played, arguments)
+    luminus_checker_unification::library::applied_typed(check, played, arguments)
 }

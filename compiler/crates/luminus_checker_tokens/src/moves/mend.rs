@@ -19,7 +19,7 @@
 //! mend: "The erased fields a mend leaves open are found from what the
 //! statement asks of the record"). The rule reads the content the mend
 //! states, so whichever is read is the one the rule takes
-//! (`luminus_typing`, `cut_and_mend.rs`, `mend_stands`).
+//! (`luminus_rules_typing`, `cut_and_mend.rs`, `mend_stands`).
 //!
 //! Time: O(the pieces of the cut) at each level of shells mended, each
 //! piece found at its own address as a request is; the levels are the
@@ -30,16 +30,16 @@ use crate::moves::{
     no_room, read, role_head, token_walked, viewed_back,
 };
 use crate::view::Tokens;
-use luminus_checker_asking::token_requests::Head;
-use luminus_checker_asking::token_requests::{is_open, token_head};
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_unification::token_requests::Head;
+use luminus_checker_unification::token_requests::{is_open, token_head};
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
-use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -60,7 +60,7 @@ pub(crate) fn mended_at(
     check: &mut Tokens<'_, '_>,
     node: Node,
     (asked, former): (Option<Value>, &Head),
-    target: &luminus_checker_asking::addresses::Address,
+    target: &luminus_checker_unification::addresses::Address,
 ) -> Stopping<Option<Held>> {
     let Some(head) = role_head(&mut check.checker.members, Role::Shell) else {
         return Ok(None);
@@ -95,9 +95,9 @@ pub(crate) fn mended_at(
     let (asked, asks) = match asked {
         Some(content) if is_open(&mut check.asking(), content)? => (
             None,
-            luminus_checker_asking::heads::content_value(
+            luminus_checker_unification::heads::content_value(
                 &mut check.asking(),
-                luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+                luminus_checker_unification::shapes::Stands::WhereTheStepStands,
                 content,
             )?
             .flatten(),
@@ -115,7 +115,8 @@ pub(crate) fn mended_at(
         family,
         [of, at, held_content, part],
     )?;
-    let whole = luminus_checker_asking::heads::is_whole(&mut check.asking(), token_type, part)?;
+    let whole =
+        luminus_checker_unification::heads::is_whole(&mut check.asking(), token_type, part)?;
     // A content asked that packs other parameters than the shell's asks
     // each `tracked` field at another type than the one it had: the first
     // mend does not answer, and each such field is asked as a request is,
@@ -123,9 +124,9 @@ pub(crate) fn mended_at(
     // forgotten first (`language/memory.md`, The mend and Forgetting).
     let repacked = match (
         asks,
-        luminus_checker_asking::heads::content_value(
+        luminus_checker_unification::heads::content_value(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            luminus_checker_unification::shapes::Stands::WhereTheStepStands,
             held_content,
         )?,
     ) {
@@ -139,8 +140,8 @@ pub(crate) fn mended_at(
     };
     // The pieces of the cut of what the shell holds, each found.
     // A shell that keeps a constructor was started at it.
-    let kept = luminus_checker_asking::heads::kept_constructor(&mut check.asking(), kept)?;
-    let old = luminus_checker_asking::heads::cut_pieces(
+    let kept = luminus_checker_unification::heads::kept_constructor(&mut check.asking(), kept)?;
+    let old = luminus_checker_unification::heads::cut_pieces(
         &mut check.asking(),
         of,
         held_content,
@@ -168,7 +169,7 @@ pub(crate) fn mended_at(
                 let mut below = target.clone();
                 below
                     .steps
-                    .push(luminus_checker_asking::addresses::Step::Field(field));
+                    .push(luminus_checker_unification::addresses::Step::Field(field));
                 let Some(held) = piece_at(check, node, &below, (Some(family), former))? else {
                     return Err(missing(&mut check.asking(), node, None, None));
                 };
@@ -176,9 +177,9 @@ pub(crate) fn mended_at(
                 else {
                     return Err(luminus_rules::Wrong::malformed().into());
                 };
-                let now = luminus_checker_asking::heads::content_value(
+                let now = luminus_checker_unification::heads::content_value(
                     &mut check.asking(),
-                    luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+                    luminus_checker_unification::shapes::Stands::WhereTheStepStands,
                     content,
                 )?;
                 all_empty &= matches!(now, Some(None));
@@ -284,9 +285,9 @@ pub(crate) fn mended_at(
     // the opening left in scope.
     let asked = match asked {
         Some(content)
-            if luminus_checker_asking::heads::content_value(
+            if luminus_checker_unification::heads::content_value(
                 &mut check.asking(),
-                luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+                luminus_checker_unification::shapes::Stands::WhereTheStepStands,
                 content,
             )?
             .is_none() =>
@@ -317,7 +318,7 @@ pub(crate) fn mended_at(
             // (`language/tokens.md`, Cutting and mending).
             let constructor = match kept {
                 Some(kept) => Some(kept),
-                None => luminus_checker_asking::heads::content_constructor(
+                None => luminus_checker_unification::heads::content_constructor(
                     &mut check.asking(),
                     of,
                     held_content,
@@ -330,7 +331,7 @@ pub(crate) fn mended_at(
                 &changed,
             )? {
                 true => None,
-                false => luminus_checker_asking::heads::full_value(
+                false => luminus_checker_unification::heads::full_value(
                     &mut check.asking(),
                     node,
                     of,
@@ -385,14 +386,14 @@ pub(crate) fn mended_at(
     // other (`language/memory.md`, A variant in a cell).
     let constructor = match kept {
         Some(kept) => Some(kept),
-        None => luminus_checker_asking::heads::content_constructor(
+        None => luminus_checker_unification::heads::content_constructor(
             &mut check.asking(),
             of,
             held_content,
         )?,
     };
     let asked_constructor =
-        luminus_checker_asking::heads::content_constructor(&mut check.asking(), of, content)?;
+        luminus_checker_unification::heads::content_constructor(&mut check.asking(), of, content)?;
     if let (Some(cut), Some(asked)) = (constructor, asked_constructor)
         && cut != asked
     {
@@ -513,9 +514,9 @@ fn holds_no_value(check: &mut Asking<'_, '_>, held: &Held, family: Value) -> Sto
         return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(matches!(
-        luminus_checker_asking::heads::content_value(
+        luminus_checker_unification::heads::content_value(
             check,
-            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            luminus_checker_unification::shapes::Stands::WhereTheStepStands,
             content
         )?,
         Some(None)
@@ -529,9 +530,9 @@ fn emptied(check: &mut Tokens<'_, '_>, node: Node, held: Held, family: Value) ->
         return Err(luminus_rules::Wrong::malformed().into());
     };
     if matches!(
-        luminus_checker_asking::heads::content_value(
+        luminus_checker_unification::heads::content_value(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            luminus_checker_unification::shapes::Stands::WhereTheStepStands,
             content
         )?,
         Some(None)
@@ -550,7 +551,7 @@ fn emptied(check: &mut Tokens<'_, '_>, node: Node, held: Held, family: Value) ->
 pub(crate) fn piece_at(
     check: &mut Tokens<'_, '_>,
     node: Node,
-    target: &luminus_checker_asking::addresses::Address,
+    target: &luminus_checker_unification::addresses::Address,
     (family, former): (Option<Value>, &Head),
 ) -> Stopping<Option<Held>> {
     let (live, _) = at_class(check, (former, None), target.root)?;
@@ -624,7 +625,7 @@ fn field_named(check: &mut Asking<'_, '_>, named: Value) -> Stopping<Option<Held
     let Some(type_) = check.typing().type_of_value(named)? else {
         return Ok(None);
     };
-    for (_, held) in luminus_checker_asking::unify::live_held(check)? {
+    for (_, held) in luminus_checker_unification::unify::live_held(check)? {
         if held.path.is_empty() || !check.converts_where_it_stands(held.type_, type_)? {
             continue;
         }

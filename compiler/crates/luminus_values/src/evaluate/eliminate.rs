@@ -130,7 +130,7 @@ impl<'s> State<'s> {
     /// written, since the machine opens nothing here: a function type of
     /// every binder, or its former, alone or at its indices, for one of no
     /// binder. The rule of a constructor refuses one this does not read
-    /// (`luminus_typing`, `declarations.rs`, `constructor`). O(1).
+    /// (`luminus_rules_typing`, `declarations.rs`, `constructor`). O(1).
     ///
     /// # Errors
     ///

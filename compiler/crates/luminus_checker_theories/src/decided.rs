@@ -4,10 +4,10 @@
 //! ask first.
 //!
 //! The goal and every hypothesis in scope are read by the rules'
-//! reading (`luminus_conversion`, `reader.rs`) into one problem the question
+//! reading (`luminus_rules_conversion`, `reader.rs`) into one problem the question
 //! holds (`held.rs`), the goal stated after its hypotheses and taken
 //! back, the problem is searched
-//! (`luminus_decide`), and where it is refuted the proof is the `decided`
+//! (`luminus_decision_procedures`), and where it is refuted the proof is the `decided`
 //! term of the goal, of the hypotheses the certificate names and of the
 //! certificate (`ProofPart::Decided`). The goal of that term is written
 //! over the hypotheses it names before it is searched again
@@ -17,7 +17,7 @@
 //! whatever the scope reads. Where the problem has a solution, the error is that
 //! counterexample (LUS3001); where a product of unknowns is in play and
 //! the solution breaks it even with the facts of products
-//! (`luminus_decide`, `products.rs`), the goal is not decided (LUS3008);
+//! (`luminus_decision_procedures`, `products.rs`), the goal is not decided (LUS3008);
 //! where the
 //! search spends its budget, LUS9002. Where the goal reads a `depth`, the
 //! counterexample is LUS3006 in place of LUS3001.
@@ -78,15 +78,15 @@
 //! the goal written, read and searched again. Space: the problem.
 
 use crate::held::{Asked, Held, Solved};
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::answer::{Answer, Failure, Proof, Said};
 use luminus_checker_goals::goal::Goal;
 use luminus_checker_goals::said::Counterexample;
 use luminus_checker_goals::said::Template;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_decide::{Answer as Searched, decide};
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
+use luminus_decision_procedures::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -95,9 +95,9 @@ use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::{StandsFor, Value};
 
-use luminus_checker_asking::views::view_of;
 use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Reading as _, Stop, Stopping, Where};
+use luminus_checker_unification::views::view_of;
 use luminus_names::role_table::Role;
 
 /// The decider of a goal of arithmetic, where the rules' reading reads
@@ -348,7 +348,7 @@ pub(crate) fn typed_atoms(
         ) {
             (Some(type_), _) => Some(type_),
             (None, Some(role)) => {
-                luminus_checker_asking::library::offered_applied(check, role, &[])?
+                luminus_checker_unification::library::offered_applied(check, role, &[])?
             }
             (None, None) => None,
         };
@@ -373,7 +373,7 @@ fn searched(
 }
 
 /// The range of each atom a reading met that is the number of a view
-/// (`language/proofs.md`, Decided arithmetic, Terms; `luminus_checker_asking`, `views.rs`,
+/// (`language/proofs.md`, Decided arithmetic, Terms; `luminus_checker_unification`, `views.rs`,
 /// `range_of`): `in_range` of the view at the value the atom is called on,
 /// a hypothesis whose proof is that call. O(the atoms).
 pub(crate) fn ranges(
@@ -385,7 +385,7 @@ pub(crate) fn ranges(
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
             continue;
         };
-        if let Some(range) = luminus_checker_asking::views::range_of(check, *atom)? {
+        if let Some(range) = luminus_checker_unification::views::range_of(check, *atom)? {
             made.push(range);
         }
     }
@@ -397,7 +397,7 @@ pub(crate) fn ranges(
 /// hypothesis whose type, `Bounded(at)`, the reading reads as numbers.
 /// The rules check that the value is in hand. O(the atoms).
 pub(crate) fn in_hand_bounds(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     unknowns: &[StandsFor],
     bounded: &mut Vec<luminus_rules::Local>,
 ) -> Stopping<Vec<(Value, Value)>> {
@@ -415,9 +415,9 @@ pub(crate) fn in_hand_bounds(
         let Some(&number_of) = arguments.last() else {
             continue;
         };
-        let Some(call) = luminus_checker_asking::library::library_call(
+        let Some(call) = luminus_checker_unification::library::library_call(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             number_of,
             &[Role::AddressOf],
         )?
@@ -459,7 +459,7 @@ pub(crate) fn in_hand_bounds(
 /// order of the scope: of `a == b` that their numbers are equal, of
 /// `Not(a == b)` that they differ, and of `Not(Not(a == b))` that they do
 /// not differ, which the reading takes as the equation. Each is a call of
-/// a lemma of the prelude over the view (`luminus_checker_asking`, `views.rs`). O(the hypotheses).
+/// a lemma of the prelude over the view (`luminus_checker_unification`, `views.rs`). O(the hypotheses).
 pub(crate) fn through_views(
     check: &mut Asking<'_, '_>,
     hypotheses: &[(Value, Value)],
@@ -471,7 +471,7 @@ pub(crate) fn through_views(
         let Some(found) = check.checker.rules.converting().relation(*type_)? else {
             continue;
         };
-        let Some(view) = luminus_checker_asking::views::view_of(check, found.of)? else {
+        let Some(view) = luminus_checker_unification::views::view_of(check, found.of)? else {
             continue;
         };
         let role = match found.relation {
@@ -479,7 +479,7 @@ pub(crate) fn through_views(
             Relation::Differ => Role::ViewDiffer,
             Relation::NotDiffer => Role::ViewNotDiffer,
         };
-        if let Some(lemma) = luminus_checker_asking::views::lemma(
+        if let Some(lemma) = luminus_checker_unification::views::lemma(
             check,
             role,
             view,
@@ -689,13 +689,13 @@ fn through_goal(
         return Ok(None);
     };
     // `number(a) == number(b)`, at the number system.
-    let left = luminus_checker_asking::views::number(&mut check.asking(), view, found.left)?;
-    let right = luminus_checker_asking::views::number(&mut check.asking(), view, found.right)?;
+    let left = luminus_checker_unification::views::number(&mut check.asking(), view, found.left)?;
+    let right = luminus_checker_unification::views::number(&mut check.asking(), view, found.right)?;
     let Some(equal) = check.checker.members.offered(Role::Equal) else {
         return Ok(None);
     };
     let equal = equal.target(check.checker);
-    let Some((numbers, _)) = luminus_checker_asking::unify::applied(
+    let Some((numbers, _)) = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(equal),
         &[view.system, left, right],
@@ -709,7 +709,7 @@ fn through_goal(
         Ok(proof) => proof,
         Err(answer) => return Ok(Some(answer)),
     };
-    let Some((value, _)) = luminus_checker_asking::views::lemma(
+    let Some((value, _)) = luminus_checker_unification::views::lemma(
         &mut check.asking(),
         Role::ViewInjective,
         view,

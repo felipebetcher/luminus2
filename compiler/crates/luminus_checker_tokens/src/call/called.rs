@@ -27,10 +27,8 @@ use crate::search::contradiction::refuted_arguments;
 use crate::view::Tokens;
 use crate::waits::waiting::claimed_by_type;
 use crate::waits::waiting::moved_token;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::unify::is_fact;
-use luminus_checker_asking::unify::unknown_at;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Name;
+use luminus_abstract_syntax::Node;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::Checker;
@@ -42,13 +40,15 @@ use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::path_index;
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_unification::operands::Operand;
+use luminus_checker_unification::unify::is_fact;
+use luminus_checker_unification::unify::unknown_at;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
 use luminus_diagnostics::Value as Named;
 use luminus_names::names::Constructor;
 use luminus_names::role_table::Role;
-use luminus_reduced::Name;
-use luminus_reduced::Node;
 use luminus_rules::Asked;
 use luminus_rules::DefaultShape;
 use luminus_rules::Expected;
@@ -331,7 +331,7 @@ pub fn operand_answer<'s, L: crate::view::HoldsTokens<'s>>(
             let count = values.len();
             crate::call::checked::tupled(check, parameter.expected, count, |check, field| {
                 let part = values[field.position];
-                let part = luminus_checker_asking::unify::written_back(
+                let part = luminus_checker_unification::unify::written_back(
                     &mut check.asking(),
                     part,
                     field.expected,
@@ -369,7 +369,7 @@ pub fn entries_left_out(check: &Tokens<'_, '_>, filled: &[Option<Node>]) -> Vec<
 /// binder left out (`luminus_rules`, `Check::given_last`); one that runs
 /// is read in its turn, so what runs keeps the order written
 /// (`language/syntax.md`, Application). O(1): the reduced form
-/// answers both of each node (`luminus_reduced`, `Statement::runs_nothing`).
+/// answers both of each node (`luminus_abstract_syntax`, `Statement::runs_nothing`).
 fn waits_for_its_type(check: &Checker<'_>, entry: Option<Node>) -> bool {
     let statement = check.here.statement();
     entry.is_some_and(|entry| {
@@ -430,7 +430,8 @@ pub fn left_out(
                 Ok(_) => false,
                 Err(stop) => return Err(stop),
             };
-            if searched || luminus_checker_asking::unify::is_fact(&mut check.asking(), type_)? {
+            if searched || luminus_checker_unification::unify::is_fact(&mut check.asking(), type_)?
+            {
                 crate::call::asked_last(check.tokens, parameter.position, type_, parameter.mark);
             }
             crate::call::asked_empty(check, type_)?;
@@ -472,7 +473,7 @@ pub fn left_out(
         Err(stop) => return Err(stop),
     };
     let found = (role, luminus_rules::FoundFor::LeftOut);
-    let (unknown, typed) = luminus_checker_asking::unify::found_at(
+    let (unknown, typed) = luminus_checker_unification::unify::found_at(
         check.checker(),
         parameter.expected,
         at_node(call),
@@ -537,7 +538,7 @@ pub(crate) fn contradiction_answers(
 ) -> Stopping<Typed> {
     let type_ = asked.type_();
     refuted_arguments(&mut check.searching(), node, type_)?;
-    let (hole, typed) = luminus_checker_asking::unify::unknown_at(
+    let (hole, typed) = luminus_checker_unification::unify::unknown_at(
         check.checker(),
         asked,
         at_node(node),
@@ -624,7 +625,7 @@ fn answered_last(
             let later = path_index::later(check.checker);
             let stands = later.clone();
             let type_ = parameter.expected.type_();
-            let (request, typed) = luminus_checker_asking::unify::unknown_at(
+            let (request, typed) = luminus_checker_unification::unify::unknown_at(
                 check.checker(),
                 parameter.expected,
                 at_node(node),
@@ -876,7 +877,7 @@ pub fn refuted_body(
                     asking.answer(&mut check.typing(), stated)?
                 }
                 luminus_rules::SplitStep::Waits(waiting) => {
-                    luminus_checker_asking::unify::answered(&mut check.asking(), *waiting)??
+                    luminus_checker_unification::unify::answered(&mut check.asking(), *waiting)??
                 }
                 luminus_rules::SplitStep::Ends(luminus_rules::MatchEnds::Typed(typed)) => {
                     return Ok(Tried::Kept(typed));
@@ -994,11 +995,11 @@ pub fn constructed(check: &mut Tokens<'_, '_>, node: Node, expected: Expected) -
         parameters,
     } = constructing(check, node, expected.type_(), Which::Only)?;
     let declared = head.type_();
-    if luminus_checker_asking::shapes::kind(
+    if luminus_checker_unification::shapes::kind(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         declared,
-    )? != luminus_checker_asking::shapes::Kind::FunctionType
+    )? != luminus_checker_unification::shapes::Kind::FunctionType
     {
         return checked(check, node, head, expected);
     }
@@ -1020,11 +1021,13 @@ pub fn constructed(check: &mut Tokens<'_, '_>, node: Node, expected: Expected) -
                     .rules
                     .converting()
                     .argument_at(parameters, position as u32)?;
-                Ok(Answer::Given(luminus_checker_asking::unify::written_back(
-                    &mut check.asking(),
-                    value,
-                    parameter.expected,
-                )?))
+                Ok(Answer::Given(
+                    luminus_checker_unification::unify::written_back(
+                        &mut check.asking(),
+                        value,
+                        parameter.expected,
+                    )?,
+                ))
             }
             None => left_out(check, node, parameter, &signs[position]),
         }

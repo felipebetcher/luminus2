@@ -29,12 +29,12 @@ use crate::places::records::FieldsWritten;
 use crate::statement_end::members_owed::StatementOwed;
 use crate::walk::statement::StatementWalk;
 use crate::walk::steps::WalksKept;
-use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
 use luminus_checker_goals::view::{HoldsSearching, SearchKept, Searching};
 use luminus_checker_state::checker::{Checker, Parts};
 use luminus_checker_state::context::Context;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::{HoldsTokens, Tokens, TokensKept};
+use luminus_checker_unification::view::{Asking, AskingKept, HoldsAsking};
 use luminus_rules::terms::{Block, Member};
 use luminus_structures::Part;
 use std::sync::Arc;
@@ -101,7 +101,7 @@ pub(crate) fn framed<'s, K: luminus_checker_state::context::Framed<'s, WalkFrame
 /// (`Driver::attempt_marks`).
 pub(crate) struct Mark<'s> {
     checker: <Checker<'s> as luminus_rules::Driver<'s>>::Mark,
-    asking: luminus_checker_asking::view::Mark,
+    asking: luminus_checker_unification::view::Mark,
     searching: luminus_checker_goals::view::Mark,
     tokens: luminus_checker_tokens::view::Mark,
     constructors_written: <ConstructorsWritten as Part>::Mark,
@@ -164,7 +164,7 @@ impl<'s> Walking<'s> {
     /// part makes anew what lives for one statement.
     pub(crate) fn start_statement(
         &mut self,
-        statement: luminus_reduced::Statement<'s>,
+        statement: luminus_abstract_syntax::Statement<'s>,
         index: u32,
     ) {
         luminus_checker_state::checker::start(&mut self.checker, statement, index);
@@ -282,7 +282,7 @@ impl<'s> luminus_rules::Driver<'s> for Walking<'s> {
 /// whole root.
 macro_rules! lend {
     ($check:expr, Asking) => {
-        luminus_checker_asking::view::Asking {
+        luminus_checker_unification::view::Asking {
             checker: &mut $check.checker,
             asking: &mut $check.asking,
         }
@@ -369,7 +369,7 @@ impl<'s> HoldsChecker<'s> for Walking<'s> {
         Option<Context<'s, WalkFrame<'s>>>,
         Option<usize>,
         luminus_checker_tokens::view::Aside<'s>,
-        luminus_checker_asking::view::Aside<'s>,
+        luminus_checker_unification::view::Aside<'s>,
     );
 
     fn set_aside(&mut self, parts: Parts) -> Self::Aside {

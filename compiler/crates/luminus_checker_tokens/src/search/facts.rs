@@ -1,7 +1,7 @@
 //! A fact left out (`language/tokens.md`, Facts): a binder whose type is
 //! a declared `external` former of class `ghost` (`Check::is_fact`) is a
 //! request of the search, given last as a token is, and answered by the
-//! facts of its former in scope (`luminus_checker_asking`, `unify.rs`, `facts_here`): each argument
+//! facts of its former in scope (`luminus_checker_unification`, `unify.rs`, `facts_here`): each argument
 //! the request fixes is proved the same (`same_argument`), and those it
 //! leaves open are matched (`matching`), as a token's are. A fact is copied,
 //! so one that answers is taken, or one of several that all convert;
@@ -24,18 +24,18 @@ use crate::search::request::Same;
 use crate::search::request::argument_of;
 use crate::search::request::same_argument;
 use crate::view::Tokens;
-use luminus_checker_asking::token_requests::Asked;
-use luminus_checker_asking::token_requests::Bound;
-use luminus_checker_asking::token_requests::Head;
-use luminus_checker_asking::token_requests::Matched;
-use luminus_checker_asking::token_requests::is_open;
-use luminus_checker_asking::token_requests::matching;
-use luminus_checker_asking::token_requests::read;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
-use luminus_reduced::Node;
+use luminus_checker_unification::token_requests::Asked;
+use luminus_checker_unification::token_requests::Bound;
+use luminus_checker_unification::token_requests::Head;
+use luminus_checker_unification::token_requests::Matched;
+use luminus_checker_unification::token_requests::is_open;
+use luminus_checker_unification::token_requests::matching;
+use luminus_checker_unification::token_requests::read;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::Value;
@@ -60,7 +60,7 @@ pub(crate) fn facts_answering(
     let Head::Former((block, member)) = asked.head else {
         return Ok(Vec::new());
     };
-    'facts: for (value, held) in luminus_checker_asking::unify::facts_here(
+    'facts: for (value, held) in luminus_checker_unification::unify::facts_here(
         &mut check.asking(),
         (block, member.index() as u32),
     )? {
@@ -169,7 +169,7 @@ pub(crate) fn fact_found(
 // open arguments before the fact stands for it
 pub(crate) fn fact(
     check: &mut Tokens<'_, '_>,
-    own: &luminus_checker_asking::unify::Own,
+    own: &luminus_checker_unification::unify::Own,
     type_: Value,
     at: luminus_names::names::Place,
 ) -> Stopping<bool> {
@@ -188,7 +188,7 @@ pub(crate) fn fact(
     }
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         Ok(
-            match luminus_checker_asking::unify::fit(&mut check.asking(), held, type_)
+            match luminus_checker_unification::unify::fit(&mut check.asking(), held, type_)
                 .refused_as_none()?
                 .is_some()
                 && check

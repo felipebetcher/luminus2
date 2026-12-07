@@ -23,7 +23,7 @@ how to run it).
   mutably at 57 sites in 22 files of 5 crates.
 - The live kind of defect here is the **message**: a field one function
   sets for another to read later. The two largest are both in the rules.
-  - `Count::place` is set by hand 28 times in 7 files of `luminus_count`,
+  - `Count::place` is set by hand 28 times in 7 files of `luminus_rules_use_count`,
     just before `fault()` reads it as the place to blame. A parameter
     would say the same thing.
   - Conversion's `walking.leaned`, `walking.unwhole` and `walking.owed`
@@ -94,7 +94,7 @@ found by its braces.
   struct in scope that has a field `place`. The tables give "twins": the
   number of other structs in the scope with a field of that name. Where
   twins > 0, the scanned count is an upper bound. `Count::place` has 27
-  twins across the crates above it. Its 28 writes inside `luminus_count`
+  twins across the crates above it. Its 28 writes inside `luminus_rules_use_count`
   I checked one by one; the rest I did not.
 - **`Deref`.** `check.below.state` in `luminus_checker` reaches
   `Checker::state` through four layers. The scan credits it because the
@@ -182,7 +182,7 @@ kinds are:
 "Via setting" means a write that goes through `field_setting!` or
 `setting::with`.
 
-**`Work`** (`luminus_work/src/layer.rs`). Every write is in
+**`Work`** (`luminus_rules_block_in_work/src/layer.rs`). Every write is in
 `layer.rs`, or in `entries.rs` and `evaluate.rs` through their owners'
 methods.
 
@@ -199,7 +199,7 @@ methods.
 | `rows_asked` | 2/1 | message: a log the driver drains (`take_rows_asked`) | a row stated and never checked |
 | `identity` | 0 | fixed | — |
 
-**`Converting`** (`luminus_conversion/src/layer.rs`)
+**`Converting`** (`luminus_rules_conversion/src/layer.rs`)
 
 | Field | Writes | Kind | A wrong write breaks |
 |---|---|---|---|
@@ -210,7 +210,7 @@ methods.
 | `keeping` | 1/1 | table (the facts of levels) | the ranks |
 | `levels_refused` | 2/2 | mark | whether a level was refused since a mark |
 
-**`Counting`** (`luminus_count/src/layer.rs`)
+**`Counting`** (`luminus_rules_use_count/src/layer.rs`)
 
 | Field | Writes | Kind | A wrong write breaks |
 |---|---|---|---|
@@ -219,7 +219,7 @@ methods.
 | `leans_at` | 3/1 | table | — |
 | `replaced` | 2/2 | mark, sticky (`mark_replaced`, `bracket_closes`) | a check swapped in a bracket that still ends a statement |
 
-**`Typing`** (`luminus_typing/src/layer.rs`)
+**`Typing`** (`luminus_rules_typing/src/layer.rs`)
 
 | Field | Writes | Kind | A wrong write breaks |
 |---|---|---|---|
@@ -298,8 +298,8 @@ the rules are held. `state_and_rules()` already gives both halves.
 
 ### The inner structs where the spread is
 
-**`Count`** (`luminus_count/src/log.rs:1103`): 46 fields. Grouped by
-the files that write them (*scanned*, inside `luminus_count` only):
+**`Count`** (`luminus_rules_use_count/src/log.rs:1103`): 46 fields. Grouped by
+the files that write them (*scanned*, inside `luminus_rules_use_count` only):
 
 - **The log**, written in `log.rs` alone: `stamps`, `stamped`,
   `records`, `before`, `owner`, `writing`, `nowhere`, `closed`,
@@ -331,7 +331,7 @@ pairs are not in the inventory's 31 pairs: they are plain assignments,
 not `let x = mem::replace(..)`. A `CountPlace` setting exists
 (`layer.rs:42`), and 6 uses take it.
 
-**Conversion's `Walking`** (`luminus_conversion/src/walk.rs:194`):
+**Conversion's `Walking`** (`luminus_rules_conversion/src/walk.rs:194`):
 
 - `inside`, `chosen` and `made` are stacks of the walk in work.
 - `comparing` is a setting.
@@ -368,7 +368,7 @@ where a parameter or a returned value would say the same.
 
 | Field | Set by | Read by | Could be |
 |---|---|---|---|
-| `Count::place` (luminus_count) | 28 sets in 7 files | `fault`, `fault_of` and the faults' `place` | a `place` parameter of `fault` |
+| `Count::place` (luminus_rules_use_count) | 28 sets in 7 files | `fault`, `fault_of` and the faults' `place` | a `place` parameter of `fault` |
 | conversion `Walking::{leaned, unwhole, owed}` | readers in 5 files | the end of a walk (`walk.rs:678`, `1150`) | part of the answer: "what it rests on", returned beside it, or folded into the reads the memo takes |
 | `Walking::reading_role` (checker) | `expected_types.rs:136`, set and `.take()`n around `compared` by hand | `expression.rs:1446`, `expected_types.rs:290,304` (which also write `missing` back) | a setting for the role, and `missing` returned by the reading |
 | `Typing::field_levels` | `binders.rs:569` | `declarations.rs:711`, by the term | carried by the `Typed` of the constructor's type, or by the step that asks the declaration |
@@ -404,10 +404,10 @@ and checked the scanned outside writes by hand where I give one.
 
 | Struct | The invariant | A writer outside the owner | A wrong write breaks |
 |---|---|---|---|
-| `Problem` (`luminus_terms/src/arithmetic.rs:195`) | A fact names one sort. `strict` has one entry for each fact, and strict only over the rational sort. `rational` is indexed by unknown. `products` is sorted, with no factor itself a product. | `luminus_conversion/src/reading.rs:771-792` pushes to `facts` and `strict` apart, and `:372-378` truncates seven fields each by its own mark. `luminus_decide/src/products.rs:176` does `strict.resize(facts.len(), false)`. | `is_strict` falls back to `false` past the end. A fact marked strict that is not makes a refutation of the hole read a fact stronger than the hole states. |
-| `Head` (`luminus_checker_asking/src/heads.rs:122`) | Each change to a head pushes the record that undoes it (`Change`). | `luminus_checker/src/loop_heads.rs:112`: `check.change_head(head, \|at\| { at.paths.push(path); (…, Change::PathPushed) })`. The caller writes the field and names the undo itself. | An attempt given up leaves a path that was not taken back. |
+| `Problem` (`luminus_terms/src/arithmetic.rs:195`) | A fact names one sort. `strict` has one entry for each fact, and strict only over the rational sort. `rational` is indexed by unknown. `products` is sorted, with no factor itself a product. | `luminus_rules_conversion/src/reading.rs:771-792` pushes to `facts` and `strict` apart, and `:372-378` truncates seven fields each by its own mark. `luminus_decision_procedures/src/products.rs:176` does `strict.resize(facts.len(), false)`. | `is_strict` falls back to `false` past the end. A fact marked strict that is not makes a refutation of the hole read a fact stronger than the hole states. |
+| `Head` (`luminus_checker_unification/src/heads.rs:122`) | Each change to a head pushes the record that undoes it (`Change`). | `luminus_checker/src/loop_heads.rs:112`: `check.change_head(head, \|at\| { at.paths.push(path); (…, Change::PathPushed) })`. The caller writes the field and names the undo itself. | An attempt given up leaves a path that was not taken back. |
 | `Checker` (`luminus_checker_state/src/checker.rs:109`) | `state.errors_said` was lent by `rules`. | 57 lends in 22 files, and the literals in `luminus_checker/src/definition.rs:300,339,345` take it apart and put it back together. | A state paired with another check. `ErrorsSaid` holds the check's `Identity`, and `admit` refuses it, at run time. |
-| `Form` (`arithmetic.rs:49`) | Terms sorted by unknown, no zero coefficient: one spelling for each form. | `luminus_decide/src/search.rs:307` builds `Form { constant: ZERO, terms: guard.terms.clone() }` by literal, not through `Form::of`. It holds by construction, since the terms are copied from a form. | Two spellings of one form compare unequal. |
+| `Form` (`arithmetic.rs:49`) | Terms sorted by unknown, no zero coefficient: one spelling for each form. | `luminus_decision_procedures/src/search.rs:307` builds `Form { constant: ZERO, terms: guard.terms.clone() }` by literal, not through `Form::of`. It holds by construction, since the terms are copied from a form. | Two spellings of one form compare unequal. |
 
 ### They hold an invariant, and only their crate writes them today (11)
 
@@ -498,7 +498,7 @@ the order.
    outermost variable leaned on, whether it read a `type` that is not
    whole, whether it met a premise), or record those three in the
    reads the memo already takes. Then a reader cannot forget to say it.
-   Touches 7 write sites in 5 files of `luminus_conversion`, 3
+   Touches 7 write sites in 5 files of `luminus_rules_conversion`, 3
    `field_setting!`s and 2 readers.
    *Git:* `07ee70362` and `3d83c708b` each added a write a reader had
    missed; the faults file had 8 rows of a memo that outlived what it
@@ -509,7 +509,7 @@ the order.
 2. **Give `fault` its place as a parameter.** Drop the message
    `Count::place`, or keep it only as the walk's position behind
    `CountPlace`. Touches 30 calls of `fault` and 28 hand-written sets in
-   7 files of `luminus_count`.
+   7 files of `luminus_rules_use_count`.
    *Git:* no fix names the field. I put it second for its size: it is
    the largest hand-kept set-and-put-back in the compiler, and the
    inventory's rule 5 (8 rows of state that outlived what it rests on)
@@ -518,7 +518,7 @@ the order.
    with the invariant of its parallel arrays behind `push_into`), the
    replay's results (7) and the walk's position (8), and drop the 33
    `pub` that reach only the crate. Touches 46 fields and 8 files of
-   `luminus_count`.
+   `luminus_rules_use_count`.
    *Git:* `46bacb6a4` and `a233c4c2d` fixed two protocols of this log
    (subjects, `Began`) by making what it hands out private or not
    `Copy`. Both mistakes sat inside this struct.
@@ -537,9 +537,9 @@ the order.
 5. **Close `Problem` behind makers.** `Problem::fact(form, strict)`,
    `unknown(rational)`, `product(..)`, and a mark and back that truncate
    every field at once. Touches about 20 lines of
-   `luminus_conversion/src/reading.rs` and about 15 of
-   `luminus_decide` (`products.rs`, `search.rs`), plus the tests of
-   `luminus_decide` that build a `Problem` by literal.
+   `luminus_rules_conversion/src/reading.rs` and about 15 of
+   `luminus_decision_procedures` (`products.rs`, `search.rs`), plus the tests of
+   `luminus_decision_procedures` that build a `Problem` by literal.
    *Git:* no fix names it. I place it here for what it guards: the
    statement of a decided hole that the rules check a refutation
    against.

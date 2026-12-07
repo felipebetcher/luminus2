@@ -8,7 +8,7 @@
 //! `refuted_by_scope`), then the arithmetic's and the closure's. Space:
 //! the proof.
 
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsTyping;
 
 use luminus_checker_goals::answer::{Answer, Proof, first_failure};

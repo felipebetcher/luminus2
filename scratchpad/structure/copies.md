@@ -19,7 +19,7 @@ found at `b01192aec`.
 - One of them carries most of the record: the search's index of the log
   (`luminus_checker_state/src/path_index.rs`) reads the paths of a
   statement a second time, beside the count's own reading
-  (`luminus_count/src/replay.rs` and `replay/uses.rs`). 9 fixes changed
+  (`luminus_rules_use_count/src/replay.rs` and `replay/uses.rs`). 9 fixes changed
   the index; 6 of them were where its reading and the count's parted.
   The other seven copies have one fix each or none.
 - Every reader of "spent" and "live" in the checker goes through that
@@ -38,7 +38,7 @@ found at `b01192aec`.
   moved a question to where its answer is known.
 - Most of what the facts proposed is no copy. Of the 14 pairs of
   similar bodies across the line, 6 are the two drivers of one rule
-  (`luminus_typing/src/forms.rs`: "a rule is written once and has two
+  (`luminus_rules_typing/src/forms.rs`: "a rule is written once and has two
   drivers"). The strongest pairs inside the checker share a recipe, or
   call the one reader of a question.
 
@@ -94,8 +94,8 @@ fixes of `history.md` on the copy.
 - **Places.** `luminus_checker_state/src/path_index.rs`, `Index` and
   `spent`, `spent_before`, `spent_through_field`, `opened_into_names`,
   `later`, `on_the_path` (939 lines). The owner is
-  `luminus_count/src/replay/uses.rs`, `Uses` (the slot of each local,
-  records by fields), on the engine of `luminus_count/src/replay.rs`
+  `luminus_rules_use_count/src/replay/uses.rs`, `Uses` (the slot of each local,
+  records by fields), on the engine of `luminus_rules_use_count/src/replay.rs`
   (where control gets in, `never_returns`, records read where placed).
 - **In step.** The two are fed by the same events: the index reads the
   log the rules write. Whether the index read the log as it stands now is
@@ -129,7 +129,7 @@ fixes of `history.md` on the copy.
   `Given::Type`, `OutOfScope` and `Occurs` are malformed, `Waits` is a
   wait.
 - **Place.** `Refusal: From<Escape>`, beside `Escape`
-  (`luminus_typing/src/kernel/readback/quote.rs`). The writer's rule of
+  (`luminus_rules_typing/src/kernel/readback/quote.rs`). The writer's rule of
   a solution maps with it (4 sites of `writes.rs`); the checker's
   `Stop: From<Escape>` goes through it and then `Stop: From<Refusal>`,
   so a wait is `Stop::Waits` by the one place the checker reads the
@@ -144,7 +144,7 @@ fixes of `history.md` on the copy.
 
 - **What.** How the head of a goal is read a step at a time: where a
   value met stops the reading, and where a function type is opened.
-- **Place.** `luminus_conversion/src/types/goals.rs`, `goal_head`,
+- **Place.** `luminus_rules_conversion/src/types/goals.rs`, `goal_head`,
   re-exported by `luminus_rules`: a free function generic over the
   holder, given the way it lends `Converting` at each step, so `stop`
   and `open` are given what each reader reads with. The rules call it
@@ -162,9 +162,9 @@ fixes of `history.md` on the copy.
   leaves out an unknown whose type is a proposition. Conversion leaves
   out also one of a type of one value (`compared_unknown`), and it has a
   third, `holds_unknown`, that leaves out nothing.
-- **Places.** `luminus_checker_asking/src/token_requests.rs:288`,
+- **Places.** `luminus_checker_unification/src/token_requests.rs:288`,
   `holds_unknown`, read by `is_open` and 4 sites of the requests.
-  `luminus_conversion/src/mentions.rs:220`, `holds_compared_unknown`,
+  `luminus_rules_conversion/src/mentions.rs:220`, `holds_compared_unknown`,
   and `:197`, `holds_unknown`, which 10 sites of the checker reach as
   `check.holds_unknown` through the chain of layers. All three walk
   `unknowns_held`.
@@ -206,7 +206,7 @@ fixes of `history.md` on the copy.
   (`luminus_checker_state/src/roles.rs`), which each reader calls by its
   kind: `needed` (LUS1004 naming the form), `offered` (the reader says
   what none means) or `proved` (by a role whose row names it).
-  `luminus_checker_asking/src/library.rs` applies the member found
+  `luminus_checker_unification/src/library.rs` applies the member found
   (`applied`, `offered_applied`). No copy is left.
 - **In step.** Yes.
 - **Rows.** None.
@@ -232,7 +232,7 @@ fixes of `history.md` on the copy.
 
 - **What.** That an `EnterSubject` of a value the checker computes
   enters a constant standing, as an `EnterConstant` does.
-- **Place.** `luminus_count/src/replay.rs`, `enter_constant_at`, which
+- **Place.** `luminus_rules_use_count/src/replay.rs`, `enter_constant_at`, which
   the engine calls for both events, and which keeps the outermost
   standing with its type and what it computes (`Computing`). The analysis
   `Compiled` reads its type there, and `Paths::computes`, read by
@@ -304,7 +304,7 @@ the lines of the copy that would go.
 
 | Copy | The owner exposes it, the copy goes | Made from the owner where it is read | A refusal names the disagreement where it starts | The knowledge moves into the owner's crate | I would take |
 |---|---|---|---|---|---|
-| 1. Paths | The count answers "spent on the path at this point" for the statement in work. `replay.rs` (1531) and `uses.rs` (929) run on a prefix, with parts walked later placed at their mark. `path_index.rs` (939) goes; the 30 readers keep their calls. | The index becomes an analysis of the engine fed the log as it grows: the meaning of an event is the engine's, the stamps stay. Touches `replay.rs` (`Analysis` made visible to it) and `path_index.rs`. | At the end of the statement, each answer the index gave is compared with the slot the replay holds at that point. The index logs its answers with their point. Touches `path_index.rs` and one hook of `uses.rs`. | The index moves into `luminus_count` beside `uses.rs`; `luminus_checker_state` keeps `StandingAt` and `Point`. Touches 2 crates and the facade. | The fourth, done as the second: the index is the count's own analysis of a statement in work. |
+| 1. Paths | The count answers "spent on the path at this point" for the statement in work. `replay.rs` (1531) and `uses.rs` (929) run on a prefix, with parts walked later placed at their mark. `path_index.rs` (939) goes; the 30 readers keep their calls. | The index becomes an analysis of the engine fed the log as it grows: the meaning of an event is the engine's, the stamps stay. Touches `replay.rs` (`Analysis` made visible to it) and `path_index.rs`. | At the end of the statement, each answer the index gave is compared with the slot the replay holds at that point. The index logs its answers with their point. Touches `path_index.rs` and one hook of `uses.rs`. | The index moves into `luminus_rules_use_count` beside `uses.rs`; `luminus_checker_state` keeps `StandingAt` and `Point`. Touches 2 crates and the facade. | The fourth, done as the second: the index is the count's own analysis of a statement in work. |
 | 2. Escape | The writer's `escaped` is made public and re-exported by `luminus_rules`; the checker's is `Stop::from` of it. 2 files, 1 line of the facade, 8 lines go, 3 callers unchanged. | — | — | — | The first. |
 | 3. Goal head | `goal_head` is made generic over a holder that reaches `Converting`, which the chain of layers already does. `goals.rs` (1 signature), `layer.rs` (30 lines go), 8 sites unchanged. | — | — | — | The first. |
 | 4. Unknowns | Conversion gives one walk with what it leaves out as an argument (nothing, proofs, proofs and one value). `mentions.rs`, `token_requests.rs` (4 sites). | — | — | — | First settle in the text which question a request asks, then the first. |
@@ -394,9 +394,9 @@ answer and not the function that reads the data:
 
 | Copy | The answer is in | Exposed through the door | Not exposed | Direction of the fix |
 |---|---|---|---|---|
-| 1. Paths | `luminus_count` (`replay.rs`, `uses.rs`) | the events (`LoggedEvent`, "what a reader outside the rules read of an event") and the stamps | the engine and its analyses (`trait Analysis`, private) | the reading moves down into `luminus_count`, and a question goes up through `luminus_rules` |
-| 2. Escape | `luminus_writer` | `Escape` | `escaped`, private | `luminus_writer` → `luminus_rules` → `luminus_checker_state` |
-| 3. Goal head | `luminus_conversion` | `GoalRead`, `GoalHead`, `Opens`, `Stops` | `goal_head`, `pub(crate)` and bound to `Converting` | `luminus_conversion` → `luminus_rules` → `luminus_checker_state` |
+| 1. Paths | `luminus_rules_use_count` (`replay.rs`, `uses.rs`) | the events (`LoggedEvent`, "what a reader outside the rules read of an event") and the stamps | the engine and its analyses (`trait Analysis`, private) | the reading moves down into `luminus_rules_use_count`, and a question goes up through `luminus_rules` |
+| 2. Escape | `luminus_rules_writer` | `Escape` | `escaped`, private | `luminus_rules_writer` → `luminus_rules` → `luminus_checker_state` |
+| 3. Goal head | `luminus_rules_conversion` | `GoalRead`, `GoalHead`, `Opens`, `Stops` | `goal_head`, `pub(crate)` and bound to `Converting` | `luminus_rules_conversion` → `luminus_rules` → `luminus_checker_state` |
 
 Copy 4 is reachable: the conversion's predicates are public and the
 chain of layers reaches them. Copies 5 to 7 are inside the checker and

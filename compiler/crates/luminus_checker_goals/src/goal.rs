@@ -30,7 +30,7 @@
 //! set aside where its proof holds the hole, O(the proof). Space: the
 //! hypotheses.
 
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -43,8 +43,8 @@ use luminus_rules::{Expected, Local, ProofPart, ProofStep, Value};
 
 use crate::answer::{Answer, Proof, Quietly};
 use crate::view::Searching;
-use luminus_checker_asking::unify::{Fact, Own};
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_unification::unify::{Fact, Own};
 use luminus_names::names::Place;
 
 /// A split a decider names for a proof by cases (`cases.rs`), which may
@@ -167,7 +167,7 @@ fn named(
 }
 
 /// The formers of the splits a variable a split made comes from, each as
-/// the hypotheses are kept by head (`luminus_checker_asking`, `unify.rs`, `head_of`).
+/// the hypotheses are kept by head (`luminus_checker_unification`, `unify.rs`, `head_of`).
 type Ancestry = Rc<[(usize, u32)]>;
 
 /// What a branch of a proof by cases holds: every hypothesis there, the
@@ -306,11 +306,11 @@ impl Goal<'_> {
         check.nested(|check| {
             // A part of function type is decided under its binders, each
             // a hypothesis there (`language/proofs.md`, Under parameters).
-            if luminus_checker_asking::shapes::kind(
+            if luminus_checker_unification::shapes::kind(
                 &mut check.asking(),
-                luminus_checker_asking::shapes::Stands::AsItStands,
+                luminus_checker_unification::shapes::Stands::AsItStands,
                 type_,
-            )? == luminus_checker_asking::shapes::Kind::FunctionType
+            )? == luminus_checker_unification::shapes::Kind::FunctionType
             {
                 let weak = check.checker.rules.converting().weak_head(type_)?;
                 return self.under_binders(check, weak, within, whole);
@@ -346,7 +346,7 @@ impl Goal<'_> {
         for position in 0..telescope.count() as usize {
             let binder = check.checker.rules.converting().parameter(&telescope)?;
             let local = check.checker.rules.writing().proof_binder(binder);
-            luminus_checker_asking::unify::give_fitted(
+            luminus_checker_unification::unify::give_fitted(
                 &mut check.asking(),
                 &mut telescope,
                 Value::local(local),
@@ -471,9 +471,10 @@ impl Goal<'_> {
         }
         let mut found = match &self.given {
             Some(given) => given.to_vec(),
-            None => {
-                luminus_checker_asking::unify::hypotheses_in_scope(&mut check.asking(), self.own)?
-            }
+            None => luminus_checker_unification::unify::hypotheses_in_scope(
+                &mut check.asking(),
+                self.own,
+            )?,
         };
         if self.aside != Aside::None {
             let hole = self.hole();
@@ -523,7 +524,7 @@ impl Goal<'_> {
     }
 
     /// The facts whose type has the head `head`, or is a function type
-    /// whose result has it, innermost first (`luminus_checker_asking`, `unify.rs`, `facts_of_head`):
+    /// whose result has it, innermost first (`luminus_checker_unification`, `unify.rs`, `facts_of_head`):
     /// the binders opened, then those of the scope.
     pub fn facts_of_head(
         &self,
@@ -533,7 +534,8 @@ impl Goal<'_> {
         let mut found = Vec::new();
         if let Some(within) = &self.within {
             for &(proof, type_) in within.hypotheses.iter().rev() {
-                if luminus_checker_asking::unify::head_of(&mut check.asking(), type_)? == Some(head)
+                if luminus_checker_unification::unify::head_of(&mut check.asking(), type_)?
+                    == Some(head)
                 {
                     found.push((proof, type_));
                 }
@@ -541,12 +543,14 @@ impl Goal<'_> {
             return Ok(found);
         }
         for &(local, type_, _) in self.parameters().rev() {
-            if luminus_checker_asking::unify::head_of(&mut check.asking(), type_)? == Some(head) {
+            if luminus_checker_unification::unify::head_of(&mut check.asking(), type_)?
+                == Some(head)
+            {
                 found.push((Value::local(local), type_));
             }
         }
         for fact in
-            luminus_checker_asking::unify::facts_of_head(&mut check.asking(), self.own, head)?
+            luminus_checker_unification::unify::facts_of_head(&mut check.asking(), self.own, head)?
         {
             if self.aside != Aside::None
                 && !matches!(

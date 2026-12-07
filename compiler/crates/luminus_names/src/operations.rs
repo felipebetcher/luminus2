@@ -127,19 +127,19 @@ pub const FUNCTIONS: [(Operation, Role); 9] = [
 
 impl Operation {
     /// The operation an operator of arithmetic stands for.
-    pub fn of_arithmetic(operator: luminus_reduced::Operator) -> Option<Self> {
+    pub fn of_arithmetic(operator: luminus_abstract_syntax::Operator) -> Option<Self> {
         Some(match operator {
-            luminus_reduced::Operator::Plus => Self::Sum,
-            luminus_reduced::Operator::Minus => Self::Difference,
-            luminus_reduced::Operator::Star => Self::Product,
-            luminus_reduced::Operator::Slash => Self::Quotient,
-            luminus_reduced::Operator::Percent => Self::Remainder,
-            luminus_reduced::Operator::Less
-            | luminus_reduced::Operator::LessEqual
-            | luminus_reduced::Operator::Greater
-            | luminus_reduced::Operator::GreaterEqual
-            | luminus_reduced::Operator::EqualEqual
-            | luminus_reduced::Operator::NotEqual => return None,
+            luminus_abstract_syntax::Operator::Plus => Self::Sum,
+            luminus_abstract_syntax::Operator::Minus => Self::Difference,
+            luminus_abstract_syntax::Operator::Star => Self::Product,
+            luminus_abstract_syntax::Operator::Slash => Self::Quotient,
+            luminus_abstract_syntax::Operator::Percent => Self::Remainder,
+            luminus_abstract_syntax::Operator::Less
+            | luminus_abstract_syntax::Operator::LessEqual
+            | luminus_abstract_syntax::Operator::Greater
+            | luminus_abstract_syntax::Operator::GreaterEqual
+            | luminus_abstract_syntax::Operator::EqualEqual
+            | luminus_abstract_syntax::Operator::NotEqual => return None,
         })
     }
 

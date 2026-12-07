@@ -75,7 +75,7 @@
 //! `machine.rs`, `array_at`): it
 //! is read as `.Prepend` of `e` and of the same list one fewer time, so
 //! a `match` unfolds one copy at a time, and two repeats of one count are
-//! equal where their items are (`luminus_conversion`, `literals.rs`). Where nothing runs it is
+//! equal where their items are (`luminus_rules_conversion`, `literals.rs`). Where nothing runs it is
 //! the call `replicate(n, e)` of the library, kept as a call, whose
 //! `length` the checker brings one step to a number
 //! (`luminus_checker_propositions`, `contents.rs`). So `[0; 100000]` costs the

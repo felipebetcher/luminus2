@@ -121,6 +121,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminus_abstract_syntax"
+version = "0.0.0"
+dependencies = [
+ "luminus_structures",
+ "luminus_syntax",
+]
+
+[[package]]
 name = "luminus_backend"
 version = "0.0.0"
 
@@ -136,40 +144,27 @@ dependencies = [
 name = "luminus_checker"
 version = "0.0.0"
 dependencies = [
- "luminus_checker_asking",
+ "luminus_abstract_syntax",
  "luminus_checker_goals",
  "luminus_checker_report",
  "luminus_checker_search",
  "luminus_checker_state",
  "luminus_checker_tokens",
- "luminus_diagnostics",
- "luminus_levels",
- "luminus_names",
- "luminus_reduced",
- "luminus_rules",
- "luminus_structures",
-]
-
-[[package]]
-name = "luminus_checker_asking"
-version = "0.0.0"
-dependencies = [
- "luminus_checker_report",
- "luminus_checker_state",
+ "luminus_checker_unification",
  "luminus_diagnostics",
  "luminus_names",
- "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
+ "luminus_universe_levels",
 ]
 
 [[package]]
 name = "luminus_checker_goals"
 version = "0.0.0"
 dependencies = [
- "luminus_checker_asking",
  "luminus_checker_report",
  "luminus_checker_state",
+ "luminus_checker_unification",
  "luminus_diagnostics",
  "luminus_names",
  "luminus_rules",
@@ -180,11 +175,11 @@ dependencies = [
 name = "luminus_checker_propositions"
 version = "0.0.0"
 dependencies = [
- "luminus_checker_asking",
  "luminus_checker_goals",
  "luminus_checker_report",
  "luminus_checker_state",
  "luminus_checker_theories",
+ "luminus_checker_unification",
  "luminus_diagnostics",
  "luminus_names",
  "luminus_rules",
@@ -195,10 +190,10 @@ dependencies = [
 name = "luminus_checker_report"
 version = "0.0.0"
 dependencies = [
+ "luminus_abstract_syntax",
  "luminus_checker_state",
  "luminus_diagnostics",
  "luminus_names",
- "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
 ]
@@ -207,15 +202,15 @@ dependencies = [
 name = "luminus_checker_search"
 version = "0.0.0"
 dependencies = [
- "luminus_checker_asking",
+ "luminus_abstract_syntax",
  "luminus_checker_goals",
  "luminus_checker_propositions",
  "luminus_checker_report",
  "luminus_checker_state",
  "luminus_checker_theories",
+ "luminus_checker_unification",
  "luminus_diagnostics",
  "luminus_names",
- "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
 ]
@@ -224,9 +219,9 @@ dependencies = [
 name = "luminus_checker_state"
 version = "0.0.0"
 dependencies = [
+ "luminus_abstract_syntax",
  "luminus_diagnostics",
  "luminus_names",
- "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
 ]
@@ -235,11 +230,11 @@ dependencies = [
 name = "luminus_checker_theories"
 version = "0.0.0"
 dependencies = [
- "luminus_checker_asking",
  "luminus_checker_goals",
  "luminus_checker_report",
  "luminus_checker_state",
- "luminus_decide",
+ "luminus_checker_unification",
+ "luminus_decision_procedures",
  "luminus_diagnostics",
  "luminus_names",
  "luminus_rules",
@@ -250,15 +245,28 @@ dependencies = [
 name = "luminus_checker_tokens"
 version = "0.0.0"
 dependencies = [
- "luminus_checker_asking",
+ "luminus_abstract_syntax",
  "luminus_checker_goals",
  "luminus_checker_propositions",
  "luminus_checker_report",
  "luminus_checker_search",
  "luminus_checker_state",
+ "luminus_checker_unification",
  "luminus_diagnostics",
  "luminus_names",
- "luminus_reduced",
+ "luminus_rules",
+ "luminus_structures",
+]
+
+[[package]]
+name = "luminus_checker_unification"
+version = "0.0.0"
+dependencies = [
+ "luminus_abstract_syntax",
+ "luminus_checker_report",
+ "luminus_checker_state",
+ "luminus_diagnostics",
+ "luminus_names",
  "luminus_rules",
  "luminus_structures",
 ]
@@ -267,40 +275,17 @@ dependencies = [
 name = "luminus_cli"
 version = "0.0.0"
 dependencies = [
+ "luminus_abstract_syntax",
  "luminus_checker",
  "luminus_diagnostics",
  "luminus_names",
- "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
  "luminus_syntax",
 ]
 
 [[package]]
-name = "luminus_conversion"
-version = "0.0.0"
-dependencies = [
- "luminus_levels",
- "luminus_structures",
- "luminus_terms",
- "luminus_values",
- "luminus_work",
-]
-
-[[package]]
-name = "luminus_count"
-version = "0.0.0"
-dependencies = [
- "luminus_conversion",
- "luminus_layout",
- "luminus_structures",
- "luminus_terms",
- "luminus_values",
- "luminus_work",
-]
-
-[[package]]
-name = "luminus_decide"
+name = "luminus_decision_procedures"
 version = "0.0.0"
 dependencies = [
  "luminus_rules",
@@ -317,56 +302,100 @@ dependencies = [
 ]
 
 [[package]]
-name = "luminus_layout"
-version = "0.0.0"
-dependencies = [
- "luminus_conversion",
- "luminus_structures",
- "luminus_terms",
- "luminus_values",
- "luminus_work",
-]
-
-[[package]]
-name = "luminus_levels"
-version = "0.0.0"
-dependencies = [
- "luminus_structures",
- "luminus_terms",
-]
-
-[[package]]
 name = "luminus_names"
 version = "0.0.0"
 dependencies = [
+ "luminus_abstract_syntax",
  "luminus_diagnostics",
- "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
-]
-
-[[package]]
-name = "luminus_reduced"
-version = "0.0.0"
-dependencies = [
- "luminus_structures",
- "luminus_syntax",
 ]
 
 [[package]]
 name = "luminus_rules"
 version = "0.0.0"
 dependencies = [
- "luminus_conversion",
- "luminus_count",
- "luminus_layout",
- "luminus_levels",
+ "luminus_rules_block_in_work",
+ "luminus_rules_conversion",
+ "luminus_rules_layout",
+ "luminus_rules_typing",
+ "luminus_rules_use_count",
+ "luminus_rules_writer",
  "luminus_structures",
  "luminus_terms",
- "luminus_typing",
+ "luminus_universe_levels",
  "luminus_values",
- "luminus_work",
- "luminus_writer",
+]
+
+[[package]]
+name = "luminus_rules_block_in_work"
+version = "0.0.0"
+dependencies = [
+ "luminus_structures",
+ "luminus_terms",
+ "luminus_universe_levels",
+ "luminus_values",
+]
+
+[[package]]
+name = "luminus_rules_conversion"
+version = "0.0.0"
+dependencies = [
+ "luminus_rules_block_in_work",
+ "luminus_structures",
+ "luminus_terms",
+ "luminus_universe_levels",
+ "luminus_values",
+]
+
+[[package]]
+name = "luminus_rules_layout"
+version = "0.0.0"
+dependencies = [
+ "luminus_rules_block_in_work",
+ "luminus_rules_conversion",
+ "luminus_structures",
+ "luminus_terms",
+ "luminus_values",
+]
+
+[[package]]
+name = "luminus_rules_typing"
+version = "0.0.0"
+dependencies = [
+ "luminus_rules_block_in_work",
+ "luminus_rules_conversion",
+ "luminus_rules_layout",
+ "luminus_rules_use_count",
+ "luminus_structures",
+ "luminus_terms",
+ "luminus_values",
+]
+
+[[package]]
+name = "luminus_rules_use_count"
+version = "0.0.0"
+dependencies = [
+ "luminus_rules_block_in_work",
+ "luminus_rules_conversion",
+ "luminus_rules_layout",
+ "luminus_structures",
+ "luminus_terms",
+ "luminus_values",
+]
+
+[[package]]
+name = "luminus_rules_writer"
+version = "0.0.0"
+dependencies = [
+ "luminus_rules_block_in_work",
+ "luminus_rules_conversion",
+ "luminus_rules_layout",
+ "luminus_rules_typing",
+ "luminus_rules_use_count",
+ "luminus_structures",
+ "luminus_terms",
+ "luminus_values",
 ]
 
 [[package]]
@@ -393,49 +422,20 @@ name = "luminus_tidy"
 version = "0.0.0"
 
 [[package]]
-name = "luminus_typing"
+name = "luminus_universe_levels"
 version = "0.0.0"
 dependencies = [
- "luminus_conversion",
- "luminus_count",
- "luminus_layout",
  "luminus_structures",
  "luminus_terms",
- "luminus_values",
- "luminus_work",
 ]
 
 [[package]]
 name = "luminus_values"
 version = "0.0.0"
 dependencies = [
- "luminus_levels",
  "luminus_structures",
  "luminus_terms",
-]
-
-[[package]]
-name = "luminus_work"
-version = "0.0.0"
-dependencies = [
- "luminus_levels",
- "luminus_structures",
- "luminus_terms",
- "luminus_values",
-]
-
-[[package]]
-name = "luminus_writer"
-version = "0.0.0"
-dependencies = [
- "luminus_conversion",
- "luminus_count",
- "luminus_layout",
- "luminus_structures",
- "luminus_terms",
- "luminus_typing",
- "luminus_values",
- "luminus_work",
+ "luminus_universe_levels",
 ]
 
 [[package]]

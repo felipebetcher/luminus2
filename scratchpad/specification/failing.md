@@ -25,7 +25,7 @@ Closed on `fix/objective-in-a-field`. The facts a capture is judged by
 were the locals whose type is a fact. They are now the hypotheses of a
 hole there, as proofs.md, `Objective`, says: the locals and the fields
 of their records at any depth whose type is a fact, each read through
-the one reading of a record (`luminus_conversion/src/judgment.rs`,
+the one reading of a record (`luminus_rules_conversion/src/judgment.rs`,
 `facts_among`). `judgments/objective_in_a_field.lus` passes, and
 `judgments/objective_in_a_field_at_depth.lus` holds a field two records
 down, one in a tuple, and a record of another type's fact refused.
@@ -126,7 +126,7 @@ nothing runs (syntax.md, Application, Constructors: "The parameters of its
 `type` come from that type"). So `.Some` in a copy of `array_list.new`
 computed `Option`'s `T`, `ArrayList(..., instance = instance)`, and found
 it stuck at `instance`, no key. Which argument of a call the checker
-computes is now one reading (`luminus_conversion`, `checked.rs`,
+computes is now one reading (`luminus_rules_conversion`, `checked.rs`,
 `computed_argument` and `constructor_parameters`), which the rule, the
 copy demanded, the cycles of instance binders and the walk of a copy ask.
 `constants/key_copy_of_a_library_call.lus` and `examples/heap.lus` pass;
@@ -195,7 +195,7 @@ Closed on `build/decided-holes`, each by its own commit:
   of the member stated `LessOrEqual`, and decided arithmetic read no
   fact from it, in a lambda or not. A call whose function is taken out
   of a value now steps that function one step and calls it
-  (`luminus_conversion`, `convert.rs`, `called_with_its_function_stepped`),
+  (`luminus_rules_conversion`, `convert.rs`, `called_with_its_function_stepped`),
   as Lean's `unfoldProjInst?` leaves the constant a projection gives
   unopened.
 - 12, a rule of a goal with conditions: a condition is a part of the
@@ -211,13 +211,13 @@ Closed on `build/decided-holes`, each by its own commit:
   `1 <= k` by conversion, which read the numbers of the row 2^64 deep
   (`arithmetic/shared_terms.lus`, LUS9002). And the rules' tree read a
   goal not forced yet, as a binding's type, as no call
-  (`luminus_conversion`, `computation.rs`, `conditional_matches`).
+  (`luminus_rules_conversion`, `computation.rs`, `conditional_matches`).
 - 13, decided equality at a proposition: the closure's reading gave a
   constructor of a proposition its type and number, so the closure took
   two of them apart and told two apart, and wrote `match same { }` and
   `same.n`, which the rows of `Equal` refuse: there `Equal` is `Unit`.
   The rules now say how two values of a type are one as the rows read
-  it, all one at a proposition (`luminus_conversion`, `values_of.rs`,
+  it, all one at a proposition (`luminus_rules_conversion`, `values_of.rs`,
   `values_at`), and the reading builds a constructor of the closure from
   that answer alone, the quotient's among them; a goal whose sides are
   two proofs of one proposition is `.Reflexivity`. proofs.md,
@@ -357,7 +357,7 @@ below is one defect; "small" is the shortest program that shows it.
   `v` is `.C(...)`, and "`v` alone uses every field". The count read a
   path through a refined local through its field, and now reads the
   local used whole so too, where a `match` in work took it apart: one
-  use of each field in the program (`luminus_count`, `replay.rs`,
+  use of each field in the program (`luminus_rules_use_count`, `replay.rs`,
   `refined_fields`). So the name `as` gives, the scrutinee written in
   the branch and the reduction of `as` say one thing. `arc.lus` 757,
   762. Program: `matching/as_names_a_value_used_once.lus`.
@@ -379,7 +379,7 @@ below is one defect; "small" is the shortest program that shows it.
   in the file has one candidate. Program:
   `tokens/tracked_binder_with_open_arguments.lus`.
 - J2. A cut by field gave a field as a token only where its class was
-  known `tracked` (`luminus_typing`, `cells.rs`, `cut_pieces`), while
+  known `tracked` (`luminus_rules_typing`, `cells.rs`, `cut_pieces`), while
   every binder is held by its class with a type whose class only its
   sort bounds counted at that bound (`Converting::held`). So the field
   `allocation: A.Owned(instance, buffer, 1)`, `tracked` by the sort of
@@ -391,8 +391,8 @@ below is one defect; "small" is the shortest program that shows it.
   field (tokens.md, The moves). The search read it and the rules did
   not, so a cut below part 1 of a record holding `A.Owned(...)` said
   LUS4019, and so did `Splits` of it. One reading now
-  (`luminus_conversion`, `known.rs`, `instances_at_field`,
-  `fractional_at_field`), which the cut (`luminus_typing`, `cells.rs`,
+  (`luminus_rules_conversion`, `known.rs`, `instances_at_field`,
+  `fractional_at_field`), which the cut (`luminus_rules_typing`, `cells.rs`,
   `part_position`), `Splits` (`judgment.rs`, `waiting`) and the search
   (`moves.rs`, `field_instance`) read. `array_list.lus` 108. Program:
   `tokens/instance_at_a_field.lus`.
@@ -418,7 +418,7 @@ below is one defect; "small" is the shortest program that shows it.
   Once a later call fixes `T`, the part is solved to the lambda that
   calls `Less`, whose binder `order` was left out inside it. Quote
   wrote that solution in the part's scope and pruned `order` to a new
-  unknown there (`luminus_typing`, `quote.rs`, `restrict`), with the
+  unknown there (`luminus_rules_typing`, `quote.rs`, `restrict`), with the
   role `Made`, which no stage fills; so the table never gave the
   instance, and the unknown was open where the definition ended
   (LUS2002). The new unknown now has the role of the one it stands for
@@ -458,7 +458,7 @@ below is one defect; "small" is the shortest program that shows it.
   the class of `Array(T, n)` is that of `T`, so the question waited on
   `T` and nothing kept the wait. A fact is a value of a declared former
   of sort `ghost Type` (tokens.md, Facts), so the question now reads
-  the class the former states (`luminus_conversion`, `equality.rs`,
+  the class the former states (`luminus_rules_conversion`, `equality.rs`,
   `is_fact`, `stated_class`), which no argument moves: it waits on
   nothing, as Lean's `isClass?` and Rocq's `is_class_type` read the head
   constant alone. An `Array` of a `ghost` type is no fact now either.
@@ -479,7 +479,7 @@ below is one defect; "small" is the shortest program that shows it.
   Equal types, casts `.Reflexivity` along what `same` proves, and is
   accepted now. And a
   hypothesis taken over by the variable was typed again only where the
-  variable's type differed from the value's (`luminus_writer`,
+  variable's type differed from the value's (`luminus_rules_writer`,
   `proof.rs`, `over_variable`); at one type a later argument whose type
   reads the value makes it ill-typed. It is typed again always, a
   value as a type (the search for tokens reads an address over the
@@ -496,10 +496,10 @@ below is one defect; "small" is the shortest program that shows it.
   thread gives back did not meet what was kept (LUS4019 in `flag.lus`
   161, 162; LUS4008 in `halves.lus` 120). syntax.md, Unification: what
   reads an unknown "is read once it is fixed, as where it stands". Such
-  an entry is now given last (`luminus_typing`, `call.rs`, Given last;
+  an entry is now given last (`luminus_rules_typing`, `call.rs`, Given last;
   `Check::given_last`, `waits_on`): a form that cannot begin without its
   type, a lambda, a constructor, a tuple or a list, nothing in which
-  runs (`luminus_reduced`, `runs_nothing`; `luminus_checker_tokens`,
+  runs (`luminus_abstract_syntax`, `runs_nothing`; `luminus_checker_tokens`,
   `called.rs`, `waits_for_its_type`), whose type is a binder left out
   that a written entry after it, given in its turn, reads. It is walked
   where the rule asks it again, a term over names in scope, its moves in
@@ -614,7 +614,7 @@ request, and fixes what it can reach. Each is a cause of its own.
 - T2, the order of a call's entries. `after` is fixed only by the token
   found for `access`, a block the mend builds by moves in front of the
   statement. `room`, written, reads `after`, and a binder a binder given
-  in its turn reads is not given last (`luminus_typing`, `call.rs`,
+  in its turn reads is not given last (`luminus_rules_typing`, `call.rs`,
   `GivenLast::answer`), so `after` was made in its turn, before the
   moves; the token's record names what the moves bound, out of the
   unknown's scope, and the pair waited on the unknown itself to the end
@@ -628,9 +628,9 @@ request, and fixes what it can reach. Each is a cause of its own.
   `array_list.lus` 520 passes.
 - O, a head that is a field of an open binder. The type of
   `A.Owned(...)`, `A` left out, was read by no one: `type_of_waiting`
-  (`luminus_conversion`, `convert.rs`) read no head that is an unknown,
+  (`luminus_rules_conversion`, `convert.rs`) read no head that is an unknown,
   and the typing layer read one only under one application
-  (`luminus_typing`, `writes.rs`). So the class of `owned` was not known,
+  (`luminus_rules_typing`, `writes.rs`). So the class of `owned` was not known,
   it was no request, and the deciders asked `as_type` of its type at the
   end (LUS2001 "a type is expected here"). Closed: `type_of_waiting`
   reads an unknown read where it was made at the type it was made at,
@@ -783,7 +783,7 @@ request, and fixes what it can reach. Each is a cause of its own.
   type of the first, found through its eliminations, has one value
   (`unless_one_value`). So `held.length_ok`, a proof in a field of a
   record, was written as the variable of `Pointer(..)`, and the family
-  was no type. Both now ask one reader (`luminus_conversion`,
+  was no type. Both now ask one reader (`luminus_rules_conversion`,
   `convert.rs`, `waits_at_one_value`). proofs.md, Equal types: the
   family is `function (x) { F(b1, .., x, .., an) }`, the pair's place
   alone. Program: `equality/casts_beside_a_proof_in_a_field.lus`.
@@ -849,7 +849,7 @@ request, and fixes what it can reach. Each is a cause of its own.
     NoMask(Kept)` of `trade.make` failed at the `A.Owned(instance,
     held.buffer, 1)` of `Rest`, though `owned_plain` in scope says it. The
     rules match the result of a fact of function type against the part
-    (`luminus_conversion`, `judgment.rs`, `matched`), and a spine of calls
+    (`luminus_rules_conversion`, `judgment.rs`, `matched`), and a spine of calls
     of a variable was matched, but not one that reads a field of the
     variable on the way, as `A.Owned(..)` of a key `A`: at the projection
     it answered none, and conversion, which no binder passes, decided.
@@ -977,7 +977,7 @@ request, and fixes what it can reach. Each is a cause of its own.
     what differs: the scope reads it as a contradiction. `1 < n` is
     `NaturalLessOrEqual(2, n)`, a `match` on `n` whose `.Zero` is `Empty`
     and whose `.Successor(n1)` unfolds to the same `match` of the same
-    body, at `n1`. The walk of what can be built (`luminus_conversion`,
+    body, at `n1`. The walk of what can be built (`luminus_rules_conversion`,
     `walk.rs`, `branch_answer`, and `walk_branches`, `again`) takes an
     arm that is a case of the same term at the same cursor for "the same
     case again" and drops it; `same_term` compares the term and its
@@ -1104,7 +1104,7 @@ request, and fixes what it can reach. Each is a cause of its own.
     a field below it (`read` a longer path than the one asked) is not
     enough alone: a use that reads a field copied out of the record,
     `h.block` of a `free` pointer, does not spend the record for the
-    count, which weighs each part by its class (`luminus_count`,
+    count, which weighs each part by its class (`luminus_rules_use_count`,
     `replay/uses.rs`, `used`, `held` over `using.parts`), and the index's
     log of a use carries no class. One reader would give the index the
     class of the part a use took, as the count reads it, or have the
@@ -1150,7 +1150,7 @@ request, and fixes what it can reach. Each is a cause of its own.
     `call_written`). The subject of the call is announced only in
     `call_written`, after the callee was written, so the use of the
     instance is logged under no callee and the count reads it as a
-    value (`luminus_count`, `replay/uses.rs`, `used`). In a tracked
+    value (`luminus_rules_use_count`, `replay/uses.rs`, `used`). In a tracked
     function every binder of the body is held as a field of a `tracked`
     value (theory.md, Functions, "is tracked"), so the instance, of a
     `free` type, is held `ghost`, and a value held `ghost` used where a
@@ -1191,7 +1191,7 @@ request, and fixes what it can reach. Each is a cause of its own.
     `count_rule(x) == .Held` is not: the walk for what to split (`waited`)
     finds the same scrutinee through the weak head of `count_rule(x)`,
     but the hypothesis is read over the variable by quote
-    (`luminus_writer`, `proof.rs`, `over_variable`), where `count_rule(x)`
+    (`luminus_rules_writer`, `proof.rs`, `over_variable`), where `count_rule(x)`
     stays a call and holds no occurrence, so nothing is read over the
     variable and the split is not taken. The arithmetic is then asked
     `Empty` and fails. The hypotheses `0 < natural(count)` the message
@@ -1274,7 +1274,7 @@ request, and fixes what it can reach. Each is a cause of its own.
     default. syntax.md, A proposition left out: "A type that takes no
     value, as `Natural` or `List(T)`, is data and never searched";
     `Name` is `external Name: ghost Type` and takes no value. Two readers
-    of one question disagree: `is_fact` (`luminus_conversion`,
+    of one question disagree: `is_fact` (`luminus_rules_conversion`,
     `equality.rs`) asks that a declared former take a value, so `Name` is
     no fact, and the fact's route, with its LUS4020, is not taken;
     `found_in_scope` (same file) takes every `external` of class `ghost`
@@ -1306,7 +1306,7 @@ request, and fixes what it can reach. Each is a cause of its own.
 
     `luminus check` says LUS4018 at 61 too, and the net does not: the
     command checks no build, so `main` holds no `Mask` of its thread
-    (`luminus_typing`, `main_type.rs`), and `new` finds none. The net
+    (`luminus_rules_typing`, `main_type.rs`), and `new` finds none. The net
     builds an example, and is the authority.
 
   **The grouping.** No two of the five causes are one: X is two lines of
@@ -1355,8 +1355,8 @@ the goal held `ghost` (LUS4021). Now a call of `held` or of a tracked
 function (a look) that names no binder the goal opens is a binder of the
 goal of its own, of the call's type, placed before the first binder whose
 type writes it, and the term is applied at the site to the call, which is
-judged there (`luminus_writer`, `writes.rs`, `closed_decided`;
-`luminus_typing`, `quote.rs`, `LiftedProofs`). Both judgments are the
+judged there (`luminus_rules_writer`, `writes.rs`, `closed_decided`;
+`luminus_rules_typing`, `quote.rs`, `LiftedProofs`). Both judgments are the
 same wherever they stand after the locals they read: a local is in hand
 by how it was bound, and an erased look is judged at the last of its
 tokens' bindings ("It stays true once its tokens were held together").
@@ -1427,7 +1427,7 @@ fault kind of its own (`FreeTypeFieldUsedOnce`), in Inductive types.
 The seventh, `tokens.md#the-search-for-tokens LUS2002`: a request that
 mentions an unknown that is no open argument of its call, in any
 argument, waits for the end of its statement
-(`luminus_checker_asking`, `token_requests.rs`, `waits_for_its_statement`,
+(`luminus_checker_unification`, `token_requests.rs`, `waits_for_its_statement`,
 which the requests of a call ask). The open arguments are the binders
 the call gives last and what the values it made for those it leaves out
 hold open where the search runs (`luminus_checker_tokens`,
@@ -1441,12 +1441,12 @@ LUS2002 in that section, named (`luminus_checker_tokens`, `errors.rs`,
 ## 20. Closed, but one copy per instance
 
 The one reading of which argument the checker computes says how
-(`luminus_conversion`, `checked.rs`, `ComputedArgument`): the argument
+(`luminus_rules_conversion`, `checked.rs`, `ComputedArgument`): the argument
 of a `Type` binder or of a binder of a family of types is computed up
 to the variables of the program it mentions. The rule of a call enters
 it in a standing of its own (`Computes::UpToVariables`), whose end reads
 a variable of the program, and a call stopped only at one, as erased
-(`luminus_count`, `constant.rs`, `stuck_up_to_variables`; `closed.rs`).
+(`luminus_rules_use_count`, `constant.rs`, `stuck_up_to_variables`; `closed.rs`).
 The copy a call demands is kept at that value (`replay/compiled.rs`,
 `demanded`), and the copy asks the layout of each binder that runs
 there: LUS6002 where it reads such a variable (`luminus_rules`,
@@ -1461,7 +1461,7 @@ walked once, with the same verdict: what is said does not change, the
 walks do. The demand is made in the replay of the count
 (`replay/compiled.rs`), below the writer, and no layer there rewrites a
 value over new variables: a value holds a local as a node of its runs,
-and only quote writes one over binders (`luminus_typing`, `quote.rs`,
+and only quote writes one over binders (`luminus_rules_typing`, `quote.rs`,
 `quote_closed`). What it needs: the walk of the copies, at the top,
 keys each copy by its values written over a binder for each such
 variable in the order met, which interning makes one term for one
@@ -1472,7 +1472,7 @@ value.
 
 A rule of a goal with no binders is proved by its lemma's call: the
 writer gives a call of no value beside the callee itself
-(`luminus_writer`, `applied.rs`, `called_on`), and the search applies a
+(`luminus_rules_writer`, `applied.rs`, `called_on`), and the search applies a
 lemma that is a function through it (`luminus_checker_theories`,
 `conditional.rs`, `applied`; `Rule::lemma_is_a_function`).
 `computation/rule_of_no_binders.lus` passes.
@@ -1493,7 +1493,7 @@ value given where one must exist refused, LUS4001.
 
 A definition whose type is found from its value stands in a constant
 standing whose type is an unknown the driver makes before the walk
-(`luminus_checker`, `definition.rs`, `definition_of`; `luminus_typing`,
+(`luminus_checker`, `definition.rs`, `definition_of`; `luminus_rules_typing`,
 `brackets.rs`, `found_definition`), and the type found solves after
 the walk, which takes up what waited on it: an operator inside a
 function in the value waits on it (`operators.rs`, `code_waits`).
@@ -1637,7 +1637,7 @@ budget of the default limits.
 `examples/floating.lus` and `examples/error.lus` pass: what a rule that
 compares computes of a declared call is kept in the cell of the node
 that holds the call, for as long as what it read holds
-(`luminus_conversion`, `equation.rs`, `kept_value`). `examples/lanes.lus`
+(`luminus_rules_conversion`, `equation.rs`, `kept_value`). `examples/lanes.lus`
 passes: a goal asked again under its own rules in its scope is not asked
 (`luminus_checker_theories`, `conditional.rs`, `asked_further_out`), a
 condition of a rule is asked of the procedures and the goal is split on
@@ -1727,8 +1727,8 @@ Run as written here, each at `8053e4ee6`.
   `P` out of a call instead, whose sort is known.
 - The row of an equality whose second field reads the first. theory.md,
   Equality: accepted, as `(sx, Unit.())` is. LUS2001: the row writes a cast
-  with no proof (`luminus_conversion/src/equality.rs`, `fields_row`), which
-  quote cannot write back (`luminus_typing/src/quote.rs`).
+  with no proof (`luminus_rules_conversion/src/equality.rs`, `fields_row`), which
+  quote cannot write back (`luminus_rules_typing/src/quote.rs`).
 
   ```
   Q = type { (x: Natural, small: x < 10) };
@@ -1773,12 +1773,12 @@ Run as written here, each at `8053e4ee6`.
 
 - A `match` with no branch for a constructor whose answer of rule 5
   waits on a member of the block declared ahead, a `type` that lacks its
-  constructors still (`Shape::Ahead`, `luminus_conversion/src/built.rs`).
-  Coverage (`enter_constructor`, `luminus_typing/src/matching.rs`) reads
+  constructors still (`Shape::Ahead`, `luminus_rules_conversion/src/built.rs`).
+  Coverage (`enter_constructor`, `luminus_rules_typing/src/matching.rs`) reads
   the wait as "can be built" and refuses with LUS2014, where the answer
   once the block is whole may be "never built". The rule has no unknown
   to wait on there. Waiting would take the `match` up again where the
-  block ends, as `former_ends` (`luminus_typing/src/declarations.rs`) does
+  block ends, as `former_ends` (`luminus_rules_typing/src/declarations.rs`) does
   for the class of a `type`. No program was found that reaches it: a name
   is in scope only after its statement, so a `match` meets such a type
   only inside the group that declares it. Read, not probed.
@@ -1814,8 +1814,8 @@ Run as written here, each at `8053e4ee6`.
   ended where `g` was bound, and the program is accepted; read as
   written, only the declared constructors of the head are read, a stuck
   `match` has none to read, and LUS4023 is right. The text decides this,
-  not the code (`luminus_conversion/src/types/built.rs` answers rule 5,
-  and coverage in `luminus_typing/src/forms/matching.rs` asks it).
+  not the code (`luminus_rules_conversion/src/types/built.rs` answers rule 5,
+  and coverage in `luminus_rules_typing/src/forms/matching.rs` asks it).
   Probed:
 
   ```
@@ -1906,12 +1906,12 @@ probed; a test needs a `std` with the role taken out, as
 - The fuel: `walks_again` (`luminus_checker_state/src/termination.rs`)
   and `available` (`termination/fuel.rs`) read it offered, so a cycle
   is not walked again where none plays it.
-- `merged` (`luminus_checker_asking/src/addresses.rs`) reads
+- `merged` (`luminus_checker_unification/src/addresses.rs`) reads
   `natural_sum` offered, and merges no two ranges where none plays it.
 
 ## The marks of an attempt that are still written by hand
 
-No program fails here. Every attempt is a bracket (`luminus_typing`,
+No program fails here. Every attempt is a bracket (`luminus_rules_typing`,
 `layer.rs`), and each part of the state marks itself (`Part`). What
 `structure/designs/close-attempts.md` leaves for later is still open:
 
@@ -1963,11 +1963,11 @@ side, each concept is a part and a view, and nothing forwards
   `MayNotEnd` and `taken`; `compiled.rs`, `NoLayout`; `captured.rs`). A
   fault that says its place in every case would leave the replay's place
   to the events alone. `replay.rs` is 1,768 lines.
-- The checking of the laws a member states (`luminus_conversion`,
+- The checking of the laws a member states (`luminus_rules_conversion`,
   `arithmetic/stated_laws.rs`, 985 lines) sits above conversion's knot:
   it reads with the reader of numbers and nothing of conversion calls
   it back but the rules above, where a statement ends. It could leave
-  conversion for a crate of its own, as the layout did (`luminus_layout`,
+  conversion for a crate of its own, as the layout did (`luminus_rules_layout`,
   reached through `Externals`); the verification of the design of
   conversion found it (`scratchpad/structure/designs/verify-conversion.md`).
 
@@ -1982,14 +1982,14 @@ looks as if it should wait. Each carries the mark of `as_it_stands`
 whose reason is "unlisted before `Value` was closed". Read, not probed:
 no program is known whose answer an unknown here changes.
 
-- `luminus_conversion`, `types/constructors.rs`, `fields_of`: the
+- `luminus_rules_conversion`, `types/constructors.rs`, `fields_of`: the
   declared type of a constructor after weak head; an unknown there, as
   any head that is no function type, is `Wrong::FieldCount` where the
   former takes parameters.
-- `luminus_conversion`, `comparison/questions.rs`, `occurs_as`: a value
+- `luminus_rules_conversion`, `comparison/questions.rs`, `occurs_as`: a value
   forced that is an unknown is no occurrence of the variable, where a
   solution may make it one.
-- `luminus_count`, `replay/compiled.rs`, `waits_on_constant`: a value
+- `luminus_rules_use_count`, `replay/compiled.rs`, `waits_on_constant`: a value
   that is an unknown after weak head waits on no constant of the
   definition.
 - `luminus_checker_state`, `roles.rs`, `played_call`: a value that is an

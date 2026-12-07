@@ -14,7 +14,7 @@
 //!
 //! Time and space: O(1).
 
-use luminus_reduced::{FunctionWritten, Mark, Marked, Node, Statement};
+use luminus_abstract_syntax::{FunctionWritten, Mark, Marked, Node, Statement};
 use luminus_rules::MarkInside;
 use luminus_rules::terms::{Class, Kind};
 

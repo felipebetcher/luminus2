@@ -6,11 +6,11 @@
 //! hypothesis in scope (`Hypotheses`), the decisions of proofs and the
 //! default, each in its order (`Stage`). What woke of this crate is
 //! taken up here (`drain`): the stages run again for what they kept
-//! waiting (`woken`), and a comparison or a kind by `luminus_checker_asking`, `woken.rs`; a
+//! waiting (`woken`), and a comparison or a kind by `luminus_checker_unification`, `woken.rs`; a
 //! walk is left to the walk (`luminus_checker`, `steps.rs`).
 //!
 //! A stage decides an unknown only in the scope it was made in
-//! (`luminus_checker_asking`, `unify.rs`, `in_own_scope`). A value stage reads what it may fill from the
+//! (`luminus_checker_unification`, `unify.rs`, `in_own_scope`). A value stage reads what it may fill from the
 //! class of the unknown's type (`ValueOpen`), never from the role it was
 //! made with.
 //!
@@ -18,12 +18,6 @@
 //! solution wakes.
 
 use crate::view::Tokens;
-use luminus_checker_asking::instances::ByStages;
-use luminus_checker_asking::unify::{
-    AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, in_own_scope,
-    owed_at_last,
-};
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_report::blame::blame;
 use luminus_checker_search::driver::{Decision, When};
@@ -31,6 +25,12 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried};
 use luminus_checker_state::unknowns::{self, Purpose, TakenUp, TakenUpBy, Waiting, Waits};
+use luminus_checker_unification::instances::ByStages;
+use luminus_checker_unification::unify::{
+    AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, in_own_scope,
+    owed_at_last,
+};
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_rules::HoldsConverting;
@@ -45,12 +45,12 @@ use value_open::ValueOpen;
 
 /// Takes up a step of this crate or below that woke: the stages again
 /// for an unknown they kept waiting, or a step of the askers
-/// (`luminus_checker_asking`, `woken.rs`, `taken_up`).
+/// (`luminus_checker_unification`, `woken.rs`, `taken_up`).
 pub fn taken_up(check: &mut Tokens<'_, '_>, kept: u32) -> Stopping<()> {
     let Waits::Stages { unknown, ended } =
         luminus_checker_state::checker::step(check.checker, kept).what
     else {
-        return luminus_checker_asking::woken::taken_up(&mut check.asking(), kept);
+        return luminus_checker_unification::woken::taken_up(&mut check.asking(), kept);
     };
     luminus_checker_state::checker::unknowns(check.checker).mark_answered(kept);
     check.nested(|check| woken(check, unknown, ended))
@@ -228,7 +228,7 @@ fn staged(
                         .decided(),
                     Err(Stop::Waits(_))
                 )
-                && !luminus_checker_asking::unify::is_fact(&mut check.asking(), open.type_)?;
+                && !luminus_checker_unification::unify::is_fact(&mut check.asking(), open.type_)?;
             let waits = luminus_checker_state::checker::waits;
             match check.checker.rules.converting().waits_on(open.type_)? {
                 Some(on) => return Err(waits(on)),
@@ -323,7 +323,7 @@ pub(crate) fn used_at_binder(
 ) -> Stopping<Staged> {
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         Ok(
-            match luminus_checker_asking::unify::fit(&mut check.asking(), held, type_)
+            match luminus_checker_unification::unify::fit(&mut check.asking(), held, type_)
                 .refused_as_none()?
                 .is_some()
                 && check
@@ -384,7 +384,7 @@ fn hypothesis(
     at: Place,
 ) -> Stopping<bool> {
     let unknown = own.unknown();
-    if luminus_checker_asking::unify::is_fact(&mut check.asking(), type_)? {
+    if luminus_checker_unification::unify::is_fact(&mut check.asking(), type_)? {
         return crate::search::facts::fact(check, own, type_, at);
     }
     if check
@@ -470,7 +470,7 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_, '_>, over: &Over) -> St
                     .found_in_scope(type_)
                     .refused_as_none()?
                     == Some(true)
-                    && !luminus_checker_asking::unify::is_fact(&mut check.asking(), type_)?,
+                    && !luminus_checker_unification::unify::is_fact(&mut check.asking(), type_)?,
             )
         })?;
         match asked {
@@ -563,7 +563,7 @@ fn answer_all<'s>(check: &mut Tokens<'_, 's>, open: &[(Unknown, Value)]) -> Stop
                 // definition ends.
                 let fits = in_own_scope(&mut **check, unknown, |check, _| {
                     Ok::<_, Stop>(
-                        luminus_checker_asking::unify::fit(&mut check.asking(), held, type_)
+                        luminus_checker_unification::unify::fit(&mut check.asking(), held, type_)
                             .refused_as_none()?
                             .is_some()
                             && check
@@ -963,7 +963,7 @@ pub fn pressed<'s, L: crate::view::HoldsTokens<'s>, T>(
         press(&mut check.tokens(), at, &[on])?;
         if open(check) {
             return match at.says_what_is_open() {
-                true => Err(luminus_checker_asking::unify::cannot_infer(
+                true => Err(luminus_checker_unification::unify::cannot_infer(
                     check.asking().checker,
                     on,
                 )),
@@ -1138,8 +1138,8 @@ impl Open {
 /// is fixed where the unknown is made, before its type may be known.
 mod value_open {
     use super::{Held, Open, Purpose, Stopping, Tokens};
-    use luminus_checker_asking::view::HoldsAsking;
     use luminus_checker_state::checker::Reading as _;
+    use luminus_checker_unification::view::HoldsAsking;
     use luminus_rules::HoldsConverting;
 
     #[derive(Clone, Copy)]
@@ -1157,11 +1157,13 @@ mod value_open {
         // answer
         pub(super) fn of(check: &mut Tokens<'_, '_>, open: &'a Open) -> Stopping<Option<Self>> {
             let searched = match open.role {
-                Purpose::Token { mark, .. } => luminus_checker_asking::unify::answered_by_search(
-                    &mut check.asking(),
-                    mark,
-                    open.type_,
-                )?,
+                Purpose::Token { mark, .. } => {
+                    luminus_checker_unification::unify::answered_by_search(
+                        &mut check.asking(),
+                        mark,
+                        open.type_,
+                    )?
+                }
                 // A type whose class waits is read as it stands by the
                 // stages of a value, each of which gives way where it
                 // waits (`one_value`, `from_table`).
@@ -1392,13 +1394,13 @@ fn one_value(check: &mut Tokens<'_, '_>, open: ValueOpen<'_>) -> Stopping<bool> 
     }
 }
 
-/// The stage of the table of instances (`luminus_checker_asking`, `instances.rs`, `from_table`),
+/// The stage of the table of instances (`luminus_checker_unification`, `instances.rs`, `from_table`),
 /// in the scope and under the refinement the unknown was made in, before
 /// any hypothesis or decider.
 // tidy(decides in_own_scope): the stage of the table of instances
 fn from_table(check: &mut Tokens<'_, '_>, by: &ByStages, open: ValueOpen<'_>) -> Stopping<bool> {
     let filled = in_own_scope(check, open.unknown, |check, _| {
-        luminus_checker_asking::instances::from_table(
+        luminus_checker_unification::instances::from_table(
             &mut check.asking(),
             by,
             open.unknown,

@@ -19,17 +19,17 @@
 use crate::enumerations::{
     BoundForm, IntegerForm, InvariantKind, ListForm, NaturalForm, OptionForm,
 };
-use luminus_conversion::layer::HoldsConverting;
-use luminus_conversion::rules_only::CheckedForRules;
-use luminus_conversion::rules_only::KindsForRules;
-use luminus_conversion::rules_only::KnownForRules;
-use luminus_conversion::rules_only::QuestionsForRules;
-use luminus_conversion::rules_only::StatedLawsForRules;
-use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_conversion::rules_only::TypeOfWaitingForRules;
-use luminus_typing::layer::HoldsTyping;
-use luminus_typing::rules_only::ShapeForRules;
-use luminus_work::layer::HoldsWork;
+use luminus_rules_block_in_work::layer::HoldsWork;
+use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::CheckedForRules;
+use luminus_rules_conversion::rules_only::KindsForRules;
+use luminus_rules_conversion::rules_only::KnownForRules;
+use luminus_rules_conversion::rules_only::QuestionsForRules;
+use luminus_rules_conversion::rules_only::StatedLawsForRules;
+use luminus_rules_conversion::rules_only::TelescopeForRules;
+use luminus_rules_conversion::rules_only::TypeOfWaitingForRules;
+use luminus_rules_typing::layer::HoldsTyping;
+use luminus_rules_typing::rules_only::ShapeForRules;
 use std::sync::Arc;
 
 use luminus_terms::{
@@ -38,20 +38,23 @@ use luminus_terms::{
 };
 
 use crate::admission::check::Check;
-use luminus_layout::{LayoutField, LayoutNode, ScalarKind};
+use luminus_rules_layout::{LayoutField, LayoutNode, ScalarKind};
 
 /// The mention a block states it read beside its terms, by the role a
 /// rule asks for and the member that role names (`Known::stating`), the
 /// lemma of a rule naming itself: the mention, and the member it
 /// mentions.
 pub(crate) type StatedReads = luminus_structures::Map<
-    (Stating, Option<luminus_work::rules_in_force::Symbol>),
-    (Term, luminus_work::rules_in_force::Symbol),
+    (
+        Stating,
+        Option<luminus_rules_block_in_work::rules_in_force::Symbol>,
+    ),
+    (Term, luminus_rules_block_in_work::rules_in_force::Symbol),
 >;
 use crate::value::{Arguments, Global, RigidNode, Value};
-use luminus_conversion::layer::Aside;
-use luminus_work::run::Rule;
-use luminus_work::run::{Refusal, Wrong};
+use luminus_rules_block_in_work::run::Rule;
+use luminus_rules_block_in_work::run::{Refusal, Wrong};
+use luminus_rules_conversion::layer::Aside;
 
 impl<'s> Check<'s> {
     /// Whether a type is the `Unit` the rules know: what a function with
@@ -272,7 +275,7 @@ impl<'s> Check<'s> {
 
     /// Whether a member is `Divisible(Token)`: a `type` of one parameter,
     /// a family of tokens over a type, a `Pointer` of it and the known
-    /// `Part`, which the cut through an instance reads (`luminus_typing`,
+    /// `Part`, which the cut through an instance reads (`luminus_rules_typing`,
     /// `cut_and_mend.rs`). O(1).
     fn is_divisible(&mut self, global: Global) -> Rule<bool> {
         let Some((type_, 1)) = self.former_type(global)? else {
@@ -566,12 +569,14 @@ impl<'s> Check<'s> {
             }
             Known::Allocates => self.is_allocator(global)?,
             Known::StaticAddress => self.is_static_address(global)?,
-            Known::AtOffset => {
-                self.is_address_at_offset(global, luminus_conversion::addresses::AT_OFFSET_BINDERS)?
-            }
-            Known::Retype => {
-                self.is_address_at_offset(global, luminus_conversion::addresses::RETYPE_BINDERS)?
-            }
+            Known::AtOffset => self.is_address_at_offset(
+                global,
+                luminus_rules_conversion::addresses::AT_OFFSET_BINDERS,
+            )?,
+            Known::Retype => self.is_address_at_offset(
+                global,
+                luminus_rules_conversion::addresses::RETYPE_BINDERS,
+            )?,
             Known::WithAddress => self.is_address_moved(global)?,
             Known::Outer => self.is_outer(global)?,
             Known::Packing { packs, unaligned } => {
@@ -706,7 +711,7 @@ impl<'s> Check<'s> {
     /// binders the machine computes it at, by the equations that define
     /// it (`stated_computed`); any other of the `Natural` or the
     /// `Integer`, as the difference that holds its proof, by the reading
-    /// (`luminus_conversion`, `stated_laws.rs`, `stated_by_reading`); one of a fraction type, by
+    /// (`luminus_rules_conversion`, `stated_laws.rs`, `stated_by_reading`); one of a fraction type, by
     /// its body (`stated_fraction_function`, `stated_fraction_order`).
     fn stated_operation(&mut self, global: Global, operation: Operation, of: Global) -> Rule<bool> {
         let computed = match luminus_values::numbers::computed_operands(operation) {
@@ -2297,7 +2302,7 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a declared former has the shape its role in a record in a
-    /// cell reads (`luminus_typing`, `cells.rs`): `Pointer` of one type; `Access` of a type,
+    /// cell reads (`luminus_rules_typing`, `cells.rs`): `Pointer` of one type; `Access` of a type,
     /// an address of it, a content of it and a part, to the `tracked`
     /// sort; `Shell` of those, two more and the family it was cut from
     /// (`is_family_type`). O(the binders).
@@ -2967,9 +2972,9 @@ impl<'s> Check<'s> {
     /// Whether a member stated `with_address` is a declared function of
     /// the binders the allocation reads by place, whose binder there is a
     /// `Pointer` and whose result is a tuple of the address it gives first,
-    /// a `Pointer` (`luminus_conversion`, `addresses.rs`, `moved_from`).
+    /// a `Pointer` (`luminus_rules_conversion`, `addresses.rs`, `moved_from`).
     fn is_address_moved(&mut self, global: Global) -> Rule<bool> {
-        use luminus_conversion::addresses::{
+        use luminus_rules_conversion::addresses::{
             WITH_ADDRESS_ADDRESS, WITH_ADDRESS_BINDERS, WITH_ADDRESS_TO,
         };
         if self

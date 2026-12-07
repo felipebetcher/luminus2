@@ -38,10 +38,10 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use luminus_abstract_syntax::{ReducedFile, Statement};
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
 use luminus_names::At;
 use luminus_names::{Reached, Role, Roles, reaches, roles_declared};
-use luminus_reduced::{ReducedFile, Statement};
 use luminus_structures::Lines;
 
 use crate::{Target, in_parallel};

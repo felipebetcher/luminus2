@@ -15,9 +15,9 @@ use super::*;
 /// hand by `held_bounded`; otherwise the goal it computes to, with the
 /// bound of each value in hand it reads a hypothesis.
 pub fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(call) = luminus_checker_asking::library::library_call(
+    let Some(call) = luminus_checker_unification::library::library_call(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         goal.type_(),
         &[Role::Bounded],
     )?
@@ -41,9 +41,9 @@ pub fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answe
     }
     // What `Bounded` computes to: a goal of another head, or none.
     let opened = check.checker.rules.converting().weak_head(asked)?;
-    if luminus_checker_asking::library::library_call(
+    if luminus_checker_unification::library::library_call(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         opened,
         &[Role::Bounded],
     )?
@@ -100,7 +100,7 @@ fn not_bounded(
 /// `held_bounded` of a value the program has in hand, where `Bounded` of
 /// it at `type_` is `asked`.
 fn held_bounded(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     type_: Value,
     value: Value,
     asked: Value,
@@ -137,7 +137,7 @@ fn held_bounded(
 // them: no goal
 // tidy(ends): each value once, by `seen`
 fn in_hand_read(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     value: Value,
 ) -> Stopping<Vec<(luminus_rules::Local, Value)>> {
     let mut found: Vec<(luminus_rules::Local, Value)> = Vec::new();
@@ -181,9 +181,9 @@ fn in_hand_read(
             luminus_rules::Blocking::Whole
             | luminus_rules::Blocking::OnAnUnknown
             | luminus_rules::Blocking::Suspended => {
-                if let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
+                if let Some((_, Some(arguments))) = luminus_checker_unification::shapes::called(
                     &mut check.asking(),
-                    luminus_checker_asking::shapes::Stands::AsItStands,
+                    luminus_checker_unification::shapes::Stands::AsItStands,
                     value,
                 )? {
                     for position in 0..arguments.count() {

@@ -16,8 +16,7 @@
 use crate::calls::entries::{Callee, Entries, One, read_entries};
 use crate::walk::entries::{check_against, infer};
 use crate::walk::root::Walking;
-use luminus_checker_asking::unify::unknown_at;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Children, Node};
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
@@ -27,7 +26,8 @@ use luminus_checker_tokens::call::called::through;
 use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::moves::mend::pieces::fields;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_reduced::{Children, Node};
+use luminus_checker_unification::unify::unknown_at;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -102,9 +102,9 @@ pub(crate) fn formed<'s>(
     let value = check.typing().value(&head)?;
     let weak = check.checker.rules.converting().weak_head(value)?;
     if !matches!(
-        luminus_checker_asking::shapes::called(
+        luminus_checker_unification::shapes::called(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             weak
         )?,
         Some((_, None))
@@ -112,11 +112,11 @@ pub(crate) fn formed<'s>(
     {
         return Ok(given_up(&mut check.checker.rules, head));
     }
-    if luminus_checker_asking::shapes::kind(
+    if luminus_checker_unification::shapes::kind(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         head_type,
-    )? != luminus_checker_asking::shapes::Kind::FunctionType
+    )? != luminus_checker_unification::shapes::Kind::FunctionType
     {
         return Ok(given_up(&mut check.checker.rules, head));
     }
@@ -140,11 +140,11 @@ pub(crate) fn formed<'s>(
     let mut left = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
         let binder = check.checker.rules.converting().parameter(&probe)?;
-        let of_a_sort = luminus_checker_asking::shapes::kind(
+        let of_a_sort = luminus_checker_unification::shapes::kind(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             binder,
-        )? == luminus_checker_asking::shapes::Kind::Sort;
+        )? == luminus_checker_unification::shapes::Kind::Sort;
         match filled[position] {
             Some(_) => {}
             None if sign.asked == Asked::Written && !of_a_sort => left.push(position),
@@ -181,7 +181,7 @@ pub(crate) fn formed<'s>(
         arguments: Vec::new(),
     };
     let count = left.len() + 1;
-    let type_ = luminus_checker_asking::function_drivers::tuple_type_driven(
+    let type_ = luminus_checker_unification::function_drivers::tuple_type_driven(
         check,
         count,
         |check, position, _| {
@@ -190,7 +190,7 @@ pub(crate) fn formed<'s>(
             while forming.fields < position.min(left.len()) {
                 let local = check.checker.scope.entries()[depth + forming.fields].local;
                 forming.fields += 1;
-                if luminus_checker_asking::unify::give_fitted(
+                if luminus_checker_unification::unify::give_fitted(
                     &mut check.asking(),
                     &mut forming.telescope,
                     local.into(),
@@ -214,7 +214,7 @@ pub(crate) fn formed<'s>(
                     // `= _` is found as a binder left out is.
                     None => match check.typing().binder_shape(&forming.telescope)?.default {
                         luminus_rules::DefaultShape::Given(default) => {
-                            luminus_checker_asking::unify::written_back(
+                            luminus_checker_unification::unify::written_back(
                                 &mut check.asking(),
                                 default,
                                 expected,
@@ -227,7 +227,7 @@ pub(crate) fn formed<'s>(
                     },
                 };
                 let value = check.typing().value(&typed)?;
-                luminus_checker_asking::unify::give_fitted(
+                luminus_checker_unification::unify::give_fitted(
                     &mut check.asking(),
                     &mut forming.telescope,
                     value,
@@ -308,16 +308,16 @@ fn given_up(rules: &mut luminus_rules::Check<'_>, head: Typed) -> Option<Typed> 
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
 pub(crate) fn packs(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     found: Value,
     expected: Value,
 ) -> Stopping<bool> {
     if fields(check.checker(), expected)?.is_none() {
         return Ok(false);
     }
-    Ok(luminus_checker_asking::shapes::called(
+    Ok(luminus_checker_unification::shapes::called(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+        luminus_checker_unification::shapes::Stands::WhereTheStepStands,
         found,
     )?
     .is_some())
@@ -351,9 +351,9 @@ pub(crate) fn of_cell(
 ) -> Stopping<Option<(Value, Vec<Value>)>> {
     let weak = check.checker.rules.converting().weak_head(held)?;
     if !matches!(
-        luminus_checker_asking::shapes::called(
+        luminus_checker_unification::shapes::called(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            luminus_checker_unification::shapes::Stands::WhereTheStepStands,
             weak
         )?,
         Some((_, Some(_)))
@@ -376,15 +376,15 @@ pub(crate) fn of_cell(
     let mut candidates = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
         let binder = check.checker.rules.converting().parameter(&probe)?;
-        let of_a_sort = luminus_checker_asking::shapes::kind(
+        let of_a_sort = luminus_checker_unification::shapes::kind(
             &mut check.asking(),
-            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            luminus_checker_unification::shapes::Stands::WhereTheStepStands,
             binder,
-        )? == luminus_checker_asking::shapes::Kind::Sort;
+        )? == luminus_checker_unification::shapes::Kind::Sort;
         if sign.asked == Asked::Written && !of_a_sort {
             candidates.push(position);
         }
-        luminus_checker_asking::unify::give_fitted(
+        luminus_checker_unification::unify::give_fitted(
             &mut check.asking(),
             &mut probe,
             arguments[position],
@@ -393,7 +393,7 @@ pub(crate) fn of_cell(
     let mut left = Vec::new();
     for position in candidates {
         let alone = left_out(check, former, &telescope, &arguments, &[position])?;
-        let Some(call) = luminus_checker_asking::library::offered_applied(
+        let Some(call) = luminus_checker_unification::library::offered_applied(
             &mut check.asking(),
             luminus_names::role_table::Role::LayoutOf,
             &[alone],
@@ -440,7 +440,7 @@ fn left_out(
         let mut walk = walk.borrow_mut();
         while walk.values.len() < upto {
             let value = arguments[walk.values.len()];
-            luminus_checker_asking::unify::give_fitted(
+            luminus_checker_unification::unify::give_fitted(
                 &mut check.asking(),
                 &mut walk.telescope,
                 value,
@@ -450,7 +450,7 @@ fn left_out(
         Ok(())
     };
     let count = left.len() + 1;
-    let typed = luminus_checker_asking::function_drivers::tuple_type_driven(
+    let typed = luminus_checker_unification::function_drivers::tuple_type_driven(
         check,
         count,
         |check, position, _| {
@@ -470,7 +470,7 @@ fn left_out(
             }
             given_upto(check, arguments.len())?;
             let values = walk.borrow().values.clone();
-            let (value, _) = luminus_checker_asking::unify::applied(
+            let (value, _) = luminus_checker_unification::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Value(former),
                 &values,
@@ -490,7 +490,7 @@ fn left_out(
                 // Read by the rule again, which refuses or waits where it
                 // does not fit.
                 #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
-                let _ = luminus_checker_asking::unify::give_fitted(
+                let _ = luminus_checker_unification::unify::give_fitted(
                     &mut check.asking(),
                     &mut walk.telescope,
                     variable.into(),

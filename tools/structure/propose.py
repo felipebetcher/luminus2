@@ -10,7 +10,7 @@ The assignment is a text file, one line each, `#` for a comment:
 
     <crate> <path>
 
-`<path>` is a module, `<package>::<module path>` (`luminus_typing::quote`;
+`<path>` is a module, `<package>::<module path>` (`luminus_rules_typing::quote`;
 the package alone is its root module), which takes the modules inside it,
 or an item, `<package>::<module path>::<name>`, which takes the item
 alone. The longest path that matches an item decides; an item no line

@@ -5,14 +5,14 @@
 //! Time: O(the mentions logged). Space: what is taken of the log.
 
 use crate::admission::check::Check;
-use luminus_conversion::layer::HoldsConverting;
-use luminus_conversion::rules_only::RefiningForRules;
+use luminus_rules_block_in_work::run::Wrong;
+use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::RefiningForRules;
+use luminus_rules_typing::termination::arguments::goes_down;
+use luminus_rules_typing::termination::recursion::CycleMention;
 use luminus_terms::Declaration;
 use luminus_terms::Member;
 use luminus_terms::Read;
-use luminus_typing::termination::arguments::goes_down;
-use luminus_typing::termination::recursion::CycleMention;
-use luminus_work::run::Wrong;
 
 impl<'s> Check<'s> {
     /// Says that the rules stand at another position of the block than

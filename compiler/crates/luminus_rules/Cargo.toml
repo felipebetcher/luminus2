@@ -14,12 +14,12 @@ workspace = true
 
 [dependencies]
 luminus_terms = { workspace = true }
-luminus_levels = { workspace = true }
+luminus_universe_levels = { workspace = true }
 luminus_values = { workspace = true }
-luminus_work = { workspace = true }
-luminus_conversion = { workspace = true }
-luminus_layout = { workspace = true }
-luminus_count = { workspace = true }
-luminus_typing = { workspace = true }
-luminus_writer = { workspace = true }
+luminus_rules_block_in_work = { workspace = true }
+luminus_rules_conversion = { workspace = true }
+luminus_rules_layout = { workspace = true }
+luminus_rules_use_count = { workspace = true }
+luminus_rules_typing = { workspace = true }
+luminus_rules_writer = { workspace = true }
 luminus_structures = { workspace = true }

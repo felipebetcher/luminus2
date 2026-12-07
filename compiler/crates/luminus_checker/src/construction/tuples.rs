@@ -11,15 +11,15 @@ use crate::front::bound_in_front::named;
 use crate::functions::signatures::{SourceBinders, as_written};
 use crate::walk::entries::infer;
 use crate::walk::root::Walking;
-use luminus_checker_asking::function_drivers::of_signature;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::function_drivers::of_signature;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -40,7 +40,7 @@ pub(crate) fn tuple_type(check: &mut Walking<'_>, binders: &[Node]) -> Stopping<
         as_written(binders)
     };
     let source = SourceBinders::new(check, binders);
-    let typed = luminus_checker_asking::function_drivers::tuple_type_driven(
+    let typed = luminus_checker_unification::function_drivers::tuple_type_driven(
         check,
         binders.len(),
         |check, position, _| source.binder(check, position),
@@ -213,7 +213,7 @@ fn tuple_of<'s>(
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
     let mut types: Vec<Value> = Vec::new();
-    let tuple_type = luminus_checker_asking::function_drivers::tuple_type_driven(
+    let tuple_type = luminus_checker_unification::function_drivers::tuple_type_driven(
         check,
         fields.len(),
         |check, position, _| {

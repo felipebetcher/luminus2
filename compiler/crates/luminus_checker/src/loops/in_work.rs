@@ -5,8 +5,8 @@
 
 use crate::walk::root::Walking;
 use crate::writes::places_of;
-use luminus_checker_asking::heads::Handed;
-use luminus_reduced::Node;
+use luminus_abstract_syntax::Node;
+use luminus_checker_unification::heads::Handed;
 
 /// A loop in work.
 pub(crate) struct InWork<'s> {

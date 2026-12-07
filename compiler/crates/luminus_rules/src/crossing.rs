@@ -34,17 +34,17 @@
 //! Time: O(the nodes of the layout of each binder and of the result).
 //! Space: the C type, one node for each node of the layout that has bytes.
 
-use luminus_conversion::layer::HoldsConverting;
-use luminus_conversion::rules_only::ClassForRules;
-use luminus_conversion::rules_only::TelescopeForRules;
+use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::ClassForRules;
+use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_terms::{Class, Kind};
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
-use luminus_conversion::class::Answer;
-use luminus_layout::CType;
-use luminus_layout::rules_only::LayoutForRules;
-use luminus_work::run::{Refusal, Wrong};
+use luminus_rules_block_in_work::run::{Refusal, Wrong};
+use luminus_rules_conversion::class::Answer;
+use luminus_rules_layout::CType;
+use luminus_rules_layout::rules_only::LayoutForRules;
 
 /// The C type of a declared function that runs.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -165,7 +165,7 @@ impl<'s> Check<'s> {
         let mut parameters = Vec::new();
         let mut binders = Vec::new();
         let mut before = None;
-        let mut laying = luminus_layout::Laying::new();
+        let mut laying = luminus_rules_layout::Laying::new();
         let mut position = 0;
         while telescope.given() < telescope.count() {
             if variadic == Some(position) {

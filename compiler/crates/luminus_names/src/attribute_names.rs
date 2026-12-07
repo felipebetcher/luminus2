@@ -12,7 +12,7 @@
 //!
 //! Time: O(the attributes) for a name read, O(1) for the rest.
 
-use luminus_reduced::Statement;
+use luminus_abstract_syntax::Statement;
 
 macro_rules! attributes {
     ($($variant:ident = $name:literal,)*) => {
@@ -88,7 +88,7 @@ impl AttributeName {
 /// attributes of the language, each with its node.
 pub(crate) fn written(
     statement: Statement<'_>,
-) -> impl Iterator<Item = (AttributeName, luminus_reduced::Node)> {
+) -> impl Iterator<Item = (AttributeName, luminus_abstract_syntax::Node)> {
     statement
         .attributes(statement.root())
         .into_iter()

@@ -7,7 +7,7 @@
 //!
 //! Time: O(1), a comparison of the name.
 
-use luminus_reduced::{Declaring, Name, Node};
+use luminus_abstract_syntax::{Declaring, Name, Node};
 
 use crate::checker::Checker;
 use crate::members::Members;

@@ -23,7 +23,7 @@ luminus_names = { workspace = true }
 luminus_structures = { workspace = true }
 luminus_rules = { workspace = true }
 luminus_syntax = { workspace = true }
-luminus_reduced = { workspace = true }
+luminus_abstract_syntax = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_checker = { workspace = true }
 

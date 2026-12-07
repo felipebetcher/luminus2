@@ -41,11 +41,11 @@
 //! value, of each freeze and of each end of a cell.
 
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Node, PartWithEnds};
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Node, PartWithEnds};
 use luminus_rules::HoldsTyping;
 use luminus_rules::TypingReads;
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
@@ -399,8 +399,8 @@ fn valued(
     };
     if check.statement_walk.body() == Some(node)
         && !check.tokens.is_unreached()
-        && luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_none()
-        && !luminus_checker_asking::unify::live_held(&mut check.asking())?.is_empty()
+        && luminus_checker_unification::unify::never_built_here(&mut check.asking())?.is_none()
+        && !luminus_checker_unification::unify::live_held(&mut check.asking())?.is_empty()
         && luminus_checker_tokens::search::contradiction::contradicts_where_paths_meet(
             &mut check.tokens(),
             node,

@@ -16,14 +16,14 @@ use crate::meetings::opened::{opened_at, opened_type, openings, written_open};
 use crate::meetings::read_back::read_back;
 use crate::walk::root::Walking;
 use crate::walk::root::lend;
-use luminus_checker_asking::heads::{arguments, differing};
-use luminus_checker_asking::token_requests::Held;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
-use luminus_reduced::Node;
+use luminus_checker_unification::heads::{arguments, differing};
+use luminus_checker_unification::token_requests::Held;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -53,7 +53,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
     // each part an end's answer differs at. What the walk opened so far
     // served its requests only: a part of a loop's head that an end held
     // named the body's binders then, and is decided only once the body
-    // is (`luminus_checker_asking`, `heads.rs`).
+    // is (`luminus_checker_unification`, `heads.rs`).
     let depth = check.meetings[meeting].depth;
     for at in 0..count {
         let type_ = check.meetings[meeting].crossing.as_ref().unwrap()[at].type_;
@@ -183,7 +183,11 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
                     .rules
                     .writing()
                     .fill_unknown(one.unknown, typed)?;
-                luminus_checker_asking::unify::fitted_at(&mut check.asking(), fitted, at_node(node))
+                luminus_checker_unification::unify::fitted_at(
+                    &mut check.asking(),
+                    fitted,
+                    at_node(node),
+                )
             },
         )??;
     }
@@ -204,7 +208,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
                 | luminus_rules::Escape::Occurs
                 | luminus_rules::Escape::OtherType,
             ) => {
-                luminus_checker_asking::woken::fits(
+                luminus_checker_unification::woken::fits(
                     &mut check.asking(),
                     decided,
                     result.type_(),
@@ -213,7 +217,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
             }
             Err(luminus_rules::Escape::Wrong(wrong)) => return Err(wrong.into()),
         },
-        None => luminus_checker_asking::woken::fits(
+        None => luminus_checker_unification::woken::fits(
             &mut check.asking(),
             decided,
             result.type_(),
@@ -251,7 +255,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
     }
     fields.push((Some("value"), value, None));
     for &one in &handed {
-        let local = luminus_checker_asking::heads::standing(&check.checker, one)?;
+        let local = luminus_checker_unification::heads::standing(&check.checker, one)?;
         let mark = check.checker.scope.mark_of_local(local);
         fields.push((one.name, check.checker.rules.local_type(local), mark));
     }
@@ -269,15 +273,15 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
             luminus_checker_state::checker::node(node),
             "a meeting no value reaches",
         )?;
-        let empty = luminus_checker_asking::library::applied(&mut check.asking(), empty, &[])?;
+        let empty = luminus_checker_unification::library::applied(&mut check.asking(), empty, &[])?;
         fields.push((None, empty, Some(luminus_rules::terms::Class::Ghost)));
     }
     let first = fields.len();
     let depth = check.checker.scope.entries().len();
     // The fields are named by their levels in the writer
     // (`writes::WriterLevel`).
-    let level = luminus_checker_asking::heads::WriterLevel::now(&check.asking());
-    let rebinding = luminus_checker_asking::heads::Rebinding::of(
+    let level = luminus_checker_unification::heads::WriterLevel::now(&check.asking());
+    let rebinding = luminus_checker_unification::heads::Rebinding::of(
         check.asking().checker,
         &written,
         true,
@@ -286,7 +290,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
     let opened_from = depth + written.len() + 1 + handed.len();
-    luminus_checker_asking::function_drivers::tuple_type_driven(
+    luminus_checker_unification::function_drivers::tuple_type_driven(
         check,
         first + crosses.len(),
         |check, position, _| {
@@ -435,7 +439,7 @@ pub(crate) fn give<'s>(
             opened_at(check, meeting, end, (*at, part))?;
         }
     }
-    let tokens: Vec<(Held, Vec<luminus_checker_asking::heads::Along>)> =
+    let tokens: Vec<(Held, Vec<luminus_checker_unification::heads::Along>)> =
         match &check.meetings[meeting].ends[end] {
             End::Reached(reached) => crosses
                 .iter()
@@ -459,7 +463,7 @@ pub(crate) fn give<'s>(
         } else if let Some(&one) = handed.get(after) {
             crate::loops::handed::current_standing(check.checker(), one.origin)?
         } else if let Some(&part) = opened.get(after - handed.len()) {
-            luminus_checker_asking::unify::written_back(
+            luminus_checker_unification::unify::written_back(
                 &mut check.asking(),
                 part,
                 parameter.expected,
@@ -492,7 +496,7 @@ fn entries_cast(
     reached: &Reached,
     opened: &[(usize, Opening)],
     at: usize,
-) -> Vec<luminus_checker_asking::heads::Along> {
+) -> Vec<luminus_checker_unification::heads::Along> {
     let mut steps = Vec::new();
     for (of, part) in opened {
         if let (true, Opening::Entries(log)) = (*of == at, part)
@@ -525,12 +529,12 @@ pub(super) fn refuted(
 pub(crate) fn opened_fields<'s>(
     check: &Walking<'s>,
     meeting: usize,
-) -> Vec<Option<luminus_checker_asking::heads::Handed<'s>>> {
+) -> Vec<Option<luminus_checker_unification::heads::Handed<'s>>> {
     let meeting = &check.meetings[meeting];
     let Some(decided) = meeting.decided.as_ref() else {
         return Vec::new();
     };
-    let mut fields: Vec<Option<luminus_checker_asking::heads::Handed<'s>>> =
+    let mut fields: Vec<Option<luminus_checker_unification::heads::Handed<'s>>> =
         meeting.handed.iter().copied().map(Some).collect();
     fields.extend(vec![
         None;
@@ -556,7 +560,7 @@ pub(crate) fn opened_fields<'s>(
                         let name = check.checker.scope.entries().get(level)?.name?;
                         (check.checker.scope.find_depth(name) == Some(level)).then_some(name)
                     });
-                Some(luminus_checker_asking::heads::Handed {
+                Some(luminus_checker_unification::heads::Handed {
                     origin,
                     name,
                     token: true,
@@ -590,8 +594,8 @@ pub(crate) fn is_decided(check: &Walking<'_>, meeting: usize) -> bool {
 pub(crate) fn read_under(
     meetings: &mut crate::meetings::meeting::Meetings<'_>,
     meeting: usize,
-    (unknown, rebinding): (Unknown, luminus_checker_asking::heads::Rebinding),
-    (level, open): (luminus_checker_asking::heads::WriterLevel, usize),
+    (unknown, rebinding): (Unknown, luminus_checker_unification::heads::Rebinding),
+    (level, open): (luminus_checker_unification::heads::WriterLevel, usize),
 ) {
     let inner = Inner {
         unknown,

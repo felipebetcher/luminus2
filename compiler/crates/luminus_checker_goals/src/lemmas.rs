@@ -5,16 +5,16 @@
 //!
 //! Time: O(one application) for each lemma, and one for each `length`.
 
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping};
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::{StandsFor, Value};
 
 /// The equations that step each `length` read as an atom, one step each.
 /// `unknowns` are new to the problem, and its reading made two atoms of a
-/// sort that convert one (`luminus_conversion`, `reader.rs`, An atom
+/// sort that convert one (`luminus_rules_conversion`, `reader.rs`, An atom
 /// found), so each is stepped once and none is compared here. A `length`
 /// is of the `Natural`, so an atom of another sort is none.
 pub fn length_steps(
@@ -37,9 +37,9 @@ pub fn length_steps(
 /// `array_length`.
 // tidy(decides type_of_waiting): the array type of a list whose length is read
 fn length_step(check: &mut Asking<'_, '_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
-    let Some(length) = luminus_checker_asking::library::library_call(
+    let Some(length) = luminus_checker_unification::library::library_call(
         check,
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         atom,
         &[Role::Length],
     )?
@@ -61,7 +61,7 @@ fn length_step(check: &mut Asking<'_, '_>, atom: Value) -> Stopping<Option<(Valu
     if on_a_variable
         && let Some(type_) = check.checker.rules.converting().type_of_waiting(list)?
         && let Some(array) =
-            luminus_checker_asking::library::array_type(&mut check.checker.rules, type_)?
+            luminus_checker_unification::library::array_type(&mut check.checker.rules, type_)?
     {
         return lemma(check, Role::ArrayLength, &[array.held, array.length, list]);
     }
@@ -80,14 +80,18 @@ pub fn lemma(
         return Ok(None);
     };
     let target = lemma.target(check.checker);
-    luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), arguments)
-        .refused_as_none()
+    luminus_checker_unification::unify::applied(
+        check,
+        luminus_rules::Callee::Member(target),
+        arguments,
+    )
+    .refused_as_none()
 }
 
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that
 /// convert, as a hypothesis.
 pub fn reflexive(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     of: Value,
     one: Value,
     other: Value,
@@ -95,16 +99,16 @@ pub fn reflexive(
     let Some(former) = check.checker.members.offered(Role::Equal) else {
         return Ok(None);
     };
-    let former = luminus_checker_asking::library::value(&mut check.asking(), former)?;
-    let type_ = luminus_checker_asking::unify::applied(
+    let former = luminus_checker_unification::library::value(&mut check.asking(), former)?;
+    let type_ = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Value(former),
         &[of, one, other],
     )?
     .0;
-    let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
+    let Some((mentioned, _)) = luminus_checker_unification::shapes::called(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         former,
     )?
     else {
@@ -126,7 +130,7 @@ pub fn reflexive(
         None => luminus_rules::terms::Target::Own(constructor),
         Some(block) => check.checker.rules.import(block, constructor),
     };
-    let proof = luminus_checker_asking::unify::applied(
+    let proof = luminus_checker_unification::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(target),
         &[of, one],

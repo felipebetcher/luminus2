@@ -10,10 +10,10 @@
 //! definitions).
 
 use crate::view::Tokens;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
@@ -202,7 +202,7 @@ fn entry(
         .map(|(_, maker)| *maker);
     let value = match maker {
         Some(maker) => {
-            luminus_checker_asking::unify::applied(
+            luminus_checker_unification::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Value(maker),
                 &[measure],
@@ -215,7 +215,7 @@ fn entry(
                 at,
                 "a measure of termination",
             )?;
-            luminus_checker_asking::library::applied(&mut check.asking(), every, &[measure])?
+            luminus_checker_unification::library::applied(&mut check.asking(), every, &[measure])?
         }
     };
     let typed = check.checker.rules.writing().written_typed(value)?;
@@ -228,7 +228,7 @@ fn inner_call(
     parameter: &Parameter,
     at: At,
 ) -> Stopping<Typed> {
-    let (fuel, typed) = luminus_checker_asking::unify::unknown_at(
+    let (fuel, typed) = luminus_checker_unification::unify::unknown_at(
         check.checker(),
         parameter.expected,
         at,
@@ -257,7 +257,7 @@ fn inner_call(
 
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
 pub fn measure_of(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     type_: Value,
 ) -> Stopping<Value> {
     let weak = check.checker.rules.converting().weak_head(type_)?;
@@ -294,7 +294,7 @@ fn member_callee(
     }))
 }
 
-fn node_of(at: At) -> Stopping<luminus_reduced::Node> {
+fn node_of(at: At) -> Stopping<luminus_abstract_syntax::Node> {
     match at {
         At::Node(node) => Ok(node),
         At::Text(_) | At::First(_) | At::Before(_) => Err(luminus_rules::Wrong::malformed().into()),
@@ -303,13 +303,13 @@ fn node_of(at: At) -> Stopping<luminus_reduced::Node> {
 
 /// An argument of a type that is a former at its arguments.
 pub fn type_argument(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     type_: Value,
     position: usize,
 ) -> Stopping<Option<Value>> {
-    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
+    let Some((_, Some(arguments))) = luminus_checker_unification::shapes::called(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         type_,
     )?
     else {

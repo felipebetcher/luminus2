@@ -47,11 +47,11 @@
 
 use crate::termination::order::{decide, fitted, natural, solve_call};
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_tokens::call::fuel::{Callee, Fuel, Made, Measured};
 use luminus_checker_tokens::view::TokensKept;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 use luminus_rules::{Local, Passed, Value};

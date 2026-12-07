@@ -15,8 +15,7 @@ use crate::places::place::{Place, Root};
 use crate::walk::entries::{infer, not_built};
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
+use luminus_abstract_syntax::{Children, Name, Naming, Node, Postfix};
 use luminus_checker_report::blame::text;
 use luminus_checker_report::printer::constructor_field_signs;
 use luminus_checker_state::checker::{Reading as _, Stopping, name as at_name, node as at_node};
@@ -25,9 +24,10 @@ use luminus_checker_state::resolve::untyped;
 use luminus_checker_tokens::call::called::Which;
 use luminus_checker_tokens::call::checked::with_its_type;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_unification::view::Asking;
+use luminus_checker_unification::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Stands;
-use luminus_reduced::{Children, Name, Naming, Node, Postfix};
 use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -232,7 +232,7 @@ pub(crate) fn operand<'s>(
                     .is_some_and(|next| next.of_place().is_some()) =>
         {
             let written = statement.text(name);
-            match luminus_checker_asking::heads::local_of(&check.checker.scope, written) {
+            match luminus_checker_unification::heads::local_of(&check.checker.scope, written) {
                 Some((local, _)) if check.checker.rules.is_constant(local) => {
                     Some(check.typing().variable(Fresh::NEW, local)?)
                 }
@@ -260,7 +260,7 @@ pub(crate) fn operand<'s>(
                     .peek()
                     .is_some_and(|next| next.of_place().is_some()) =>
         {
-            match luminus_checker_asking::heads::local_of(
+            match luminus_checker_unification::heads::local_of(
                 &check.checker.scope,
                 statement.text(name),
             ) {
@@ -430,19 +430,19 @@ fn before_the_postfix<'s>(
 /// constructor of it: its type is a sort, or it is the former of a `type`.
 /// Anything else is a value, and the dot reads a field of it.
 pub(super) fn stands_for_a_type(check: &mut Asking<'_, '_>, typed: &Typed) -> Stopping<bool> {
-    if luminus_checker_asking::shapes::kind(
+    if luminus_checker_unification::shapes::kind(
         check,
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         typed.type_(),
-    )? == luminus_checker_asking::shapes::Kind::Sort
+    )? == luminus_checker_unification::shapes::Kind::Sort
     {
         return Ok(true);
     }
     let value = check.typing().value(typed)?;
     Ok(
-        match luminus_checker_asking::shapes::called(
+        match luminus_checker_unification::shapes::called(
             check,
-            luminus_checker_asking::shapes::Stands::AsItStands,
+            luminus_checker_unification::shapes::Stands::AsItStands,
             value,
         )? {
             Some((mentioned, _)) => match mentioned.block {
@@ -523,14 +523,14 @@ pub(crate) fn project<'s>(
 // tidy(as_it_stands): the words of a message: whether the type of a field is a type parameter, as
 // it stands
 fn taken_out(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_unification::view::Asking<'_, '_>,
     type_: Value,
     field_type: Value,
     name: Name,
 ) -> Stopping<()> {
-    let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
+    let Some((mentioned, _)) = luminus_checker_unification::shapes::called(
         &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
+        luminus_checker_unification::shapes::Stands::AsItStands,
         type_,
     )?
     else {
