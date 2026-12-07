@@ -122,7 +122,7 @@ impl Rows {
             luminus_names::role_table::Role::Equal,
             luminus_names::role_table::Role::Empty,
         ] {
-            if !luminus_checker_asking::library::role_in_scope(check, name) {
+            if check.state.offered(name).is_none() {
                 return Ok(Vec::new());
             }
         }

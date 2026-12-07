@@ -43,31 +43,11 @@ fn erased_here(check: &Walking<'_>) -> bool {
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
 fn cells_type(check: &mut Walking<'_>, node: Node, held: Value) -> Stopping<Value> {
-    let mut member = |name: Role| {
-        let (run, writer) = check.below.state_and_rules();
-        let (block, member) = run.role(name)?;
-        Some(writer.import(block, member))
-    };
-    let (Some(content), Some(list)) = (member(Role::Content), member(Role::List)) else {
-        return Err(luminus_checker_asking::library::missing(
-            check,
-            node,
-            Role::Content,
-            "an array",
-        ));
-    };
-    let content = luminus_checker_asking::unify::applied(
-        check,
-        luminus_rules::Callee::Member(content),
-        &[held],
-    )?
-    .0;
-    Ok(luminus_checker_asking::unify::applied(
-        check,
-        luminus_rules::Callee::Member(list),
-        &[content],
-    )?
-    .0)
+    let at = luminus_checker_state::checker::node(node);
+    let content = check.state.needed(Role::Content, at, "an array")?;
+    let list = check.state.needed(Role::List, at, "an array")?;
+    let content = luminus_checker_asking::library::applied(check, content, &[held])?;
+    luminus_checker_asking::library::applied(check, list, &[content])
 }
 
 /// The array type of `held` and a closed length, at the former of

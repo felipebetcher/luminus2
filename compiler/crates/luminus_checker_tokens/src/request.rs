@@ -550,7 +550,7 @@ fn decided(
     if !apart {
         return Ok(Same::Doubt(why));
     }
-    let Some(not) = luminus_checker_asking::library::library_value(check, Role::Not, &[goal])?
+    let Some(not) = luminus_checker_asking::library::offered_applied(check, Role::Not, &[goal])?
     else {
         return Ok(Same::Doubt(why));
     };

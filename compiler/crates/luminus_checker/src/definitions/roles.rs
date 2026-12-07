@@ -81,13 +81,13 @@ pub(crate) fn role_owed(check: &mut Walking<'_>, owed: RoleOwed, member: Member)
 fn known_of(check: &mut Walking<'_>, name: Role, at: Place) -> Stopping<Option<Known>> {
     let mut missing = None;
     let known = name.known(|name| {
-        let (run, writer) = check.below.state_and_rules();
-        let found = run.role(name);
+        // Needed: one the run does not play is LUS1004 at the attribute
+        // (`not_played`).
+        let found = check.state.offered(name);
         if found.is_none() {
             missing.get_or_insert(name);
         }
-        let (block, member) = found?;
-        Some(writer.import(block, member))
+        Some(found?.target(check))
     });
     if let Some(missing) = missing {
         return Err(luminus_checker_state::roles::not_played(

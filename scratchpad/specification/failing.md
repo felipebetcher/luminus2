@@ -1759,3 +1759,30 @@ Run as written here, each at `8053e4ee6`.
   cast = function (n: Natural, h: n < n, a: ghost Small(5), b: ghost Small(5),
       y: Any(Small(5), a)) -> Any(Small(5), b) { y };   // LUS2057 at `y`
   ```
+
+## Another answer where a role is missing
+
+library.md, Roles: "A role the run needs that no declaration plays is
+LUS1004, naming the form that needs it." Each read of a role says its
+kind (`luminus_checker_state/src/roles.rs`: `needed`, `offered`,
+`proved`). These reads are `offered` where the form needs the role, so
+a `std` that lacks it gets another answer than LUS1004. Read, not
+probed; a test needs a `std` with the role taken out, as
+`a_form_needs_a_role_no_declaration_plays` (`luminus_cli/tests/command.rs`).
+
+- The deciders of `Valid` and of the contents (`valid.rs`,
+  `contents.rs`): most inner reads, as `LayoutOf`, `SizeOf`, `ToBytes`
+  and `Full`, answer LUS3005 or leave the hole to another decider.
+  Only `Natural`, `Valid`, `Content`, `List` and `CellsAsArray` answer
+  LUS1004 there (`Unread::NotPlayed`).
+- A contradiction: proofs.md says "the proof is a proof of `Empty`",
+  yet `contradicts` and `refuted_in_front` (`luminus_checker_tokens`)
+  and the motive of a default branch read `Empty` as offered, and take
+  no contradiction where none plays it.
+- `main`, entered under its roles (library.md, `main`): the roles of
+  its entry, as `Mask`, are offered (`definitions/root_module.rs`).
+- The fuel: `walks_again` (`luminus_checker_state/src/termination.rs`)
+  and `available` (`termination/fuel.rs`) read it offered, so a cycle
+  is not walked again where none plays it.
+- `merged` (`luminus_checker_asking/src/addresses.rs`) reads
+  `natural_sum` offered, and merges no two ranges where none plays it.

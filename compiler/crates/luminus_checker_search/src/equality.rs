@@ -349,10 +349,10 @@ pub(crate) fn equal(check: &mut Searching<'_>, goal: &deciders::Goal<'_>) -> Sto
 
 /// The type `Empty`, where the run has its role.
 pub(crate) fn empty_type(check: &mut Searching<'_>) -> Stopping<Option<Value>> {
-    let Some((block, member)) = check.state.role(Role::Empty) else {
+    let Some(empty) = check.state.offered(Role::Empty) else {
         return Ok(None);
     };
-    let import = check.rules.import(block, member);
+    let import = empty.target(check);
     Ok(Some(
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(import), &[])?
             .0,
@@ -475,8 +475,8 @@ pub(crate) fn of_atoms(
     };
     let mut types = [None, None];
     for (at, name) in [Role::Natural, Role::Integer].into_iter().enumerate() {
-        if let Some((block, member)) = check.state.role(name) {
-            let import = check.rules.import(block, member);
+        if let Some(played) = check.state.offered(name) {
+            let import = played.target(check);
             types[at] = Some(
                 luminus_checker_asking::unify::applied(
                     check,
@@ -1078,10 +1078,10 @@ fn stepped_there(
 /// library has them not.
 fn lemmas(check: &mut Searching<'_>) -> Stopping<Option<Lemmas>> {
     let mention = |check: &mut Searching<'_>, name: Role| -> Stopping<Option<(Import, Value)>> {
-        let Some((block, member)) = check.state.role(name) else {
+        let Some(played) = check.state.offered(name) else {
             return Ok(None);
         };
-        let import = check.rules.import(block, member);
+        let import = played.target(check);
         Ok(Some((
             import,
             luminus_checker_asking::unify::applied(
@@ -1124,7 +1124,7 @@ fn lemmas(check: &mut Searching<'_>) -> Stopping<Option<Lemmas>> {
 
 /// Whether a value is a member of the library, unapplied.
 fn is_member(check: &mut Searching<'_>, value: Value, name: Role) -> Stopping<bool> {
-    let Some((block, member)) = check.state.role(name) else {
+    let Some(played) = check.state.offered(name) else {
         return Ok(false);
     };
     let Some((mentioned, None)) = luminus_checker_asking::shapes::called(
@@ -1135,10 +1135,7 @@ fn is_member(check: &mut Searching<'_>, value: Value, name: Role) -> Stopping<bo
     else {
         return Ok(false);
     };
-    Ok(mentioned.member == member
-        && mentioned
-            .block
-            .is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))
+    Ok(played.is(mentioned.block, mentioned.member))
 }
 
 /// What a search found.
@@ -2847,7 +2844,7 @@ fn seen_node<'s>(
     };
     if check
         .state
-        .role(Role::EqualContentsGiveEqualArrays)
+        .offered(Role::EqualContentsGiveEqualArrays)
         .is_none()
     {
         return Ok(None);
@@ -3461,7 +3458,8 @@ fn numbers_apart(
         &[of, one, other],
     )?
     .0;
-    let Some(goal) = luminus_checker_asking::library::library_value(check, Role::Not, &[equation])?
+    let Some(goal) =
+        luminus_checker_asking::library::offered_applied(check, Role::Not, &[equation])?
     else {
         return Ok(false);
     };

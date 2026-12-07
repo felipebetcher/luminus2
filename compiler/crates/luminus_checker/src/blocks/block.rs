@@ -391,9 +391,10 @@ pub(crate) fn block_value(
 /// scope do not contradict. O(one decided goal).
 pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stopping<bool> {
     use luminus_checker_state::checker::Tried;
-    let Some(empty) = role_mention(check, Role::Empty)? else {
+    let Some(empty) = check.state.offered(Role::Empty) else {
         return Ok(false);
     };
+    let empty = role_mention(check, empty)?;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let mut decided = false;
         let mut walk = |check: &mut Walking<'_>| {
@@ -418,17 +419,12 @@ pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stoppi
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
 pub(crate) fn unit_typed(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    match role_mention(check, Role::Unit)? {
-        Some(unit) => Ok(unit),
-        None => Err(check.state.error_found_by(
-            Code::UnknownName,
-            "library.md#roles",
-            at_node(node),
-            Message::new(
-                "a function with no `->` and a block with no value read the role `Unit`, which no declaration of this run plays",
-            ),
-        )),
-    }
+    let unit = check.state.needed(
+        Role::Unit,
+        at_node(node),
+        "a function with no `->` and a block with no value",
+    )?;
+    role_mention(check, unit)
 }
 
 /// The value of `Unit` and its type: what a block with no value is where

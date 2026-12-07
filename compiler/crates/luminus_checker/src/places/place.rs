@@ -238,7 +238,7 @@ fn read_at(check: &mut Walking<'_>, node: Node, at: At) -> Stopping<Typed> {
 
 /// `pack` or `unpack` of a value, by the role.
 fn packing(check: &mut Walking<'_>, node: Node, role: Role, value: Typed) -> Stopping<Typed> {
-    let function = crate::places::cells::role(check, node, role)?.clone_walked(check)?;
+    let function = crate::places::cells::walked(check, node, role)?;
     let value = check.value(&value)?;
     let item = luminus_checker_tokens::moves::value_operand(check, node, value)?;
     crate::calls::written::call_written(check, node, function, vec![(Some("item"), item)])
@@ -844,9 +844,9 @@ fn closed(check: &mut Walking<'_>, index: &Operand) -> Stopping<bool> {
 fn at_cell(check: &mut Walking<'_>, node: Node, array: Operand, index: Operand) -> Stopping<Typed> {
     let at_cell = crate::places::cells::role(check, node, Role::AtCell)?;
     let natural = crate::places::cells::role(check, node, Role::NaturalOf)?;
-    let at_cell = at_cell.clone_walked(check)?;
+    let at_cell = luminus_checker_asking::library::mentioned(check, at_cell)?;
     let number = luminus_rules::Typing::part_apart(check, |check| {
-        let natural = natural.clone_walked(check)?;
+        let natural = luminus_checker_asking::library::mentioned(check, natural)?;
         crate::calls::written::call_written(check, node, natural, vec![(Some("x"), index)])
     })?;
     crate::calls::written::call_written(
@@ -863,7 +863,7 @@ fn at_cell(check: &mut Walking<'_>, node: Node, array: Operand, index: Operand) 
 /// The type an index is walked at: that of the binder `i` of `index` at
 /// the array, read off its declaration.
 fn index_type(check: &mut Walking<'_>, node: Node, array: &Typed) -> Stopping<Value> {
-    let index = crate::places::cells::role(check, node, Role::IndexOf)?.clone_walked(check)?;
+    let index = crate::places::cells::walked(check, node, Role::IndexOf)?;
     let Some(held) = check.pointed(array.type_())? else {
         return Err(no_array(check, node));
     };
@@ -898,7 +898,7 @@ fn element_written(
     let held = element_type(check, item, &array)?;
     let array = check.value(&array)?;
     crate::places::cells::written_statement(check, item, move |check| {
-        let write = write.clone_walked(check)?;
+        let write = luminus_checker_asking::library::mentioned(check, write)?;
         let at = luminus_checker_tokens::moves::value_operand(check, item, array)?;
         let value = held_at(check, value, held)?;
         crate::calls::written::call_written(
@@ -936,14 +936,13 @@ pub(crate) fn write_cell(
     };
     let at = check.value(&at)?;
     crate::places::cells::written_statement(check, item, move |check| {
-        let write = write.clone_walked(check)?;
+        let write = luminus_checker_asking::library::mentioned(check, write)?;
         let at = luminus_checker_tokens::moves::value_operand(check, item, at)?;
         let value = match packed {
             false => held_at(check, value, held)?,
             true => {
                 let part = luminus_rules::Typing::part_apart(check, |check| {
-                    let pack = crate::places::cells::role(check, value, Role::Pack)?
-                        .clone_walked(check)?;
+                    let pack = crate::places::cells::walked(check, value, Role::Pack)?;
                     let typed = crate::calls::written::call_written(
                         check,
                         value,
@@ -986,7 +985,7 @@ fn element_call(
     index: Operand,
 ) -> Stopping<Typed> {
     pointer(check, node, &array)?;
-    let function = crate::places::cells::role(check, node, name)?.clone_walked(check)?;
+    let function = crate::places::cells::walked(check, node, name)?;
     let array = operand(check, node, &array)?;
     crate::calls::written::call_written(
         check,

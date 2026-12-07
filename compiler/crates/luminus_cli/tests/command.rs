@@ -205,6 +205,59 @@ fn a_run_is_for_its_target_and_std_target_names_it() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A form that needs a role no declaration of the run plays is LUS1004 at
+/// the form (library.md, Roles): here three open requests at one token,
+/// which take halves, over a `std` whose `part_half` plays no role.
+#[test]
+fn a_form_needs_a_role_no_declaration_plays() {
+    let folder = folder("half");
+    let std = folder.join("std");
+    std::fs::create_dir_all(&std).unwrap();
+    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../library");
+    for entry in std::fs::read_dir(library).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let text = text.replace("#[role(part_half)]\n", "");
+        std::fs::write(std.join(path.file_name().unwrap()), text).unwrap();
+    }
+    let main = folder.join("main.lus");
+    std::fs::write(
+        &main,
+        "(Pointer, Access, Part) = std.memory;\n\
+         external consume: function (T: Type = _, at: Pointer(T), \
+         content: ghost Content(T) = _, part: Part = _, \
+         access: Access(at, content, part = part) = _);\n\
+         keeps_third = function (\n\
+         \x20   T: Type = _,\n\
+         \x20   a: Pointer(T), b: Pointer(T), c: Pointer(T),\n\
+         \x20   x: ghost Content(T) = _, y: ghost Content(T) = _, z: ghost Content(T) = _,\n\
+         \x20   p: Part = _, q: Part = _, r: Part = _,\n\
+         \x20   first: Access(a, x, part = p) = _, second: Access(b, y, part = q) = _, \
+         third: Access(c, z, part = r) = _,\n\
+         ) -> (first, second) {\n\
+         \x20   consume(at = c);\n\
+         };\n\
+         three_quarters = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) \
+         -> (h: Access(at, v, part = 3/4)) {\n\
+         \x20   keeps_third(a = at, b = at, c = at);\n\
+         };\n",
+    )
+    .unwrap();
+    let arguments = [
+        "check",
+        "--root",
+        &format!("std={}", std.display()),
+        &main.display().to_string(),
+    ]
+    .map(str::to_owned);
+    let (status, written) = command(&arguments);
+    assert_eq!(status, 1, "{written}");
+    assert!(written.contains("LUS1004"), "{written}");
+    assert!(written.contains("main.lus:13:5"), "{written}");
+    assert!(!written.contains("LUS9003"), "{written}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[test]
 fn a_run_has_no_root_its_command_does_not_give() {
     let folder = folder("roots");

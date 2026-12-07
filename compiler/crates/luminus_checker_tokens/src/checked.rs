@@ -480,15 +480,12 @@ pub(crate) fn cells_where_array(
 
 /// `contents(items)`: a list of values as the list of their full cells.
 pub(crate) fn contents_of(check: &mut Tokens<'_>, node: Node, items: Typed) -> Stopping<Typed> {
-    let Some((block, member)) = check.state.role(Role::Contents) else {
-        return Err(luminus_checker_asking::library::missing(
-            check,
-            node,
-            Role::Contents,
-            "a list of values where a list of cells is expected",
-        ));
-    };
-    let head = luminus_checker_state::resolve::member(check, block, member)?;
+    let contents = check.state.needed(
+        Role::Contents,
+        at_node(node),
+        "a list of values where a list of cells is expected",
+    )?;
+    let head = luminus_checker_asking::library::mentioned(check, contents)?;
     let subject = check.subject();
     let at = at_node(node);
     let mut items = Some(items);
@@ -512,20 +509,17 @@ pub fn sized(
     cells: Typed,
     array: ArrayType,
 ) -> Stopping<Typed> {
-    let Some((block, member)) = check.state.role(Role::ArrayLength) else {
-        return Err(luminus_checker_asking::library::missing(
-            check,
-            node,
-            Role::ArrayLength,
-            "a list of cells where an array is expected",
-        ));
-    };
+    let array_length = check.state.needed(
+        Role::ArrayLength,
+        at_node(node),
+        "a list of cells where an array is expected",
+    )?;
     let at = at_node(node);
     let mut cells = Some(cells);
     let step = check.sized(Fresh::NEW);
     luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
         SizedPart::Type => Ok(check.written_typed(array.type_)?),
-        SizedPart::Statement => luminus_checker_state::resolve::member(check, block, member),
+        SizedPart::Statement => luminus_checker_asking::library::mentioned(check, array_length),
         SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::malformed())?),
         SizedPart::Length => {
             let asked = luminus_checker_asking::parts::asked(expected)?;
@@ -640,12 +634,12 @@ pub(crate) fn view_at(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let value_type = check.view_binder(some, &values)?;
-    let pointer = crate::memory_value(
-        check,
+    // `check.pointed` read the walked type as a `Pointer`.
+    let pointer = check.state.proved(
         luminus_names::role_table::Role::Pointer,
-        &[value_type],
-    )?
-    .ok_or(luminus_rules::Wrong::malformed())?;
+        luminus_names::role_table::Role::Pointer,
+    )?;
+    let pointer = luminus_checker_asking::library::applied(check, pointer, &[value_type])?;
     let step = check.view(Fresh::NEW, walked, values.len())?;
     let typed = luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
         luminus_rules::ViewPart::Value(position) => {

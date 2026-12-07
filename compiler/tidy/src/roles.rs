@@ -8,10 +8,11 @@
 //!   `//! tidy(scope valid_roles)`.
 //! - A member is mentioned by its role as a part (`roles.rs`,
 //!   `role_mention`) only in a module that says, at its top, the rule that
-//!   takes each part, `//! tidy(mentions_role): <why>`. A part no rule
+//!   takes each part, `//! tidy(mentions_role): <why>`; a reader that has
+//!   none mentions it through `library::mentioned`, whose module says it. A part no rule
 //!   takes is read where the walk stood, so a mention of an erased member,
 //!   as `Equal`, made for its value alone is one used where code runs: the
-//!   value alone is `role_value`, which gives the part up once its value is
+//!   value alone is `library::value`, which gives the part up once its value is
 //!   read (`computed_value`).
 //!
 //! Time: O(the bytes of the sources).
@@ -60,6 +61,8 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     ("Append", "the content of an array mended with a range changed (memory.md, At an index)"),
     ("Replicate", "the cells of an array that is .Uninitialized, each .Uninitialized"),
     ("TruncatedDifference", "the count of what is left of an array past a piece"),
+    ("NaturalSum", "the end of a range of an array, its start and its count added (`relation.rs`, `sliced.rs`)"),
+    ("Array", "the role whose row names `List`, which a cut of an array proves played (`sliced.rs`)"),
     ("Reinterpretable", "the trait a token of a cell is seen as its bytes and back through"),
     ("BytesOf", "the address of the bytes of a cell, which a narrower cell's way back mends"),
     ("Byte", "the cells of the bytes of a cell, at whose range a narrower cell's bytes are cast"),
@@ -89,6 +92,7 @@ const VALID_ROLES: &[(&str, &str)] = &[
     ("ToBytes", "the bytes of a value, read where they are its own"),
     ("LayoutOf", "the layout the walk reads the value by"),
     ("SizeOf", "the size of a layout, the length the bytes owe"),
+    ("Reinterpretable", "the role whose row names `LayoutOf`, `SizeOf` and `Valid`, which a cell seen as its bytes proves played"),
     ("Natural", "the numbers of places and counts the walk writes"),
     ("List", "the list of the bytes read, built of its constructors"),
     ("Content", "a cell of an array, `.Initialized` of its value"),

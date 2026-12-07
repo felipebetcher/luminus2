@@ -431,7 +431,7 @@ impl Numbers<'_, '_> {
             return Ok(None);
         }
         let Some(natural) =
-            luminus_checker_asking::library::library_value(self.check, Role::Natural, &[])?
+            luminus_checker_asking::library::offered_applied(self.check, Role::Natural, &[])?
         else {
             return Ok(None);
         };
@@ -495,7 +495,7 @@ impl Numbers<'_, '_> {
     }
 
     fn order(&mut self, role: Role, low: Value, high: Value) -> Stopping<bool> {
-        match luminus_checker_asking::library::library_value(self.check, role, &[low, high])? {
+        match luminus_checker_asking::library::offered_applied(self.check, role, &[low, high])? {
             Some(goal) => self.proved(goal),
             None => Ok(false),
         }
@@ -547,7 +547,12 @@ impl Numbers<'_, '_> {
     }
 
     fn sum(&mut self, one: Value, other: Value) -> Stopping<Value> {
-        sum(self.check, one, other)
+        let natural_sum = self.check.state.needed(
+            Role::NaturalSum,
+            luminus_checker_state::checker::node(self.node),
+            "the end of a range of an array",
+        )?;
+        sum(self.check, natural_sum, one, other)
     }
 
     /// `high` less `low`, the offset of one edge from another: 0 where
@@ -564,12 +569,12 @@ impl Numbers<'_, '_> {
         if let Some(words) = self.check.linear_difference(high, low)? {
             return luminus_checker_asking::library::natural_value(self.check, self.node, &words);
         }
-        luminus_checker_asking::library::library_value(
-            self.check,
+        let difference = self.check.state.needed(
             Role::TruncatedDifference,
-            &[high, low],
-        )?
-        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
+            luminus_checker_state::checker::node(self.node),
+            "the count of a range past another",
+        )?;
+        luminus_checker_asking::library::applied(self.check, difference, &[high, low])
     }
 }
 

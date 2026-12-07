@@ -80,6 +80,7 @@ use crate::contents;
 use crate::deciders::{Answer, Failure, Goal, Proof, Said, Split};
 use crate::layer::Searching;
 use luminus_checker_state::checker::{Answered as _, Reading as _, Stopping};
+use luminus_checker_state::roles::{NotPlayed, Played};
 use luminus_names::role_table::Role;
 
 /// The decider of `Valid(T, bytes)` (`deciders.rs`).
@@ -130,6 +131,9 @@ fn own_bytes(check: &mut Searching<'_>, held: Value, bytes: Value) -> Stopping<b
 /// Why a hole is not proved: a reason, and the splits that may prove it.
 enum Unread {
     Because(&'static str),
+    /// A role the proof needs that the run does not play: LUS1004 at the
+    /// hole (`language/library.md`, Roles).
+    NotPlayed(NotPlayed),
     /// What a part answered: a wait, or a failure, said as the hole's.
     Part(Answer, &'static str),
     /// The splits of a tag of the scope (`Split::Equality`).
@@ -140,6 +144,11 @@ impl Unread {
     fn answer(self, asked: &str) -> Answer {
         match self {
             Self::Because(reason) => fails(asked, reason),
+            Self::NotPlayed(not_played) => Answer::Fails(Failure::refuted(
+                NotPlayed::CODE,
+                NotPlayed::SECTION,
+                not_played.message(&format!("a proof of `{asked}`")),
+            )),
             Self::Splits(splits) => Answer::Fails(Failure::refuted_by(
                 Code::ValidFails,
                 "proofs.md#valid",
@@ -188,7 +197,6 @@ fn proved(steps: Vec<ProofStep>, value: Value) -> Answer {
 }
 
 const NOT_WHOLE: &str = "no bytes are a value of this type: its layout is not known, or not whole";
-const NO_LIBRARY: &str = "the run reaches no `std.bytes` that holds what the proof names";
 const NOT_FILLED: &str = "the value is not shown filled";
 const NOT_BOUNDED: &str = "an address in the value is not shown bounded";
 const NOT_READ: &str = "the bytes are not read as a value of this type";
@@ -214,12 +222,14 @@ fn asked(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Asked>> {
     let [held, bytes] = call[..] else {
         return Ok(None);
     };
-    Ok(only_constructor(check, Role::Valid)?.map(|constructor| (constructor, held, bytes)))
+    // The call matched is of the member that plays `Valid`.
+    let valid = check.state.proved(Role::Valid, Role::Valid)?;
+    Ok(only_constructor(check, valid).map(|constructor| (constructor, held, bytes)))
 }
 
 /// `Valid(T, bytes)` as a former applied, at its weak head.
 fn asked_rigid(check: &mut Searching<'_>, weak: Value) -> Stopping<Option<Asked>> {
-    let Some((block, valid)) = check.state.role(Role::Valid) else {
+    let Some(valid) = check.state.offered(Role::Valid) else {
         return Ok(None);
     };
     let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
@@ -230,46 +240,37 @@ fn asked_rigid(check: &mut Searching<'_>, weak: Value) -> Stopping<Option<Asked>
     else {
         return Ok(None);
     };
-    if asked.member != valid
-        || !asked
-            .block
-            .is_some_and(|asked| std::sync::Arc::ptr_eq(asked, block))
-        || arguments.count() != 2
-    {
+    if !valid.is(asked.block, asked.member) || arguments.count() != 2 {
         return Ok(None);
     }
     let held = check.argument_at(arguments, 0)?;
     let bytes = check.argument_at(arguments, 1)?;
-    Ok(only_constructor(check, Role::Valid)?.map(|constructor| (constructor, held, bytes)))
+    Ok(only_constructor(check, valid).map(|constructor| (constructor, held, bytes)))
 }
 
-/// The one constructor of the `type` a role names, as a target; none
+/// The one constructor of the `type` that plays a role, as a target; none
 /// where it has another.
-fn only_constructor(check: &mut Searching<'_>, name: Role) -> Stopping<Option<Target>> {
-    let (block, former) = check
-        .state
-        .role(name)
-        .ok_or(luminus_rules::Wrong::malformed())?;
-    let Some([only]) = check.state.constructors(Some(block), former) else {
-        return Ok(None);
+fn only_constructor<'s>(check: &mut Searching<'s>, played: Played<'s>) -> Option<Target> {
+    let [only] = played.constructors(&check.state)? else {
+        return None;
     };
     let member = only.member;
-    Ok(Some(check.rules.import(block, member)))
+    Some(played.of_its_block(check, member))
 }
 
-/// The constructor at `place` of the `type` a role names, as a target.
+/// The constructor at `place` of the `type` that plays a role, offered:
+/// none where the run plays none, and the reader finds no proof by it.
 fn constructor_at(
     check: &mut Searching<'_>,
     name: Role,
     number: luminus_rules::terms::ConstructorNumber,
 ) -> Option<Target> {
-    let (block, former) = check.state.role(name)?;
-    let member = check
-        .state
-        .constructors(Some(block), former)
+    let played = check.state.offered(name)?;
+    let member = played
+        .constructors(&check.state)
         .and_then(|constructors| number.item(constructors))?
         .member;
-    Some(check.rules.import(block, member))
+    Some(played.of_its_block(check, member))
 }
 
 /// A proof of `Valid(T, bytes)`: the value read off the bytes, given to
@@ -300,9 +301,9 @@ fn valid_value(
         bytes: &laid,
         read,
         words: Vec::new(),
-        natural: match luminus_checker_asking::library::library_value(check, Role::Natural, &[])? {
-            Some(natural) => natural,
-            None => return Ok(Err(Unread::Because(NO_LIBRARY))),
+        natural: match check.state.needed_by_proof(Role::Natural) {
+            Ok(natural) => luminus_checker_asking::library::applied(check, natural, &[])?,
+            Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
         },
     };
     let value = match value_at(check, &mut reading, layout, held, 0)? {
@@ -409,7 +410,7 @@ pub(crate) fn kept(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
 
 /// `Kept(T, bytes, part)` as a former applied, at its weak head.
 fn kept_rigid(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some((block, kept)) = check.state.role(Role::Kept) else {
+    let Some(kept) = check.state.offered(Role::Kept) else {
         return Ok(Answer::NotMine);
     };
     let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
@@ -420,12 +421,7 @@ fn kept_rigid(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     else {
         return Ok(Answer::NotMine);
     };
-    if asked.member != kept
-        || !asked
-            .block
-            .is_some_and(|asked| std::sync::Arc::ptr_eq(asked, block))
-        || arguments.count() != 3
-    {
+    if !kept.is(asked.block, asked.member) || arguments.count() != 3 {
         return Ok(Answer::NotMine);
     }
     let given = [
@@ -459,11 +455,11 @@ fn kept_of(
     }
     // `.Exact`, at the value a proof of `Valid` of the bytes reads.
     let mut steps = Vec::new();
-    let Some(asked) =
-        luminus_checker_asking::library::library_value(check, Role::Valid, &[held, bytes])?
-    else {
-        return Ok(fails("Kept", NO_LIBRARY));
+    let valid = match check.state.needed_by_proof(Role::Valid) {
+        Ok(valid) => valid,
+        Err(not_played) => return Ok(Unread::NotPlayed(not_played).answer("Kept")),
     };
+    let asked = luminus_checker_asking::library::applied(check, valid, &[held, bytes])?;
     // The proof as it was built, not a local that names it: its value is
     // the one read.
     let valid = match goal.part(check, asked, &[])? {
@@ -870,13 +866,13 @@ fn numbers_of(check: &mut Searching<'_>, bytes: Value) -> Stopping<Option<Value>
     )
 }
 
-/// `layout(T)`, as the rules compute it; none where it is stuck.
+/// `layout(T)`, as the rules compute it; none where it is stuck, or
+/// where the run plays no `layout`, which no layout is known by.
 fn layout_of(check: &mut Searching<'_>, held: Value) -> Stopping<Option<Value>> {
-    let Some(layout) =
-        luminus_checker_asking::library::library_value(check, Role::LayoutOf, &[held])?
-    else {
+    let Some(layout) = check.state.offered(Role::LayoutOf) else {
         return Ok(None);
     };
+    let layout = luminus_checker_asking::library::applied(check, layout, &[held])?;
     let weak = check.weak_head(layout)?;
     Ok(check.layout_node(weak)?.map(|_| weak))
 }
@@ -886,27 +882,39 @@ fn closed_size(check: &mut Searching<'_>, held: Value) -> Stopping<Option<u64>> 
     let Some(layout) = layout_of(check, held)? else {
         return Ok(None);
     };
-    let size = size_of(check, layout)?;
+    let Some(size) = size_of(check, layout)? else {
+        return Ok(None);
+    };
     closed_number(check, size)
 }
 
-/// `size(T)`, `size_of(layout(T))`, as a value, closed or not.
+/// `size(T)`, `size_of(layout(T))`, as a value, closed or not, read by a
+/// move through an instance of `Reinterpretable`, whose row names both.
 pub fn size(check: &mut Searching<'_>, of: Value) -> Stopping<Value> {
-    let layout = luminus_checker_asking::library::library_value(check, Role::LayoutOf, &[of])?
-        .ok_or(luminus_rules::Wrong::malformed())?;
-    size_of(check, layout)
+    let layout = check.state.proved(Role::LayoutOf, Role::Reinterpretable)?;
+    let size_of = check.state.proved(Role::SizeOf, Role::Reinterpretable)?;
+    let layout = luminus_checker_asking::library::applied(check, layout, &[of])?;
+    luminus_checker_asking::library::applied(check, size_of, &[layout])
 }
 
-/// `Valid(T, bytes)`, the goal of a move from bytes to a cell.
+/// `Valid(T, bytes)`, the goal of a move from bytes to a cell, through an
+/// instance of `Reinterpretable`, whose row names it.
 pub fn goal(check: &mut Searching<'_>, of: Value, bytes: Value) -> Stopping<Value> {
-    luminus_checker_asking::library::library_value(check, Role::Valid, &[of, bytes])?
-        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
+    let valid = check.state.proved(Role::Valid, Role::Reinterpretable)?;
+    luminus_checker_asking::library::applied(check, valid, &[of, bytes])
 }
 
-/// `size_of(layout)`.
-fn size_of(check: &mut Searching<'_>, layout: Value) -> Stopping<Value> {
-    luminus_checker_asking::library::library_value(check, Role::SizeOf, &[layout])?
-        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
+/// `size_of(layout)`; none where the run plays no `size_of`, which no
+/// size is known by.
+fn size_of(check: &mut Searching<'_>, layout: Value) -> Stopping<Option<Value>> {
+    let Some(size_of) = check.state.offered(Role::SizeOf) else {
+        return Ok(None);
+    };
+    Ok(Some(luminus_checker_asking::library::applied(
+        check,
+        size_of,
+        &[layout],
+    )?))
 }
 
 /// The number a value is, where it is a closed `Natural`, `.Successor`
@@ -1158,7 +1166,7 @@ fn stretch_scalar(
             };
             let count = natural(check, reading.natural, count)?;
             let (Some(dropped), Some(from_numbers)) = (
-                luminus_checker_asking::library::library_value(
+                luminus_checker_asking::library::offered_applied(
                     check,
                     Role::Drop,
                     &[word, at, values],
@@ -1167,7 +1175,7 @@ fn stretch_scalar(
             ) else {
                 return Ok(None);
             };
-            let Some(window) = luminus_checker_asking::library::library_value(
+            let Some(window) = luminus_checker_asking::library::offered_applied(
                 check,
                 Role::Take,
                 &[word, count, dropped],
@@ -1188,7 +1196,7 @@ fn stretch_scalar(
             )
         }
         ScalarKind::Byte {} => {
-            let Some(number_at) = luminus_checker_asking::library::library_value(
+            let Some(number_at) = luminus_checker_asking::library::offered_applied(
                 check,
                 Role::NumberAt,
                 &[values, at],
@@ -1554,12 +1562,12 @@ fn word_read(
         natural(check, reading.natural, size)?,
     );
     let (Some(dropped), Some(word)) = (
-        luminus_checker_asking::library::library_value(
+        luminus_checker_asking::library::offered_applied(
             check,
             Role::Drop,
             &[content, start, reading.read],
         )?,
-        luminus_checker_asking::library::library_value(
+        luminus_checker_asking::library::offered_applied(
             check,
             Role::FixedIntegerBytes,
             &[sign, width, value],
@@ -1568,12 +1576,12 @@ fn word_read(
         return Ok(false);
     };
     let (Some(window), Some(word)) = (
-        luminus_checker_asking::library::library_value(
+        luminus_checker_asking::library::offered_applied(
             check,
             Role::Take,
             &[content, size, dropped],
         )?,
-        luminus_checker_asking::library::library_value(check, Role::Contents, &[byte, word])?,
+        luminus_checker_asking::library::offered_applied(check, Role::Contents, &[byte, word])?,
     ) else {
         return Ok(false);
     };
@@ -1676,7 +1684,9 @@ fn array(
     let Some(array) = luminus_checker_asking::library::array_type(check, held)? else {
         return not_read;
     };
-    let element_size = size_of(check, element)?;
+    let Some(element_size) = size_of(check, element)? else {
+        return Ok(Err(Unread::Because(NOT_WHOLE)));
+    };
     let (Some(element_size), Some(count)) = (
         closed_number(check, element_size)?,
         closed_number(check, count)?,
@@ -1696,11 +1706,18 @@ fn array(
             Err(unread) => return Ok(Err(unread)),
         }
     }
-    let Some(cells) = initialized_cells(check, array.held, &items)? else {
-        return Ok(Err(Unread::Because(NO_LIBRARY)));
+    let content = match check.state.needed_by_proof(Role::Content) {
+        Ok(content) => content,
+        Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
     };
-    let Some(seen) = bytes_member(check, Role::CellsAsArray) else {
-        return Ok(Err(Unread::Because(NO_LIBRARY)));
+    if let Err(not_played) = check.state.needed_by_proof(Role::List) {
+        return Ok(Err(Unread::NotPlayed(not_played)));
+    }
+    let cells = initialized_cells(check, content, array.held, &items)?
+        .ok_or_else(luminus_rules::Wrong::malformed)?;
+    let seen = match check.state.needed_by_proof(Role::CellsAsArray) {
+        Ok(seen) => seen.target(check),
+        Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
     };
     // The length of the cells, `.Reflexivity`: the proof is a value of the
     // array's own, which the array stays when written back.
@@ -1749,11 +1766,11 @@ fn pointed_type(check: &mut Searching<'_>, held: Value) -> Stopping<Option<Value
     Ok(Some(check.argument_at(arguments, 0)?))
 }
 
-/// A member a role names, of the file itself or of its module.
+/// The member that plays a role, offered: none where the run plays none,
+/// and the reader finds no proof by it.
 fn bytes_member(check: &mut Searching<'_>, name: Role) -> Option<Target> {
-    let (run, writer) = check.below.state_and_rules();
-    let (block, member) = run.role(name)?;
-    Some(writer.import(block, member))
+    let played = check.state.offered(name)?;
+    Some(played.target(check))
 }
 
 /// A list of these values of the type `held`, before `tail` where there
@@ -1793,20 +1810,19 @@ fn list_value(
 }
 
 /// The cells `.Initialized` of each value, a list of `Content(T)`.
-fn initialized_cells(
-    check: &mut Searching<'_>,
+fn initialized_cells<'s>(
+    check: &mut Searching<'s>,
+    content: Played<'s>,
     held: Value,
     items: &[Value],
 ) -> Stopping<Option<Value>> {
-    let Some(initialized) = constructor_at(check, Role::Content, ContentForm::Initialized.number())
-    else {
-        return Ok(None);
-    };
-    let Some(cell_type) =
-        luminus_checker_asking::library::library_value(check, Role::Content, &[held])?
-    else {
-        return Ok(None);
-    };
+    let initialized = content
+        .constructors(&check.state)
+        .and_then(|constructors| ContentForm::Initialized.number().item(constructors))
+        .ok_or_else(luminus_rules::Wrong::malformed)?
+        .member;
+    let initialized = content.of_its_block(check, initialized);
+    let cell_type = luminus_checker_asking::library::applied(check, content, &[held])?;
     let mut cells = Vec::with_capacity(items.len());
     for item in items {
         cells.push(

@@ -65,7 +65,7 @@ use luminus_diagnostics::{Code, Message};
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::layer::Searching;
-use luminus_checker_asking::library::library_value;
+use luminus_checker_asking::library::offered_applied;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 
@@ -74,7 +74,7 @@ use luminus_names::role_table::Role;
 /// the constructor of `Full` at `v` with `Filled(v)` a part. Any other
 /// content is the rules' (`Gives`).
 pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some((full_block, full)) = check.state.role(Role::Full) else {
+    let Some(full) = check.state.offered(Role::Full) else {
         return Ok(Answer::NotMine);
     };
     let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
@@ -85,12 +85,7 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
     else {
         return Ok(Answer::NotMine);
     };
-    if asked.member != full
-        || !asked
-            .block
-            .is_some_and(|block| std::sync::Arc::ptr_eq(block, full_block))
-        || arguments.count() != 2
-    {
+    if !full.is(asked.block, asked.member) || arguments.count() != 2 {
         return Ok(Answer::NotMine);
     }
     let held = check.argument_at(arguments, 0)?;
@@ -106,9 +101,9 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
     let (value, mut brought) = match initialized_value(check, content)? {
         Some(value) => (value, None),
         None => {
-            let Some(of) = library_value(check, Role::Content, &[held])? else {
-                return Ok(Answer::NotMine);
-            };
+            // `Full`'s row names `Content`.
+            let of = check.state.proved(Role::Content, Role::Full)?;
+            let of = luminus_checker_asking::library::applied(check, of, &[held])?;
             match crate::equality::constructed(check, goal, of, content)? {
                 crate::equality::Constructed::Found(found, conditions) => {
                     match initialized_value(check, found)? {
@@ -123,7 +118,7 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
             }
         }
     };
-    let Some(asked) = library_value(check, Role::Filled, &[held, value])? else {
+    let Some(asked) = offered_applied(check, Role::Filled, &[held, value])? else {
         return Ok(Answer::NotMine);
     };
     // The proofs of the conditions the value found names come first.
@@ -135,9 +130,8 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
         Ok(filled) => filled,
         Err(answer) => return Ok(failed(answer)),
     };
-    let Some(constructor) = check
-        .state
-        .constructors(Some(full_block), full)
+    let Some(constructor) = full
+        .constructors(&check.state)
         // A type of one constructor: `Full` and `Equal`.
         .and_then(|constructors| match constructors {
             [only] => Some(only.member),
@@ -146,7 +140,7 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
     else {
         return Ok(Answer::NotMine);
     };
-    let constructor = check.rules.import(full_block, constructor);
+    let constructor = full.of_its_block(check, constructor);
     let proof = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(constructor),
@@ -156,13 +150,13 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
     let Some((found, _)) = brought else {
         return Ok(proved(steps, proof));
     };
-    let former = check.rules.import(full_block, full);
+    let former = full.target(check);
     let (built, sort) = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(former),
         &[held, found],
     )?;
-    let Some(equation) = library_value(check, Role::Equal, &[sort, built, goal.type_()])? else {
+    let Some(equation) = offered_applied(check, Role::Equal, &[sort, built, goal.type_()])? else {
         return Ok(Answer::NotMine);
     };
     let same = match goal.named_part(check, equation, &[], &mut steps)? {
@@ -205,7 +199,7 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
     if let Some(fact) = goal.hypothesis_of(check, asked)? {
         return Ok(Answer::Proved(Proof::value(fact)));
     }
-    if let Some(solid) = library_value(check, Role::Solid, &[held])?
+    if let Some(solid) = offered_applied(check, Role::Solid, &[held])?
         && let Some(every) = goal.hypothesis_of(check, solid)?
     {
         return Ok(Answer::Proved(Proof::value(
@@ -222,7 +216,7 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
     // array and no reading field by field is of (`language/proofs.md`,
     // `Filled`).
     if let Some(element) = array_element(check, held)? {
-        if let Some(cells) = library_value(check, Role::FilledCells, &[element, value])? {
+        if let Some(cells) = offered_applied(check, Role::FilledCells, &[element, value])? {
             match goal.named_part(check, cells, &[], &mut steps)? {
                 Ok(proof) => return Ok(proved(steps, proof)),
                 Err(Answer::Waits(on)) => return Ok(Answer::Waits(on)),
@@ -292,15 +286,15 @@ fn by_fields(
         &[Role::Unaligned],
     )? && let [inner] = read[..]
     {
-        let Some(unpacked) = library_value(check, Role::Unpack, &[inner, value])? else {
+        let Some(unpacked) = offered_applied(check, Role::Unpack, &[inner, value])? else {
             return Ok(Err(Answer::NotMine));
         };
-        let Some(asked) = library_value(check, Role::Filled, &[inner, unpacked])? else {
+        let Some(asked) = offered_applied(check, Role::Filled, &[inner, unpacked])? else {
             return Ok(Err(Answer::NotMine));
         };
         return goal.named_part(check, asked, &[], steps);
     }
-    let Some(rep) = library_value(check, Role::Rep, &[held, value])? else {
+    let Some(rep) = offered_applied(check, Role::Rep, &[held, value])? else {
         return Ok(Err(Answer::NotMine));
     };
     let mut reps = check.weak_head(rep)?;
@@ -340,7 +334,7 @@ fn by_fields(
         let [field_type, field] = read[..] else {
             return Ok(Err(Answer::NotMine));
         };
-        let Some(field_goal) = library_value(check, Role::Filled, &[field_type, field])? else {
+        let Some(field_goal) = offered_applied(check, Role::Filled, &[field_type, field])? else {
             return Ok(Err(Answer::NotMine));
         };
         let head = match goal.named_part(check, field_goal, &[], steps)? {
@@ -374,10 +368,10 @@ fn by_fields(
 /// reason of an `.Error`, of the `Result` the prelude plays; none for any
 /// other value.
 fn side_of_choice(check: &mut Searching<'_>, value: Value) -> Stopping<Option<Value>> {
-    let Some((block, result)) = check.state.role(Role::Result) else {
+    let Some(result) = check.state.offered(Role::Result) else {
         return Ok(None);
     };
-    let Some(sides) = check.state.constructors(Some(block), result) else {
+    let Some(sides) = result.constructors(&check.state) else {
         return Ok(None);
     };
     let sides: Vec<_> = sides.iter().map(|side| side.member).collect();
@@ -390,9 +384,7 @@ fn side_of_choice(check: &mut Searching<'_>, value: Value) -> Stopping<Option<Va
             // The two types of the `Result`, then what the side holds.
             Some((written, Some(fields)))
                 if sides.contains(&written.member)
-                    && written
-                        .block
-                        .is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+                    && result.in_block(written.block)
                     && fields.count() == 3 =>
             {
                 Some(check.argument_at(fields, 2)?)
@@ -486,7 +478,7 @@ pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppi
         }
     };
     for (value, after) in written.into_iter().rev() {
-        let Some(asked) = library_value(check, Role::Filled, &[held, value])? else {
+        let Some(asked) = offered_applied(check, Role::Filled, &[held, value])? else {
             return Ok(Answer::NotMine);
         };
         let here = match goal.named_part(check, asked, &[], &mut steps)? {
@@ -551,10 +543,10 @@ fn by_lemma(
     given: &[Value],
     steps: &mut Vec<ProofStep>,
 ) -> Stopping<Result<Value, Answer>> {
-    let Some((block, member)) = check.state.role(name) else {
+    let Some(lemma) = check.state.offered(name) else {
         return Ok(Err(Answer::NotMine));
     };
-    let target = check.rules.import(block, member);
+    let target = lemma.target(check);
     let (lemma, type_) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(type_)?;
@@ -606,12 +598,11 @@ pub(crate) fn initialized_value(
     check: &mut Searching<'_>,
     content: Value,
 ) -> Stopping<Option<Value>> {
-    let Some((content_block, content_member)) = check.state.role(Role::Content) else {
+    let Some(content_role) = check.state.offered(Role::Content) else {
         return Ok(None);
     };
-    let initialized = check
-        .state
-        .constructors(Some(content_block), content_member)
+    let initialized = content_role
+        .constructors(&check.state)
         .and_then(|constructors| {
             luminus_rules::enumerations::ContentForm::Initialized
                 .number()
@@ -626,9 +617,7 @@ pub(crate) fn initialized_value(
         )? {
             Some((written, Some(fields)))
                 if Some(written.member) == initialized
-                    && written
-                        .block
-                        .is_some_and(|block| std::sync::Arc::ptr_eq(block, content_block))
+                    && content_role.in_block(written.block)
                     && fields.count() == 2 =>
             {
                 Some(check.argument_at(fields, 1)?)
@@ -640,7 +629,7 @@ pub(crate) fn initialized_value(
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
 fn array_element(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Value>> {
-    let Some((block, array)) = check.state.role(Role::Array) else {
+    let Some(array) = check.state.offered(Role::Array) else {
         return Ok(None);
     };
     Ok(
@@ -650,11 +639,7 @@ fn array_element(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Val
             type_,
         )? {
             Some((mentioned, Some(arguments)))
-                if mentioned.member == array
-                    && mentioned
-                        .block
-                        .is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
-                    && arguments.count() == 2 =>
+                if array.is(mentioned.block, mentioned.member) && arguments.count() == 2 =>
             {
                 Some(check.argument_at(arguments, 0)?)
             }
@@ -663,10 +648,10 @@ fn array_element(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Val
     )
 }
 
-/// `FilledCells(cells)` of a `held`.
+/// `FilledCells(cells)` of a `held`, in the decider of `FilledCells`.
 fn goal_at(check: &mut Searching<'_>, held: Value, cells: Value) -> Stopping<Value> {
-    library_value(check, Role::FilledCells, &[held, cells])?
-        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
+    let filled_cells = check.state.proved(Role::FilledCells, Role::FilledCells)?;
+    luminus_checker_asking::library::applied(check, filled_cells, &[held, cells])
 }
 
 /// The equations that step each `length` read as an atom, one step each.
@@ -732,10 +717,10 @@ pub(crate) fn lemma(
     name: Role,
     arguments: &[Value],
 ) -> Stopping<Option<(Value, Value)>> {
-    let Some((block, member)) = check.state.role(name) else {
+    let Some(lemma) = check.state.offered(name) else {
         return Ok(None);
     };
-    let target = check.rules.import(block, member);
+    let target = lemma.target(check);
     luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), arguments)
         .refused_as_none()
 }
@@ -748,9 +733,10 @@ pub(crate) fn reflexive(
     one: Value,
     other: Value,
 ) -> Stopping<Option<(Value, Value)>> {
-    let Some(former) = luminus_checker_asking::library::role_value(check, Role::Equal)? else {
+    let Some(former) = check.state.offered(Role::Equal) else {
         return Ok(None);
     };
+    let former = luminus_checker_asking::library::value(check, former)?;
     let type_ = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Value(former),

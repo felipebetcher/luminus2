@@ -642,7 +642,7 @@ pub(crate) fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) 
     } else {
         Role::TextAddress
     };
-    let function = crate::places::cells::role(check, node, name)?.clone_walked(check)?;
+    let function = crate::places::cells::walked(check, node, name)?;
     let telescope = check.telescope(function.type_())?;
     let list = check.parameter(&telescope)?;
     let part = luminus_rules::Typing::part_apart(check, |check| {
@@ -672,8 +672,7 @@ pub(crate) fn constant_address(
     node: Node,
     value: Node,
 ) -> Stopping<Typed> {
-    let function =
-        crate::places::cells::role(check, node, Role::ConstantAddress)?.clone_walked(check)?;
+    let function = crate::places::cells::walked(check, node, Role::ConstantAddress)?;
     call_written(
         check,
         node,

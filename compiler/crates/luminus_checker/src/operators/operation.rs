@@ -80,7 +80,7 @@ use crate::operators::comparisons::comparison;
 use crate::operators::waiting::{Operated, an_operand_waits, code_waits, waits};
 use crate::walk::entries::not_built;
 use crate::walk::layer::Walking;
-use luminus_checker_asking::instances::{beyond_numbers, is_former, key_of, no_instance, role_key};
+use luminus_checker_asking::instances::{beyond_numbers, is_former, key_of, no_instance};
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_search::decisions::{Decides, Field, Written, decision_at, held, operation_at};
@@ -598,7 +598,10 @@ fn arithmetic_begun<'s>(
     // The slot of the table: the former of the number, or of the type
     // that is no number.
     let former = match (domain, other) {
-        (Some(domain), _) => role_key(check, domain.former()),
+        (Some(domain), _) => check
+            .state
+            .offered(domain.former())
+            .map(luminus_checker_state::roles::Played::key),
         (None, Some(type_)) => former_of(check, type_)?,
         (None, None) => None,
     };

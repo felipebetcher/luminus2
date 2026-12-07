@@ -50,6 +50,8 @@ use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
 use luminus_rules::Value;
 
+/// What a narrower cell seen over the bytes of a wider one reads.
+const NARROWER: &str = "a cell seen over the bytes of a wider one";
 /// A token read off its type: the cell's type, address, content and
 /// part.
 struct Cell {
@@ -116,13 +118,12 @@ pub(super) fn cut_by(
         };
         // The first bytes, at the address of the narrower bytes, which
         // owes that they are no more than the bytes.
-        let narrower = luminus_checker_asking::library::bytes_type(check, size)?;
-        let fits = luminus_checker_asking::library::library_value(
-            check,
-            Role::NaturalLessOrEqual,
-            &[size, count],
-        )?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+        let narrower =
+            luminus_checker_asking::library::bytes_type(check, size, Role::Reinterpretable)?;
+        let fits = check
+            .state
+            .needed(Role::NaturalLessOrEqual, at_node(node), NARROWER)?;
+        let fits = luminus_checker_asking::library::applied(check, fits, &[size, count])?;
         let printed = luminus_checker_report::printer::printed(check, fits);
         let fits = crate::owed_proof(
             check,
@@ -137,12 +138,12 @@ pub(super) fn cut_by(
                 .with("goal", Named::Text(printed)),
             ),
         )?;
-        let address = luminus_checker_asking::library::library_value(
+        let retype = check.state.needed(Role::Retype, at_node(node), NARROWER)?;
+        let address = luminus_checker_asking::library::applied(
             check,
-            Role::Retype,
+            retype,
             &[bytes.of, narrower, bytes.at, fits],
-        )?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+        )?;
         held = at_address(check, node, held, address)?;
     }
     Ok(Some(from_bytes(check, node, &instance, &held, to)?))
@@ -250,18 +251,19 @@ fn narrower_mended(
     (of, size, whole): (Value, Value, Value),
 ) -> Stopping<Held> {
     let address = asked.arguments[at];
-    let wider =
-        luminus_checker_asking::library::library_value(check, Role::BytesOf, &[of, address])?
-            .ok_or(luminus_rules::Wrong::malformed())?;
-    let byte = luminus_checker_asking::library::library_value(check, Role::Byte, &[])?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+    let bytes_of = check.state.needed(Role::BytesOf, at_node(node), NARROWER)?;
+    let wider = luminus_checker_asking::library::applied(check, bytes_of, &[of, address])?;
+    let byte = check.state.proved(Role::Byte, Role::Reinterpretable)?;
+    let byte = luminus_checker_asking::library::applied(check, byte, &[])?;
     let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
-    let first = luminus_checker_asking::library::library_value(
+    let at_offset = check
+        .state
+        .needed(Role::AtOffset, at_node(node), NARROWER)?;
+    let first = luminus_checker_asking::library::applied(
         check,
-        Role::AtOffset,
+        at_offset,
         &[byte, whole, wider, zero, size],
-    )?
-    .ok_or(luminus_rules::Wrong::malformed())?;
+    )?;
     let piece = at_address(check, node, bytes, first)?;
     // The request of the wider bytes, at the piece's part: the access to
     // all of them at their address, of no content asked.
@@ -272,14 +274,11 @@ fn narrower_mended(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let part = theirs.arguments[part_at];
-    let all = luminus_checker_asking::library::bytes_type(check, whole)?;
-    let empty = crate::pieces::content(check, all, None)?;
-    let over = luminus_checker_asking::library::library_value(
-        check,
-        Role::Access,
-        &[all, wider, empty, part],
-    )?
-    .ok_or(luminus_rules::Wrong::malformed())?;
+    let all = luminus_checker_asking::library::bytes_type(check, whole, Role::Reinterpretable)?;
+    let empty = crate::pieces::content(check, node, all, None)?;
+    // The bytes held are an access.
+    let access = check.state.proved(Role::Access, Role::Access)?;
+    let over = luminus_checker_asking::library::applied(check, access, &[all, wider, empty, part])?;
     let Some(request) = read(check, over)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -432,7 +431,10 @@ fn valid_proof(check: &mut Tokens<'_>, node: Node, of: Value, bytes: Value) -> S
 fn all_empty(check: &mut Tokens<'_>, cells: Value, of: Value) -> Stopping<bool> {
     let array = luminus_checker_asking::library::array_type(check, of)?
         .ok_or(luminus_rules::Wrong::malformed())?;
-    let empty = luminus_checker_asking::library::empty_cells(check, array.held, array.length)?;
+    // `Reinterpretable`'s row writes `[.Uninitialized; n]`.
+    let replicate = check.state.proved(Role::Replicate, Role::Reinterpretable)?;
+    let empty =
+        luminus_checker_asking::library::empty_cells(check, array.held, array.length, replicate)?;
     check.converts_where_it_stands(cells, empty)
 }
 

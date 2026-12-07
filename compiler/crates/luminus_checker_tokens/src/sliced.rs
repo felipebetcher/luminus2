@@ -54,6 +54,7 @@ use super::*;
 use crate::layer::Tokens;
 use crate::relation::{SameNumber, same_number};
 use luminus_checker_asking::addresses::Step;
+use luminus_checker_state::checker::node as at_node;
 
 /// An access to an array read off its type: the element, the count, the
 /// address, the content (none where it is `.Uninitialized`) and the part.
@@ -450,7 +451,7 @@ pub(super) fn mended(
     // arithmetic proves there, and the end is asked once none is left. So
     // a scope that contradicts, where every goal is proved, takes the
     // moves a scope that does not would.
-    let end = luminus_checker_asking::addresses::sum(check, first, count)?;
+    let end = range_end(check, node, first, count)?;
     let mut order = Vec::with_capacity(pieces.len());
     let mut position = first;
     while !pieces.is_empty() {
@@ -473,7 +474,7 @@ pub(super) fn mended(
             return Ok(None);
         };
         let mut piece = pieces.swap_remove(next);
-        position = luminus_checker_asking::addresses::sum(check, position, piece.count)?;
+        position = range_end(check, node, position, piece.count)?;
         piece.start = crate::relation::difference(check, node, piece.start, first)?;
         order.push(piece);
     }
@@ -496,7 +497,7 @@ pub(super) fn mended(
     let (content, gathered) = match asked_cells {
         Some(Some(cells)) => (cells, false),
         Some(None) => {
-            let empty = crate::pieces::content(check, element, None)?;
+            let empty = crate::pieces::content(check, node, element, None)?;
             (lists.replicate(check, count, empty)?, true)
         }
         None => (content_mended(check, &lists, &order)?, false),
@@ -638,7 +639,9 @@ fn cast_to_cells(
         luminus_rules::Step::Argument(2),
         luminus_rules::Step::Argument(given.len() as u32 - 1),
     ];
-    let of = library(check, Role::List, &[lists.content])?;
+    // `Array`'s row names `List`.
+    let of = check.state.proved(Role::List, Role::Array)?;
+    let of = luminus_checker_asking::library::applied(check, of, &[lists.content])?;
     // A decision that waits is a hole the stages decide, whose failure is
     // the mismatch of the piece and its binder.
     let same =
@@ -656,9 +659,11 @@ fn cast_to_cells(
             }
             None => return Ok(held),
         };
-    let Some((block, member)) = check.state.role(Role::EqualContentsGiveEqualArrays) else {
-        return Ok(held);
-    };
+    let lemma = check.state.needed(
+        Role::EqualContentsGiveEqualArrays,
+        at_node(node),
+        "a piece of a mend cast along its cells",
+    )?;
     let operands = vec![
         (Some("T"), value_operand(check, node, lists.element)?),
         (Some("n"), value_operand(check, node, count)?),
@@ -669,7 +674,7 @@ fn cast_to_cells(
     // The equation of the arrays, a proof bound in front as a `ghost`
     // name, which the cast reads.
     let named = crate::in_front::named_ghost(check, node, move |check: &mut Tokens<'_>| {
-        let lemma = luminus_checker_state::resolve::member(check, block, member)?;
+        let lemma = luminus_checker_asking::library::mentioned(check, lemma)?;
         crate::called::call_written(check, node, lemma, operands, &mut crate::called::no_entry)
     })?;
     let crate::in_front::InFront::Written(equal) = named else {
@@ -833,7 +838,7 @@ fn content_mended(check: &mut Tokens<'_>, lists: &Lists, order: &[Piece]) -> Sto
                 (true, _) => Some(content),
                 (false, Some(Some(cells))) => Some(cells),
                 (false, Some(None)) => {
-                    let empty = crate::pieces::content(check, lists.element, None)?;
+                    let empty = crate::pieces::content(check, lists.node, lists.element, None)?;
                     Some(lists.replicate(check, piece.count, empty)?)
                 }
                 (false, None) => None,
@@ -887,8 +892,7 @@ fn content_mended(check: &mut Tokens<'_>, lists: &Lists, order: &[Piece]) -> Sto
                 true => lists.update(check, mended, piece.start, content)?,
                 false => {
                     let before = lists.take(check, piece.start, mended)?;
-                    let end =
-                        luminus_checker_asking::addresses::sum(check, piece.start, piece.count)?;
+                    let end = lists.end(check, piece.start, piece.count)?;
                     let after = lists.drop(check, end, mended)?;
                     let tail = lists.append(check, content, after)?;
                     lists.append(check, before, tail)?
@@ -967,20 +971,28 @@ fn content_position(check: &mut Tokens<'_>, held: &Held) -> Stopping<usize> {
 }
 
 /// The functions of the prelude over the contents of an array of one
-/// element type, as values, and the addresses of its ranges.
+/// element type, as values, and the addresses of its ranges. Each is read
+/// where a token of an array is cut or mended through an instance of
+/// `Sliceable`, whose row names each but `append` and `update`: those a
+/// mend that writes needs (LUS1004 at `node` where none plays them).
 struct Lists {
+    node: Node,
     element: Value,
     content: Value,
     zero: Value,
     one: Value,
 }
 
+/// What needs `append` and `update`.
+const MENDED: &str = "a write or a mend of an array";
+
 impl Lists {
     fn new(check: &mut Tokens<'_>, node: Node, element: Value) -> Stopping<Self> {
-        let content = library(check, Role::Content, &[element])?;
+        let content = sliceable(check, Role::Content, &[element])?;
         let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
         let one = luminus_checker_asking::library::natural_value(check, node, &[1])?;
         Ok(Self {
+            node,
             element,
             content,
             zero,
@@ -989,19 +1001,22 @@ impl Lists {
     }
 
     fn take(&self, check: &mut Tokens<'_>, count: Value, items: Value) -> Stopping<Value> {
-        library(check, Role::Take, &[self.content, count, items])
+        sliceable(check, Role::Take, &[self.content, count, items])
     }
 
     fn drop(&self, check: &mut Tokens<'_>, count: Value, items: Value) -> Stopping<Value> {
-        library(check, Role::Drop, &[self.content, count, items])
+        sliceable(check, Role::Drop, &[self.content, count, items])
     }
 
     fn append(&self, check: &mut Tokens<'_>, left: Value, right: Value) -> Stopping<Value> {
-        library(check, Role::Append, &[self.content, left, right])
+        let append = check
+            .state
+            .needed(Role::Append, at_node(self.node), MENDED)?;
+        luminus_checker_asking::library::applied(check, append, &[self.content, left, right])
     }
 
     fn replicate(&self, check: &mut Tokens<'_>, count: Value, item: Value) -> Stopping<Value> {
-        library(check, Role::Replicate, &[self.content, count, item])
+        sliceable(check, Role::Replicate, &[self.content, count, item])
     }
 
     fn update(
@@ -1011,15 +1026,27 @@ impl Lists {
         index: Value,
         value: Value,
     ) -> Stopping<Value> {
-        library(check, Role::Update, &[self.element, cells, index, value])
+        let update = check
+            .state
+            .needed(Role::Update, at_node(self.node), MENDED)?;
+        luminus_checker_asking::library::applied(
+            check,
+            update,
+            &[self.element, cells, index, value],
+        )
     }
 
     fn content_at(&self, check: &mut Tokens<'_>, cells: Value, index: Value) -> Stopping<Value> {
-        library(check, Role::ContentAt, &[self.element, cells, index])
+        sliceable(check, Role::ContentAt, &[self.element, cells, index])
     }
 
     fn difference(&self, check: &mut Tokens<'_>, high: Value, low: Value) -> Stopping<Value> {
-        library(check, Role::TruncatedDifference, &[high, low])
+        sliceable(check, Role::TruncatedDifference, &[high, low])
+    }
+
+    /// The end of a range: `from + count`.
+    fn end(&self, check: &mut Tokens<'_>, from: Value, count: Value) -> Stopping<Value> {
+        range_end(check, self.node, from, count)
     }
 
     /// `at_offset(at, from, count = count)` of the array of `cells` at `at`.
@@ -1030,7 +1057,7 @@ impl Lists {
         from: Value,
         count: Value,
     ) -> Stopping<Value> {
-        library(
+        sliceable(
             check,
             Role::AtOffset,
             &[self.element, cells, at, from, count],
@@ -1038,9 +1065,22 @@ impl Lists {
     }
 }
 
-fn library(check: &mut Tokens<'_>, role: Role, arguments: &[Value]) -> Stopping<Value> {
-    luminus_checker_asking::library::library_value(check, role, arguments)?
-        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
+/// A role `Sliceable`'s row names, applied: the cut and the mend of an
+/// array are moves through an instance of it.
+fn sliceable(check: &mut Tokens<'_>, role: Role, arguments: &[Value]) -> Stopping<Value> {
+    let played = check.state.proved(role, Role::Sliceable)?;
+    luminus_checker_asking::library::applied(check, played, arguments)
+}
+
+/// The end of a range of an array, `from + count`, which a cut or a mend
+/// reads (LUS1004 at `node` where the run plays no `natural_sum`).
+fn range_end(check: &mut Tokens<'_>, node: Node, from: Value, count: Value) -> Stopping<Value> {
+    let sum = check.state.needed(
+        Role::NaturalSum,
+        at_node(node),
+        "a cut or a mend of an array",
+    )?;
+    luminus_checker_asking::addresses::sum(check, sum, from, count)
 }
 
 /// A token of an array with the cell at `index` forgotten, where the cell
@@ -1065,11 +1105,11 @@ pub(super) fn forgotten_at(
         return Ok(None);
     };
     let lists = Lists::new(check, node, array.element)?;
-    let empty = crate::pieces::content(check, array.element, None)?;
+    let empty = crate::pieces::content(check, node, array.element, None)?;
     // Where the cell is proved empty, nothing is forgotten; where that
     // is not known yet, forgetting it is a move as right.
     let there = lists.content_at(check, cells, index)?;
-    let content = library(check, Role::Content, &[array.element])?;
+    let content = sliceable(check, Role::Content, &[array.element])?;
     let at_node = luminus_checker_state::checker::node(node);
     // Forgetting a cell that turns out empty loses nothing, so a decision
     // that waits answers here as one that did not prove it.
@@ -1129,7 +1169,7 @@ pub(super) fn inside(
         Some((&Step::Range { from, .. }, shared)) => (shared.to_vec(), from),
         _ => (target.steps.clone(), zero),
     };
-    let end = luminus_checker_asking::addresses::sum(check, first, shape.length)?;
+    let end = range_end(check, node, first, shape.length)?;
     let theirs = argument_of(check, held.type_, at)?;
     let read = luminus_checker_asking::addresses::read(check, theirs)?;
     let Some((&Step::Range { from: start, count }, steps)) = read.steps.split_last() else {
@@ -1153,7 +1193,7 @@ pub(super) fn inside(
     ) {
         return Ok(None);
     }
-    let finish = luminus_checker_asking::addresses::sum(check, start, count)?;
+    let finish = range_end(check, node, start, count)?;
     // Where the piece inside starts, and how far into the token.
     let (from, low) = match proved_order(check, node, (first, start), false)? {
         Ok(()) => (zero, start),
@@ -1170,7 +1210,14 @@ pub(super) fn inside(
     let cells = match proved_order(check, node, (finish, end), false)? {
         Ok(()) => match luminus_checker_asking::addresses::is_zero(check, from)? {
             true => count,
-            false => library(check, Role::TruncatedDifference, &[count, from])?,
+            false => {
+                let difference = check.state.needed(
+                    Role::TruncatedDifference,
+                    at_node(node),
+                    "a range of an array",
+                )?;
+                luminus_checker_asking::library::applied(check, difference, &[count, from])?
+            }
         },
         Err(why) => match proved_order(check, node, (end, finish), true)?.answer() {
             Some(()) => crate::relation::difference(check, node, end, low)?,

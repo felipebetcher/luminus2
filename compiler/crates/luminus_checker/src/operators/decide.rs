@@ -75,16 +75,10 @@ pub(crate) fn decided_of(
 
 /// `Decision(P)`, as the type a part is asked at.
 fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Expected> {
-    let Some(type_) =
-        luminus_checker_asking::library::library_value(check, Role::Decision, &[proposition])?
-    else {
-        return Err(luminus_checker_asking::library::missing(
-            check,
-            node,
-            Role::Decision,
-            "`decide`",
-        ));
-    };
+    let decision = check
+        .state
+        .needed(Role::Decision, at_node(node), "`decide`")?;
+    let type_ = luminus_checker_asking::library::applied(check, decision, &[proposition])?;
     let type_ = check.written_typed(type_)?;
     Ok(check.as_expected(&type_)?)
 }

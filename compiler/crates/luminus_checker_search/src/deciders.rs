@@ -1888,8 +1888,11 @@ fn one_constructor_built<'s>(
         luminus_rules::Callee::Member(former_target),
         &at_goal,
     )?;
-    let Some(equation) =
-        luminus_checker_asking::library::library_value(check, Role::Equal, &[sort, built, type_])?
+    let Some(equation) = luminus_checker_asking::library::offered_applied(
+        check,
+        Role::Equal,
+        &[sort, built, type_],
+    )?
     else {
         return Ok(Err(Answer::NotMine));
     };

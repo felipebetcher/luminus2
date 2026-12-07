@@ -49,7 +49,7 @@ use crate::termination::order::{decide, fitted, natural, solve_call};
 use crate::walk::layer::Walking;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::context::PushedFrame;
-use luminus_checker_tokens::fuel::{Callee, Fuel, Made, Measured, library_applied};
+use luminus_checker_tokens::fuel::{Callee, Fuel, Made, Measured};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 use luminus_rules::{Local, Passed, Value};
@@ -179,7 +179,8 @@ pub(crate) fn ends(
     let binder = measured.binder.ok_or(luminus_rules::Wrong::malformed())?;
     if let Some(order) = luminus_checker_state::termination::join_order(calls, place) {
         // The list goes down: the fuel is passed as it is.
-        let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
+        let (every, every_type) =
+            super::order::measured(check, place, Role::EveryNaturalIsAccessible, &[])?;
         let zero = natural(check, 0)?;
         fitted(check, measured, every_type, zero)?;
         for call in &measured.calls {

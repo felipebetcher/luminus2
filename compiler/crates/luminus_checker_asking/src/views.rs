@@ -45,7 +45,7 @@ pub struct ViewOf {
 /// number system is the `Natural` or the `Integer`. None otherwise, and
 /// where the instance asks for more than the arguments of the former.
 pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>> {
-    let Some((trait_block, trait_member)) = check.state.role(Role::View) else {
+    let Some(view_trait) = check.state.offered(Role::View) else {
         return Ok(None);
     };
     // A former applied, or one that takes no argument, which stands bare.
@@ -57,10 +57,7 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
     if !is_former(check, &former) {
         return Ok(None);
     }
-    let slot = (
-        (std::sync::Arc::as_ptr(trait_block) as usize, trait_member),
-        key_of(&former),
-    );
+    let slot = (view_trait.key(), key_of(&former));
     let Some((block, member)) = check.state.instance_told(slot)? else {
         return Ok(None);
     };
@@ -115,10 +112,10 @@ pub fn lemma(
     view: ViewOf,
     values: &[Value],
 ) -> Stopping<Option<(Value, Value)>> {
-    let Some((block, member)) = check.state.role(role) else {
+    let Some(lemma) = check.state.offered(role) else {
         return Ok(None);
     };
-    let target = check.rules.import(block, member);
+    let target = lemma.target(check);
     let mut given = vec![view.of, view.system, view.view];
     given.extend_from_slice(values);
     crate::unify::applied(check, luminus_rules::Callee::Member(target), &given).refused_as_none()

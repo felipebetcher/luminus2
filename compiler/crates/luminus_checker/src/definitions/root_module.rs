@@ -278,24 +278,26 @@ fn cell_access(
     cell: Value,
     open: Open,
 ) -> Stopping<Option<Value>> {
-    use luminus_checker_asking::library::{library_value, role_value};
     let Some((held, starts)) = check.cell_of_static_memory(cell)? else {
         return Ok(None);
     };
-    let Some(former) = role_value(check, Role::Access)? else {
+    let Some(former) = luminus_checker_asking::library::offered_value(check, Role::Access)? else {
         return Ok(None);
     };
     let mut given = vec![(Some("T"), held), (Some("at"), cell)];
     match open {
         Open::Starts => {
-            let content = luminus_checker_tokens::pieces::content(check, held, Some(starts))?;
+            let content = luminus_checker_tokens::pieces::content(check, node, held, Some(starts))?;
             given.push((Some("content"), content));
         }
         Open::Found => {
-            let Some(content) = library_value(check, Role::Content, &[held])? else {
+            let Some(content) =
+                luminus_checker_asking::library::offered_applied(check, Role::Content, &[held])?
+            else {
                 return Ok(None);
             };
-            let Some(part) = role_value(check, Role::Part)? else {
+            let Some(part) = luminus_checker_asking::library::offered_value(check, Role::Part)?
+            else {
                 return Ok(None);
             };
             for (name, type_) in [("content", content), ("part", part)] {
@@ -325,10 +327,9 @@ fn cell_access(
 
 /// `Mask(first, .Top)`, where the run plays the three.
 fn mask_at_top(check: &mut Walking<'_>, node: Node) -> Stopping<Option<Value>> {
-    use luminus_checker_asking::library::{library_value, role_value};
     let (Some(first), Some(bound)) = (
-        role_value(check, Role::FirstThread)?,
-        role_value(check, Role::Bound)?,
+        luminus_checker_asking::library::offered_value(check, Role::FirstThread)?,
+        luminus_checker_asking::library::offered_value(check, Role::Bound)?,
     ) else {
         return Ok(None);
     };
@@ -339,16 +340,15 @@ fn mask_at_top(check: &mut Walking<'_>, node: Node) -> Stopping<Option<Value>> {
         return Ok(None);
     };
     let _ = node;
-    library_value(check, Role::Mask, &[first, top])
+    luminus_checker_asking::library::offered_applied(check, Role::Mask, &[first, top])
 }
 
 /// `Obligations(first, owed)`: with nothing owed where `nothing`, and
 /// else owing an unknown the search finds.
 fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<Option<Value>> {
-    use luminus_checker_asking::library::{library_value, role_value};
     let (Some(former), Some(first)) = (
-        role_value(check, Role::Obligations)?,
-        role_value(check, Role::FirstThread)?,
+        luminus_checker_asking::library::offered_value(check, Role::Obligations)?,
+        luminus_checker_asking::library::offered_value(check, Role::FirstThread)?,
     ) else {
         return Ok(None);
     };
@@ -377,7 +377,7 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
         )?;
         check.value(&owed)?
     };
-    library_value(check, Role::Obligations, &[first, owed])
+    luminus_checker_asking::library::offered_applied(check, Role::Obligations, &[first, owed])
 }
 
 /// The declared values of the module of type `Pointer(T)`, each an
@@ -452,7 +452,7 @@ fn whole_device(
     node: Node,
     (address, held): (Value, Value),
 ) -> Stopping<Option<Value>> {
-    let Some(former) = luminus_checker_asking::library::role_value(check, Role::Device)? else {
+    let Some(former) = luminus_checker_asking::library::offered_value(check, Role::Device)? else {
         return Ok(None);
     };
     let device = check.computed_value(|check: &mut Walking<'_>| {

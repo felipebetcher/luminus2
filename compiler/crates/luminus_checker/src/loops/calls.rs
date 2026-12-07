@@ -199,14 +199,12 @@ fn waited_at<'s>(
             luminus_checker_asking::shapes::Stands::AsItStands,
             type_,
         )? {
-            Some((mentioned, Some(_))) => mentioned.block.is_some_and(|block| {
-                luminus_checker_state::roles::plays(
-                    check,
-                    block,
-                    mentioned.member,
-                    luminus_names::role_table::Role::Obligations,
-                )
-            }),
+            Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
+                check,
+                mentioned.block,
+                mentioned.member,
+                luminus_names::role_table::Role::Obligations,
+            ),
             _ => false,
         };
         if !is_obligations {

@@ -23,11 +23,12 @@ use crate::operators::operation::{
 use crate::operators::waiting::{Operated, an_operand_waits, code_waits, waits};
 use crate::walk::entries::{check_against, not_built};
 use crate::walk::layer::Walking;
-use luminus_checker_asking::instances::{beyond_numbers, role_key};
+use luminus_checker_asking::instances::beyond_numbers;
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::operations::{Domain, Spelling, form};
+use luminus_checker_state::roles::Played;
 use luminus_checker_tokens::checked::checked;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::operations::{Operation, Relation};
@@ -382,7 +383,7 @@ pub(super) fn compared<'s>(
     // would hide (below).
     let code_runs = check.code_runs_here()?;
     let former = match domain {
-        Some(domain) => role_key(check, domain.former()),
+        Some(domain) => check.state.offered(domain.former()).map(Played::key),
         None if proposition || !code_runs => match type_of_operands(&operands) {
             Some(type_) => former_of(check, type_)?,
             None => None,
@@ -556,11 +557,9 @@ fn addresses(
     proposition: bool,
 ) -> Stopping<Typed> {
     let form = spelling.form();
-    let named = |check: &mut Walking<'_>, name: Role| match check.state.role(name) {
-        Some((block, member)) => luminus_checker_state::resolve::member(check, block, member),
-        None => Err(luminus_checker_asking::library::missing(
-            check, node, name, form,
-        )),
+    let named = |check: &mut Walking<'_>, name: Role| {
+        let played = check.state.needed(name, at_node(node), form)?;
+        luminus_checker_asking::library::mentioned(check, played)
     };
     let [left, right] = operands;
     if matches!(relation, Relation::Less | Relation::LessOrEqual) {

@@ -13,7 +13,6 @@
 use crate::layer::Tokens;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
-use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::{
     BinderPart, DefaultPart, Equation, Exclusion, Expected, Hypothesis, Motive, Stated, Typed,
@@ -113,7 +112,7 @@ pub fn stated(
                 luminus_names::role_table::Role::Equal,
                 luminus_names::role_table::Role::Empty,
             ] {
-                if !luminus_checker_asking::library::role_in_scope(check, name) {
+                if check.state.offered(name).is_none() {
                     return Ok(None);
                 }
             }
@@ -258,16 +257,10 @@ pub(crate) fn indexed_sides(
 
 /// The known `Empty`, mentioned.
 pub fn empty(check: &mut Tokens<'_>, node: Node) -> Stopping<Typed> {
-    let empty =
-        luminus_checker_state::roles::role_mention(check, luminus_names::role_table::Role::Empty)?;
-    empty.ok_or_else(|| {
-        check.state.error_found_by(
-            Code::UnknownName,
-            "library.md#roles",
-            at_node(node),
-            Message::new(
-                "the checker states an `Empty` here, which reads the roles `Empty`, `Unit` and `Equal`, and this run does not play them all",
-            ),
-        )
-    })
+    let empty = check.state.needed(
+        luminus_names::role_table::Role::Empty,
+        at_node(node),
+        "an `Empty` the checker states",
+    )?;
+    luminus_checker_state::roles::role_mention(check, empty)
 }

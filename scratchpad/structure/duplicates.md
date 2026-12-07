@@ -218,19 +218,11 @@ them.
 
 **The library member a role names, applied to arguments.** The question:
 given a role, the member that plays it in this run, applied to these
-values, as a value. `luminus_checker_asking/src/library.rs`,
-`library_value` answers it. Twelve places write it out again as
-`state.role(..)`, `rules.import(..)` and `unify::applied(..)`:
-`checker_tokens/src/moves.rs:457` (`memory_value`, equal to
-`library_value` token for token), `checker_tokens/src/pieces.rs:55`,
-`checker_asking/src/views.rs:118`,
-`checker_search/src/equality.rs:344` (`empty_type`, which is
-`library_value(Role::Empty, &[])`), `equality.rs:469`, `equality.rs:1071`,
-`contents.rs:550`, `contents.rs:730` (`lemma`), `cases.rs:1041`,
-`decided.rs:860` and `token_facts.rs:418`. One copy is enough, and it
-already exists in the lowest crate that can hold it, `luminus_checker_asking`.
-Some copies keep the type as well (`.1`), so the one copy would answer
-the pair `unify::applied` gives. The copies differ in one way, below.
+values, as a value. One lookup answers who plays the role,
+`CheckerState::played` (`luminus_checker_state/src/roles.rs`), read as
+`needed`, `offered` or `proved`, and `luminus_checker_asking/src/library.rs`
+applies the member (`applied`, `offered_applied`). No place writes it out
+again.
 
 **Whether a value is a role's former applied, and to what.**
 `luminus_checker_state/src/roles.rs`, `played_call` and `plays`, answer

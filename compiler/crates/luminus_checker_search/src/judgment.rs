@@ -154,11 +154,10 @@ fn judgment_head(
     let Some(name) = luminus_names::role_table::Role::of_judgment(judgment) else {
         return Ok(None);
     };
-    let (run, writer) = check.below.state_and_rules();
-    let Some((block, member)) = run.role(name) else {
+    let Some(former) = check.state.offered(name) else {
         return Ok(None);
     };
-    let target = writer.import(block, member);
+    let target = former.target(check);
     let asked = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(target),

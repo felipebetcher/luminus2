@@ -197,13 +197,13 @@ fixes of `history.md` on the copy.
 ### 6. The library member a role names, applied (inside the checker)
 
 - **What.** The member that plays a role, applied to values, as a value.
-- **Places.** The owner is `luminus_checker_asking/src/library.rs`,
-  `library_value`. Twelve places write it out again, among them
-  `checker_tokens/src/moves.rs:452` (`memory_value`) and
-  `checker_search/src/equality.rs:343` (`empty_type`) (`duplicates.md`).
-- **In step.** Nothing. One copy (`lemma`) reads a refusal as "no"
-  where the owner passes it up.
-- **Why.** No reason found.
+- **Places.** One lookup, `CheckerState::played`
+  (`luminus_checker_state/src/roles.rs`), which each reader calls by its
+  kind: `needed` (LUS1004 naming the form), `offered` (the reader says
+  what none means) or `proved` (by a role whose row names it).
+  `luminus_checker_asking/src/library.rs` applies the member found
+  (`applied`, `offered_applied`). No copy is left.
+- **In step.** Yes.
 - **Rows.** None.
 
 ### 7. Taking up what woke since a mark (inside the checker)
@@ -293,7 +293,7 @@ the lines of the copy that would go.
 | 3. Goal head | `goal_head` is made generic over a holder that reaches `Converting`, which the chain of layers already does. `goals.rs` (1 signature), `layer.rs` (30 lines go), 8 sites unchanged. | — | — | — | The first. |
 | 4. Unknowns | Conversion gives one walk with what it leaves out as an argument (nothing, proofs, proofs and one value). `mentions.rs`, `token_requests.rs` (4 sites). | — | — | — | First settle in the text which question a request asks, then the first. |
 | 5. Role's former | The ~10 readers call `played_call`. 6 files. | — | — | — | The first. |
-| 6. Library member | The 12 readers call `library_value`, which keeps both readings of a refusal, named. 8 files. | — | — | — | The first. |
+| 6. Library member | Done: the readers call the one lookup by its kind. | — | — | — | The first. |
 | 7. Drain | One `drain_since` in `luminus_checker_state` beside `next_ready`, given the layer's way to take a step up. 3 files. | — | — | — | The first. |
 | 8. Constant standing | — | The engine tells an analysis the standing it entered; `compiled.rs` reads no event for it. `replay.rs` (`Analysis`), `compiled.rs`. | — | — | The second. |
 

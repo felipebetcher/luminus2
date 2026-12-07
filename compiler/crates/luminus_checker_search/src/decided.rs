@@ -331,7 +331,9 @@ pub(crate) fn typed_atoms(
         };
         let type_ = match (check.type_of_waiting(atom)?, role) {
             (Some(type_), _) => Some(type_),
-            (None, Some(role)) => luminus_checker_asking::library::library_value(check, role, &[])?,
+            (None, Some(role)) => {
+                luminus_checker_asking::library::offered_applied(check, role, &[])?
+            }
             (None, None) => None,
         };
         if let Some(type_) = type_ {
@@ -863,10 +865,10 @@ pub(crate) fn through_goal(
     // `number(a) == number(b)`, at the number system.
     let left = luminus_checker_asking::views::number(check, view, found.left)?;
     let right = luminus_checker_asking::views::number(check, view, found.right)?;
-    let Some((block, member)) = check.state.role(Role::Equal) else {
+    let Some(equal) = check.state.offered(Role::Equal) else {
         return Ok(None);
     };
-    let equal = check.rules.import(block, member);
+    let equal = equal.target(check);
     let Some((numbers, _)) = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(equal),

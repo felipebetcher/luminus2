@@ -82,9 +82,9 @@ pub fn slot_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Slot>> {
     // unfolds to what it states.
     let (trait_, argument) = if let Some((judgment, argument)) = check.judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
-        && let Some((block, member)) = check.state.role(role)
+        && let Some(played) = check.state.offered(role)
     {
-        ((std::sync::Arc::as_ptr(block) as usize, member), argument)
+        (played.key(), argument)
     } else {
         let Some((trait_, Some(arguments))) =
             luminus_checker_report::printer::called_as_it_stands(check, type_)?
@@ -317,15 +317,11 @@ pub fn no_instance(
         .iter()
         .find(|(_, _, what)| *what == Held::Operation(operation))
         .map(|(role, _, _)| *role);
-    if let Some(role) = role
-        && role_key(check, role).is_none()
-    {
-        return crate::library::missing(check, node, role, spelling.form());
-    }
-    if let Some(domain) = domain
-        && role_key(check, domain.former()).is_none()
-    {
-        return crate::library::missing(check, node, domain.former(), spelling.form());
+    let at = luminus_checker_state::checker::node(node);
+    for role in role.into_iter().chain(domain.map(Domain::former)) {
+        if let Err(stop) = check.state.needed(role, at, spelling.form()) {
+            return stop;
+        }
     }
     check.state.error_found_by(
         Code::TypeMismatch,
@@ -400,8 +396,7 @@ pub(crate) fn instance_written(
     trait_: Role,
     type_: Value,
 ) -> Option<String> {
-    let (block, member) = check.state.role(trait_)?;
-    let trait_ = (std::sync::Arc::as_ptr(block) as usize, member);
+    let trait_ = check.state.offered(trait_)?.key();
     let (former, _) = luminus_checker_report::printer::called_as_it_stands(check, type_).ok()??;
     let run = &check.state;
     match run.instance((trait_, key_of(&former))) {
@@ -416,15 +411,6 @@ pub(crate) fn instance_written(
             .map(|(name, _)| (*name).to_owned()),
         InTable::RestsOn(..) | InTable::Absent => None,
     }
-}
-
-/// The key of a role's member: of a block admitted, or of the block in
-/// work.
-pub fn role_key(check: &mut Asking<'_>, role: Role) -> Option<Key> {
-    if let Some((block, member)) = check.state.role(role) {
-        return Some((std::sync::Arc::as_ptr(block) as usize, member));
-    }
-    check.state.role_in_work(role).map(|member| (0, member))
 }
 
 /// That a stage is asked by the driver of stages: the table of

@@ -32,11 +32,11 @@
 //! each head read, and one application for each decision.
 
 use crate::layer::Searching;
-use luminus_checker_asking::instances::{is_former, key_of, role_key};
+use luminus_checker_asking::instances::{is_former, key_of};
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::resolve::InTable;
-use luminus_checker_state::roles::plays;
+use luminus_checker_state::roles::{Played, plays};
 use luminus_names::names::Key;
 use luminus_names::operations::{HELD, Held, Relation};
 use luminus_names::role_table::Role;
@@ -140,7 +140,7 @@ pub(crate) fn instance_field<'s>(
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
         return Ok(None);
     };
-    let Some(trait_) = role_key(check, role) else {
+    let Some(trait_) = check.state.offered(role).map(Played::key) else {
         return Ok(None);
     };
     let InTable::Declared(Some(block), member) = check.state.instance((trait_, former)) else {
@@ -344,7 +344,7 @@ fn held_giving<'s>(
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
         return Ok(None);
     };
-    let Some(trait_) = role_key(check, role) else {
+    let Some(trait_) = check.state.offered(role).map(Played::key) else {
         return Ok(None);
     };
     let found = match check.state.instance((trait_, former)) {
@@ -493,7 +493,7 @@ pub(crate) fn decision_by_head<'s>(
 ) -> Stopping<Option<Decides<'s>>> {
     if let Some(arguments) = arguments
         && arguments.count() == 3
-        && plays(check, block, member, Role::Equal)
+        && plays(check, Some(block), member, Role::Equal)
     {
         let type_ = check.argument_at(arguments, 0)?;
         let Some((former, _)) = luminus_checker_asking::shapes::called(
@@ -544,10 +544,7 @@ pub(crate) fn negated_equality<'s>(
     else {
         return Ok(None);
     };
-    let Some(block) = mentioned.block else {
-        return Ok(None);
-    };
-    if arguments.count() != 3 || !plays(check, block, mentioned.member, Role::Equal) {
+    if arguments.count() != 3 || !plays(check, mentioned.block, mentioned.member, Role::Equal) {
         return Ok(None);
     }
     let type_ = check.argument_at(arguments, 0)?;
@@ -632,7 +629,7 @@ pub(crate) fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<O
     };
     if let Some(arguments) = arguments
         && arguments.count() == 1
-        && luminus_checker_state::roles::plays(check, block, member, Role::Not)
+        && luminus_checker_state::roles::plays(check, Some(block), member, Role::Not)
     {
         return Ok(Some(Head::Not(check.argument_at(arguments, 0)?)));
     }
@@ -700,7 +697,7 @@ pub fn decision_value(
         }
     };
     let Some(type_) =
-        luminus_checker_asking::library::library_value(check, Role::Decision, &[proposition])?
+        luminus_checker_asking::library::offered_applied(check, Role::Decision, &[proposition])?
     else {
         return Ok(None);
     };
@@ -739,9 +736,8 @@ pub(crate) fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Opt
     let values = (0..arguments.count())
         .map(|position| check.argument_at(arguments, position))
         .collect::<Result<Vec<_>, _>>()?;
-    let equal = mentioned.block.is_some_and(|block| {
-        luminus_checker_state::roles::plays(check, block, mentioned.member, Role::Equal)
-    });
+    let equal =
+        luminus_checker_state::roles::plays(check, mentioned.block, mentioned.member, Role::Equal);
     if !equal {
         return Ok(Some(values));
     }
@@ -791,7 +787,7 @@ pub fn domain_held<'s>(
     domain: luminus_checker_state::operations::Domain,
     what: luminus_names::operations::Held,
 ) -> Stopping<Option<Admitted<'s>>> {
-    let Some(former) = luminus_checker_asking::instances::role_key(check, domain.former()) else {
+    let Some(former) = check.state.offered(domain.former()).map(Played::key) else {
         return Ok(None);
     };
     held(check, former, what)

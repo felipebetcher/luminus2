@@ -632,7 +632,7 @@ pub(crate) fn walks_again(
             .get(member)
             .is_some_and(|source| !source.walked)
             && !type_names_any(writer, *member, members)
-    }) && run.role(Role::EveryNaturalIsAccessible).is_some()
+    }) && run.offered(Role::EveryNaturalIsAccessible).is_some()
 }
 
 /// Whether the declared type of a definition names one of `members`,

@@ -172,14 +172,22 @@ fn merged(check: &mut Asking<'_>, steps: Vec<Step>) -> Stopping<Vec<Step>> {
     let mut out: Vec<Step> = Vec::with_capacity(steps.len());
     for step in steps {
         let below = match (out.last(), step) {
+            // The law of two offsets reads `natural_sum`: where the run
+            // plays none, no two steps are one by it.
             (Some(&Step::Range { from: outer, .. }), Step::Range { from, count }) => {
-                Some(Step::Range {
-                    from: sum(check, outer, from)?,
-                    count,
-                })
+                match check.state.offered(Role::NaturalSum) {
+                    Some(natural_sum) => Some(Step::Range {
+                        from: sum(check, natural_sum, outer, from)?,
+                        count,
+                    }),
+                    None => None,
+                }
             }
             (Some(&Step::Range { from: outer, .. }), Step::Cell(index)) => {
-                Some(Step::Cell(sum(check, outer, index)?))
+                match check.state.offered(Role::NaturalSum) {
+                    Some(natural_sum) => Some(Step::Cell(sum(check, natural_sum, outer, index)?)),
+                    None => None,
+                }
             }
             _ => None,
         };
@@ -194,16 +202,21 @@ fn merged(check: &mut Asking<'_>, steps: Vec<Step>) -> Stopping<Vec<Step>> {
     Ok(out)
 }
 
-/// The sum of two numbers, either alone where the other computes to 0.
-pub fn sum(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Value> {
+/// The sum of two numbers by the member that plays `natural_sum`, either
+/// alone where the other computes to 0.
+pub fn sum<'s>(
+    check: &mut Asking<'s>,
+    natural_sum: luminus_checker_state::roles::Played<'s>,
+    one: Value,
+    other: Value,
+) -> Stopping<Value> {
     if is_zero(check, other)? {
         return Ok(one);
     }
     if is_zero(check, one)? {
         return Ok(other);
     }
-    crate::library::library_value(check, Role::NaturalSum, &[one, other])?
-        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
+    crate::library::applied(check, natural_sum, &[one, other])
 }
 
 /// Whether a number computes to 0.
@@ -392,12 +405,10 @@ pub fn is_address_type(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
     else {
         return Ok(false);
     };
-    Ok(of.block.is_some_and(|block| {
-        luminus_checker_state::roles::plays(
-            check,
-            block,
-            of.member,
-            luminus_names::role_table::Role::Pointer,
-        )
-    }))
+    Ok(luminus_checker_state::roles::plays(
+        check,
+        of.block,
+        of.member,
+        luminus_names::role_table::Role::Pointer,
+    ))
 }

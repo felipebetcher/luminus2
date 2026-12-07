@@ -203,7 +203,14 @@ pub(crate) fn entry(
             )?
             .0
         }
-        None => library_value(check, Role::EveryNaturalIsAccessible, &[measure])?,
+        None => {
+            let every = check.state.needed(
+                Role::EveryNaturalIsAccessible,
+                at,
+                "a measure of termination",
+            )?;
+            luminus_checker_asking::library::applied(check, every, &[measure])?
+        }
     };
     let typed = check.written_typed(value)?;
     crate::checked::checked(check, node_of(at)?, typed, parameter.expected)
@@ -236,28 +243,6 @@ pub(crate) fn inner_call(
         )
     });
     Ok(typed)
-}
-
-pub fn library_applied(
-    check: &mut Tokens<'_>,
-    name: Role,
-    values: &[Value],
-) -> Stopping<(Value, Value)> {
-    let (run, writer) = check.below.state_and_rules();
-    let Some((block, member)) = run.role(name) else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let target = writer.import(block, member);
-    Ok(luminus_checker_asking::unify::applied(
-        check,
-        luminus_rules::Callee::Member(target),
-        values,
-    )?)
-}
-
-/// A member of the library at values.
-pub fn library_value(check: &mut Tokens<'_>, name: Role, values: &[Value]) -> Stopping<Value> {
-    Ok(library_applied(check, name, values)?.0)
 }
 
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.

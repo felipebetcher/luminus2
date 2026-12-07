@@ -159,13 +159,12 @@ pub(super) fn owed_at_entry(
 ) -> Stopping<Option<(Value, luminus_checker_asking::token_requests::Held)>> {
     use luminus_checker_state::checker::Tried;
     use luminus_names::role_table::Role;
-    if check.position_here().nothing_runs()
-        || !luminus_checker_asking::library::role_in_scope(check, Role::Obligations)
-    {
+    if check.position_here().nothing_runs() || check.state.offered(Role::Obligations).is_none() {
         return Ok(None);
     }
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let Some(former) = luminus_checker_asking::library::role_value(check, Role::Obligations)?
+        let Some(former) =
+            luminus_checker_asking::library::offered_value(check, Role::Obligations)?
         else {
             return Ok(Tried::GivenUp(()));
         };
@@ -194,7 +193,7 @@ pub(super) fn owed_at_entry(
         else {
             return Ok(Tried::GivenUp(()));
         };
-        let Some(type_) = luminus_checker_asking::library::library_value(
+        let Some(type_) = luminus_checker_asking::library::offered_applied(
             check,
             Role::Obligations,
             &[thread, nothing],

@@ -73,7 +73,8 @@ pub(crate) fn thawed(
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             asked_address.root,
             &[address_of],
-        )? && let Some(fact) = memory_value(check, frozen_of, &arguments)?
+        )? && let Some(fact) =
+            luminus_checker_asking::library::offered_applied(check, frozen_of, &arguments)?
         {
             let type_ = check
                 .type_of_waiting(fact)?

@@ -104,7 +104,7 @@ pub(crate) fn progressed_at(
     join: luminus_rules::Local,
     answered: &[Answered],
 ) -> Stopping<Option<Turn>> {
-    if !luminus_checker_asking::library::role_in_scope(check, Role::Progressed) {
+    if check.state.offered(Role::Progressed).is_none() {
         return Ok(None);
     }
     // The thread owes nothing at each call of its name.

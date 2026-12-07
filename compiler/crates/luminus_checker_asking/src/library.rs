@@ -1,43 +1,74 @@
-//! A member of the library read and applied by its role: its value
-//! applied to values (`library_value`, `library`, `role_value`), a role
-//! read in scope (`role_in_scope`) and LUS1004 where the run plays none
-//! (`missing`); the types the search writes of them, an array and its
-//! length (`array_type`, `natural_value`, `bytes_count`,
-//! `natural_expected`), an equation (`equation_goal`, `equal_of_role`);
-//! and the call of the member that plays a role, read through bindings,
-//! rigid or waiting (`library_call`).
+//! A member of the library read and applied by its role: the one
+//! lookup is `CheckerState::played` (`luminus_checker_state`, `roles.rs`),
+//! read as needed, offered or proved; here the member found is applied
+//! to values (`applied`), mentioned for a form that names it (`library`,
+//! `mentioned`),
+//! and read for its value alone (`value`). The types the search writes of
+//! them, an array and its length (`array_type`, `natural_value`,
+//! `bytes_count`, `natural_expected`), an equation (`equation_goal`,
+//! `equal_of_role`); and the call of the member that plays a role, read
+//! through bindings, rigid or waiting (`library_call`).
 //!
 //! Time: one lookup of the role and one application of the rules for
 //! each value.
 //!
-//! tidy(mentions_role): `role_value` gives it up once its value is read (`computed_value`);
-//! `library`, a part its callers give a rule: a callee, a type
+//! tidy(mentions_role): `value` gives it up once its value is read (`computed_value`);
+//! `library` and `mentioned`, a part its callers give a rule: a callee, a type
 
 use crate::layer::Asking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::layer::CheckerLayer;
-use luminus_checker_state::roles::{played_call, role_mention};
-use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_checker_state::roles::{Played, played_call, role_mention};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::enumerations::ContentForm;
 use luminus_rules::terms::{Known, Table};
 use luminus_rules::{Expected, Fresh, Refusal, Typed, Value, Wrong};
 
-/// A member of the library applied, as a value; none where the run has
-/// no such member before the statement in work.
-pub fn library_value(
+/// The member that plays a role applied to values, as a value, with its
+/// type.
+pub fn applied_typed<'s>(
+    check: &mut Asking<'s>,
+    played: Played<'s>,
+    arguments: &[Value],
+) -> Stopping<(Value, Value)> {
+    let target = played.target(check);
+    Ok(crate::unify::applied(
+        check,
+        luminus_rules::Callee::Member(target),
+        arguments,
+    )?)
+}
+
+/// The member that plays a role applied to values, as a value.
+pub fn applied<'s>(
+    check: &mut Asking<'s>,
+    played: Played<'s>,
+    arguments: &[Value],
+) -> Stopping<Value> {
+    Ok(applied_typed(check, played, arguments)?.0)
+}
+
+/// A role offered, applied to values: none where the run plays none,
+/// which the caller reads as its own answer.
+pub fn offered_applied(
     check: &mut Asking<'_>,
-    name: Role,
+    role: Role,
     arguments: &[Value],
 ) -> Stopping<Option<Value>> {
-    let Some((block, member)) = check.state.role(name) else {
-        return Ok(None);
-    };
-    let target = check.rules.import(block, member);
-    Ok(Some(
-        crate::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0,
-    ))
+    match check.state.offered(role) {
+        Some(played) => Ok(Some(applied(check, played, arguments)?)),
+        None => Ok(None),
+    }
+}
+
+/// A role offered, as a value (`value`): none where the run plays none,
+/// which the caller reads as its own answer.
+pub fn offered_value(check: &mut Asking<'_>, role: Role) -> Stopping<Option<Value>> {
+    match check.state.offered(role) {
+        Some(played) => Ok(Some(value(check, played)?)),
+        None => Ok(None),
+    }
 }
 
 /// A name of the library that a form of the language stands for, with
@@ -45,72 +76,39 @@ pub fn library_value(
 pub fn library(
     check: &mut Asking<'_>,
     node: Node,
-    name: Role,
+    role: Role,
     form: &'static str,
 ) -> Stopping<Typed> {
-    match role_mention(check, name)? {
-        Some(found) => Ok(found),
-        None => Err(missing(check, node, name, form)),
-    }
+    let played = check.state.needed(role, at_node(node), form)?;
+    mentioned(check, played)
 }
 
-/// What is said where a form reads a role that no declaration of the run
-/// plays, or none the file sees (LUS1004, `language/library.md`, Roles).
-pub fn missing(check: &mut Asking<'_>, node: Node, name: Role, form: &'static str) -> Stop {
-    check.state.error_found_by(
-        Code::UnknownName,
-        "library.md#roles",
-        at_node(node),
-        Message::new("{form} reads the role `{name}`, which no declaration of this run plays")
-            .with("form", Named::Text(form.to_owned()))
-            .with("name", Named::Text(name.name().to_owned())),
-    )
-}
-
-/// Whether a role is played where the walk stands, writing nothing
-/// (`luminus_checker_state`, `roles.rs`).
-pub fn role_in_scope(check: &mut Asking<'_>, role: Role) -> bool {
-    let run = &mut check.state;
-    run.role_in_work(role).is_some() || run.role(role).is_some()
+/// The member that plays a role mentioned for a form that names it, a
+/// part its caller gives a rule: a callee, a type.
+pub fn mentioned<'s>(check: &mut Asking<'s>, played: Played<'s>) -> Stopping<Typed> {
+    role_mention(check, played)
 }
 
 /// The member that plays a role, as a value: its mention a part walked
 /// for its value alone and given up (`Checker::computed_value`). A
 /// mention left to no rule is read where the walk stood, and a member
 /// that is erased, as `Equal`, would be one used where code runs.
-pub fn role_value(check: &mut Asking<'_>, role: Role) -> Stopping<Option<Value>> {
-    if !role_in_scope(check, role) {
-        return Ok(None);
-    }
-    let value = check.computed_value(|check| {
-        role_mention(check, role)?.ok_or_else(|| Stop::from(luminus_rules::Wrong::malformed()))
-    })?;
-    Ok(Some(value))
+pub fn value<'s>(check: &mut Asking<'s>, played: Played<'s>) -> Stopping<Value> {
+    check.computed_value(|check| role_mention(check, played))
 }
 
 /// The role `Equal` at a type and two sides; LUS1004 where the run does
-/// not play it with `Unit` and `Empty`.
+/// not play it.
 pub fn equal_of_role(
     check: &mut Asking<'_>,
     at: impl luminus_checker_state::checker::Where,
     sides: [Value; 3],
 ) -> Stopping<Value> {
-    let equal = match role_value(check, Role::Equal)? {
-        Some(former) => {
-            Some(crate::unify::applied(check, luminus_rules::Callee::Value(former), &sides)?.0)
-        }
-        None => None,
-    };
-    equal.ok_or_else(|| {
-        check.state.error_found_by(
-            Code::UnknownName,
-            "library.md#roles",
-            at,
-            Message::new(
-                "the checker states an `Equal` here, which reads the roles `Equal`, `Unit` and `Empty`, and this run does not play them all",
-            ),
-        )
-    })
+    let equal = check
+        .state
+        .needed(Role::Equal, at, "an equation the checker states")?;
+    let former = value(check, equal)?;
+    Ok(crate::unify::applied(check, luminus_rules::Callee::Value(former), &sides)?.0)
 }
 
 /// The array a type is, read at its weak head: its element, its length
@@ -237,24 +235,31 @@ pub fn library_call(
     }
 }
 
-/// `Array(Byte, count)`.
-pub fn bytes_type(check: &mut Asking<'_>, count: Value) -> Stopping<Value> {
-    let byte = crate::library::library_value(check, Role::Byte, &[])?
-        .ok_or(luminus_rules::Wrong::malformed())?;
-    crate::library::library_value(check, Role::Array, &[byte, count])?
-        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
+/// `Array(Byte, count)`, written where the caller holds a member of the
+/// role `by`, whose row names `Array` and `Byte` (`CheckerState::proved`).
+pub fn bytes_type(check: &mut Asking<'_>, count: Value, by: Role) -> Stopping<Value> {
+    let byte = check.state.proved(Role::Byte, by)?;
+    let array = check.state.proved(Role::Array, by)?;
+    let byte = applied(check, byte, &[])?;
+    applied(check, array, &[byte, count])
 }
 
-/// `[.Uninitialized; count]`, the cells of an empty array of `element`.
-pub fn empty_cells(check: &mut Asking<'_>, element: Value, count: Value) -> Stopping<Value> {
-    let content = crate::library::library_value(check, Role::Content, &[element])?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+/// `[.Uninitialized; count]`, the cells of an empty array of `element`,
+/// with the member that plays `replicate`. `Content` is proved by the
+/// array the caller holds, whose row names it.
+pub fn empty_cells<'s>(
+    check: &mut Asking<'s>,
+    element: Value,
+    count: Value,
+    replicate: Played<'s>,
+) -> Stopping<Value> {
+    let content = check.state.proved(Role::Content, Role::Array)?;
+    let content = applied(check, content, &[element])?;
     let Some(empty) =
         crate::unify::constructor_fields(check, content, ContentForm::Uninitialized.number(), &[])?
             .and_then(|at| at.value)
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    crate::library::library_value(check, Role::Replicate, &[content, count, empty])?
-        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
+    applied(check, replicate, &[content, count, empty])
 }

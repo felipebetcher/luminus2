@@ -14,7 +14,6 @@ use luminus_reduced::{FunctionWritten, Literal, Name, Node};
 use luminus_rules::{CrossingRefused, Place as CrossingPlace, Value};
 
 use crate::layer::Asking;
-use crate::library::library_value;
 use luminus_checker_report::copies::refused_code;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_names::names::{At, ExternalSymbol};
@@ -30,10 +29,13 @@ pub fn declared(
     type_: Value,
     variadic: Option<u32>,
 ) -> Stopping<()> {
-    let Some(layout) = library_value(check, Role::LayoutOf, &[])? else {
-        return Ok(());
+    // Every file reaches `layout` through the prelude but a file of the
+    // library the prelude reaches, whose `external`s are no C symbols
+    // (library.md): there the symbol has no prototype.
+    let crossing = match crate::library::offered_applied(check, Role::LayoutOf, &[])? {
+        Some(layout) => check.crossing(layout, type_, variadic, None)?,
+        None => None,
     };
-    let crossing = check.crossing(layout, type_, variadic, None)?;
     let statement = check.state.statement();
     let refusals = crossing
         .as_ref()

@@ -29,16 +29,18 @@
 //! them
 
 use crate::walk::layer::Walking;
-use luminus_checker_state::checker::{Reading as _, Stop, Stopping};
-use luminus_checker_tokens::fuel::{Candidate, Made, library_value, type_argument};
+use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_tokens::fuel::{Candidate, Made, type_argument};
 use luminus_names::role_table::Role;
-use luminus_rules::terms::Member;
 use luminus_rules::{BinderPart, DefaultPart, DefaultShape, Typed, Value};
 
 /// Whether the library gives a fuel: a run with no prelude gives none,
 /// and its loops go down by a list or are refused.
 pub(crate) fn available(check: &mut Walking<'_>) -> bool {
-    check.state.role(Role::EveryNaturalIsAccessible).is_some()
+    check
+        .state
+        .offered(Role::EveryNaturalIsAccessible)
+        .is_some()
 }
 
 /// The fuel binder of a join point's type: its type,
@@ -55,9 +57,11 @@ pub(crate) fn binder<'s>(
     measured: usize,
 ) -> Stopping<(Typed, Made)> {
     let tests = tests_of(check, node);
-    let accessible = role_member(check, Role::Accessible)?;
+    let accessible = check
+        .state
+        .needed(Role::Accessible, at_node(node), MEASURE)?;
     let subject = check.subject();
-    let function = luminus_checker_state::resolve::member(check, accessible.0, accessible.1)?;
+    let function = luminus_checker_asking::library::mentioned(check, accessible)?;
     let type_ = luminus_checker_tokens::checked::called(
         check,
         function,
@@ -82,12 +86,12 @@ pub(crate) fn binder<'s>(
     };
     let mut candidates = Vec::new();
     for (below, above) in tests {
-        if let Some(candidate) = gap(check, below, above)? {
+        if let Some(candidate) = gap(check, node, below, above)? {
             candidates.push(candidate);
         }
     }
     for &(name, local) in binders.iter().take(measured) {
-        if let Some(candidate) = candidate(check, name, local)? {
+        if let Some(candidate) = candidate(check, node, name, local)? {
             candidates.push(candidate);
         }
     }
@@ -330,6 +334,7 @@ fn less(
 /// two are of no number it reads.
 fn gap(
     check: &mut Walking<'_>,
+    node: luminus_reduced::Node,
     below: luminus_reduced::Node,
     above: luminus_reduced::Node,
 ) -> Stopping<Option<Candidate>> {
@@ -362,7 +367,7 @@ fn gap(
     Ok(match check.numeric(type_).refused_as_none()? {
         Some(luminus_rules::Numeric::Natural) => Some(Candidate {
             text: format!("truncated_difference({b_text}, {a_text})"),
-            value: library_value(check, Role::TruncatedDifference, &[b, a])?,
+            value: measured(check, node, Role::TruncatedDifference, &[b, a])?,
         }),
         Some(luminus_rules::Numeric::Fixed {
             signed: Some(false),
@@ -371,11 +376,11 @@ fn gap(
             let Some(width) = type_argument(check, type_, 1)? else {
                 return Ok(None);
             };
-            let a = library_value(check, Role::NaturalOf, &[width, a])?;
-            let b = library_value(check, Role::NaturalOf, &[width, b])?;
+            let a = measured(check, node, Role::NaturalOf, &[width, a])?;
+            let b = measured(check, node, Role::NaturalOf, &[width, b])?;
             Some(Candidate {
                 text: format!("truncated_difference(natural({b_text}), natural({a_text}))"),
-                value: library_value(check, Role::TruncatedDifference, &[b, a])?,
+                value: measured(check, node, Role::TruncatedDifference, &[b, a])?,
             })
         }
         _ => None,
@@ -430,6 +435,7 @@ fn operand(
 /// at an unsigned type, `x` at the `Natural`, `length(x)` at a `List`.
 fn candidate(
     check: &mut Walking<'_>,
+    node: luminus_reduced::Node,
     name: Option<&str>,
     of: luminus_rules::Local,
 ) -> Stopping<Option<Candidate>> {
@@ -454,7 +460,7 @@ fn candidate(
             };
             Some(Candidate {
                 text: format!("natural({name})"),
-                value: library_value(check, Role::NaturalOf, &[width, local])?,
+                value: measured(check, node, Role::NaturalOf, &[width, local])?,
             })
         }
         luminus_rules::Numeric::Integer
@@ -468,9 +474,12 @@ fn candidate(
                 luminus_checker_asking::shapes::Stands::AsItStands,
                 type_,
             )? {
-                Some((mentioned, Some(_))) => mentioned.block.is_some_and(|block| {
-                    luminus_checker_state::roles::plays(check, block, mentioned.member, Role::List)
-                }),
+                Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
+                    check,
+                    mentioned.block,
+                    mentioned.member,
+                    Role::List,
+                ),
                 _ => false,
             };
             if is_list {
@@ -479,26 +488,34 @@ fn candidate(
                 };
                 return Ok(Some(Candidate {
                     text: format!("length({name})"),
-                    value: library_value(check, Role::Length, &[item, local])?,
+                    value: measured(check, node, Role::Length, &[item, local])?,
                 }));
             }
             // Of another inductive type, the number of its constructors.
-            if !check.counts_nodes(type_)? || check.state.role(Role::Nodes).is_none() {
+            // `nodes` is offered: where the run plays none, it is no
+            // candidate.
+            if !check.counts_nodes(type_)? || check.state.offered(Role::Nodes).is_none() {
                 return Ok(None);
             }
             Some(Candidate {
                 text: format!("nodes({name})"),
-                value: library_value(check, Role::Nodes, &[type_, local])?,
+                value: measured(check, node, Role::Nodes, &[type_, local])?,
             })
         }
     })
 }
 
-/// The member that plays a role, which the run has where it gives a fuel.
-fn role_member<'s>(
-    check: &mut Walking<'s>,
-    name: Role,
-) -> Stopping<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
-    let found = check.state.role(name);
-    Ok(found.ok_or(luminus_rules::Wrong::malformed())?)
+/// What a measure of termination reads (LUS1004 at the loop or the
+/// function where the run plays one not).
+const MEASURE: &str = "a measure of termination";
+
+/// A role a measure of termination reads, applied.
+fn measured(
+    check: &mut Walking<'_>,
+    node: luminus_reduced::Node,
+    role: Role,
+    arguments: &[Value],
+) -> Stopping<Value> {
+    let played = check.state.needed(role, at_node(node), MEASURE)?;
+    luminus_checker_asking::library::applied(check, played, arguments)
 }

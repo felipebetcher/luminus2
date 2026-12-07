@@ -271,15 +271,23 @@ fn whole_empty(
     of: Value,
     address: Value,
 ) -> Stopping<luminus_checker_asking::token_requests::Held> {
-    let empty = luminus_checker_tokens::pieces::content(check, of, None)?;
+    let empty = luminus_checker_tokens::pieces::content(check, item, of, None)?;
+    let access = luminus_names::role_table::Role::Access;
     let part = match luminus_checker_tokens::address::access_part_at(check, item, address)? {
-        Some(part) => Some(part),
+        // An access in scope is of the member that plays `Access`.
+        Some(part) => Some((part, check.state.proved(access, access)?)),
         None if luminus_checker_tokens::contradicts(check, item)? => {
-            luminus_checker_tokens::moves::whole_part(check, item)?
+            let part = luminus_checker_tokens::moves::whole_part(check, item)?;
+            let played = check.state.needed(
+                access,
+                at_node(item),
+                "the whole access a contradiction answers with",
+            )?;
+            Some((part, played))
         }
         None => None,
     };
-    let Some(part) = part else {
+    let Some((part, access)) = part else {
         return Err(check.state.error_found_by(
             Code::NoAccessHere,
             "memory.md",
@@ -287,12 +295,8 @@ fn whole_empty(
             Message::new("no access to this cell is in scope"),
         ));
     };
-    let type_ = luminus_checker_tokens::moves::memory_value(
-        check,
-        luminus_names::role_table::Role::Access,
-        &[of, address, empty, part],
-    )?
-    .ok_or(luminus_rules::Wrong::malformed())?;
+    let type_ =
+        luminus_checker_asking::library::applied(check, access, &[of, address, empty, part])?;
     if !luminus_checker_asking::heads::is_whole(check, type_, part)? {
         return Err(check.state.error_found_by(
             Code::AccessNotWhole,

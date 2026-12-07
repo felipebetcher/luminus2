@@ -56,6 +56,7 @@ use crate::walk::entries::{check_against, infer};
 use crate::walk::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::roles::Played;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::cell_type;
 use luminus_diagnostics::{Code, Message};
@@ -157,7 +158,7 @@ pub(crate) fn is_frame_array(
     member: luminus_rules::terms::Member,
 ) -> bool {
     !check.position_here().erased()
-        && luminus_checker_state::roles::plays(check, block, member, Role::Alloca)
+        && luminus_checker_state::roles::plays(check, Some(block), member, Role::Alloca)
 }
 
 /// The member that plays `alloca` and the entries of its call, where a
@@ -313,7 +314,7 @@ fn made<'s>(
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.written_typed(held)?)
         })?;
-        let cell = cell.clone_walked(check)?;
+        let cell = luminus_checker_asking::library::mentioned(check, cell)?;
         call_written(
             check,
             node,
@@ -322,7 +323,7 @@ fn made<'s>(
         )
     };
     let write_call = move |check: &mut Walking<'s>, at: Local, initial: Value| {
-        let write = write.clone_walked(check)?;
+        let write = luminus_checker_asking::library::mentioned(check, write)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
         })?;
@@ -463,7 +464,7 @@ pub(crate) fn written<'s>(
 pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell) -> Stopping<()> {
     let end = role(check, node, Role::EndCell)?;
     let mut walk = move |check: &mut Walking<'s>| {
-        let end = end.clone_walked(check)?;
+        let end = luminus_checker_asking::library::mentioned(check, end)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
         })?;
@@ -511,31 +512,23 @@ pub(crate) fn written_statement<'s>(
     Ok(())
 }
 
-/// A member of the library found once and walked at each call.
-#[derive(Clone, Copy)]
-pub(crate) struct Library<'s> {
-    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
-    member: luminus_rules::terms::Member,
-}
-
-impl<'s> Library<'s> {
-    pub(crate) fn clone_walked(self, check: &mut Walking<'s>) -> Stopping<luminus_rules::Typed> {
-        luminus_checker_state::resolve::member(check, self.block, self.member)
-    }
-}
-
 /// The member that plays a role a local with an address reads; LUS1004,
 /// naming the form, where the run has none.
-pub(crate) fn role<'s>(check: &mut Walking<'s>, node: Node, name: Role) -> Stopping<Library<'s>> {
-    match check.state.role(name) {
-        Some((block, member)) => Ok(Library { block, member }),
-        None => Err(luminus_checker_asking::library::missing(
-            check,
-            node,
-            name,
-            "a local with an address",
-        )),
-    }
+pub(crate) fn role<'s>(check: &mut Walking<'s>, node: Node, name: Role) -> Stopping<Played<'s>> {
+    check
+        .state
+        .needed(name, at_node(node), "a local with an address")
+}
+
+/// The member that plays a role a local with an address reads, mentioned
+/// (`role`).
+pub(crate) fn walked(
+    check: &mut Walking<'_>,
+    node: Node,
+    name: Role,
+) -> Stopping<luminus_rules::Typed> {
+    let played = role(check, node, name)?;
+    luminus_checker_asking::library::mentioned(check, played)
 }
 
 /// The address of the field `name` of the record in the cell at `at`
@@ -661,10 +654,9 @@ pub(crate) fn field_of(
         }
     };
     let _ = node;
-    let Some(pointer) = luminus_checker_tokens::moves::memory_value(check, Role::Pointer, &[cell])?
-    else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
+    // The cell's address type is read as the known `Address`.
+    let pointer = check.state.proved(Role::Pointer, Role::Pointer)?;
+    let pointer = luminus_checker_asking::library::applied(check, pointer, &[cell])?;
     let step = check.field_address(Fresh::NEW, at, field)?;
     let address = luminus_checker_asking::parts::driven(check, step, |check, _, _| {
         Ok(check.written_typed(pointer)?)
@@ -749,9 +741,12 @@ pub(crate) fn read_at(
     )? {
         Some((of, Some(arguments)))
             if arguments.count() == 1
-                && of.block.is_some_and(|block| {
-                    luminus_checker_state::roles::plays(check, block, of.member, Role::Pointer)
-                }) =>
+                && luminus_checker_state::roles::plays(
+                    check,
+                    of.block,
+                    of.member,
+                    Role::Pointer,
+                ) =>
         {
             Some(check.argument_at(arguments, 0))
         }
@@ -769,15 +764,10 @@ pub(crate) fn read_at(
     };
     let free = matches!(check.class_of(held?)?, class if class.in_program == luminus_rules::Answer::Yes && class.used_once == luminus_rules::Answer::No);
     let name = if free { Role::Read } else { Role::MoveOut };
-    let Some((block, member)) = check.state.role(name) else {
-        return Err(luminus_checker_asking::library::missing(
-            check,
-            node,
-            name,
-            "a read of a cell",
-        ));
-    };
-    let function = luminus_checker_state::resolve::member(check, block, member)?;
+    let read = check
+        .state
+        .needed(name, at_node(node), "a read of a cell")?;
+    let function = luminus_checker_asking::library::mentioned(check, read)?;
     let depth = check.state.scope().len();
     let made = luminus_checker_state::checker::unknowns(check).made();
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
@@ -806,12 +796,10 @@ pub(crate) fn initialized(
     if arguments.count() != 1 {
         return Ok(None);
     }
-    let Some((block, member)) = check.state.role(Role::Content) else {
+    let Some(content) = check.state.offered(Role::Content) else {
         return Ok(None);
     };
-    let is_content = |of: luminus_rules::Mentioned<'_>| {
-        of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
-    };
+    let is_content = |of: luminus_rules::Mentioned<'_>| content.is(of.block, of.member);
     if !is_content(asked) {
         return Ok(None);
     }

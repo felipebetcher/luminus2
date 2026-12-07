@@ -57,7 +57,7 @@ pub(crate) fn signals_of(
     check: &mut Walking<'_>,
     depth: usize,
 ) -> Stopping<Option<(Value, usize)>> {
-    if !luminus_checker_asking::library::role_in_scope(check, Role::WaitsOn) {
+    if check.state.offered(Role::WaitsOn).is_none() {
         return Ok(None);
     }
     let from = depth.min(check.state.scope().len());
@@ -88,10 +88,7 @@ pub(crate) fn argument_of_role(
         type_,
     )? {
         Some((mentioned, Some(_))) => {
-            mentioned.block.is_some_and(|block| {
-                luminus_checker_state::roles::plays(check, block, mentioned.member, role)
-            }) || (mentioned.block.is_none()
-                && check.state.role_in_work(role) == Some(mentioned.member))
+            luminus_checker_state::roles::plays(check, mentioned.block, mentioned.member, role)
         }
         _ => false,
     };
@@ -99,18 +96,6 @@ pub(crate) fn argument_of_role(
         return Ok(None);
     }
     luminus_checker_tokens::fuel::type_argument(check, type_, 0)
-}
-
-/// The key of the former that plays `role`, as the table of tokens keys
-/// it: its block, zero for the block in work, and its member.
-fn role_key(check: &mut Walking<'_>, role: Role) -> Option<luminus_names::names::Key> {
-    if let Some(member) = check.state.role_in_work(role) {
-        return Some((0, member));
-    }
-    check
-        .state
-        .role(role)
-        .map(|(block, member)| (std::sync::Arc::as_ptr(block) as usize, member))
 }
 
 /// The wait a call of a loop that names `signals`, by its binder at
@@ -128,7 +113,11 @@ pub(crate) fn wait(
     (signals, named_at): (Value, usize),
     obligations: Operand,
 ) -> Stopping<Result<Operand, Operand>> {
-    let Some(key) = role_key(check, Role::Observed) else {
+    let Some(key) = check
+        .state
+        .offered(Role::Observed)
+        .map(luminus_checker_state::roles::Played::key)
+    else {
         return Ok(Err(obligations));
     };
     let head = luminus_checker_asking::token_requests::Head::Former(key);

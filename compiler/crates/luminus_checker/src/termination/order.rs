@@ -24,9 +24,7 @@ use crate::termination::measure::Recursion;
 use crate::walk::layer::Walking;
 use luminus_checker_search::deciders::Quietly;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_tokens::fuel::{
-    Call, Fuel, Measured, library_applied, library_value, measure_of, type_argument,
-};
+use luminus_checker_tokens::fuel::{Call, Fuel, Measured, measure_of, type_argument};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
@@ -81,7 +79,7 @@ pub(super) fn decide(
 /// yet, that unknown, which `decide` presses: the measure is searched
 /// where its part ends, and nothing holds the search until later.
 fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -> Stopping<Value> {
-    let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
+    let (every, every_type) = measured(check, place, Role::EveryNaturalIsAccessible, &[])?;
     // Where every call waits or made progress, any measure does: `0`.
     let waiting = |measured: &Measured| measured.calls.iter().all(Call::free);
     if part.members.iter().all(waiting) {
@@ -563,7 +561,7 @@ fn steps_at(
     (caller, call): (usize, &Call),
     column: &[Choice],
 ) -> Stopping<Step> {
-    let (_, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
+    let (_, every_type) = measured(check, call.at, Role::EveryNaturalIsAccessible, &[])?;
     let measures = measures(check, part, column)?;
     let measured = &part.members[caller];
     fitted(check, measured, every_type, measures[caller])?;
@@ -715,7 +713,7 @@ fn nested_fuel(
         ) else {
             return Ok(None);
         };
-        let goal = library_value(check, Role::Objective, &[rest_type])?;
+        let (goal, _) = measured(check, place, Role::Objective, &[rest_type])?;
         let (answer, hole, typed) =
             luminus_checker_search::deciders::hole_quietly(check, goal, place, None)?;
         match answer {
@@ -726,8 +724,9 @@ fn nested_fuel(
             }
         }
         let objective = check.value(&typed)?;
-        let (pairs, pairs_type) = library_applied(
+        let (pairs, pairs_type) = measured(
             check,
+            place,
             Role::NaturalFirstPairsAreAccessible,
             &[rest_type, rest_less, maker, objective],
         )?;
@@ -741,7 +740,11 @@ fn nested_fuel(
 
 /// A closed `Natural`.
 pub(super) fn natural(check: &mut Walking<'_>, number: u32) -> Stopping<Value> {
-    let natural = library_value(check, Role::Natural, &[])?;
+    // Read where the library gives a fuel, whose row names `Natural`.
+    let natural = check
+        .state
+        .proved(Role::Natural, Role::EveryNaturalIsAccessible)?;
+    let natural = luminus_checker_asking::library::applied(check, natural, &[])?;
     let written = check.written_typed(natural)?;
     let expected = check.as_expected(&written)?;
     let magnitude: &[u32] = if number == 0 { &[] } else { &[number] };
@@ -765,4 +768,16 @@ fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()
         .solve_to(unknown, value, None)?
         .map_err(luminus_checker_state::checker::escaped)?;
     crate::walk::steps::drain(check)
+}
+
+/// A role a measure of termination reads, applied, with its type
+/// (LUS1004 at `at` where the run plays it not).
+pub(super) fn measured(
+    check: &mut Walking<'_>,
+    at: Place,
+    role: Role,
+    arguments: &[Value],
+) -> Stopping<(Value, Value)> {
+    let played = check.state.needed(role, at, "a measure of termination")?;
+    luminus_checker_asking::library::applied_typed(check, played, arguments)
 }

@@ -423,10 +423,10 @@ fn fact_of(
     tokens: &[Value],
     facts: &[u32],
 ) -> Stopping<Vec<Fact>> {
-    let Some((block, member)) = check.state.role(role) else {
+    let Some(look) = check.state.offered(role) else {
         return Ok(Vec::new());
     };
-    let target = check.rules.import(block, member);
+    let target = look.target(check);
     let Some((_, type_)) =
         luminus_checker_asking::unify::applied(check, Callee::Member(target), &[])
             .refused_as_none()?
@@ -503,13 +503,11 @@ fn numbered(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Value>> {
 
 /// The `Frozen` facts in scope at an address.
 fn frozen_at(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Fact>> {
-    let Some((block, member)) = check.state.role(Role::Frozen) else {
+    let Some(frozen) = check.state.offered(Role::Frozen) else {
         return Ok(Vec::new());
     };
-    let head = (
-        std::sync::Arc::as_ptr(block) as usize,
-        member.index() as u32,
-    );
+    let (block, member) = frozen.key();
+    let head = (block, member.index() as u32);
     let mut found = Vec::new();
     for (fact, type_) in luminus_checker_asking::unify::facts_here(check, head)? {
         let Some(arguments) = luminus_checker_asking::library::library_call(

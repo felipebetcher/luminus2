@@ -357,7 +357,7 @@ pub(crate) fn of_cell(
     let mut left = Vec::new();
     for position in candidates {
         let alone = left_out(check, former, &telescope, &arguments, &[position])?;
-        let Some(call) = luminus_checker_tokens::moves::memory_value(
+        let Some(call) = luminus_checker_asking::library::offered_applied(
             check,
             luminus_names::role_table::Role::LayoutOf,
             &[alone],

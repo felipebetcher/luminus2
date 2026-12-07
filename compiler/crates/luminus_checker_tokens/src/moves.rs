@@ -116,23 +116,18 @@ pub fn instance_of<'s>(
     asked: &Asked,
     applied: Applied,
 ) -> Stopping<Option<Instance<'s>>> {
-    let Some((trait_block, trait_member)) = check.state.role(trait_) else {
+    let Some(trait_) = check.state.offered(trait_) else {
         return Ok(None);
     };
     let of = match (&asked.head, asked.function) {
-        (Head::Former(former), _) => {
-            let trait_ = (std::sync::Arc::as_ptr(trait_block) as usize, trait_member);
-            match check.state.instance_told((trait_, *former))? {
-                Some((Some(block), member)) => InstanceOf::Member(block, member),
-                Some((None, _)) | None => return Ok(None),
-            }
-        }
-        (Head::Spine { .. }, Some(function)) => {
-            match field_instance(check, function, (trait_block, trait_member))? {
-                Some((record, field)) => InstanceOf::Field(record, field),
-                None => return Ok(None),
-            }
-        }
+        (Head::Former(former), _) => match check.state.instance_told((trait_.key(), *former))? {
+            Some((Some(block), member)) => InstanceOf::Member(block, member),
+            Some((None, _)) | None => return Ok(None),
+        },
+        (Head::Spine { .. }, Some(function)) => match field_instance(check, function, trait_)? {
+            Some((record, field)) => InstanceOf::Field(record, field),
+            None => return Ok(None),
+        },
         (Head::Spine { .. }, None) => return Ok(None),
     };
     let arguments = match applied {
@@ -157,13 +152,10 @@ pub fn instance_of<'s>(
 fn field_instance(
     check: &mut Tokens<'_>,
     function: Value,
-    (trait_block, trait_member): (
-        &std::sync::Arc<luminus_rules::terms::Block>,
-        luminus_rules::terms::Member,
-    ),
+    trait_: luminus_checker_state::roles::Played<'_>,
 ) -> Stopping<Option<(Value, u32)>> {
     for instance in check.instances_at_field(function)? {
-        let Some((trait_, _)) = luminus_checker_asking::shapes::called(
+        let Some((asked, _)) = luminus_checker_asking::shapes::called(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,
             instance.type_,
@@ -171,11 +163,7 @@ fn field_instance(
         else {
             continue;
         };
-        if trait_.member == trait_member
-            && trait_
-                .block
-                .is_some_and(|block| std::sync::Arc::ptr_eq(block, trait_block))
-        {
+        if trait_.is(asked.block, asked.member) {
             return Ok(Some((instance.record, instance.field)));
         }
     }
@@ -301,9 +289,10 @@ pub(super) fn part_taken(
         Parts::Same => return Ok(Taken::Held(cast_to(check, node, held, asked, &[position])?)),
         Parts::Below(below) => below,
     };
-    let Some(rest) = memory_value(check, Role::PartRest, &[has, wanted, below])? else {
-        return Err(part_short(check, node, asked, address, &held, position));
-    };
+    let rest = check
+        .state
+        .needed(Role::PartRest, at_node(node), "a part taken from a token")?;
+    let rest = luminus_checker_asking::library::applied(check, rest, &[has, wanted, below])?;
     // Of two closed parts the rest is written as the closed part it
     // computes to, which converts with it.
     let rest = match closed_rest(check, node, has, wanted)? {
@@ -369,9 +358,11 @@ pub(super) fn part_compared(
         Err(stop) => return Err(stop),
     };
     let below = luminus_rules::Typing::aside(check, |check| {
-        let Some(goal) = memory_value(check, Role::PartLess, &[wanted, has])? else {
-            return Ok::<_, Stop>(Parts::Short);
-        };
+        let less =
+            check
+                .state
+                .needed(Role::PartLess, at_node(node), "a part taken from a token")?;
+        let goal = luminus_checker_asking::library::applied(check, less, &[wanted, has])?;
         Ok(match prove(check, node, goal)? {
             Proved::Yes(proof) => Parts::Below(proof),
             Proved::Stopped(spent) => return Err(budget(check, node, spent)),
@@ -407,15 +398,25 @@ fn closed_rest(
     else {
         return Ok(None);
     };
-    memory_value(check, Role::PartFraction, &[top, bottom])
+    // A rest is asked: `part_rest`'s row names `part_fraction`.
+    let fraction = check.state.proved(Role::PartFraction, Role::PartRest)?;
+    Ok(Some(luminus_checker_asking::library::applied(
+        check,
+        fraction,
+        &[top, bottom],
+    )?))
 }
 
-/// The part 1, the whole, as a value: `part_fraction(1, 1)`.
-pub fn whole_part(check: &mut Tokens<'_>, node: Node) -> Stopping<Option<Value>> {
-    let Some(one) = natural(check, node, &[1])? else {
-        return Ok(None);
-    };
-    memory_value(check, Role::PartFraction, &[one, one])
+/// The part 1, the whole, as a value: `part_fraction(1, 1)`, which the
+/// whole access a contradiction answers with reads.
+pub fn whole_part(check: &mut Tokens<'_>, node: Node) -> Stopping<Value> {
+    const WHOLE: &str = "the whole access a contradiction answers with";
+    let fraction = check
+        .state
+        .needed(Role::PartFraction, at_node(node), WHOLE)?;
+    let natural = check.state.needed(Role::Natural, at_node(node), WHOLE)?;
+    let one = closed_natural(check, natural, &[1])?;
+    luminus_checker_asking::library::applied(check, fraction, &[one, one])
 }
 
 /// The top and the bottom of a closed part, in lowest terms.
@@ -424,8 +425,8 @@ pub(super) fn closed_part(
     part: Value,
 ) -> Stopping<Option<(Vec<u32>, Vec<u32>)>> {
     let (Some(top), Some(bottom)) = (
-        memory_value(check, Role::PartTop, &[part])?,
-        memory_value(check, Role::PartBottom, &[part])?,
+        luminus_checker_asking::library::offered_applied(check, Role::PartTop, &[part])?,
+        luminus_checker_asking::library::offered_applied(check, Role::PartBottom, &[part])?,
     ) else {
         return Ok(None);
     };
@@ -443,35 +444,24 @@ pub(super) fn natural(
     node: Node,
     words: &[u32],
 ) -> Stopping<Option<Value>> {
-    let Some(of) = luminus_checker_asking::library::library_value(check, Role::Natural, &[])?
-    else {
+    let _ = node;
+    let Some(natural) = check.state.offered(Role::Natural) else {
         return Ok(None);
     };
-    let _ = node;
+    Ok(Some(closed_natural(check, natural, words)?))
+}
+
+/// A closed number of the member that plays `Natural`.
+fn closed_natural<'s>(
+    check: &mut Tokens<'s>,
+    natural: luminus_checker_state::roles::Played<'s>,
+    words: &[u32],
+) -> Stopping<Value> {
+    let of = luminus_checker_asking::library::applied(check, natural, &[])?;
     let typed = check.written_typed(of)?;
     let expected = check.as_expected(&typed)?;
     let typed = check.number(Fresh::NEW, expected, false, words)?;
-    Ok(Some(check.value(&typed)?))
-}
-
-/// A member of the module of memory at its arguments, as a value.
-pub fn memory_value(
-    check: &mut Tokens<'_>,
-    name: Role,
-    arguments: &[Value],
-) -> Stopping<Option<Value>> {
-    let Some((block, member)) = check.state.role(name) else {
-        return Ok(None);
-    };
-    let target = check.rules.import(block, member);
-    Ok(Some(
-        luminus_checker_asking::unify::applied(
-            check,
-            luminus_rules::Callee::Member(target),
-            arguments,
-        )?
-        .0,
-    ))
+    Ok(check.value(&typed)?)
 }
 
 /// The content asked of a token: the token where its content is that one;
@@ -708,7 +698,13 @@ fn cells_asked_empty(check: &mut Tokens<'_>, token: Value, content: Value) -> St
     else {
         return Ok(false);
     };
-    let empty = luminus_checker_asking::library::empty_cells(check, shape.held, shape.length)?;
+    // Where the run plays no `replicate`, no content is written
+    // `[.Uninitialized; n]`.
+    let Some(replicate) = check.state.offered(Role::Replicate) else {
+        return Ok(false);
+    };
+    let empty =
+        luminus_checker_asking::library::empty_cells(check, shape.held, shape.length, replicate)?;
     check.converts_where_it_stands(asked, empty)
 }
 

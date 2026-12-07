@@ -386,13 +386,13 @@ fn by_bounds(
             continue;
         };
         if let Some(least) = least {
-            facts.extend(luminus_checker_asking::library::library_value(
+            facts.extend(luminus_checker_asking::library::offered_applied(
                 check,
                 Role::NaturalLessOrEqual,
                 &[least, atom],
             )?);
         }
-        facts.extend(luminus_checker_asking::library::library_value(
+        facts.extend(luminus_checker_asking::library::offered_applied(
             check,
             Role::NaturalLessOrEqual,
             &[atom, greatest],
@@ -785,9 +785,10 @@ pub fn case_bound(
     let fields = probe.fields.clone();
     let mut hypotheses = Vec::with_capacity(probe.hypotheses.len());
     for equation in &probe.hypotheses {
-        let Some(equal) = luminus_checker_asking::library::role_value(check, Role::Equal)? else {
+        let Some(equal) = check.state.offered(Role::Equal) else {
             return Ok(None);
         };
+        let equal = luminus_checker_asking::library::value(check, equal)?;
         let sides = [equation.left_type, equation.left, equation.right];
         let type_ = luminus_checker_asking::unify::applied(
             check,
@@ -1041,10 +1042,10 @@ fn generalized(
     base: Within,
     (scrutinee, through, type_, count, former): (Value, Through<'_>, Value, usize, Former),
 ) -> Stopping<Option<Answer>> {
-    let Some((block, member)) = check.state.role(Role::Equal) else {
+    let Some(equal) = check.state.offered(Role::Equal) else {
         return Ok(None);
     };
-    let equal = check.rules.import(block, member);
+    let equal = equal.target(check);
     let variable = check.proof_binder(type_);
     let equation_type = luminus_checker_asking::unify::applied(
         check,

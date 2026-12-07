@@ -19,8 +19,9 @@ pub fn operation_of_member(
     member: luminus_rules::terms::Member,
 ) -> Option<Operation> {
     FUNCTIONS.iter().find_map(|(operation, name)| {
-        let (found, its) = run.role(*name)?;
-        (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*operation)
+        run.offered(*name)?
+            .is(Some(block), member)
+            .then_some(*operation)
     })
 }
 

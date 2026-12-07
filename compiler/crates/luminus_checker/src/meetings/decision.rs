@@ -233,12 +233,13 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
         fields.push((None, type_, Some(luminus_rules::terms::Class::Ghost)));
     }
     if unreached {
-        let empty = luminus_checker_asking::library::library_value(
-            check,
+        let node = check.meetings[meeting].node;
+        let empty = check.state.needed(
             luminus_names::role_table::Role::Empty,
-            &[],
-        )?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+            luminus_checker_state::checker::node(node),
+            "a meeting no value reaches",
+        )?;
+        let empty = luminus_checker_asking::library::applied(check, empty, &[])?;
         fields.push((None, empty, Some(luminus_rules::terms::Class::Ghost)));
     }
     let first = fields.len();

@@ -501,10 +501,12 @@ fn under_number(
     check: &mut Asking<'_>,
     pair: &Undecided,
 ) -> Result<Option<(Unknown, Value, Value)>, Wrong> {
-    let Some((block, member)) = check.state.role(luminus_names::role_table::Role::NaturalOf) else {
+    let Some(natural) = check
+        .state
+        .offered(luminus_names::role_table::Role::NaturalOf)
+    else {
         return Ok(None);
     };
-    let block = block.clone();
     let (left, right) = pair.sides();
     for (number, other) in [(left, right), (right, left)] {
         // A call of a member with no body at an unknown is a head
@@ -533,11 +535,7 @@ fn under_number(
         let Some((of, None)) = check.shape(head)?.0.member_applied() else {
             continue;
         };
-        if of.member != member
-            || !of
-                .block
-                .is_some_and(|of| std::sync::Arc::ptr_eq(of, &block))
-        {
+        if !natural.is(of.block, of.member) {
             continue;
         }
         let word = check.argument_at(arguments, arguments.count() - 1)?;
@@ -1335,12 +1333,10 @@ pub fn head_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, 
     // what it states.
     if let Some((judgment, _)) = check.judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
-        && let Some((block, member)) = check.state.role(role)
+        && let Some(played) = check.state.offered(role)
     {
-        return Ok(Some((
-            luminus_checker_state::checker::address(Some(block)).unwrap_or(0),
-            member.index() as u32,
-        )));
+        let (block, member) = played.key();
+        return Ok(Some((block, member.index() as u32)));
     }
     if matches!(
         check.known_head(type_)?,
@@ -2468,13 +2464,8 @@ pub fn role_at(
         | Shape::Unknown { .. }
         | Shape::Literal(_) => return Ok(None),
     };
-    let Some(block) = mentioned.block else {
-        return Ok(None);
-    };
     Ok(roles.iter().copied().find(|&role| {
-        check.state.role(role).is_some_and(|(played, member)| {
-            member == mentioned.member && std::sync::Arc::ptr_eq(played, block)
-        })
+        luminus_checker_state::roles::plays(check, mentioned.block, mentioned.member, role)
     }))
 }
 

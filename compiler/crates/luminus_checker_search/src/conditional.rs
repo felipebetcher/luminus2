@@ -603,7 +603,7 @@ fn decided(
         return Ok(Some(Some(named)));
     }
     let Some(negation) =
-        luminus_checker_asking::library::library_value(check, Role::Not, &[condition])?
+        luminus_checker_asking::library::offered_applied(check, Role::Not, &[condition])?
     else {
         return Ok(Some(None));
     };

@@ -211,13 +211,10 @@ pub(crate) fn proved(
         luminus_rules::Blocking::Whole
         | luminus_rules::Blocking::OnAnUnknown
         | luminus_rules::Blocking::Suspended => {
-            let Some(goal) = luminus_checker_asking::library::role_value(
-                check,
-                luminus_names::role_table::Role::Equal,
-            )?
-            else {
+            let Some(goal) = check.state.offered(luminus_names::role_table::Role::Equal) else {
                 return Ok(check.written_typed(proof)?);
             };
+            let goal = luminus_checker_asking::library::value(check, goal)?;
             let goal = luminus_checker_asking::unify::applied(
                 check,
                 luminus_rules::Callee::Value(goal),

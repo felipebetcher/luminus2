@@ -44,48 +44,40 @@ use luminus_rules::{
 
 use crate::errors::no_room;
 use crate::layer::Tokens;
-use crate::{held_local, memory_value, token_walked};
+use crate::{held_local, token_walked};
 use luminus_checker_asking::token_requests::Held;
+use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::layer::CheckerLayer;
+use luminus_checker_state::roles::Played;
 use luminus_names::role_table::Role;
 
-/// A member of the library by name, imported, at its arguments.
-fn library_at(check: &mut Tokens<'_>, name: Role, arguments: &[Value]) -> Stopping<Value> {
-    let found = check.state.role(name);
-    let Some((block, member)) = found else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let target = check.rules.import(block, member);
-    Ok(luminus_checker_asking::unify::applied(
-        check,
-        luminus_rules::Callee::Member(target),
-        arguments,
-    )?
-    .0)
+/// What a cut of a token reads of the library: the shell, its pieces,
+/// the list of them and the constructor it keeps (LUS1004 at the cut
+/// where the run plays one not).
+const CUT: &str = "a cut of a token";
+
+/// A role a cut of a token needs, at the cut.
+fn cut_needs<'s>(check: &mut Tokens<'s>, node: Node, role: Role) -> Stopping<Played<'s>> {
+    check.state.needed(role, at_node(node), CUT)
 }
 
-/// The constructor `number` of a `type` of the library, at its
+/// The constructor `number` of the `type` that plays a role, at its
 /// arguments, parameters first.
-pub(crate) fn constructor_at(
-    check: &mut Tokens<'_>,
-    name: Role,
+pub(crate) fn constructor_at<'s>(
+    check: &mut Tokens<'s>,
+    played: Played<'s>,
     number: luminus_rules::terms::ConstructorNumber,
     arguments: &[Value],
 ) -> Stopping<Value> {
-    let found = check.state.role(name);
-    let Some((block, member)) = found else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let Some(constructor) = check
-        .state
-        .constructors(Some(block), member)
+    let Some(constructor) = played
+        .constructors(&check.state)
         .and_then(|constructors| number.item(constructors))
         .map(|constructor| constructor.member)
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let target = check.rules.import(block, constructor);
+    let target = played.of_its_block(check, constructor);
     Ok(luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(target),
@@ -95,18 +87,22 @@ pub(crate) fn constructor_at(
 }
 
 /// The content of a cell of type `of`: `.Uninitialized`, or
-/// `.Initialized(value)`.
-pub fn content(check: &mut Tokens<'_>, of: Value, value: Option<Value>) -> Stopping<Value> {
+/// `.Initialized(value)`; LUS1004 at `node` where the run plays no
+/// `Content`.
+pub fn content(
+    check: &mut Tokens<'_>,
+    node: Node,
+    of: Value,
+    value: Option<Value>,
+) -> Stopping<Value> {
+    let content = check
+        .state
+        .needed(Role::Content, at_node(node), "the content of a cell")?;
     match value {
-        None => constructor_at(
-            check,
-            Role::Content,
-            ContentForm::Uninitialized.number(),
-            &[of],
-        ),
+        None => constructor_at(check, content, ContentForm::Uninitialized.number(), &[of]),
         Some(value) => constructor_at(
             check,
-            Role::Content,
+            content,
             ContentForm::Initialized.number(),
             &[of, value],
         ),
@@ -121,8 +117,9 @@ pub(crate) fn field_address(
     field: luminus_rules::FieldAt,
     cell: Value,
 ) -> Stopping<Value> {
-    let pointer =
-        memory_value(check, Role::Pointer, &[cell])?.ok_or(luminus_rules::Wrong::malformed())?;
+    // The address of a record in hand is a `Pointer`.
+    let pointer = check.state.proved(Role::Pointer, Role::Pointer)?;
+    let pointer = luminus_checker_asking::library::applied(check, pointer, &[cell])?;
     check.computed_value(|check| {
         let at = check.written_typed(at)?;
         let step = check.field_address(Fresh::NEW, at, field)?;
@@ -142,8 +139,9 @@ pub(crate) fn view_address(
     values: &[Value],
 ) -> Stopping<Value> {
     let value_type = check.view_binder(some, values)?;
-    let pointer = memory_value(check, Role::Pointer, &[value_type])?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+    // The address of a value in hand is a `Pointer`.
+    let pointer = check.state.proved(Role::Pointer, Role::Pointer)?;
+    let pointer = luminus_checker_asking::library::applied(check, pointer, &[value_type])?;
     check.computed_value(|check| {
         let at = check.written_typed(at)?;
         let step = check.view(Fresh::NEW, at, values.len())?;
@@ -160,16 +158,21 @@ pub(crate) fn view_address(
 /// The family of an access, the default `Shell` gives its last binder,
 /// read where it is given the arguments of a shell of the access
 /// `access`, none taken and none kept. O(the binders of `Shell`).
-pub(crate) fn access_family(check: &mut Tokens<'_>, access: [Value; 4]) -> Stopping<Value> {
-    let Some((block, member)) = check.state.role(Role::Shell) else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let piece = library_at(check, Role::NamedPiece, &[])?;
-    let taken = constructor_at(check, Role::List, ListForm::Nil.number(), &[piece])?;
-    let natural = luminus_checker_asking::library::library_value(check, Role::Natural, &[])?
-        .ok_or(luminus_rules::Wrong::malformed())?;
-    let kept = constructor_at(check, Role::Option, OptionForm::None.number(), &[natural])?;
-    let declared = sited_type(check, (block, member))?;
+pub(crate) fn access_family(
+    check: &mut Tokens<'_>,
+    node: Node,
+    access: [Value; 4],
+) -> Stopping<Value> {
+    let shell = cut_needs(check, node, Role::Shell)?;
+    let piece = cut_needs(check, node, Role::NamedPiece)?;
+    let piece = luminus_checker_asking::library::applied(check, piece, &[])?;
+    let list = cut_needs(check, node, Role::List)?;
+    let taken = constructor_at(check, list, ListForm::Nil.number(), &[piece])?;
+    let natural = cut_needs(check, node, Role::Natural)?;
+    let natural = luminus_checker_asking::library::applied(check, natural, &[])?;
+    let option = cut_needs(check, node, Role::Option)?;
+    let kept = constructor_at(check, option, OptionForm::None.number(), &[natural])?;
+    let declared = sited_type(check, shell)?;
     let mut telescope = check.telescope(declared)?;
     let [of, at, content, part] = access;
     for value in [of, at, content, part, taken, kept] {
@@ -185,18 +188,8 @@ pub(crate) fn access_family(check: &mut Tokens<'_>, access: [Value; 4]) -> Stopp
 
 /// The type of a member of the library, mentioned at a site of its own,
 /// so that the levels its type reads are those of a mention in the block.
-fn sited_type<'s>(
-    check: &mut Tokens<'s>,
-    (block, member): (
-        &'s std::sync::Arc<luminus_rules::terms::Block>,
-        luminus_rules::terms::Member,
-    ),
-) -> Stopping<Value> {
-    let target = check.rules.import(block, member);
-    Ok(
-        luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?
-            .1,
-    )
+fn sited_type<'s>(check: &mut Tokens<'s>, played: Played<'s>) -> Stopping<Value> {
+    Ok(luminus_checker_asking::library::applied_typed(check, played, &[])?.1)
 }
 
 /// The token of `family` at the cell type, address, content and part
@@ -205,13 +198,12 @@ fn sited_type<'s>(
 /// the parameter of `Shelled`, which is the family's of a shell too.
 pub(crate) fn family_at(
     check: &mut Tokens<'_>,
+    node: Node,
     family: Value,
     arguments: [Value; 4],
 ) -> Stopping<Value> {
-    let Some((block, member)) = check.state.role(Role::Shelled) else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let declared = sited_type(check, (block, member))?;
+    let shelled = cut_needs(check, node, Role::Shelled)?;
+    let declared = sited_type(check, shelled)?;
     let telescope = check.telescope(declared)?;
     let type_ = check.parameter(&telescope)?;
     let callee = luminus_rules::Callee::Typed(family, type_);
@@ -222,6 +214,7 @@ pub(crate) fn family_at(
 /// part `part`.
 fn piece_type(
     check: &mut Tokens<'_>,
+    node: Node,
     (of, at, part): (Value, Value, Value),
     family: Value,
     piece: Piece,
@@ -230,10 +223,10 @@ fn piece_type(
         Piece::Cell { field, cell, value } => {
             let cell = crate::pieces::cell_type(check, of, field, cell)?;
             let address = field_address(check, at, field, cell)?;
-            let content = content(check, cell, value)?;
-            family_at(check, family, [cell, address, content, part])
+            let content = content(check, node, cell, value)?;
+            family_at(check, node, family, [cell, address, content, part])
         }
-        Piece::Token { type_, scaled, .. } => token_type(check, type_, scaled, part),
+        Piece::Token { type_, scaled, .. } => token_type(check, node, type_, scaled, part),
     }
 }
 
@@ -241,6 +234,7 @@ fn piece_type(
 /// the whole, its part scaled by the part of the access `outer`.
 pub(crate) fn token_type(
     check: &mut Tokens<'_>,
+    node: Node,
     type_: Value,
     scaled: Option<u32>,
     outer: Value,
@@ -256,8 +250,12 @@ pub(crate) fn token_type(
         luminus_rules::Step::Argument(position),
     ];
     let inner = check.at_path(type_, &path)?;
-    let product = memory_value(check, Role::PartProduct, &[outer, inner])?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+    let product = check.state.needed(
+        Role::PartProduct,
+        at_node(node),
+        "a cut of a `tracked` field",
+    )?;
+    let product = luminus_checker_asking::library::applied(check, product, &[outer, inner])?;
     Ok(check.replaced(type_, &path, product)?)
 }
 
@@ -271,41 +269,40 @@ fn shell_type(
     named: &[(Value, Value)],
     kept: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<Value> {
-    let piece = library_at(check, Role::NamedPiece, &[])?;
-    let mut taken = constructor_at(check, Role::List, ListForm::Nil.number(), &[piece])?;
+    let named_piece = cut_needs(check, node, Role::NamedPiece)?;
+    let piece = luminus_checker_asking::library::applied(check, named_piece, &[])?;
+    let list = cut_needs(check, node, Role::List)?;
+    let mut taken = constructor_at(check, list, ListForm::Nil.number(), &[piece])?;
     for &(type_, token) in named.iter().rev() {
         let item = constructor_at(
             check,
-            Role::NamedPiece,
+            named_piece,
             luminus_rules::terms::ConstructorNumber::ONLY,
             &[type_, token],
         )?;
         taken = constructor_at(
             check,
-            Role::List,
+            list,
             ListForm::Prepend.number(),
             &[piece, item, taken],
         )?;
     }
-    let natural = luminus_checker_asking::library::library_value(check, Role::Natural, &[])?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+    let natural = cut_needs(check, node, Role::Natural)?;
+    let natural = luminus_checker_asking::library::applied(check, natural, &[])?;
+    let option = cut_needs(check, node, Role::Option)?;
     let kept = match kept {
-        None => constructor_at(check, Role::Option, OptionForm::None.number(), &[natural])?,
+        None => constructor_at(check, option, OptionForm::None.number(), &[natural])?,
         Some(number) => {
             let words = number.natural();
             let number = luminus_checker_asking::library::natural_value(check, node, &words)?;
-            constructor_at(
-                check,
-                Role::Option,
-                OptionForm::Some.number(),
-                &[natural, number],
-            )?
+            constructor_at(check, option, OptionForm::Some.number(), &[natural, number])?
         }
     };
     let [of, at, held, part] = access;
-    library_at(
+    let shell = cut_needs(check, node, Role::Shell)?;
+    luminus_checker_asking::library::applied(
         check,
-        Role::Shell,
+        shell,
         &[of, at, held, part, taken, kept, family],
     )
 }
@@ -331,7 +328,7 @@ fn pieces_type(
         |check, position, _| {
             let type_ = match pieces.get(position) {
                 Some(&piece) => {
-                    let type_ = piece_type(check, (of, at, part), family, piece)?;
+                    let type_ = piece_type(check, node, (of, at, part), family, piece)?;
                     types.borrow_mut().push(type_);
                     type_
                 }
@@ -385,7 +382,7 @@ pub fn cut_at(
     let Some(access) = check.access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let family = access_family(check, access)?;
+    let family = access_family(check, node, access)?;
     cut_of(check, node, held, (family, None), kept)
 }
 
@@ -527,7 +524,7 @@ pub(crate) fn mend<'s, L: crate::layer::ReachesTokens<'s>>(
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let access = family_at(check.tokens(), family, [of, at, content, part])?;
+    let access = family_at(check.tokens(), node, family, [of, at, content, part])?;
     let whole = luminus_checker_asking::heads::is_whole(check.tokens(), access, part)?;
     let constructor = match luminus_checker_asking::heads::kept_constructor(check.tokens(), kept)? {
         Some(kept) => Some(kept),

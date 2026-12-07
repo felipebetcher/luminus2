@@ -45,7 +45,7 @@ pub(super) fn into_view(
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         content,
     )? {
-        Some(None) => crate::pieces::content(check, value_type, None)?,
+        Some(None) => crate::pieces::content(check, node, value_type, None)?,
         Some(Some(packed)) => {
             for (position, &given) in values.iter().enumerate() {
                 let field = check.field_of(packed, position as u32)?;
@@ -54,12 +54,14 @@ pub(super) fn into_view(
                 }
             }
             let value = check.field_of(packed, values.len() as u32)?;
-            crate::pieces::content(check, value_type, Some(value))?
+            crate::pieces::content(check, node, value_type, Some(value))?
         }
         _ => return Ok(None),
     };
-    let stated = memory_value(check, Role::Access, &[value_type, view, viewed, part])?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+    // The token at the view is an access.
+    let access = check.state.proved(Role::Access, Role::Access)?;
+    let stated =
+        luminus_checker_asking::library::applied(check, access, &[value_type, view, viewed, part])?;
     moved(check, node, held, stated, true).map(Some)
 }
 
@@ -129,17 +131,19 @@ pub(super) fn viewed_back(
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             content,
         )? {
-            Some(None) => crate::pieces::content(check, some, None)?,
+            Some(None) => crate::pieces::content(check, node, some, None)?,
             Some(Some(value)) => {
                 let mut fields = values;
                 fields.push(value);
                 let packed = luminus_checker_asking::unify::tuple_at(check, some, &fields)?;
-                crate::pieces::content(check, some, Some(packed))?
+                crate::pieces::content(check, node, some, Some(packed))?
             }
             None => continue,
         };
-        let stated = memory_value(check, Role::Access, &[some, of, back, part])?
-            .ok_or(luminus_rules::Wrong::malformed())?;
+        // The token taken back is an access.
+        let access = check.state.proved(Role::Access, Role::Access)?;
+        let stated =
+            luminus_checker_asking::library::applied(check, access, &[some, of, back, part])?;
         return moved(check, node, &held, stated, false).map(Some);
     }
     Ok(None)

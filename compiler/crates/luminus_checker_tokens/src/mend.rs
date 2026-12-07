@@ -57,7 +57,7 @@ pub(super) fn mended_at(
             continue;
         }
         // The shell gives back a token of its family, of the former asked.
-        let token = crate::pieces::family_at(check, family, [of, at, content, part])?;
+        let token = crate::pieces::family_at(check, node, family, [of, at, content, part])?;
         if token_head(check, token)?.as_ref() == Some(former) {
             shell = Some(held);
             break;
@@ -84,7 +84,7 @@ pub(super) fn mended_at(
     else {
         return Ok(None);
     };
-    let token_type = crate::pieces::family_at(check, family, [of, at, held_content, part])?;
+    let token_type = crate::pieces::family_at(check, node, family, [of, at, held_content, part])?;
     let whole = luminus_checker_asking::heads::is_whole(check, token_type, part)?;
     // A content asked that packs other parameters than the shell's asks
     // each `tracked` field at another type than the one it had: the first
@@ -177,7 +177,7 @@ pub(super) fn mended_at(
                 ..
             } => {
                 all_empty = false;
-                let type_ = crate::pieces::token_type(check, type_, scaled, part)?;
+                let type_ = crate::pieces::token_type(check, node, type_, scaled, part)?;
                 let token = if single {
                     token_of_type(check, type_)?
                 } else {
@@ -248,7 +248,7 @@ pub(super) fn mended_at(
     let content = match asked {
         Some(content) => content,
         None if same_content => held_content,
-        None if all_empty && whole => crate::pieces::content(check, of, None)?,
+        None if all_empty && whole => crate::pieces::content(check, node, of, None)?,
         _ => {
             // The erased and `tracked` fields the start of the shell
             // gave, where their values are still in scope (`luminus_checker`, `starts.rs`).
@@ -302,7 +302,7 @@ pub(super) fn mended_at(
                     check.value(&cast)?
                 }
             };
-            crate::pieces::content(check, of, Some(record))?
+            crate::pieces::content(check, node, of, Some(record))?
         }
     };
     if !check.converts_where_it_stands(content, held_content)? && !whole {

@@ -735,14 +735,12 @@ pub fn full_value(
     match content_value(check, crate::shapes::Stands::WhereTheStepStands, content)? {
         Some(value) => Ok(value),
         None => {
-            let Some(full) = crate::library::library_value(
-                check,
+            let full = check.state.needed(
                 luminus_names::role_table::Role::Full,
-                &[of, content],
-            )?
-            else {
-                return Err(luminus_rules::Wrong::malformed().into());
-            };
+                luminus_checker_state::checker::node(node),
+                "a content read as a value",
+            )?;
+            let full = crate::library::applied(check, full, &[of, content])?;
             let asked = check.as_type(full)?;
             let hole = luminus_checker_state::unknowns::Purpose::Hole;
             let (_, proof) = crate::unify::unknown_at(check, asked, at_node(node), hole)?;

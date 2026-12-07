@@ -229,13 +229,14 @@ use waiting::*;
 
 use crate::errors::no_room;
 pub(crate) use facts::fact;
-pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
+pub(crate) use moves::{held_local, token_walked, value_operand, written};
 pub(crate) use request::{Proved, prove};
 
 /// The head of the former that plays a role of the library.
+/// A role offered: none where the run plays none, and no token is of it.
 pub fn role_head(check: &mut Tokens<'_>, role: Role) -> Option<Head> {
-    let (block, member) = check.state.role(role)?;
-    Some(Head::former(Some(block), member))
+    let played = check.state.offered(role)?;
+    Some(Head::former(played.block(), played.member()))
 }
 
 /// How a request is asked: whether moves may be written in front of its
@@ -1059,9 +1060,12 @@ pub(crate) fn halved(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping
         return Err(several(check, node, true, std::iter::once(&held)));
     };
     let has = asked.arguments[part];
-    let Some(half) = memory_value(check, Role::PartHalf, &[has])? else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
+    let half = check.state.needed(
+        Role::PartHalf,
+        at_node(node),
+        "several open requests at one token",
+    )?;
+    let half = luminus_checker_asking::library::applied(check, half, &[has])?;
     split(check, node, &held, (half, half))
 }
 
@@ -1456,7 +1460,7 @@ fn chosen(
 /// statement, or where the contradiction is not decided yet: each later
 /// asker then proves it again. O(one decided goal).
 fn refuted_in_front(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
-    let Some(empty) = luminus_checker_asking::library::library_value(check, Role::Empty, &[])?
+    let Some(empty) = luminus_checker_asking::library::offered_applied(check, Role::Empty, &[])?
     else {
         return Ok(());
     };
@@ -1518,7 +1522,8 @@ fn contradiction_in_front(
 /// is at stake at the end of a meeting (`luminus_checker`, `meetings.rs`, `reached`).
 pub fn contradicts(check: &mut Tokens<'_>, node: Node) -> Stopping<bool> {
     luminus_rules::Typing::aside(check, |check| {
-        let Some(empty) = luminus_checker_asking::library::library_value(check, Role::Empty, &[])?
+        let Some(empty) =
+            luminus_checker_asking::library::offered_applied(check, Role::Empty, &[])?
         else {
             return Ok::<_, Stop>(false);
         };

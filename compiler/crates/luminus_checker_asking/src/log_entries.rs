@@ -133,9 +133,12 @@ pub fn monoid_type(
         },
         |check, _| {
             let index = types.borrow()[binder];
-            let Some(monoid) = crate::library::role_value(check, Role::Monoid)? else {
-                return Err(no_monoid(check, value));
-            };
+            let monoid = check.state.needed(
+                Role::Monoid,
+                luminus_checker_state::checker::node(value),
+                "a log, which grows by a monoid,",
+            )?;
+            let monoid = crate::library::value(check, monoid)?;
             let (applied, _) =
                 crate::unify::applied(check, luminus_rules::Callee::Value(monoid), &[index])?;
             Ok(check.written_typed(applied)?)
@@ -165,19 +168,6 @@ pub fn former_type(check: &mut Asking<'_>, former: Member) -> Stopping<Value> {
     Ok(check
         .type_of_value(value)?
         .ok_or(luminus_rules::Wrong::malformed())?)
-}
-
-/// LUS1004 where a log is declared and the run plays no `Monoid`.
-fn no_monoid(check: &mut Asking<'_>, value: Node) -> Stop {
-    check.state.error_found_by(
-        luminus_diagnostics::Code::UnknownName,
-        "library.md#roles",
-        luminus_checker_state::checker::node(value),
-        luminus_diagnostics::Message::new(
-            "a log grows by a `{role}`, and this run does not play that role",
-        )
-        .with("role", Named::Text("Monoid".to_owned())),
-    )
 }
 
 /// A log of the former of a token type, at the token's arguments: the

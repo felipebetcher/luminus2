@@ -37,7 +37,6 @@ use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::address;
 use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::path_index;
-use luminus_checker_state::roles::role_mention;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
@@ -764,9 +763,10 @@ pub fn refuted_body(
     dead: bool,
 ) -> Stopping<Option<Typed>> {
     use luminus_checker_state::checker::Tried;
-    let Some(empty) = role_mention(check, Role::Empty)? else {
+    let Some(empty) = check.state.offered(Role::Empty) else {
         return Ok(None);
     };
+    let empty = luminus_checker_state::roles::role_mention(check, empty)?;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let asked = check.as_expected(&empty)?;
         let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole)?;

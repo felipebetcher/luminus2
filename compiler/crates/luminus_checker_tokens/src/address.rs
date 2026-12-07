@@ -708,18 +708,13 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let why = "a content that is no constructor, opened where it is full";
-    let Some((block, member)) = check.state.role(Role::FullContentIsInitialized) else {
-        return Err(luminus_checker_asking::library::missing(
-            check,
-            node,
-            Role::FullContentIsInitialized,
-            why,
-        ));
-    };
+    let lemma = check
+        .state
+        .needed(Role::FullContentIsInitialized, at_node(node), why)?;
     let at = at_node(node);
     // The type of what it gives, at the cell type and the content: its
     // result, which reads no proof.
-    let target = check.rules.import(block, member);
+    let target = lemma.target(check);
     let (_, lemma_type) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(lemma_type)?;
@@ -737,7 +732,7 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
         let began = check.began();
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, gives, |check| {
-                let head = luminus_checker_state::resolve::member(check, block, member)?;
+                let head = luminus_checker_asking::library::mentioned(check, lemma)?;
                 let subject = check.subject();
                 crate::checked::called(check, head, &subject, 3, |check, parameter| match parameter
                     .position
@@ -761,17 +756,17 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
     let Some(&[value, _, same]) = made.as_deref() else {
         return Err(no_room(check, node));
     };
+    // The lemma's row names `Content`.
+    let content = check
+        .state
+        .proved(Role::Content, Role::FullContentIsInitialized)?;
     let initialized = crate::pieces::constructor_at(
         check,
-        Role::Content,
+        content,
         luminus_rules::enumerations::ContentForm::Initialized.number(),
         &[of, Value::Local(value)],
     )?;
-    let Some(content_type) =
-        luminus_checker_asking::library::library_value(check, Role::Content, &[of])?
-    else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
+    let content_type = luminus_checker_asking::library::applied(check, content, &[of])?;
     // The content is the third argument of `Access(T, at, content, part)`.
     let path = vec![
         luminus_rules::Step::Unfold,
@@ -1099,12 +1094,11 @@ pub fn access_holding(
     for position in 0..arguments.count() {
         values.push(check.argument_at(arguments, position)?);
     }
-    let Some((block, member)) = check.state.role(Role::Content) else {
+    let Some(content) = check.state.offered(Role::Content) else {
         return Ok(None);
     };
-    let Some(initialized) = check
-        .state
-        .constructors(Some(block), member)
+    let Some(initialized) = content
+        .constructors(&check.state)
         .and_then(|constructors| {
             luminus_rules::enumerations::ContentForm::Initialized
                 .number()
@@ -1114,14 +1108,18 @@ pub fn access_holding(
     else {
         return Ok(None);
     };
-    let target = check.rules.import(block, initialized);
+    let target = content.of_its_block(check, initialized);
     values[2] = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(target),
         &[held, value],
     )?
     .0;
-    memory_value(check, Role::Access, &values)
+    // The type is an `Access`.
+    let access = check.state.proved(Role::Access, Role::Access)?;
+    Ok(Some(luminus_checker_asking::library::applied(
+        check, access, &values,
+    )?))
 }
 
 /// The address of an `Access`; none for any other type.

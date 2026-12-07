@@ -299,18 +299,14 @@ pub(crate) struct Reading {
 /// checked for the role read.
 pub(crate) fn mention_in_text(check: &mut Walking<'_>, written: &str) -> Stopping<Typed> {
     let reading = check.reading_role.expect("a text of a role is read");
-    let role = Role::of_name(written);
-    debug_assert!(
-        role.is_some(),
-        "the expected type of `{}` names `{written}`, which is no role",
-        reading.role.name()
-    );
-    let role = role.ok_or(Wrong::malformed())?;
+    // Every name of a text no binder binds is a role (`luminus_names`,
+    // `role_table.rs`, `every_name_of_a_text_is_a_role`).
+    let role = Role::of_name(written).ok_or(Wrong::malformed())?;
     if role == reading.role {
         return luminus_checker_state::roles::own(check, reading.member);
     }
-    match luminus_checker_state::roles::role_mention(check, role)? {
-        Some(mention) => Ok(mention),
+    match check.state.offered(role) {
+        Some(played) => luminus_checker_state::roles::role_mention(check, played),
         None => {
             if let Some(reading) = &mut check.reading_role {
                 reading.missing.get_or_insert(role);
