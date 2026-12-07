@@ -123,7 +123,15 @@ impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Check<'s> {
 }
 
 impl<'s> luminus_typing::brackets::Driver<'s> for Check<'s> {
+    type Mark = ();
+
     fn check(&mut self) -> &mut Typing<'s> {
         self
     }
+
+    fn attempt_marks(&mut self) {}
+
+    fn attempt_kept(&mut self, (): ()) {}
+
+    fn attempt_given_up(&mut self, (): ()) {}
 }

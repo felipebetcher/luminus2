@@ -76,6 +76,7 @@
 //! holds its level: the binding forms nested between the two.
 //! Space: two words and a tag a row.
 
+use crate::kernel::layer::{End, Kind, Levels, attempt, probe};
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{BinderLevel, Depth, Inferable, Read as _, Term};
@@ -469,14 +470,14 @@ impl<'s> Typing<'s> {
             return Ok(());
         }
         let noted = self.captures_noted();
-        let trial = self.checkpoint();
-        let resumed = self.count_resumes(&stood);
-        let read = self.refined_as(refined, |check| {
-            check.read_at(value, environment, ReadAs::Checked(type_), false)
+        let (read, captures) = probe(self, |check| {
+            let resumed = check.count_resumes(&stood);
+            let read = check.refined_as(refined, |check| {
+                check.read_at(value, environment, ReadAs::Checked(type_), false)
+            });
+            check.count_resumed(resumed);
+            (read, check.captures_since(noted))
         });
-        self.count_resumed(resumed);
-        let captures = self.captures_since(noted);
-        self.rollback(trial);
         self.captures_kept(captures, &stood, (environment, refined));
         match read {
             Ok(_) => Ok(()),
@@ -520,19 +521,21 @@ impl<'s> Typing<'s> {
         environment: Environment,
         type_: Value,
     ) -> Result<Option<Unknown>, Refusal> {
-        let trial = self.checkpoint();
-        let owing = self.owing_now();
-        // A value given is checked here, and a comparison that waits says
-        // what it waits on: none is handed back.
-        let read = self
-            .read_at(value, environment, ReadAs::Checked(type_), false)
-            .and_then(|_| self.owed_since(owing));
-        // A term that stands is a term of the block: the facts about
-        // levels its reading asked are the block's.
-        match read {
-            Ok(_) => self.rollback_keeping_levels(trial),
-            Err(_) => self.rollback(trial),
-        }
+        let read = attempt(self, Kind::Trial, |check| {
+            let owing = check.owing_now();
+            // A value given is checked here, and a comparison that waits
+            // says what it waits on: none is handed back.
+            let read = check
+                .read_at(value, environment, ReadAs::Checked(type_), false)
+                .and_then(|_| check.owed_since(owing));
+            // A term that stands is a term of the block: the facts about
+            // levels its reading asked are the block's.
+            let levels = match read {
+                Ok(_) => Levels::Kept,
+                Err(_) => Levels::Back,
+            };
+            (End::GiveUp(levels), read)
+        });
         match read.map_err(Refusal::bare) {
             Ok(waits) => Ok(waits),
             Err(refusal) if refusal.is_mismatch() => Err(Wrong::Given(Given::Type).into()),

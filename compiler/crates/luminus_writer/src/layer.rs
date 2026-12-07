@@ -54,9 +54,17 @@ impl<'s> std::ops::DerefMut for Writing<'s> {
 /// A rule of this layer that walks a part of its own in a bracket
 /// (`Check::with_its_type`) drives it.
 impl<'s> luminus_typing::brackets::Driver<'s> for Writing<'s> {
+    type Mark = ();
+
     fn check(&mut self) -> &mut Typing<'s> {
         &mut self.below
     }
+
+    fn attempt_marks(&mut self) {}
+
+    fn attempt_kept(&mut self, (): ()) {}
+
+    fn attempt_given_up(&mut self, (): ()) {}
 }
 
 impl<'s> Layer<'s> for Writing<'s> {

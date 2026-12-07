@@ -130,9 +130,17 @@ impl<C> std::ops::DerefMut for Checker<'_, C> {
 /// The checker lends the rules its check around code of its own
 /// (`Driver`): the code is given the check and the state both.
 impl<'s> luminus_rules::Driver<'s> for Checker<'s> {
+    type Mark = ();
+
     fn check(&mut self) -> &mut luminus_rules::Typing<'s> {
         &mut self.rules
     }
+
+    fn attempt_marks(&mut self) {}
+
+    fn attempt_kept(&mut self, (): ()) {}
+
+    fn attempt_given_up(&mut self, (): ()) {}
 }
 
 impl<'s, C> Checker<'s, C> {
@@ -2288,7 +2296,7 @@ pub fn failing<'s, Y: CheckerLayer<'s>, T>(
 /// nothing else makes one.
 pub fn attempts<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
     check: &mut Y,
-    body: impl FnOnce(&mut Y, &mut Attempts<'s, Y::Mark>) -> Stopping<Tried<T, L>>,
+    body: impl FnOnce(&mut Y, &mut Attempts<'s, <Y as CheckerLayer<'s>>::Mark>) -> Stopping<Tried<T, L>>,
 ) -> Stopping<Tried<T, L>> {
     let mut stack = Attempts { open: Vec::new() };
     let answered = body(check, &mut stack);
@@ -2341,22 +2349,27 @@ impl<'s, M> Attempts<'s, M> {
 /// Marks the state of the check, which holds where the writer stands
 /// (`Check::checkpoint`), of the unknowns and of the logs, to come back
 /// to.
-fn begin_attempt<'s, L: CheckerLayer<'s>>(check: &mut L) -> Attempt<'s, L::Mark> {
+fn begin_attempt<'s, L: CheckerLayer<'s>>(
+    check: &mut L,
+) -> Attempt<'s, <L as CheckerLayer<'s>>::Mark> {
     // What was given before the attempt wakes outside it.
     crate::unknowns::told(check.checker());
     let checkpoint = check.checker().checkpoint();
     Attempt {
         check: checkpoint,
-        state: check.mark(),
+        state: CheckerLayer::mark(check),
     }
 }
 
 /// Keeps what was done since an attempt started.
-fn keep<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
+fn keep<'s, L: CheckerLayer<'s>>(
+    check: &mut L,
+    attempt: Attempt<'s, <L as CheckerLayer<'s>>::Mark>,
+) {
     // What the attempt made is an entry made inside it.
     unknowns(check.checker());
     check.checker().commit(attempt.check);
-    check.keep(attempt.state);
+    CheckerLayer::keep(check, attempt.state);
 }
 
 /// Gives up what was done since an attempt started: the values made, the
@@ -2365,10 +2378,13 @@ fn keep<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
 /// driver that stopped dropped between two steps, leaves nothing open
 /// past the attempt, as a statement that failed leaves nothing past
 /// itself (`CheckerState::start`).
-fn give_up<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
+fn give_up<'s, L: CheckerLayer<'s>>(
+    check: &mut L,
+    attempt: Attempt<'s, <L as CheckerLayer<'s>>::Mark>,
+) {
     // What the attempt made is an entry made inside it, given up with it.
     unknowns(check.checker());
-    check.back(attempt.state);
+    CheckerLayer::back(check, attempt.state);
     let check = check.checker();
     check.rollback(attempt.check);
     // A member reserved since and declared by no rule is gone with the
@@ -2388,7 +2404,7 @@ fn give_up<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>
 // tidy(decides stop_refusal): an attempt a refusal ended is given up, and the stop handed on
 fn stopped<'s, L: CheckerLayer<'s>>(
     check: &mut L,
-    attempt: Attempt<'s, L::Mark>,
+    attempt: Attempt<'s, <L as CheckerLayer<'s>>::Mark>,
     stop: Stop,
 ) -> Stop {
     match stop {

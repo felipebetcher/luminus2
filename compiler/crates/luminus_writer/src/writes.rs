@@ -25,6 +25,7 @@ use luminus_typing::entries::ReadAs;
 use luminus_typing::entries::Showing;
 use luminus_typing::in_attempt::InAttempt;
 use luminus_typing::kernel::scope::Sequence;
+use luminus_typing::layer::commit_if_ok;
 use luminus_typing::quote::{
     ClosedBinder, Escape, LiftedProofs, Renaming, Target, quote, quote_closed, quote_over_locals,
     quote_renamed, quote_within,
@@ -179,22 +180,14 @@ impl<'s> Writing<'s> {
         unknown: Unknown,
         write: impl FnOnce(&mut Self) -> Result<Term, Escape>,
     ) -> Result<Result<(), Escape>, Wrong> {
-        let trial = self.checkpoint();
-        let mentions = self.own_written();
-        let given = write(self).and_then(|term| self.give_written(unknown, term, mentions));
+        let given = commit_if_ok(self, |writing| {
+            let mentions = writing.own_written();
+            write(writing).and_then(|term| writing.give_written(unknown, term, mentions))
+        });
         match given {
-            Ok(()) => {
-                self.commit(trial);
-                Ok(Ok(()))
-            }
-            Err(Escape::Wrong(wrong)) => {
-                self.rollback(trial);
-                Err(wrong)
-            }
-            Err(escape) => {
-                self.rollback(trial);
-                Ok(Err(escape))
-            }
+            Ok(()) => Ok(Ok(())),
+            Err(Escape::Wrong(wrong)) => Err(wrong),
+            Err(escape) => Ok(Err(escape)),
         }
     }
 
@@ -260,31 +253,15 @@ impl<'s> Writing<'s> {
         types: &[Value],
         locals: &[Local],
     ) -> Result<Result<ClosedGoal, Escape>, Refusal> {
-        let trial = self.checkpoint();
-        let written = self.closed_goal_term(goal, types, locals);
-        let (term, applied) = match written {
-            Ok(written) => written,
-            Err(escape) => {
-                self.rollback(trial);
-                return match escape {
-                    Escape::Wrong(wrong) => Err(wrong.into()),
-                    other @ (Escape::OutOfScope
-                    | Escape::Occurs
-                    | Escape::Waits(_)
-                    | Escape::OtherType) => Ok(Err(other)),
-                };
-            }
-        };
-        match TypingForRules::decided_goal(&mut **self, term) {
-            Ok(goal) => {
-                self.commit(trial);
-                Ok(Ok(ClosedGoal { goal, applied }))
-            }
-            Err(refusal) => {
-                self.rollback(trial);
-                Err(refusal)
-            }
-        }
+        let closed = commit_if_ok(self, |writing| {
+            let (term, applied) = writing
+                .closed_goal_term(goal, types, locals)
+                .map_err(Unwritten::Escape)?;
+            let goal =
+                TypingForRules::decided_goal(&mut **writing, term).map_err(Unwritten::Refused)?;
+            Ok(ClosedGoal { goal, applied })
+        });
+        Unwritten::answer(closed)
     }
 
     /// The term of a closed goal (`closed_goal`), and what it is applied
@@ -444,15 +421,9 @@ impl<'s> Writing<'s> {
             Ok(term) => return Ok(term),
             Err(term) => term,
         };
-        let trial = self.checkpoint();
-        let type_term = match quote(self, type_, Target::ScopeOf(unknown)) {
-            Ok(type_term) => type_term,
-            Err(escape) => {
-                self.rollback(trial);
-                return Err(escape);
-            }
-        };
-        self.commit(trial);
+        let type_term = commit_if_ok(self, |writing| {
+            quote(writing, type_, Target::ScopeOf(unknown))
+        })?;
         let builder = &mut self.work_mut().builder;
         let detached = builder.detach(builder.unknown_depth(unknown));
         let bound = builder.bound_with_type(term, type_term);
@@ -1131,5 +1102,32 @@ impl Reserved {
     #[must_use]
     pub fn local(&self) -> crate::value::Local {
         self.local
+    }
+}
+
+/// What stops a term written and checked inside an attempt: an escape of
+/// its writing, or a refusal of its check.
+pub(crate) enum Unwritten {
+    Escape(Escape),
+    Refused(Refusal),
+}
+
+impl Unwritten {
+    /// What a writer answers of it: an escape that is a fault of the
+    /// check is refused, and any other is answered.
+    ///
+    /// # Errors
+    ///
+    /// The refusal.
+    pub(crate) fn answer<T>(written: Result<T, Unwritten>) -> Result<Result<T, Escape>, Refusal> {
+        match written {
+            Ok(written) => Ok(Ok(written)),
+            Err(Self::Escape(Escape::Wrong(wrong))) => Err(wrong.into()),
+            Err(Self::Escape(
+                other
+                @ (Escape::OutOfScope | Escape::Occurs | Escape::Waits(_) | Escape::OtherType),
+            )) => Ok(Err(other)),
+            Err(Self::Refused(refusal)) => Err(refusal),
+        }
     }
 }

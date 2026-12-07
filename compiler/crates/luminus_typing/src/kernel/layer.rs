@@ -17,15 +17,44 @@
 //! a checkpoint keeps what its attempt did only where its driver commits
 //! it. A token whose checkpoint an enclosing end ended ends nothing.
 //!
+//! **An attempt is a bracket.** What the rules or their driver try and
+//! may take back is run by one function, given the driver and its code,
+//! that marks the check and the driver's own state, runs the code, and
+//! keeps what it did or takes it back as the code answers, on every path
+//! (`attempt`, `commit_if_ok`, `probe`, `attempts`), as rustc's
+//! `commit_if_ok` and `probe` (`rustc_infer`, `snapshot`). So no attempt
+//! is left open, none is ended out of turn, and a view of the check made
+//! before one cannot be read after it took back what the view read.
+//!
+//! **The order at the boundary.** The driver takes what the rules told
+//! it before the rules are marked (`Driver::before_attempt`): a queue the
+//! rules fill is marked by its length, which is right only where it is
+//! empty. Then the rules are marked, and then the driver. An attempt ends
+//! in the reverse order: the driver's state first, then the rules, then
+//! what the driver keeps beside the rules follows them
+//! (`Driver::after_given_up`). An attempt opens a bracket of the count
+//! (`bracket_opens`) before the count is marked, so a statement that ends
+//! inside it is refused (`LeftOpen`).
+//!
+//! **A stack of attempts.** A search that backtracks over a list of
+//! choices keeps the attempts of the choices taken open across its loop
+//! (`attempts`): the stack holds the driver, so no bracket opened inside
+//! the loop's code can reach the stack while it is open, and the stack
+//! ends every attempt it holds where the search answers.
+//!
 //! Time: a checkpoint costs the depth of the walk and the region's
 //! checkpoint, a rollback O(1) for each cell, answer and value made
 //! since, and a commit O(1). Space: what the layers keep.
 
+use crate::kernel::steps::brackets::Driver;
+use luminus_count::for_rules::CountingForRules;
+use luminus_count::log::Opened;
 use luminus_structures::Map;
 use luminus_structures::Part;
 use luminus_terms::Term;
 use luminus_work::for_rules::WorkForRules;
-use luminus_work::layer::{CheckpointPart, Levels};
+use luminus_work::layer::CheckpointPart;
+pub use luminus_work::layer::Levels;
 
 use crate::kernel::memos::{TypingMemos, TypingMemosMark};
 use crate::kernel::steps::owed::{Owing, OwingMark};
@@ -192,18 +221,16 @@ impl<'s> Typing<'s> {
     /// since are closed with no term and it stands where it stood, and
     /// the rest of the check is as it was. The steps spent stay spent.
     pub fn rollback(&mut self, checkpoint: Checkpoint<'s>) {
-        for marks in self.ended(checkpoint) {
-            self.rolled_back(marks, Levels::Back);
-        }
+        self.rollback_as(checkpoint, Levels::Back);
     }
 
-    /// Gives up what was done since a checkpoint as `rollback` does, but
-    /// for the facts about levels kept since, which stay: for a term read
-    /// aside that stands in the block, whose levels are those its reading
-    /// asked (`Check::shown`).
-    pub(super) fn rollback_keeping_levels(&mut self, checkpoint: Checkpoint<'s>) {
+    /// Gives up what was done since a checkpoint as `rollback` does, the
+    /// facts about levels kept since as `levels` says: they stay for a
+    /// term read aside that stands in the block, whose levels are those
+    /// its reading asked (`Check::shown`).
+    pub(crate) fn rollback_as(&mut self, checkpoint: Checkpoint<'s>, levels: Levels) {
         for marks in self.ended(checkpoint) {
-            self.rolled_back(marks, Levels::Kept);
+            self.rolled_back(marks, levels);
         }
     }
 
@@ -359,5 +386,171 @@ impl<'s> luminus_work::layer::Ends<'s> for Typing<'s> {
     /// Ends the check and gives back the layer of the count.
     fn into_beneath(self) -> Counting<'s> {
         self.below
+    }
+}
+
+/// What an attempt walks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// Something tried, kept or given up as it answers.
+    Trial,
+    /// A part whose failure is said: its driver gives it up only where
+    /// the walk said an error, which refuses the block (`Check::member_ends`).
+    Part,
+}
+
+/// How an attempt ends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum End {
+    /// What it did stays.
+    Keep,
+    /// What it did is taken back, the facts about levels kept since as
+    /// `Levels` says.
+    GiveUp(Levels),
+}
+
+/// An attempt open: the bracket it opened and the marks of the rules
+/// and of the driver.
+struct Open<'s, M> {
+    opened: Opened,
+    rules: Checkpoint<'s>,
+    driver: M,
+}
+
+impl<'s, M> Open<'s, M> {
+    fn opens<D: Driver<'s, Mark = M>>(driver: &mut D, kind: Kind) -> Self {
+        driver.before_attempt();
+        let check = driver.check();
+        let opened = check.bracket_opens();
+        let rules = check.checkpoint();
+        if kind == Kind::Part {
+            check.innermost_attempt_is_a_part();
+        }
+        Self {
+            opened,
+            rules,
+            driver: driver.attempt_marks(),
+        }
+    }
+
+    fn ends<D: Driver<'s, Mark = M>>(self, driver: &mut D, end: End) {
+        let Self {
+            opened,
+            rules,
+            driver: own,
+        } = self;
+        match end {
+            End::Keep => {
+                driver.attempt_kept(own);
+                driver.check().commit(rules);
+            }
+            End::GiveUp(levels) => {
+                driver.attempt_given_up(own);
+                driver.check().rollback_as(rules, levels);
+                driver.after_given_up();
+            }
+        }
+        driver.check().bracket_closes(opened);
+    }
+}
+
+/// Runs `body` as an attempt of `kind`, which answers how it ends: kept,
+/// or given up. O(the parts marked) beside `body`.
+pub fn attempt<'s, D: Driver<'s>, T>(
+    driver: &mut D,
+    kind: Kind,
+    body: impl FnOnce(&mut D) -> (End, T),
+) -> T {
+    let open = Open::opens(driver, kind);
+    let (end, answer) = body(driver);
+    open.ends(driver, end);
+    answer
+}
+
+/// Runs `body` as an attempt kept where it answers `Ok` and given up
+/// where it answers `Err`.
+///
+/// # Errors
+///
+/// What `body` answers.
+pub fn commit_if_ok<'s, D: Driver<'s>, T, E>(
+    driver: &mut D,
+    body: impl FnOnce(&mut D) -> Result<T, E>,
+) -> Result<T, E> {
+    attempt(driver, Kind::Trial, |driver| {
+        let answer = body(driver);
+        let end = match answer {
+            Ok(_) => End::Keep,
+            Err(_) => End::GiveUp(Levels::Back),
+        };
+        (end, answer)
+    })
+}
+
+/// Runs `body` as an attempt given up whatever it answers: a question
+/// asked aside, which leaves nothing in the check.
+pub fn probe<'s, D: Driver<'s>, T>(driver: &mut D, body: impl FnOnce(&mut D) -> T) -> T {
+    attempt(driver, Kind::Trial, |driver| {
+        (End::GiveUp(Levels::Back), body(driver))
+    })
+}
+
+/// Runs `body` with a stack of attempts it opens and gives up one at a
+/// time, as a search that backtracks over a list of choices does. Where
+/// `body` answers, every attempt still open is ended as it says,
+/// innermost first. The stack holds the driver and is lent to `body`
+/// alone: nothing else makes one, and none outlives `body`.
+pub fn attempts<'s, D: Driver<'s>, T>(
+    driver: &mut D,
+    body: impl FnOnce(&mut Stack<'_, 's, D>) -> (End, T),
+) -> T {
+    let mut stack = Stack {
+        driver,
+        open: Vec::new(),
+    };
+    let (end, answer) = body(&mut stack);
+    let Stack { driver, open } = stack;
+    for open in open.into_iter().rev() {
+        open.ends(driver, end);
+    }
+    answer
+}
+
+/// The attempts `attempts` lends its body, the last opened on top, with
+/// the driver they are attempts of: the body reaches the driver through
+/// the stack (`Deref`), so while code it runs holds the driver, no
+/// attempt of the stack can open or end.
+pub struct Stack<'a, 's, D: Driver<'s>> {
+    driver: &'a mut D,
+    open: Vec<Open<'s, D::Mark>>,
+}
+
+impl<'s, D: Driver<'s>> Stack<'_, 's, D> {
+    /// Opens an attempt on top of those open. O(the parts marked).
+    pub fn begin(&mut self) {
+        let open = Open::opens(self.driver, Kind::Trial);
+        self.open.push(open);
+    }
+
+    /// Gives up the attempt on top: what was done since it opened is
+    /// taken back. Nothing where none is open.
+    pub fn give_up_last(&mut self) {
+        if let Some(open) = self.open.pop() {
+            open.ends(self.driver, End::GiveUp(Levels::Back));
+        }
+    }
+}
+
+impl<'s, D: Driver<'s>> std::ops::Deref for Stack<'_, 's, D> {
+    type Target = D;
+
+    fn deref(&self) -> &D {
+        self.driver
+    }
+}
+
+impl<'s, D: Driver<'s>> std::ops::DerefMut for Stack<'_, 's, D> {
+    fn deref_mut(&mut self) -> &mut D {
+        self.driver
     }
 }

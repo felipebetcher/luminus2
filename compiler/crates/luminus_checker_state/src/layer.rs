@@ -61,13 +61,13 @@ pub trait CheckerLayer<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s>
     /// one (`OwnFields::statement_starts_own`).
     fn start_statement(&mut self, statement: luminus_reduced::Statement<'s>, index: u32);
 
-    fn mark(&mut self) -> Self::Mark;
+    fn mark(&mut self) -> <Self as CheckerLayer<'s>>::Mark;
 
     /// Keeps what was changed since the mark.
-    fn keep(&mut self, mark: Self::Mark);
+    fn keep(&mut self, mark: <Self as CheckerLayer<'s>>::Mark);
 
     /// Takes back what was changed since the mark. O(what was changed).
-    fn back(&mut self, mark: Self::Mark);
+    fn back(&mut self, mark: <Self as CheckerLayer<'s>>::Mark);
 
     /// What the layer and those below hold of where the walk stands
     /// that a walk elsewhere does not stand in: the parts in work
@@ -190,9 +190,17 @@ macro_rules! layer {
         })*
 
         impl<'s> luminus_rules::Driver<'s> for $upper<'s> {
+            type Mark = ();
+
             fn check(&mut self) -> &mut luminus_rules::Typing<'s> {
                 luminus_rules::Driver::check(&mut self.$below)
             }
+
+            fn attempt_marks(&mut self) {}
+
+            fn attempt_kept(&mut self, (): ()) {}
+
+            fn attempt_given_up(&mut self, (): ()) {}
         }
 
         impl<'s> luminus_rules::Layer<'s> for $upper<'s> {
@@ -224,17 +232,17 @@ macro_rules! layer {
                 $crate::layer::OwnFields::statement_starts_own(self);
             }
 
-            fn mark(&mut self) -> Self::Mark {
+            fn mark(&mut self) -> <Self as $crate::layer::CheckerLayer<'s>>::Mark {
                 let own = $crate::layer::OwnFields::mark_own(self);
                 (own, self.$below.mark())
             }
 
-            fn keep(&mut self, (own, below): Self::Mark) {
+            fn keep(&mut self, (own, below): <Self as $crate::layer::CheckerLayer<'s>>::Mark) {
                 $crate::layer::OwnFields::keep_own(self, own);
                 self.$below.keep(below);
             }
 
-            fn back(&mut self, (own, below): Self::Mark) {
+            fn back(&mut self, (own, below): <Self as $crate::layer::CheckerLayer<'s>>::Mark) {
                 $crate::layer::OwnFields::back_own(self, own);
                 self.$below.back(below);
             }

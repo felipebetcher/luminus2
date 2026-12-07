@@ -685,13 +685,49 @@ impl<'s> Typing<'s> {
 /// whole, the check with the driver's own state, and the rules take of
 /// what it answers only a `Typed`, which only a rule makes, or nothing.
 /// So a bracket is never left open or closed out of turn by its driver.
+///
+/// An attempt is a bracket too (`attempts.rs`): it marks the driver's own
+/// state beside the check (`attempt_marks`), and keeps it or takes it
+/// back with the check's. A driver that keeps nothing beside the check
+/// marks nothing (`Mark = ()`).
 pub trait Driver<'s> {
+    /// Where the driver's own state stood as an attempt opened.
+    type Mark;
+
     /// The check the driver drives.
     fn check(&mut self) -> &mut Typing<'s>;
+
+    /// Takes what the rules told the driver, before an attempt marks the
+    /// rules: what was told before it is the driver's outside it.
+    fn before_attempt(&mut self) {}
+
+    /// Marks the driver's own state as an attempt opens, after the check.
+    fn attempt_marks(&mut self) -> Self::Mark;
+
+    /// Keeps what the attempt did of the driver's own state, before the
+    /// check keeps its own.
+    fn attempt_kept(&mut self, mark: Self::Mark);
+
+    /// Takes back what the attempt did of the driver's own state, before
+    /// the check takes back its own.
+    fn attempt_given_up(&mut self, mark: Self::Mark);
+
+    /// What the driver keeps beside the check follows it, once an
+    /// attempt was given up.
+    fn after_given_up(&mut self) {}
 }
 
+/// The check keeps nothing beside itself.
 impl<'s> Driver<'s> for Typing<'s> {
+    type Mark = ();
+
     fn check(&mut self) -> &mut Typing<'s> {
         self
     }
+
+    fn attempt_marks(&mut self) {}
+
+    fn attempt_kept(&mut self, (): ()) {}
+
+    fn attempt_given_up(&mut self, (): ()) {}
 }

@@ -20,6 +20,8 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Writing;
 use crate::value::{Environment, Local, Value};
+use crate::writes::Unwritten;
+use luminus_typing::layer::commit_if_ok;
 use luminus_typing::quote::{Escape, quote_abstracting, quote_within};
 use luminus_typing::search::Probe;
 use luminus_work::layer::Nesting;
@@ -251,22 +253,17 @@ impl<'s> Writing<'s> {
         }
         let over_environment = Environment::of(environment, frame, binders as u32);
         let over = self.evaluate(abstracted, over_environment)?;
-        let trial = self.checkpoint();
-        let typed = self.read_at(
-            abstracted,
-            over_environment,
-            luminus_typing::entries::ReadAs::Inferred,
-            false,
-        );
+        let typed = commit_if_ok(self, |writing| {
+            writing.read_at(
+                abstracted,
+                over_environment,
+                luminus_typing::entries::ReadAs::Inferred,
+                false,
+            )
+        });
         match typed {
-            Ok(_) => {
-                self.commit(trial);
-                Ok(Some(over))
-            }
-            Err(_) => {
-                self.rollback(trial);
-                Ok(None)
-            }
+            Ok(_) => Ok(Some(over)),
+            Err(_) => Ok(None),
         }
     }
 
@@ -341,43 +338,32 @@ impl<'s> Writing<'s> {
         result: &ProofPart,
     ) -> Result<Result<(), Escape>, Refusal> {
         let goal = self.entries().type_of(unknown).ok_or(Wrong::malformed())?;
-        let trial = self.checkpoint();
-        let written = self.written_proof(unknown, goal, parameters, steps, result);
-        let term = match written {
-            Ok(term) => term,
-            Err(escape) => {
-                self.rollback(trial);
-                return match escape {
-                    Escape::Wrong(wrong) => Err(wrong.into()),
-                    other @ (Escape::OutOfScope
-                    | Escape::Occurs
-                    | Escape::Waits(_)
-                    | Escape::OtherType) => Ok(Err(other)),
-                };
+        let checked = commit_if_ok(self, |writing| {
+            let term = writing
+                .written_proof(unknown, goal, parameters, steps, result)
+                .map_err(Unwritten::Escape)?;
+            let home = writing
+                .entry_environment(unknown)
+                .ok_or_else(|| Unwritten::Refused(Wrong::malformed().into()))?;
+            writing.enter_erased();
+            // Checked against the type of the hole: a proof of what
+            // conversion makes of it, as a congruence to a call that
+            // computes to a value. It stands where the hole does, so it is
+            // taken where it is read, as a term read back is (`read_back`).
+            let read = TypingForRules::check_term(&mut **writing, term.term(), home, goal);
+            if let Ok(read) = &read {
+                writing.stands_inside(read);
             }
+            writing.leave();
+            let read = read.map_err(|refusal| Unwritten::Refused(refusal.bare()))?;
+            Ok((term, read))
+        });
+        let (term, read) = match Unwritten::answer(checked)? {
+            Ok(checked) => checked,
+            Err(escape) => return Ok(Err(escape)),
         };
-        let home = self.entry_environment(unknown).ok_or(Wrong::malformed())?;
-        self.enter_erased();
-        // Checked against the type of the hole: a proof of what conversion
-        // makes of it, as a congruence to a call that computes to a value.
-        // It stands where the hole does, so it is taken where it is read,
-        // as a term read back is (`read_back`).
-        let read = TypingForRules::check_term(&mut **self, term.term(), home, goal);
-        if let Ok(read) = &read {
-            self.stands_inside(read);
-        }
-        self.leave();
-        match read {
-            Ok(read) => {
-                self.commit(trial);
-                self.fill_entry(unknown, term, luminus_typing::entries::Showing::part(&read))?;
-                Ok(Ok(()))
-            }
-            Err(refusal) => {
-                self.rollback(trial);
-                Err(refusal.bare())
-            }
-        }
+        self.fill_entry(unknown, term, luminus_typing::entries::Showing::part(&read))?;
+        Ok(Ok(()))
     }
 
     /// The term of a proof, in the scope of the hole: the function of the
