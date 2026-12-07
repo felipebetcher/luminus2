@@ -11,6 +11,7 @@ use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::checked::checked;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::{Kind, Member, Target};
 use luminus_rules::{AwaitedBody, AwaitedSignature, Expected, Fresh, Typed, Value};
@@ -131,7 +132,9 @@ fn lifted_lambda<'s>(
         (node, None),
         expected,
         |check, awaited, signature| {
-            let signature = check.written_signature(expected.type_(), signature)?;
+            let signature = check
+                .writing()
+                .written_signature(expected.type_(), signature)?;
             let function = lambda(check, node, (parameters, body), expected, Some(awaited))?;
             Ok((signature, expected.type_(), function))
         },

@@ -72,6 +72,7 @@
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::Reads;
 use luminus_rules::TypingReads;
@@ -1392,7 +1393,7 @@ fn digit_of_scope(
 /// byte it is compared with, whoever wrote that type. None where the
 /// number is of no such type or does not fit it.
 fn number_of(check: &mut Searching<'_>, of: Value, number: u64) -> Stopping<Option<Value>> {
-    let written = check.written_typed(of)?;
+    let written = check.writing().written_typed(of)?;
     let expected = check.typing().as_expected(&written)?;
     let magnitude = words(number);
     let made = luminus_rules::Typing::part_apart(check, move |check| {
@@ -1884,7 +1885,7 @@ fn record(
             weak,
         )? == luminus_checker_asking::shapes::Kind::TupleType =>
         {
-            Some(check.tuple_fields(weak)?)
+            Some(check.writing().tuple_fields(weak)?)
         }
         Some((former, _)) => {
             let Some(constructors) = check.state.constructors(former.block, former.member) else {
@@ -1894,7 +1895,7 @@ fn record(
                 .answer()
                 .unwrap_or(usize::MAX);
             match ConstructorNumber::each(constructors.len()).nth(place) {
-                Some(number) => check.constructor_fields_of(weak, number)?,
+                Some(number) => check.writing().constructor_fields_of(weak, number)?,
                 None => None,
             }
         }
@@ -1915,7 +1916,7 @@ fn record(
                 let Some(offset) = closed_number(check, offset)? else {
                     return not_read;
                 };
-                let Some(field_type) = check.next_record_field(&record)? else {
+                let Some(field_type) = check.writing().next_record_field(&record)? else {
                     return not_read;
                 };
                 let value = match value_at(check, reading, layout, field_type, start + offset)? {
@@ -1930,6 +1931,7 @@ fn record(
         }
     }
     Ok(check
+        .writing()
         .record_value(&record)?
         .ok_or(Unread::Because(NOT_READ)))
 }

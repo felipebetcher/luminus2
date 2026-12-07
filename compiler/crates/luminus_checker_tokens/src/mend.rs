@@ -30,6 +30,7 @@ use crate::layer::Tokens;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 
 /// The token of the former `former` at an address mended from the
 /// pieces of its cut, where its shell is in scope, of a family of that
@@ -302,7 +303,7 @@ pub(crate) fn mended_at(
             let record = match crate::pieces::fields(check, of)? {
                 Some(_) => record,
                 None => {
-                    let typed = check.written_typed(record)?;
+                    let typed = check.writing().written_typed(record)?;
                     let asked = check.typing().as_type(of)?;
                     let cast = crate::checked::checked(check, node, typed, asked)?;
                     check.typing().value(&cast)?
@@ -608,7 +609,7 @@ fn built_in_front(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<
     };
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.counting().began();
-        let asked = check.written_typed(type_)?;
+        let asked = check.writing().written_typed(type_)?;
         let asked = check.typing().as_expected(&asked)?;
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, asked.type_(), |check| {

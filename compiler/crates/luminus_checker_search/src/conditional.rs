@@ -148,6 +148,7 @@
 
 use luminus_decide::closure::{Closed, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsWriting;
 use luminus_rules::{Budget, ProofPart, ProofStep, Value};
 
 use crate::deciders::{Answer, Goal, Proof};
@@ -514,7 +515,7 @@ fn right_side<'s>(
             Some(value) => *value,
             None => {
                 let condition = check.converting().parameter(&telescope)?;
-                let variable = check.proof_binder(condition);
+                let variable = check.writing().proof_binder(condition);
                 conditions.push(variable);
                 Value::Local(variable)
             }

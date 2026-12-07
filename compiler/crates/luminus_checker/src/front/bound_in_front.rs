@@ -57,6 +57,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Began, Fresh, Typed, Verdict};
 
@@ -304,7 +305,9 @@ pub(crate) fn settle(
     let verdict = gave.verdict();
     let local = reservation.reserved.local();
     let unknown = reservation.reserved.unknown();
-    let held = check.settle_reserved(reservation.reserved, gave)?;
+    let held = check
+        .writing()
+        .settle_reserved(reservation.reserved, gave)?;
     decided_late(check, local)?;
     check.reservation_closed(unknown);
     if !check.sequence_ended(reservation.serial) && verdict != Verdict::Term {

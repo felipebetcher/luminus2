@@ -107,6 +107,7 @@ use luminus_reduced::{Branch, Children, Head, Name, Node, Pattern, Statement};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::{ConstructorNumber, Inferable};
 use luminus_rules::{Expected, Fresh, Shape, Subject, Typed, Value, Wrong};
@@ -513,7 +514,7 @@ impl Rows {
         let Place { at, value, .. } = self.places[place];
         match (at, value) {
             (Stands::Root, _) if let Some((address, _)) = self.address => {
-                Ok(check.written_typed(address)?)
+                Ok(check.writing().written_typed(address)?)
             }
             (Stands::Root, _) => Ok(self.root(check)?.into()),
             (Stands::Level(_), Value::Local(local)) => {

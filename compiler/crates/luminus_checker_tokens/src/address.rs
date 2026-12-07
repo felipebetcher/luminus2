@@ -20,6 +20,7 @@ use crate::layer::Tokens;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 
 /// Where a token of the address asked went, for the note of the error
 /// that it is missing: the first spent whose address converts with it.
@@ -740,8 +741,8 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
                 crate::checked::called(check, head, &subject, 3, |check, parameter| match parameter
                     .position
                 {
-                    0 => Ok::<_, Stop>(check.written_typed(of)?),
-                    1 => Ok(check.written_typed(content)?),
+                    0 => Ok::<_, Stop>(check.writing().written_typed(of)?),
+                    1 => Ok(check.writing().written_typed(content)?),
                     _ => Ok(luminus_checker_asking::unify::unknown_at(
                         check,
                         parameter.expected,

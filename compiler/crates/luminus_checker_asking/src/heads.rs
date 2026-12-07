@@ -109,6 +109,7 @@
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::Reads;
 use luminus_rules::terms::{Read as _, Unknown};
@@ -855,8 +856,8 @@ pub fn opens(check: &mut Asking<'_>, head: usize) -> Stopping<()> {
     let node = check.heads[head].node;
     let type_ = check.local_type(binder);
     luminus_checker_state::checker::where_entry_stands(check, (gate, Parts::Kept), |check| {
-        let typed = check.written_typed(type_)?;
-        let fitted = check.fill_unknown(gate, typed)?;
+        let typed = check.writing().written_typed(type_)?;
+        let fitted = check.writing().fill_unknown(gate, typed)?;
         crate::unify::fitted_at(check, fitted, at_node(node))
     })?
 }
@@ -885,7 +886,10 @@ fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> St
     };
     let restricts = luminus_rules::Restricts::Nothing;
     Ok(
-        match check.solve_to_spine(unknown, type_, &spine, value, restricts)? {
+        match check
+            .writing()
+            .solve_to_spine(unknown, type_, &spine, value, restricts)?
+        {
             Ok(()) => true,
             // The decision is made where the paths meet (`language/
             // values.md`, The carried type): a candidate that cannot be
@@ -941,7 +945,7 @@ fn value_of(
                 Some(view) => {
                     let binder = check.typing().value(&binder)?;
                     let number = number(check, view, binder)?;
-                    check.written_typed(number)?
+                    check.writing().written_typed(number)?
                 }
             }
         }
@@ -1126,7 +1130,7 @@ pub fn argument_types(
     values: &[Value],
 ) -> Stopping<Vec<Value>> {
     let forced = check.converting().force(value)?;
-    let Some(declared) = check.head_type(forced)? else {
+    let Some(declared) = check.writing().head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let mut telescope = check.converting().telescope(declared)?;
@@ -1290,7 +1294,7 @@ impl Rebinding {
         open: usize,
     ) -> Stopping<Typed> {
         let naming = self.naming(level, open);
-        Ok(check.written_typed_naming(type_, &naming)?)
+        Ok(check.writing().written_typed_naming(type_, &naming)?)
     }
 
     /// A value of the scope outside, of type `type_` there, written as
@@ -1304,9 +1308,11 @@ impl Rebinding {
         open: usize,
     ) -> Stopping<Typed> {
         let naming = self.naming(level, open);
-        let expected = check.written_typed_naming(type_, &naming)?;
+        let expected = check.writing().written_typed_naming(type_, &naming)?;
         let expected = check.typing().value(&expected)?;
-        Ok(check.written_naming_of_type(value, &naming, expected)?)
+        Ok(check
+            .writing()
+            .written_naming_of_type(value, &naming, expected)?)
     }
 
     /// Each local a binder of the first `open` stands for, with the

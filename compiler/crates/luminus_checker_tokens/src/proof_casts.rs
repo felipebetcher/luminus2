@@ -55,6 +55,7 @@ use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::Kind;
 use luminus_rules::{
@@ -152,7 +153,7 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.written_typed(of)?,
+                type_: check.writing().written_typed(of)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -202,12 +203,12 @@ fn proved(check: &mut Tokens<'_>, proof: Value, equation: [Value; 3]) -> Stoppin
         {
             Ok(check.typing().variable(Fresh::NEW, local)?)
         }
-        luminus_rules::Blocking::OnAVariable(_) => Ok(check.written_typed(proof)?),
+        luminus_rules::Blocking::OnAVariable(_) => Ok(check.writing().written_typed(proof)?),
         luminus_rules::Blocking::Whole
         | luminus_rules::Blocking::OnAnUnknown
         | luminus_rules::Blocking::Suspended => {
             let Some(goal) = check.state.offered(luminus_names::role_table::Role::Equal) else {
-                return Ok(check.written_typed(proof)?);
+                return Ok(check.writing().written_typed(proof)?);
             };
             let goal = luminus_checker_asking::library::value(check, goal)?;
             let goal = luminus_checker_asking::unify::applied(
@@ -646,7 +647,7 @@ pub(crate) fn planned_where_equal(
             return Ok(None);
         }
         let next = check.typing().replaced(current, &path, to_side)?;
-        let place = Value::Local(check.proof_binder(of));
+        let place = Value::Local(check.writing().proof_binder(of));
         let family = (check.typing().replaced(current, &path, place)?, place);
         planned.push((of, (from_side, to_side), family, proof, current));
         current = next;
@@ -728,7 +729,7 @@ pub(crate) fn planned_along(
     for step in steps {
         let from_side = check.typing().at_path(current, &step.path)?;
         let next = check.typing().replaced(current, &step.path, step.to)?;
-        let place = Value::Local(check.proof_binder(step.of));
+        let place = Value::Local(check.writing().proof_binder(step.of));
         let family = (check.typing().replaced(current, &step.path, place)?, place);
         planned.push((step.of, (from_side, step.to), family, step.proof, current));
         current = next;

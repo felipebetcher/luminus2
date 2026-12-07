@@ -30,6 +30,7 @@ use crate::layer::Tokens;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 
 /// The instance of a trait of the moves at the former of a token
@@ -455,7 +456,7 @@ fn closed_natural<'s>(
     words: &[u32],
 ) -> Stopping<Value> {
     let of = luminus_checker_asking::library::applied(check, natural, &[])?;
-    let typed = check.written_typed(of)?;
+    let typed = check.writing().written_typed(of)?;
     let expected = check.typing().as_expected(&typed)?;
     let typed = check.typing().number(Fresh::NEW, expected, false, words)?;
     Ok(check.typing().value(&typed)?)
@@ -780,7 +781,7 @@ pub fn value_operand(check: &mut Tokens<'_>, node: Node, value: Value) -> Stoppi
         return Ok(Operand::Value { node, value });
     }
     let part = luminus_rules::Typing::part_apart(check, |check| {
-        Ok::<_, Stop>(check.written_operand(value, None)?)
+        Ok::<_, Stop>(check.writing().written_operand(value, None)?)
     })?;
     Ok(Operand::Walked { node, part })
 }
@@ -910,7 +911,7 @@ pub(crate) fn move_binder<'s>(
                     luminus_rules::Callee::Value(callee),
                     &instance.arguments,
                 )?;
-                applied = check.written_typed(value)?;
+                applied = check.writing().written_typed(value)?;
             }
             let Some(index) =
                 luminus_checker_search::decisions::field_index(check, applied.type_(), field)?
@@ -940,7 +941,7 @@ pub fn instance_mentioned<'s>(check: &mut Tokens<'s>, instance: &Instance<'s>) -
             luminus_checker_state::resolve::member(check, block, member)
         }
         InstanceOf::Field(record, field) => {
-            let record = check.written_typed(record)?;
+            let record = check.writing().written_typed(record)?;
             crate::checked::field_written(check, record, field)
         }
     }

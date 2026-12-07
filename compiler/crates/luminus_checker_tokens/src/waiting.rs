@@ -148,6 +148,7 @@ use luminus_names::names::At;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::{Read as _, Unknown};
@@ -391,7 +392,7 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
         // A fact is copied: the value found, and no use is counted.
         Answer::Fact(value) => {
             return luminus_rules::Typing::part_apart(check, |check| {
-                Ok(check.written_typed(value)?)
+                Ok(check.writing().written_typed(value)?)
             });
         }
         // The contradiction answers, as where the call stood.
@@ -580,7 +581,7 @@ fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> 
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.written_typed(types[position])?,
+                type_: check.writing().written_typed(types[position])?,
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),

@@ -88,7 +88,6 @@ use luminus_conversion::rules_only::ConstructorsForRules;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::RefiningForRules;
 use luminus_conversion::rules_only::RulesOfComputationForRules;
-use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
 use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term};
@@ -96,7 +95,7 @@ use luminus_values::enumerations::ListForm;
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
-use crate::layer::Writing;
+use crate::layer::{HoldsWriting, Writing};
 use crate::value::{Environment, Instance, Local, Region, Value};
 use luminus_conversion::undecided::Conversion;
 use luminus_structures::Map;
@@ -185,11 +184,11 @@ pub fn rule_stands(
         rules: InForce::new(&with, Some(beyond)),
         rows: luminus_work::stated::RowsInForce::default(),
     };
-    let mut check = Writing::asking(luminus_work::layer::new_work(
-        Region::new(),
-        limits,
-        in_force,
-    ));
+    let mut layer = crate::layer::new_writing(
+        luminus_work::layer::new_work(Region::new(), limits, in_force),
+        None,
+    );
+    let mut check = layer.writing();
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
     if !rule.read_by_conversion() {
@@ -809,14 +808,14 @@ enum Computed {
 
 type Asked<'s, T> = Result<T, Refusal>;
 
-impl<'s> Writing<'s> {
+impl<'s> Writing<'_, 's> {
     /// A rule at a new variable for each parameter of its lemma.
     fn rule_opened(&mut self, rule: &'s Arc<Rule>) -> Asked<'s, Opened> {
         let lemma = self.converting().rule_lemma(rule)?.ok_or(Wrong::NoRule)?;
         let instance = lemma.reading();
         let mut variables = Vec::new();
         if rule.binders > 0 {
-            let type_ = self.evaluating(|machine, work| machine.declared_type(work, lemma))?;
+            let type_ = self.machine.declared_type(self.writer, lemma)?;
             let mut telescope = self.converting().telescope(type_)?;
             if telescope.count() != rule.binders {
                 return Err(Wrong::NoRule.into());
@@ -872,19 +871,20 @@ impl<'s> Writing<'s> {
         environment: Environment,
         number: luminus_terms::ConstructorNumber,
     ) -> Asked<'s, Value> {
-        let former =
-            self.evaluating(|machine, work| machine.evaluate(work, instance, type_, environment))?;
-        let Some(former) = former.as_it_stands().member_applied(self.state().region()) else {
+        let former = self
+            .machine
+            .evaluate(self.writer, instance, type_, environment)?;
+        let Some(former) = former.as_it_stands().member_applied(self.machine.region()) else {
             return Err(Wrong::malformed().into());
         };
         let mention = former.mention();
         let constructor = self
-            .state()
-            .constructor_mention(self.work(), mention, number)
+            .machine
+            .constructor_mention(self.writer, mention, number)
             .ok_or(Wrong::malformed())?;
-        Ok(self.evaluating(|machine, work| {
-            machine.member_at(work, crate::value::RigidNode::new(constructor, None))
-        })?)
+        Ok(self
+            .machine
+            .member_at(self.writer, crate::value::RigidNode::new(constructor, None))?)
     }
 
     /// Whether the type of each condition of a rule is a proposition;
@@ -896,7 +896,7 @@ impl<'s> Writing<'s> {
     ) -> Asked<'s, Option<RuleRefused>> {
         for &condition in &rule.conditions {
             let local = opened.variables[condition as usize];
-            let type_ = self.state().region()[local].type_();
+            let type_ = self.machine.region()[local].type_();
             // The condition of an equation is a proposition; that of a
             // rule of a goal is a goal too, erased: a proposition or of
             // class `ghost`, as `Filled(v)`.
@@ -932,18 +932,17 @@ impl<'s> Writing<'s> {
         let mut value = match rule.terms[position] {
             Written::Term(term) => {
                 let Key::Applied { .. } = rule.keys[position] else {
-                    let value = self.evaluating(|machine, work| {
-                        machine.evaluate(work, instance, term, environment)
-                    })?;
+                    let value = self
+                        .machine
+                        .evaluate(self.writer, instance, term, environment)?;
                     return Ok((value, position + 1));
                 };
                 let callee = match rule.lemma.form(term).application() {
                     Some((function, _)) => function.term(),
                     None => term,
                 };
-                self.evaluating(|machine, work| {
-                    machine.evaluate(work, instance, callee, environment)
-                })?
+                self.machine
+                    .evaluate(self.writer, instance, callee, environment)?
             }
             // A constructor of the list: `.Prepend` of the item and the
             // rest, or `.Nil`, read off the `List` the list is of.
@@ -965,22 +964,21 @@ impl<'s> Writing<'s> {
         // Whether a call inside an argument was opened.
         let before = std::mem::replace(changed, false);
         if arity > 0 {
-            let given = self.state_mut().values().reserve(arity as usize);
+            let given = self.machine.values().reserve(arity as usize);
             for argument in 0..arity {
                 let (built, after) = self.nested(|check| {
                     check.pattern_at(rule, opened, next, replaced, opening, changed, splits)
                 })?;
-                self.state_mut().values().give(given, argument, built);
+                self.machine.values().give(given, argument, built);
                 next = after;
             }
-            value = self.evaluating(|machine, work| machine.applied(work, value, given))?;
+            value = self.machine.applied(self.writer, value, given)?;
         }
         let inside = *changed;
         *changed |= before;
         if let (Some(split), true, Some(neutral)) = (opening, call, value.as_it_stands().neutral())
             && splits.is_none()
-            && let Some(unfolded) =
-                self.evaluating(|machine, work| machine.unfolded(work, neutral))?
+            && let Some(unfolded) = self.machine.unfolded(self.writer, neutral)?
         {
             // What it waits on, where that is a `match` on a parameter:
             // it is split. Where it waits on anything else and a call in
@@ -989,7 +987,7 @@ impl<'s> Writing<'s> {
             // and which its opening would hide from the rule.
             let weak = self.converting().weak_head(unfolded)?;
             if let Some(waiting) = weak.as_it_stands().neutral() {
-                let node = self.state().region()[waiting];
+                let node = self.machine.region()[waiting];
                 if let Some(local) = node.head().local()
                     && !node.plain()
                     && let Some(parameter) = opened
@@ -1019,7 +1017,7 @@ impl<'s> Writing<'s> {
         let mut pairs: Vec<(&'s Arc<Rule>, usize, &'s Arc<Rule>)> = Vec::new();
         // The rule as the term read: each rule on its head at its root,
         // and each rule on the head of a call it holds, there.
-        let in_force = self.work_kept().rules_of_computation();
+        let in_force = self.work.rules_of_computation();
         let on = |symbol| {
             in_force
                 .on(symbol)
@@ -1081,7 +1079,7 @@ impl<'s> Writing<'s> {
         };
         let sides = [self.rule_opened(host)?, self.rule_opened(inner)?];
         let rules = [host, inner];
-        let before = self.state().region().refined();
+        let before = self.machine.region().refined();
         let joined = (|| {
             for ((side, parameter), at) in &defined {
                 let local = sides[*side].variables[*parameter as usize];
@@ -1095,13 +1093,16 @@ impl<'s> Writing<'s> {
                     &mut changed,
                     &mut splits,
                 )?;
-                let value = self.evaluating(|machine, work| machine.less(work, value, at.2))?;
+                let value = self.machine.less(self.writer, value, at.2)?;
                 self.converting().refine_local(local, value);
             }
             let right = inner.right()?;
-            let by_inner = self.evaluating(|machine, work| {
-                machine.evaluate(work, sides[1].instance, right, sides[1].environment)
-            })?;
+            let by_inner = self.machine.evaluate(
+                self.writer,
+                sides[1].instance,
+                right,
+                sides[1].environment,
+            )?;
             let by_inner = if position == 0 {
                 by_inner
             } else {
@@ -1113,9 +1114,12 @@ impl<'s> Writing<'s> {
                 }
             };
             let right = host.right()?;
-            let by_host = self.evaluating(|machine, work| {
-                machine.evaluate(work, sides[0].instance, right, sides[0].environment)
-            })?;
+            let by_host = self.machine.evaluate(
+                self.writer,
+                sides[0].instance,
+                right,
+                sides[0].environment,
+            )?;
             // A lemma is asked once its statement ends, over types with
             // no unknown left: the join solves nothing.
             Ok(self.converting().conversion(by_inner, by_host)? == Conversion::Equal)
@@ -1142,9 +1146,12 @@ impl<'s> Writing<'s> {
             Computed::Unchanged => return Ok(true),
             Computed::Value(computed) => {
                 let right = rule.right()?;
-                let right = self.evaluating(|machine, work| {
-                    machine.evaluate(work, opened.instance, right, opened.environment)
-                })?;
+                let right = self.machine.evaluate(
+                    self.writer,
+                    opened.instance,
+                    right,
+                    opened.environment,
+                )?;
                 return Ok(self.converting().conversion(computed, right)? == Conversion::Equal);
             }
             Computed::Splits(local) => local,
@@ -1154,18 +1161,18 @@ impl<'s> Writing<'s> {
             .iter()
             .position(|&variable| variable == local)
             .ok_or(Wrong::malformed())?;
-        let type_ = self.state().region()[local].type_();
+        let type_ = self.machine.region()[local].type_();
         let Some(former) = self
             .converting()
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(false);
         };
         if !self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(self.writer, former.global())
             .and_then(Declaration::former)
             .is_some()
         {
@@ -1174,10 +1181,10 @@ impl<'s> Writing<'s> {
         split[parameter] = true;
         let mut joins = true;
         for constructor in self
-            .state()
-            .constructor_mentions(self.work(), former.mention())
+            .machine
+            .constructor_mentions(self.writer, former.mention())
         {
-            let before = self.state().region().refined();
+            let before = self.machine.region().refined();
             let fits = self.converting().fit::<Refusal>(
                 former,
                 constructor,

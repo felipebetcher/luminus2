@@ -47,6 +47,7 @@ use luminus_names::role_table::Role;
 use luminus_reduced::{FunctionWritten, Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::Value;
 use luminus_rules::terms::{Member, Read};
@@ -304,7 +305,7 @@ fn cell_access(
                 return Ok(None);
             };
             for (name, type_) in [("content", content), ("part", part)] {
-                let type_ = check.written_typed(type_)?;
+                let type_ = check.writing().written_typed(type_)?;
                 let expected = check.typing().as_expected(&type_)?;
                 let (_, value) = luminus_checker_asking::unify::unknown_at(
                     check,
@@ -317,10 +318,10 @@ fn cell_access(
         }
     }
     let access = check.computed_value(|check: &mut Walking<'_>| {
-        let former = check.written_typed(former)?;
+        let former = check.writing().written_typed(former)?;
         let mut operands = Vec::with_capacity(given.len());
         for (name, value) in &given {
-            let part = check.written_typed(*value)?;
+            let part = check.writing().written_typed(*value)?;
             operands.push((*name, Operand::Walked { node, part }));
         }
         call_written(check, node, former, operands)
@@ -370,7 +371,7 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
             None => return Ok(None),
         }
     } else {
-        let list = check.written_typed(list)?;
+        let list = check.writing().written_typed(list)?;
         let expected = check.typing().as_expected(&list)?;
         let (_, owed) = luminus_checker_asking::unify::unknown_at(
             check,
@@ -459,9 +460,9 @@ fn whole_device(
         return Ok(None);
     };
     let device = check.computed_value(|check: &mut Walking<'_>| {
-        let former = check.written_typed(former)?;
-        let held = check.written_typed(held)?;
-        let at = check.written_typed(address)?;
+        let former = check.writing().written_typed(former)?;
+        let held = check.writing().written_typed(held)?;
+        let at = check.writing().written_typed(address)?;
         call_written(
             check,
             node,

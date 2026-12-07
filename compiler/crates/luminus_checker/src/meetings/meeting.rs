@@ -50,6 +50,7 @@ use luminus_checker_state::checker::{Reading as _, Stopping, Tried, node as at_n
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
@@ -459,7 +460,7 @@ fn value_asked(check: &mut Walking<'_>, ends: usize, meeting: usize) -> Stopping
     if here == outside.type_() {
         return Ok(outside);
     }
-    let typed = check.written_typed(here)?;
+    let typed = check.writing().written_typed(here)?;
     Ok(check.typing().as_expected(&typed)?)
 }
 

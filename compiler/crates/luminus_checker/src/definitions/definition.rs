@@ -31,6 +31,7 @@ use luminus_reduced::{FunctionWritten, Name, Node, Statement};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::terms::{Declaration, Member, Read};
 use luminus_rules::{AwaitedSignature, Expected, Nesting, Typed, Value, Wrong};
 
@@ -408,8 +409,8 @@ fn definition_of<'s>(
         // The type found is the declared type of the member.
         let found = typed.type_();
         let signature = match check.converting().settled_head(found)?.function_type() {
-            Some(_) => check.written_signature(found, awaited)?,
-            None => check.written_typed(found)?,
+            Some(_) => check.writing().written_signature(found, awaited)?,
+            None => check.writing().written_typed(found)?,
         };
         Ok::<_, Stop>((typed, found, signature))
     });

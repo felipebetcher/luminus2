@@ -65,6 +65,7 @@ use luminus_reduced::{Name, Node, TypeSource};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
@@ -318,7 +319,7 @@ fn made<'s>(
     let write = role(check, node, Role::Write)?;
     let mut cell_call = move |check: &mut Walking<'s>| {
         let typed = luminus_rules::Typing::part_apart(check, |check| {
-            Ok::<_, Stop>(check.written_typed(held)?)
+            Ok::<_, Stop>(check.writing().written_typed(held)?)
         })?;
         let cell = luminus_checker_asking::library::mentioned(check, cell)?;
         call_written(
@@ -336,7 +337,7 @@ fn made<'s>(
         // The value is an operand of `write`, so what it uses is counted
         // there: a value used once is used by the write.
         let given = luminus_rules::Typing::part_apart(check, |check| {
-            let given = check.written_operand(initial, None)?;
+            let given = check.writing().written_operand(initial, None)?;
             if packed {
                 let expected = check.typing().as_type(held)?;
                 return crate::construction::some::packed(check, node, given, expected);
@@ -437,7 +438,7 @@ pub(crate) fn read(
             Some(count) => check.typing().field_of(value, count as u32 - 1)?,
             None => value,
         };
-        return Ok(check.written_typed(value)?);
+        return Ok(check.writing().written_typed(value)?);
     }
     let address = check.typing().variable(Fresh::NEW, at)?;
     crate::places::place::read_cell(check, node, address)
@@ -665,7 +666,7 @@ pub(super) fn field_of(
     let pointer = luminus_checker_asking::library::applied(check, pointer, &[cell])?;
     let step = check.typing().field_address(Fresh::NEW, at, field)?;
     let address = luminus_checker_asking::parts::driven(check, step, |check, _, _| {
-        Ok(check.written_typed(pointer)?)
+        Ok(check.writing().written_typed(pointer)?)
     })?;
     Ok(Field::Cell(address))
 }
@@ -719,7 +720,7 @@ pub(super) fn content_field(
         && class.used_once == luminus_rules::Answer::Yes;
     if !token {
         let field = check.typing().field_of(value, position)?;
-        return Ok(check.written_typed(field)?);
+        return Ok(check.writing().written_typed(field)?);
     }
     match luminus_checker_tokens::address::token_of_field(check, node, address, position)? {
         Some(held) => luminus_checker_tokens::moves::written(check, &held),

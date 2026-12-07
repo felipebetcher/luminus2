@@ -142,6 +142,7 @@ pub use luminus_work::run::{
 pub use luminus_work::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows, Unanswered};
 pub use luminus_writer::applied::Callee;
 pub use luminus_writer::applied::{ConstructorAt, RecordFields};
+pub use luminus_writer::layer::HoldsWriting;
 pub use luminus_writer::proof::{
     DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep, TakenOver,
 };

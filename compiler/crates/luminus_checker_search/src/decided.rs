@@ -84,6 +84,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Reads;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{StandsFor, Value};
@@ -627,11 +628,13 @@ pub(crate) fn closed_goal(
     before: &[luminus_rules::Local],
 ) -> Stopping<Result<luminus_rules::ClosedGoal, Answer>> {
     let locals = read_locals(check, goal, types, before)?;
-    Ok(match check.closed_goal(goal.type_(), types, &locals)? {
-        Ok(closed) => Ok(closed),
-        Err(luminus_rules::Escape::Waits(on)) if on != goal.hole() => Err(Answer::Waits(on)),
-        Err(_) => Err(Answer::NotMine),
-    })
+    Ok(
+        match check.writing().closed_goal(goal.type_(), types, &locals)? {
+            Ok(closed) => Ok(closed),
+            Err(luminus_rules::Escape::Waits(on)) if on != goal.hole() => Err(Answer::Waits(on)),
+            Err(_) => Err(Answer::NotMine),
+        },
+    )
 }
 
 /// Which message a counterexample says: the goal reads a `depth`

@@ -79,6 +79,7 @@ use luminus_reduced::{Children, LiteralKind, Name, Node, TypeSource};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Nesting, Refusal, Subject, Typed};
 
@@ -432,6 +433,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
             solved_meanwhile(check, walk.placeholder, typed, at)
         } else {
             check
+                .writing()
                 .fill_unknown(walk.placeholder, typed)
                 .map_err(Stop::from)
                 .and_then(|fitted| luminus_checker_asking::unify::fitted_at(check, fitted, at))
@@ -457,7 +459,7 @@ fn solved_meanwhile(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     luminus_checker_asking::woken::fits(check, typed.type_(), type_, at)?;
-    match check.given_for_solved(placeholder, typed) {
+    match check.writing().given_for_solved(placeholder, typed) {
         Ok(fitted) => luminus_checker_asking::unify::fitted_at(check, fitted, at),
         Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => Err(
             luminus_checker_report::blame::mismatch(check, differ.found, differ.expected, at),

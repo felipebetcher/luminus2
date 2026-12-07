@@ -4,16 +4,16 @@
 //!
 //! The fifth layer of the rules (`compiler/architecture.md`, Who runs
 //! the rules): it holds the layer of typing beneath (`layer.rs`,
-//! `Writing`) and keeps no state of its own; it makes no `Typed` but by
-//! the rules of `luminus_typing`, and knows nothing of the end of a
-//! statement or of a block.
+//! `WritingLayer`) and keeps no state of its own, and its operations are
+//! methods of its view (`Writing`). It makes no `Typed` but by the rules
+//! of `luminus_typing`, and knows nothing of the end of a statement or of
+//! a block.
 //!
 //! tidy(costless): the modules of the crate
 //!
 //! tidy(scope ends): the rules, whose every walk ends
 
 pub mod applied;
-pub mod for_rules;
 pub mod layer;
 pub mod proof;
 pub mod rule_stands;
@@ -22,4 +22,4 @@ pub mod rule_stands;
 pub use rule_stands::{Rank, RuleRefused, Stood};
 pub mod writes;
 
-pub(crate) use luminus_values::value;
+pub(crate) use luminus_values::{evaluate, value};

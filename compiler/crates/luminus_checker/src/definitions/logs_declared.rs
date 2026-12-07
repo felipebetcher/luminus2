@@ -11,6 +11,7 @@ use luminus_checker_state::checker::Stopping;
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Value;
 use luminus_rules::terms::{Kind, Member, Target};
 
@@ -63,7 +64,7 @@ fn monoid_member(
     let signature = signature?;
     let asked = check.typing().as_expected(&signature)?;
     crate::definitions::lifted::lifted_member(check, value, |check, awaited, written| {
-        let written = check.written_signature(asked.type_(), written)?;
+        let written = check.writing().written_signature(asked.type_(), written)?;
         let depth = check.state.scope().len();
         let function = luminus_checker_asking::function_drivers::function_driven(
             check,

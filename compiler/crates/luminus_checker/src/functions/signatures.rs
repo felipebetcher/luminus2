@@ -17,6 +17,7 @@ use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::stages::settled_in_scope;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{BinderForm, Node};
+use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
 use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed};
@@ -109,7 +110,9 @@ impl<'a> SourceBinders<'a> {
                     .iter()
                     .filter_map(|before| before.level.map(|level| (before.local, level)))
                     .collect();
-                let type_ = check.written_typed_naming(closed.type_, &naming)?;
+                let type_ = check
+                    .writing()
+                    .written_typed_naming(closed.type_, &naming)?;
                 let (mark, constant) = closed.binder();
                 return Ok(BinderPart {
                     name: None,
@@ -124,7 +127,7 @@ impl<'a> SourceBinders<'a> {
                     name: None,
                     mark: None,
                     constant: false,
-                    type_: check.written_typed(type_)?,
+                    type_: check.writing().written_typed(type_)?,
                 });
             }
         };
@@ -163,7 +166,7 @@ impl<'a> SourceBinders<'a> {
                     ));
                 };
                 let type_value = check.local_type(local);
-                let type_ = check.written_typed(type_value)?;
+                let type_ = check.writing().written_typed(type_value)?;
                 stand_at(check, at_name(given));
                 Ok(BinderPart {
                     name,

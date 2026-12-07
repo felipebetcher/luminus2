@@ -26,6 +26,7 @@ use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, Fresh, Held, Typed, Value};
@@ -182,7 +183,7 @@ pub(super) fn owed_at_entry(
         // owed is the empty one at the type of its binder.
         let mut telescope = check.converting().telescope(declared)?;
         let thread_type = check.converting().parameter(&telescope)?;
-        let thread_type = check.written_typed(thread_type)?;
+        let thread_type = check.writing().written_typed(thread_type)?;
         let expected = check.typing().as_expected(&thread_type)?;
         let (_, thread) = luminus_checker_asking::unify::unknown_at(
             check,

@@ -44,6 +44,7 @@ use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Children, FunctionWritten, Node, Pattern};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{
     Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Nesting, Refusal, Typed, Value,
@@ -206,7 +207,9 @@ impl SettledSignature {
                 constant,
             });
         }
-        let typed = check.written_over_locals(read_type, &binders, awaited)?;
+        let typed = check
+            .writing()
+            .written_over_locals(read_type, &binders, awaited)?;
         let type_ = check.typing().value(&typed)?;
         let mut items = closed;
         items.extend(read_binders);

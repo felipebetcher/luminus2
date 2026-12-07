@@ -86,6 +86,7 @@ use luminus_reduced::{Children, Literal, LiteralKind, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
 use luminus_structures::natural;
@@ -132,7 +133,7 @@ fn converted(
     let reading = check.typing().read_type();
     let word = word_type(check, node, negative, form)?;
     let word = reading.answer(&mut check.typing(), word)?;
-    let word = check.written_typed(word)?;
+    let word = check.writing().written_typed(word)?;
     let at_word = check.typing().as_expected(&word)?;
     let number = luminus_rules::Typing::part_apart(check, |check| {
         Ok::<_, Stop>(
@@ -590,7 +591,7 @@ pub(crate) fn vector(
         .typing()
         .type_of_value(lanes)?
         .ok_or(luminus_rules::Wrong::malformed())?;
-    let lanes_type = check.written_typed(lanes_type)?;
+    let lanes_type = check.writing().written_typed(lanes_type)?;
     let lanes_type = check.typing().as_expected(&lanes_type)?;
     let lanes = luminus_rules::Typing::part_apart(check, |check| {
         Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
@@ -615,7 +616,7 @@ pub(crate) fn vector(
         let reading = check.typing().read_type();
         let word = word_type(check, node, false, form)?;
         let word = reading.answer(&mut check.typing(), word)?;
-        let word = check.written_typed(word)?;
+        let word = check.writing().written_typed(word)?;
         let at_word = check.typing().as_expected(&word)?;
         for (lane, &item) in rest.iter().enumerate() {
             let index = natural::from_word(lane as u64 + 1);
@@ -676,7 +677,7 @@ fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping
     let telescope = check.converting().telescope(function.type_())?;
     let list = check.converting().parameter(&telescope)?;
     let part = luminus_rules::Typing::part_apart(check, |check| {
-        let written = check.written_typed(list)?;
+        let written = check.writing().written_typed(list)?;
         let expected = check.typing().as_expected(&written)?;
         let count = bytes.len();
         let step = check.typing().list(Fresh::NEW, expected, count)?;

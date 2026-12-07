@@ -81,6 +81,7 @@
 
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::ConstructorNumber;
@@ -655,7 +656,7 @@ fn named(
     match answer {
         Answer::Proved(proof) => {
             let value = proof.placed(steps);
-            let named = check.proof_binder(type_);
+            let named = check.writing().proof_binder(type_);
             steps.push(ProofStep {
                 type_: ProofPart::Value(type_),
                 value,
@@ -825,7 +826,7 @@ impl Goal<'_> {
         let mut binders = Vec::with_capacity(telescope.count() as usize);
         for position in 0..telescope.count() as usize {
             let binder = check.converting().parameter(&telescope)?;
-            let local = check.proof_binder(binder);
+            let local = check.writing().proof_binder(binder);
             luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
             within.hypotheses.push((Value::Local(local), binder));
             let mark = signs.get(position).and_then(|sign| sign.mark);
@@ -1222,7 +1223,7 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let made = (|| {
-            let (hole, typed) = check.hole_of(goal)?;
+            let (hole, typed) = check.writing().hole_of(goal)?;
             let at = at.unwrap_or_else(|| {
                 luminus_checker_state::checker::unknowns(check)
                     .entry(hole)
@@ -1606,7 +1607,7 @@ fn opened<'g>(
             let mut binders = Vec::with_capacity(telescope.count() as usize);
             for position in 0..telescope.count() as usize {
                 let type_ = check.converting().parameter(&telescope)?;
-                let local = check.proof_binder(type_);
+                let local = check.writing().proof_binder(type_);
                 luminus_checker_asking::unify::give_fitted(
                     check,
                     &mut telescope,
@@ -1824,8 +1825,8 @@ fn one_constructor_built<'s>(
         if fields.telescope.is_none() {
             return Ok(Err(Answer::NotMine));
         }
-        let mut record = check.tuple_fields(type_)?;
-        while let Some(field) = check.next_record_field(&record)? {
+        let mut record = check.writing().tuple_fields(type_)?;
+        while let Some(field) = check.writing().next_record_field(&record)? {
             match goal.named_part(check, field, &[], &mut steps)? {
                 Ok(value) => {
                     luminus_checker_asking::unify::give_record_field(check, &mut record, value)?
@@ -1834,6 +1835,7 @@ fn one_constructor_built<'s>(
             }
         }
         let tuple = check
+            .writing()
             .record_value(&record)?
             .ok_or(luminus_rules::Wrong::malformed())?;
         return Ok(Ok(Proof {
@@ -1842,10 +1844,13 @@ fn one_constructor_built<'s>(
         }));
     };
     // The fields, each at the fields before it.
-    let Some(mut record) = check.constructor_fields_of(type_, ConstructorNumber::ONLY)? else {
+    let Some(mut record) = check
+        .writing()
+        .constructor_fields_of(type_, ConstructorNumber::ONLY)?
+    else {
         return Ok(Err(Answer::NotMine));
     };
-    while let Some(field) = check.next_record_field(&record)? {
+    while let Some(field) = check.writing().next_record_field(&record)? {
         match goal.named_part(check, field, &[], &mut steps)? {
             Ok(value) => {
                 luminus_checker_asking::unify::give_record_field(check, &mut record, value)?
@@ -2026,7 +2031,10 @@ fn written(
             Danger::None => {}
         }
     }
-    match check.solve_proof(hole, &goal.parameters, &proof.steps, &proof.result) {
+    match check
+        .writing()
+        .solve_proof(hole, &goal.parameters, &proof.steps, &proof.result)
+    {
         Ok(Ok(())) => Ok(Written::Done),
         Ok(Err(Escape::Occurs)) => Ok(Written::Occurs),
         Ok(Err(Escape::Waits(on))) if on != hole => Ok(Written::Waits(on)),

@@ -16,6 +16,7 @@ use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::{
     BinderPart, DefaultPart, Equation, Exclusion, Expected, Hypothesis, Motive, Stated, Typed,
     Value, Wrong,
@@ -178,7 +179,7 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                type_: check.written_typed(type_)?,
+                type_: check.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -235,7 +236,7 @@ fn indexed_sides(
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.written_typed(type_)?,
+                type_: check.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),

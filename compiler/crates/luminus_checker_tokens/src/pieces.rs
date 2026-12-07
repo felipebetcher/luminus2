@@ -40,6 +40,7 @@ use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_rules::{
     BinderPart, CutPart, CutThroughPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
@@ -124,10 +125,10 @@ pub(crate) fn field_address(
     let pointer = check.state.proved(Role::Pointer, Role::Pointer)?;
     let pointer = luminus_checker_asking::library::applied(check, pointer, &[cell])?;
     check.computed_value(|check| {
-        let at = check.written_typed(at)?;
+        let at = check.writing().written_typed(at)?;
         let step = check.typing().field_address(Fresh::NEW, at, field)?;
         luminus_checker_asking::parts::driven(check, step, |check, _, _| {
-            Ok(check.written_typed(pointer)?)
+            Ok(check.writing().written_typed(pointer)?)
         })
     })
 }
@@ -146,14 +147,14 @@ pub(crate) fn view_address(
     let pointer = check.state.proved(Role::Pointer, Role::Pointer)?;
     let pointer = luminus_checker_asking::library::applied(check, pointer, &[value_type])?;
     check.computed_value(|check| {
-        let at = check.written_typed(at)?;
+        let at = check.writing().written_typed(at)?;
         let step = check.typing().view(Fresh::NEW, at, values.len())?;
         luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
             luminus_rules::ViewPart::Value(position) => {
                 let value = *values.get(position).ok_or(Wrong::malformed())?;
-                Ok(check.written_typed(value)?)
+                Ok(check.writing().written_typed(value)?)
             }
-            luminus_rules::ViewPart::Type => Ok(check.written_typed(pointer)?),
+            luminus_rules::ViewPart::Type => Ok(check.writing().written_typed(pointer)?),
         })
     })
 }
@@ -349,7 +350,7 @@ fn pieces_type(
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.written_typed(type_)?,
+                type_: check.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -563,7 +564,7 @@ pub(crate) fn mend<'s, L: crate::layer::ReachesTokens<'s>>(
                 .mend::<luminus_rules::Alone>(Fresh::NEW, count);
             let mend = luminus_checker_asking::parts::driven(check, step, |check, part, _| {
                 let walked = match part {
-                    MendPart::Type => return Ok(check.tokens().written_typed(access)?),
+                    MendPart::Type => return Ok(check.tokens().writing().written_typed(access)?),
                     MendPart::Shell => shell.take(),
                     MendPart::Piece(position) => walked.get_mut(position).and_then(Option::take),
                 };
@@ -1044,7 +1045,7 @@ pub fn cell_type(
                 name,
                 mark,
                 constant: false,
-                type_: check.written_typed(type_)?,
+                type_: check.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),

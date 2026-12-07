@@ -21,6 +21,7 @@ use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
@@ -170,14 +171,14 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
             (one.unknown, luminus_checker_state::checker::Parts::Kept),
             |check| {
                 let typed = one.rebinding.written(check, decided, one.level, one.open)?;
-                let fitted = check.fill_unknown(one.unknown, typed)?;
+                let fitted = check.writing().fill_unknown(one.unknown, typed)?;
                 luminus_checker_asking::unify::fitted_at(check, fitted, at_node(node))
             },
         )??;
     }
     // The result is that type, not one it fits: it is solved to it.
     match check.converting().waits_on(result.type_())? {
-        Some(unknown) => match check.solve_to(unknown, decided, None)? {
+        Some(unknown) => match check.writing().solve_to(unknown, decided, None)? {
             Ok(()) => {}
             // Where the solution cannot be written, the two are compared,
             // which waits where it must.

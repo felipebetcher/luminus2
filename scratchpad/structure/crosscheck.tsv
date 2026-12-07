@@ -1,13 +1,13 @@
-# The names of the compiler against the references of rust-analyzer's index, by the package of the owner: distinct pairs (owner, item named) of each source, and what share of each the other does not have. A trait's method the compiler names matches the method of an impl the index resolves the call to, and the index's pair matches a use of the MIR. Measured on 84f357efc+changes. Both sources count the same code (the index sees what rust-analyzer's cfg enables: `test` on); a module named is left out.
+# The names of the compiler against the references of rust-analyzer's index, by the package of the owner: distinct pairs (owner, item named) of each source, and what share of each the other does not have. A trait's method the compiler names matches the method of an impl the index resolves the call to, and the index's pair matches a use of the MIR. Measured on a2e70c99e+changes. Both sources count the same code (the index sees what rust-analyzer's cfg enables: `test` on); a module named is left out.
 package	compiler_pairs	index_misses	index_miss_percent	index_pairs	compiler_misses	compiler_miss_percent
-(all)	126473	6445	5.10	121121	462	0.38
+(all)	126812	6445	5.08	121460	462	0.38
 luminus_cache	513	25	4.87	496	8	1.61
-luminus_checker	18783	792	4.22	18087	26	0.14
-luminus_checker_asking	3852	231	6.00	3647	10	0.27
+luminus_checker	18875	792	4.20	18179	26	0.14
+luminus_checker_asking	3878	231	5.96	3673	10	0.27
 luminus_checker_report	1859	17	0.91	1848	3	0.16
-luminus_checker_search	7534	393	5.22	7176	11	0.15
+luminus_checker_search	7564	393	5.20	7206	11	0.15
 luminus_checker_state	3405	190	5.58	3261	36	1.10
-luminus_checker_tokens	8806	429	4.87	8408	5	0.06
+luminus_checker_tokens	8870	429	4.84	8472	5	0.06
 luminus_cli	5499	110	2.00	5454	11	0.20
 luminus_conversion	15537	203	1.31	15443	46	0.30
 luminus_count	6890	89	1.29	6843	4	0.06
@@ -16,12 +16,12 @@ luminus_diagnostics	451	126	27.94	330	3	0.91
 luminus_levels	1027	7	0.68	1028	0	0.00
 luminus_names	3887	2606	67.04	1488	195	13.10
 luminus_reduced	2895	6	0.21	2909	1	0.03
-luminus_rules	5014	221	4.41	4820	2	0.04
+luminus_rules	5019	221	4.40	4825	2	0.04
 luminus_structures	1024	22	2.15	1047	16	1.53
 luminus_syntax	3188	3	0.09	3197	0	0.00
 luminus_terms	6024	229	3.80	5820	5	0.09
 luminus_tidy	723	0	0.00	723	0	0.00
-luminus_typing	16400	10	0.06	16486	47	0.29
+luminus_typing	16414	10	0.06	16500	47	0.28
 luminus_values	7646	676	8.84	7115	29	0.41
 luminus_work	1619	23	1.42	1611	4	0.25
-luminus_writer	2049	5	0.24	2047	0	0.00
+luminus_writer	2157	5	0.23	2155	0	0.00

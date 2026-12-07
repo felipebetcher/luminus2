@@ -9,17 +9,15 @@
 //! of its sequences, O(their statements), and one that only checks is
 //! bound at the cost of its type written back.
 
-use luminus_conversion::layer::HoldsConversionKept;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::UndecidedForRules;
-use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::layer::HoldsCounting;
 use luminus_count::rules_only::EntriesForRules;
 use luminus_count::rules_only::LogForRules;
 use luminus_count::rules_only::LogReadsForRules;
 use luminus_count::rules_only::{BeganForRules, WalkGaveForRules};
 use luminus_typing::layer::HoldsTyping;
-use luminus_typing::layer::HoldsTypingKept;
 use luminus_typing::reads::TypingReads;
 use luminus_typing::rules_only::DecidedForRules;
 use luminus_typing::rules_only::GivenForRules;
@@ -143,7 +141,7 @@ fn escaped(escape: Escape) -> Refusal {
     }
 }
 
-impl<'s> Writing<'s> {
+impl<'s> Writing<'_, 's> {
     /// The rule of a solution: an unknown is the value a comparison found
     /// it equals, written in the unknown's scope, through `renaming`
     /// where the unknown is read in another environment than its own.
@@ -209,7 +207,7 @@ impl<'s> Writing<'s> {
         write: impl FnOnce(&mut Self) -> Result<Term, Escape>,
     ) -> Result<Result<(), Escape>, Wrong> {
         let given = commit_if_ok(self, |writing| {
-            let mentions = writing.typing_kept().own_written();
+            let mentions = writing.typing.own_written();
             write(writing).and_then(|term| writing.give_written(unknown, term, mentions))
         });
         match given {
@@ -228,12 +226,12 @@ impl<'s> Writing<'s> {
     /// weighs: a pair of unification at two types solves nothing, and a
     /// value a stage proposes at another type is a fault.
     fn give_written(&mut self, unknown: Unknown, term: Term, mentions: u64) -> Result<(), Escape> {
-        let type_ = self.entries().type_of(unknown).ok_or(Wrong::malformed())?;
+        let type_ = self.entries.type_of(unknown).ok_or(Wrong::malformed())?;
         let term = self.solution_of(unknown, term, type_)?;
         // No rule walked the solution where the unknown stands: what it
         // mentions of the block in work is logged as the driver of a finished term
         // logs it there.
-        if self.typing_kept().own_written() != mentions {
+        if self.typing.own_written() != mentions {
             let home = self.entry_environment(unknown).ok_or(Wrong::malformed())?;
             self.typing().written_read(term.term(), home)?;
         }
@@ -309,9 +307,9 @@ impl<'s> Writing<'s> {
             lifted: LiftedProofs::default(),
         };
         for local in locals {
-            let type_ = self.state().region()[*local].type_();
+            let type_ = self.machine.region()[*local].type_();
             let type_ = self.closed_lifting(type_, &mut closing)?;
-            let at = self.work_mut().builder.bind();
+            let at = self.writer.builder.bind();
             closing.binders.push((at, ghost_binder(type_)));
             closing.applied.push(Applied::Local(*local));
             closing.naming.push((*local, at.level()));
@@ -323,11 +321,11 @@ impl<'s> Writing<'s> {
         }
         for type_ in types {
             let type_ = self.closed_written(*type_, &mut closing)?;
-            let at = self.work_mut().builder.bind();
+            let at = self.writer.builder.bind();
             closing.binders.push((at, ghost_binder(type_)));
         }
         let proved = self.closed_written(goal, &mut closing)?;
-        let builder = &mut self.work_mut().builder;
+        let builder = &mut self.writer.builder;
         let closed = builder.function_type(luminus_terms::Kind::Erased, &closing.binders, proved);
         Ok((closed.term(), closing.applied))
     }
@@ -359,8 +357,8 @@ impl<'s> Writing<'s> {
             if let Applied::Local(local) = *applied
                 && let Some(value) = self.converting().local_value(local)
             {
-                let value = self.evaluating(|machine, work| machine.force(work, value))?;
-                if self.state().flexible(value).is_some() {
+                let value = self.machine.force(self.writer, value)?;
+                if self.machine.flexible(value).is_some() {
                     return Err(Escape::Occurs);
                 }
             }
@@ -371,7 +369,7 @@ impl<'s> Writing<'s> {
             return Err(Wrong::malformed().into());
         }
         let count = u32::try_from(applied.len()).map_err(|_| Escape::Wrong(Wrong::malformed()))?;
-        let callee = self.work_mut().builder.decided(goal, count, certificate);
+        let callee = self.writer.builder.decided(goal, count, certificate);
         let mut arguments = Vec::with_capacity(applied.len() + hypotheses.len());
         for value in applied
             .iter()
@@ -380,11 +378,7 @@ impl<'s> Writing<'s> {
         {
             arguments.push(quote_within(&mut self.typing(), value, unknown, outer)?);
         }
-        Ok(self
-            .work_mut()
-            .builder
-            .application(callee, &arguments)
-            .term())
+        Ok(self.writer.builder.application(callee, &arguments).term())
     }
 
     /// A value written closed over the binders so far, each call it meets
@@ -414,7 +408,7 @@ impl<'s> Writing<'s> {
                 // The type of a call may hold calls of its own, each a
                 // binder before it: a level of the stack for each.
                 let type_ = self.nested(|check| check.closed_lifting(type_, closing))?;
-                let at = self.work_mut().builder.bind();
+                let at = self.writer.builder.bind();
                 closing.binders.push((at, ghost_binder(type_)));
                 closing.applied.push(Applied::Call(call));
                 closing.lifted.bind(number, at.level());
@@ -460,14 +454,14 @@ impl<'s> Writing<'s> {
         term: Term,
         type_: Value,
     ) -> Result<Inferable, Escape> {
-        let term = match self.work().inferable(term) {
+        let term = match self.writer.inferable(term) {
             Ok(term) => return Ok(term),
             Err(term) => term,
         };
         let type_term = commit_if_ok(self, |writing| {
             quote(&mut writing.typing(), type_, Target::ScopeOf(unknown))
         })?;
-        let builder = &mut self.work_mut().builder;
+        let builder = &mut self.writer.builder;
         let detached = builder.detach(builder.unknown_depth(unknown));
         let bound = builder.bound_with_type(term, type_term);
         builder.attach(detached);
@@ -475,7 +469,7 @@ impl<'s> Writing<'s> {
     }
 }
 
-impl<'s> Writing<'s> {
+impl<'s> Writing<'_, 's> {
     /// The value of an unknown made in the scope now, read here: what a
     /// comparison that would solve it compares. O(1).
     ///
@@ -483,9 +477,9 @@ impl<'s> Writing<'s> {
     ///
     /// None yet: reading an unknown refuses nothing.
     pub fn unknown_read_here(&mut self, unknown: Unknown) -> Result<Value, Wrong> {
-        let term = self.work_mut().builder.unknown_mention(unknown);
-        let environment = self.work().environment_now();
-        self.evaluate(term.term(), environment)
+        let term = self.writer.builder.unknown_mention(unknown);
+        let environment = self.writer.environment_now();
+        self.working().evaluate(term.term(), environment)
     }
 
     /// The rule of the unknown that stands for a part whose walk waits
@@ -499,7 +493,7 @@ impl<'s> Writing<'s> {
     /// None yet: making an unknown refuses nothing.
     pub fn walk_waits(&mut self, expected: Expected) -> Result<(Unknown, Typed), Refusal> {
         let (unknown, typed) = self.typing().hole(expected)?;
-        self.typing_kept_mut().walk_waits_for(unknown);
+        self.typing.walk_waits_for(unknown);
         Ok((unknown, typed.standing_for_walk(unknown)))
     }
 
@@ -540,18 +534,18 @@ impl<'s> Writing<'s> {
         unknown: Unknown,
         mut part: Typed,
     ) -> Result<Fitted<()>, Refusal> {
-        if part.depth() != self.work().builder.unknown_depth(unknown) {
+        if part.depth() != self.writer.builder.unknown_depth(unknown) {
             return Err(Wrong::Misplaced.into());
         }
         // The part was walked in the unknown's scope, under its
         // refinement or one around it, and is fitted under that
         // refinement alone (`Check::in_scope_of`): what a branch entered
         // since learned shows nothing of the unknown.
-        self.work_kept().alive(part.attempt())?;
-        let refined = self.entries().refinement(unknown).flatten();
+        self.work.alive(part.attempt())?;
+        let refined = self.entries.refinement(unknown).flatten();
         if self.entry_environment(unknown) != Some(part.environment())
             || self.converting().refinement() != refined
-            || !self.state().region().encloses(part.refined(), refined)
+            || !self.machine.region().encloses(part.refined(), refined)
         {
             return Err(Wrong::Misplaced.into());
         }
@@ -612,8 +606,8 @@ impl<'s> Writing<'s> {
         unknown: Unknown,
         mut part: Typed,
     ) -> Result<Fitted<()>, Refusal> {
-        self.work_kept().alive(part.attempt())?;
-        let solution = luminus_terms::Read::solution(&self.work(), unknown);
+        self.work.alive(part.attempt())?;
+        let solution = luminus_terms::Read::solution(&*self.writer, unknown);
         let environment = self.entry_environment(unknown);
         let (Some(solution), Some(environment)) = (solution, environment) else {
             return Err(Wrong::Misplaced.into());
@@ -625,13 +619,13 @@ impl<'s> Writing<'s> {
         let holding = part.holding_taken();
         self.typing().pending_given(unknown, holding)?;
         self.typing().given_up(part);
-        let expected = self.evaluate(solution, environment)?;
-        let levels = self.conversion_kept().levels_mark();
+        let expected = self.working().evaluate(solution, environment)?;
+        let levels = self.conversion.levels_mark();
         let comparison = self.converting().comparison_to_be_one(found, expected);
         let waiting = match self.converting().conversion(found, expected)? {
             Conversion::Blocked(blocked) => vec![(blocked, comparison)],
             answer @ (Conversion::Equal | Conversion::Apart(_)) => {
-                let refused = self.conversion_kept().levels_refused_since(levels);
+                let refused = self.conversion.levels_refused_since(levels);
                 self.converting()
                     .fitted_after(comparison, answer, refused)?;
                 Vec::new()
@@ -675,7 +669,7 @@ impl<'s> Writing<'s> {
         expected: Option<Value>,
     ) -> Result<Typed, Refusal> {
         let term = self.typing().stated_value(value, Value::sort(None), &[])?;
-        let environment = self.work().environment_now();
+        let environment = self.writer.environment_now();
         let typed = self.typing().operand_read(term, environment, expected)?;
         self.typing().stands_inside(&typed);
         Ok(typed)
@@ -702,7 +696,7 @@ impl<'s> Writing<'s> {
     /// made by rules that compared their parts, so what stays blocked is
     /// handed back (`Check::read_at`).
     fn written_read_back(&mut self, term: Term, read: ReadAs) -> Result<Typed, Refusal> {
-        let environment = self.work().environment_now();
+        let environment = self.writer.environment_now();
         self.typing().read_at(term, environment, read, true)
     }
 
@@ -821,16 +815,16 @@ impl<'s> Writing<'s> {
             .typing()
             .stated_value(part.type_(), Value::sort(None), &[])?;
         let value = self.typing().here(&part);
-        let term = self.work_mut().builder.bound_with_type(value, stated);
-        let environment = self.work().environment_now();
+        let term = self.writer.builder.bound_with_type(value, stated);
+        let environment = self.writer.environment_now();
         let node = luminus_work::builder::Fresh::read(term.term(), environment);
         let mut sequence = self.typing().sequence(node, None, 1);
         let binding = self.bind_in_front(&mut sequence, (part, began), None, false)?;
         let local = binding;
-        let Some((_, result)) = self.work().form(term.term()).sequence() else {
+        let Some((_, result)) = self.writer.form(term.term()).sequence() else {
             return Err(Wrong::malformed().into());
         };
-        let inside = sequence.open(self.work_kept())?.inside();
+        let inside = sequence.open(self.work)?.inside();
         let name = luminus_work::builder::Fresh::read(result, inside);
         let name = self.typing().variable(name, local)?;
         let typed = match self.typing().sequence_ends(node, sequence, name)? {
@@ -872,22 +866,22 @@ impl<'s> Writing<'s> {
     ) -> Result<Local, Refusal> {
         self.counting().began_taken(&began)?;
         let mark = began.raised();
-        let verdict = self.count_kept().verdict_since(mark);
-        let members = self.count_kept().undecided_since(mark).to_vec();
+        let verdict = self.count.verdict_since(mark);
+        let members = self.count.undecided_since(mark).to_vec();
         let members = &members[..];
         // The name stands where the part did, once, in its statement:
         // what the part holds, whole, is the name's.
         let holding = part.holding_taken();
         self.typing().take(&part)?;
         let type_ = part.type_();
-        let writes = sequence.open(self.work_kept())?.writes();
+        let writes = sequence.open(self.work)?.writes();
         let stated = match writes {
             true => Some(self.typing().stated_value(type_, Value::sort(None), &[])?),
             false => None,
         };
         let value = self.typing().value(&part)?;
         self.typing().room(sequence, 1);
-        let sequence = sequence.open(self.work_kept())?;
+        let sequence = sequence.open(self.work)?;
         let binding = self.typing().name_value(
             sequence.names_mut(),
             (None, constant, began.entry()),
@@ -903,7 +897,7 @@ impl<'s> Writing<'s> {
                 .typing()
                 .statement_written(at, stated, Value::sort(None))?;
             let value = self.typing().statement_part(at, 0, &part)?;
-            let name = name.map(|name| self.work_mut().builder.name(name));
+            let name = name.map(|name| self.writer.builder.name(name));
             let name = self.typing().named_in(sequence, name);
             sequence.push_written(Bound::Bind {
                 name,
@@ -914,7 +908,7 @@ impl<'s> Writing<'s> {
             });
         }
         sequence.hold(&mut self.typing(), verdict, members);
-        self.count_kept_mut().bound_since(mark);
+        self.count.bound_since(mark);
         Ok(binding)
     }
 
@@ -942,12 +936,12 @@ impl<'s> Writing<'s> {
         name: Option<&str>,
     ) -> Result<(Local, Reserved), Refusal> {
         self.counting().began_taken(&began)?;
-        self.work_kept().alive(part.attempt())?;
+        self.work.alive(part.attempt())?;
         let type_ = part.type_();
         let stated = self.typing().stated_value(type_, Value::sort(None), &[])?;
         self.typing().room(sequence, 1);
-        let sequence = sequence.open(self.work_kept())?;
-        let binding = self.state_mut().values().local(type_);
+        let sequence = sequence.open(self.work)?;
+        let binding = self.machine.values().local(type_);
         self.typing().give_value(sequence.names_mut(), binding)?;
         self.counting().bound_to(binding, None, began.entry());
         let local = binding;
@@ -956,7 +950,7 @@ impl<'s> Writing<'s> {
             .typing()
             .statement_written(at, stated, Value::sort(None))?;
         let value = self.typing().statement_part(at, 0, part)?;
-        let name = name.map(|name| self.work_mut().builder.name(name));
+        let name = name.map(|name| self.writer.builder.name(name));
         let name = self.typing().named_in(sequence, name);
         sequence.push_written(Bound::Bind {
             name,
@@ -969,13 +963,13 @@ impl<'s> Writing<'s> {
         // the sequence reads where it ends.
         let (value, term) = self.typing().unknown_here(type_)?;
         sequence.reserves(&mut self.typing(), value);
-        let environment = self.work().environment_now();
-        let read = self.evaluate(term, environment)?;
-        self.state_mut().values().set_value(local, Some(read));
+        let environment = self.writer.environment_now();
+        let read = self.working().evaluate(term, environment)?;
+        self.machine.values().set_value(local, Some(read));
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
         // part gave a new value (`Check::leaned_decided`).
-        self.count_kept_mut().leans_on(Leaned::Reserved(value));
+        self.count.leans_on(Leaned::Reserved(value));
         Ok((
             binding,
             Reserved {
@@ -1001,27 +995,27 @@ impl<'s> Writing<'s> {
         reserved: Reserved,
         gave: luminus_count::log::WalkGave,
     ) -> Result<luminus_count::log::WalkHeld, Refusal> {
-        self.work_kept().alive(gave.attempt())?;
-        self.count_kept_mut().walk_spent();
+        self.work.alive(gave.attempt())?;
+        self.count.walk_spent();
         let held = gave.held();
         let (verdict, members) = (held.verdict(), held.members());
         let local = reserved.local;
-        let depth = self.work().builder.unknown_depth(reserved.value);
+        let depth = self.writer.builder.unknown_depth(reserved.value);
         // The binder of the name, the innermost of the scope of the value.
         let name = depth.innermost().ok_or(Wrong::Misplaced)?;
         // The name and the part are each of the type of the name, at
         // which `reserve` made the entry: the statement shows it.
-        let shown = self.state().region()[local].type_();
-        let detached = self.work_mut().builder.detach(depth);
+        let shown = self.machine.region()[local].type_();
+        let detached = self.writer.builder.detach(depth);
         let term = match verdict {
             // A new value: nothing read the value of the name, which had
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
-                self.state_mut().values().set_value(local, None);
-                Ok(self.work_mut().builder.at(name))
+                self.machine.values().set_value(local, None);
+                Ok(self.writer.builder.at(name))
             }
             Verdict::Term | Verdict::Undecided => {
-                let (term, made) = self.work_mut().raise(reserved.part, name.outside());
+                let (term, made) = self.writer.raise(reserved.part, name.outside());
                 if let Some(made) = made {
                     self.typing().give_part(made, shown, reserved.environment);
                     self.counting()
@@ -1030,7 +1024,7 @@ impl<'s> Writing<'s> {
                 Err(term)
             }
         };
-        self.work_mut().builder.attach(detached);
+        self.writer.builder.attach(detached);
         let term = match term {
             Ok(name) => name,
             Err(part) => self
@@ -1038,7 +1032,7 @@ impl<'s> Writing<'s> {
                 .map_err(escaped)?,
         };
         if verdict == Verdict::Undecided {
-            self.typing_kept_mut().lean_binding(local, members);
+            self.typing.lean_binding(local, members);
         }
         self.typing()
             .fill_entry(reserved.value, term, Showing::of_type(shown))?;
@@ -1048,7 +1042,7 @@ impl<'s> Writing<'s> {
     }
 }
 
-impl<'s> Writing<'s> {
+impl<'s> Writing<'_, 's> {
     /// A binding whose value is a call that is a term only where some
     /// members not decided yet are no actions (`Verdict::Undecided`): its
     /// value is set aside, and the name's value is an unknown of the scope
@@ -1061,22 +1055,22 @@ impl<'s> Writing<'s> {
     ///
     /// What writing the value back refuses.
     pub fn decide_late(&mut self, local: Local) -> Result<Option<Late>, Refusal> {
-        let node = self.state().region()[local];
+        let node = self.machine.region()[local];
         let Some(value) = node.value() else {
             return Ok(None);
         };
-        let Some(members) = self.typing_kept_mut().take_leaned(local) else {
+        let Some(members) = self.typing.take_leaned(local) else {
             return Ok(None);
         };
         // The value as a term, and the name, of the scope inside it, where
         // the unknown stands.
         let term = self.typing().stated_value(value, node.type_(), &[])?;
-        let builder = &mut self.work_mut().builder;
+        let builder = &mut self.writer.builder;
         let name = builder.at(builder.depth().innermost().expect("a binder is open"));
         let (unknown, mention) = self.typing().unknown_here(node.type_())?;
-        let environment = self.work().environment_now();
-        let read = self.evaluate(mention, environment)?;
-        self.state_mut().values().set_value(local, Some(read));
+        let environment = self.writer.environment_now();
+        let read = self.working().evaluate(mention, environment)?;
+        self.machine.values().set_value(local, Some(read));
         Ok(Some(Late {
             local,
             members,
@@ -1104,10 +1098,10 @@ impl<'s> Writing<'s> {
             .any(|leaned| self.typing().leaned_decided_as(*leaned, acts));
         // The name and its value are each of the type of the binding, at
         // which `decide_late` made the entry: the binding shows it.
-        let shown = self.state().region()[late.local].type_();
+        let shown = self.machine.region()[late.local].type_();
         let term = match new_value {
             true => {
-                self.state_mut().values().set_value(late.local, None);
+                self.machine.values().set_value(late.local, None);
                 late.name
             }
             false => self

@@ -31,6 +31,7 @@ use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
@@ -224,7 +225,7 @@ pub(crate) fn bind_with<'s>(
         let declaring = check.typing().bind_type(Fresh::NEW, mark, constant);
         let written = match declared {
             Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
-            Some(Declared::Of(type_, _)) => Some(check.written_typed(type_)?),
+            Some(Declared::Of(type_, _)) => Some(check.writing().written_typed(type_)?),
             Some(Declared::Held(_)) | None => None,
         };
         Ok(declaring.answer(&mut check.typing(), written)?)

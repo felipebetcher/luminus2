@@ -18,6 +18,7 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 
 /// A fact that answers a request: its value, its type, and the
 /// request's type with each argument proved the same written as asked.
@@ -126,7 +127,7 @@ pub(crate) fn fact_found(
         // stands where the cast takes it.
         &move |check| {
             let fact = luminus_rules::Typing::part_apart(check, |check| {
-                Ok::<_, Stop>(check.written_typed(value)?)
+                Ok::<_, Stop>(check.writing().written_typed(value)?)
             })?;
             Ok(fact)
         },
@@ -166,6 +167,7 @@ pub(crate) fn fact(
                 .refused_as_none()?
                 .is_some()
                 && check
+                    .writing()
                     .solve_to(own.unknown(), value, None)?
                     .refused_as_none()?
                     .is_some()

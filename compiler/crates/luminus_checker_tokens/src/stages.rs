@@ -32,6 +32,7 @@ use luminus_names::names::Place;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::Reads;
 use luminus_rules::TypingReads;
@@ -408,7 +409,7 @@ fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged
             check
                 .counting()
                 .given_nowhere(gave, luminus_rules::Nowhere::Term)?;
-            let fitted = check.fill_unknown(unknown, built?)?;
+            let fitted = check.writing().fill_unknown(unknown, built?)?;
             luminus_checker_asking::unify::fitted_at(check, fitted, at)?;
             return Ok(Staged::Solved);
         };
@@ -509,6 +510,7 @@ fn used_at_binder(
                 .refused_as_none()?
                 .is_some()
                 && check
+                    .writing()
                     .solve_to(unknown, value, None)?
                     .refused_as_none()?
                     .is_some()
@@ -568,6 +570,7 @@ fn hypothesis(
     for (value, held) in candidates(check, own, type_)? {
         if check.converts_where_it_stands(held, type_)?
             && check
+                .writing()
                 .solve_to(unknown, value, None)?
                 .refused_as_none()?
                 .is_some()
@@ -719,6 +722,7 @@ fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping
                             .refused_as_none()?
                             .is_some()
                             && check
+                                .writing()
                                 .solve_to(unknown, value, None)?
                                 .refused_as_none()?
                                 .is_some(),
@@ -1479,6 +1483,7 @@ fn one_value(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<bool> {
         let only = check.converting().one_value(open.type_);
         let solved = match only {
             Ok(Some(only)) => check
+                .writing()
                 .solve_to(open.unknown, only, None)
                 .map(|solved| solved.refused_as_none().map(|solved| solved.is_some())),
             // The error of `only` is read below (`decided`).
@@ -1535,7 +1540,7 @@ fn default(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<()> {
         .place;
     // Read and compared in the unknown's scope, under its refinement.
     in_own_scope(check, unknown, |check, _| {
-        let binder = check.unknown_read_here(unknown)?;
+        let binder = check.writing().unknown_read_here(unknown)?;
         compare(check, default, binder, place)
     })
     .map_err(Stop::from)

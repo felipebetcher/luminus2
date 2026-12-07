@@ -17,6 +17,7 @@ use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::Value;
 
@@ -162,7 +163,7 @@ pub(super) fn read_back(
             result: luminus_rules::ProofPart::Value(value),
         });
     }
-    let typed = check.written_typed(type_)?;
+    let typed = check.writing().written_typed(type_)?;
     let expected = check.typing().as_expected(&typed)?;
     let (_, hole) = luminus_checker_asking::unify::unknown_at(
         check,
@@ -184,6 +185,7 @@ pub(super) fn read_back(
     // is that constructor, it is written for it (`luminus_typing`,
     // `quote.rs`, `case_over_variable`).
     match check
+        .writing()
         .solve_proof(unknown, &[], &[], &cases)?
         .refused_as_none()?
     {

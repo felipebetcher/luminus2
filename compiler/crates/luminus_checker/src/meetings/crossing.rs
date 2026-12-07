@@ -55,6 +55,7 @@ use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Nesting, Value};
 
@@ -378,7 +379,10 @@ fn request(
                 if check.writer().solution(unknown).is_none()
                     && let Some(&value) = theirs.get(at)
                 {
-                    check.solve_to(unknown, value, None)?.refused_as_none()?;
+                    check
+                        .writing()
+                        .solve_to(unknown, value, None)?
+                        .refused_as_none()?;
                 }
             }
         }
@@ -408,7 +412,7 @@ fn open_arguments(
             let Some(&binder) = types.get(at) else {
                 return Err(luminus_rules::Wrong::malformed().into());
             };
-            let typed = check.written_typed(binder)?;
+            let typed = check.writing().written_typed(binder)?;
             let expected = check.typing().as_expected(&typed)?;
             let (unknown, hole) = luminus_checker_asking::unify::unknown_at(
                 check,

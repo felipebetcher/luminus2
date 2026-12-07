@@ -44,6 +44,7 @@ use luminus_names::names::Constructor;
 use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Typed, Value};
@@ -94,7 +95,7 @@ pub(super) fn started(
         if uninitialized {
             continue;
         }
-        let at = check.written_typed(address)?;
+        let at = check.writing().written_typed(address)?;
         match crate::places::cells::field_of(check, item, at, field, Some(constructor))? {
             crate::places::cells::Field::Cell(field_at) => {
                 crate::places::place::write_cell(check, item, field_at, value, false)?;

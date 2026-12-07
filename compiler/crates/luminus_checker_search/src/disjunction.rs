@@ -34,6 +34,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::Reads;
 use luminus_rules::enumerations::DecisionForm;
@@ -142,17 +143,17 @@ fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>>
     let mut found = Vec::with_capacity(count);
     for number in ConstructorNumber::each(count) {
         let mut fields: Vec<(Local, Value)> = Vec::new();
-        let Some(mut record) = check.constructor_fields_of(type_, number)? else {
+        let Some(mut record) = check.writing().constructor_fields_of(type_, number)? else {
             return Ok(None);
         };
-        while let Some(field) = check.next_record_field(&record)? {
+        while let Some(field) = check.writing().next_record_field(&record)? {
             // A field is a goal: a proposition, or a disjunction.
             if !check.converting().is_proposition(field)?
                 && check.nested(|check| cases(check, field))?.is_none()
             {
                 return Ok(None);
             }
-            let local = check.proof_binder(field);
+            let local = check.writing().proof_binder(field);
             luminus_checker_asking::unify::give_record_field(
                 check,
                 &mut record,
@@ -307,7 +308,7 @@ impl Chain<'_, '_> {
             return Ok(None);
         };
         let (_, decision_type) = decision;
-        let variable = check.proof_binder(decision_type);
+        let variable = check.writing().proof_binder(decision_type);
         let environment = check.writer().environment_now();
         let type_ = self.type_;
         let yes = DecisionForm::Yes.number();

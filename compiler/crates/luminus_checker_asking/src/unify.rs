@@ -90,6 +90,7 @@ use luminus_diagnostics::Code;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::Reads;
 use luminus_rules::ReadsCountKept;
@@ -346,7 +347,7 @@ pub fn applied(
     callee: luminus_rules::Callee,
     values: &[Value],
 ) -> Result<(Value, Value), Refusal> {
-    let fitted = check.applied(callee, values)?;
+    let fitted = check.writing().applied(callee, values)?;
     answered_kept(check, fitted)
 }
 
@@ -361,7 +362,7 @@ pub fn called_on(
     callee: luminus_rules::Callee,
     values: &[Value],
 ) -> Result<(Value, Value), Refusal> {
-    let fitted = check.called_on(callee, values)?;
+    let fitted = check.writing().called_on(callee, values)?;
     answered_kept(check, fitted)
 }
 
@@ -376,7 +377,7 @@ pub fn tuple_at(
     tuple_type: Value,
     fields: &[Value],
 ) -> Result<Value, Refusal> {
-    let fitted = check.tuple_at(tuple_type, fields)?;
+    let fitted = check.writing().tuple_at(tuple_type, fields)?;
     answered_kept(check, fitted)
 }
 
@@ -391,7 +392,7 @@ pub fn give_fitted(
     telescope: &mut luminus_rules::Telescope,
     value: Value,
 ) -> Result<(), Refusal> {
-    let fitted = check.give_fitted(telescope, value)?;
+    let fitted = check.writing().give_fitted(telescope, value)?;
     answered_kept(check, fitted)
 }
 
@@ -406,7 +407,7 @@ pub fn give_record_field(
     record: &mut luminus_rules::RecordFields,
     value: Value,
 ) -> Result<(), Refusal> {
-    let fitted = check.give_record_field(record, value)?;
+    let fitted = check.writing().give_record_field(record, value)?;
     answered_kept(check, fitted)
 }
 
@@ -422,7 +423,7 @@ pub fn constructor_fields(
     number: luminus_rules::terms::ConstructorNumber,
     fields: &[Value],
 ) -> Result<Option<luminus_rules::ConstructorAt>, Refusal> {
-    let fitted = check.constructor_fields(of, number, fields)?;
+    let fitted = check.writing().constructor_fields(of, number, fields)?;
     answered_kept(check, fitted)
 }
 
@@ -691,7 +692,10 @@ fn solved_with(
                 false => luminus_rules::Restricts::Deeper,
             };
             return Ok(
-                match check.solve_to_spine(unknown, type_, &spine, other, restricts)? {
+                match check
+                    .writing()
+                    .solve_to_spine(unknown, type_, &spine, other, restricts)?
+                {
                     Ok(()) => Solving::Solved,
                     Err(Escape::Waits(on)) => Solving::Waits(on),
                     Err(Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => {
@@ -720,12 +724,16 @@ fn solved_with(
         let Some(renaming) = inverse(check, unknown, home, environment)? else {
             return Ok(Solving::Waits(unknown));
         };
-        return Ok(match check.solve_to(unknown, other, Some(renaming))? {
-            Ok(()) => Solving::Solved,
-            Err(Escape::Waits(on)) => Solving::Waits(on),
-            Err(Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => Solving::Waits(unknown),
-            Err(Escape::Wrong(wrong)) => return Err(wrong),
-        });
+        return Ok(
+            match check.writing().solve_to(unknown, other, Some(renaming))? {
+                Ok(()) => Solving::Solved,
+                Err(Escape::Waits(on)) => Solving::Waits(on),
+                Err(Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => {
+                    Solving::Waits(unknown)
+                }
+                Err(Escape::Wrong(wrong)) => return Err(wrong),
+            },
+        );
     }
     let (shape, other) = check.typing().shape(other)?;
     let other_unknown = match shape {
@@ -744,7 +752,7 @@ fn solved_with(
         | Shape::Neutral(_)
         | Shape::Literal(_) => None,
     };
-    match check.solve_to(unknown, other, None)? {
+    match check.writing().solve_to(unknown, other, None)? {
         Ok(()) => Ok(Solving::Solved),
         Err(Escape::Wrong(wrong)) => Err(wrong),
         Err(Escape::Waits(on)) => Ok(Solving::Waits(on)),
@@ -770,7 +778,7 @@ fn solved_with(
 // tidy(waits escape_waits): the first of two ways to solve a pair: where the deeper unknown cannot
 // be solved, the pair is solved the other way, which waits where it must
 fn deeper_solved(check: &mut Asking<'_>, found: Unknown, flexible: Value) -> Result<bool, Wrong> {
-    Ok(match check.solve_to(found, flexible, None)? {
+    Ok(match check.writing().solve_to(found, flexible, None)? {
         Ok(()) => true,
         Err(Escape::Waits(_) | Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => false,
         Err(Escape::Wrong(wrong)) => return Err(wrong),
@@ -1049,21 +1057,22 @@ fn solved_as(
     type_: Value,
     number: luminus_rules::terms::ConstructorNumber,
 ) -> Stopping<bool> {
-    let Some(mut record) = check.constructor_fields_of(type_, number)? else {
+    let Some(mut record) = check.writing().constructor_fields_of(type_, number)? else {
         return Ok(false);
     };
-    while let Some(field_type) = check.next_record_field(&record)? {
-        let (_, typed) = check.hole_of(field_type)?;
+    while let Some(field_type) = check.writing().next_record_field(&record)? {
+        let (_, typed) = check.writing().hole_of(field_type)?;
         let field = check.typing().value(&typed)?;
         // A field given goes on from what its fit left blocked, which may
         // solve another unknown as a constructor in turn: a level of the
         // stack for each.
         check.nested(|check| give_record_field(check, &mut record, field))?;
     }
-    let Some(value) = check.record_value(&record)? else {
+    let Some(value) = check.writing().record_value(&record)? else {
         return Ok(false);
     };
     Ok(check
+        .writing()
         .solve_to(unknown, value, None)?
         .refused_as_none()?
         .is_some())

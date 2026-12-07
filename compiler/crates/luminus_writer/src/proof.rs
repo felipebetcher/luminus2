@@ -12,7 +12,6 @@
 
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::layer::HoldsCountKept;
 use luminus_terms::{
     Binder, BinderLevel, Bound, Class, Default, Inferable, Kind, Term, Unknown, Variable,
 };
@@ -175,7 +174,7 @@ pub struct ProofStep {
     pub names: Option<Local>,
 }
 
-impl<'s> Writing<'s> {
+impl<'s> Writing<'_, 's> {
     /// A new variable of a type, for a binder of a function a proof
     /// writes (`ProofPart::Function`).
     pub fn proof_binder(&mut self, type_: Value) -> Local {
@@ -192,8 +191,8 @@ impl<'s> Writing<'s> {
     ///
     /// What quote escapes for.
     pub fn occurs_in(&mut self, type_: Value, scrutinee: Value) -> Result<bool, Escape> {
-        let depth = self.work().builder.depth();
-        let variable = self.work_mut().builder.bind();
+        let depth = self.writer.builder.depth();
+        let variable = self.writer.builder.bind();
         let abstracted = quote_abstracting(
             &mut self.typing(),
             type_,
@@ -202,7 +201,7 @@ impl<'s> Writing<'s> {
             &[],
             &[],
         );
-        self.work_mut().builder.abandon(depth);
+        self.writer.builder.abandon(depth);
         Ok(abstracted?.occurs)
     }
 
@@ -245,12 +244,12 @@ impl<'s> Writing<'s> {
         through: &[(Value, Value)],
         opened: &[Local],
     ) -> Result<Option<Value>, Escape> {
-        let environment = self.work().environment_now();
-        let depth = self.work().builder.depth();
-        let bound = self.work_mut().builder.bind();
+        let environment = self.writer.environment_now();
+        let depth = self.writer.builder.depth();
+        let bound = self.writer.builder.bind();
         let naming: Vec<(Local, BinderLevel)> = opened
             .iter()
-            .map(|&local| (local, self.work_mut().builder.bind().level()))
+            .map(|&local| (local, self.writer.builder.bind().level()))
             .collect();
         let abstracted = quote_abstracting(
             &mut self.typing(),
@@ -260,22 +259,22 @@ impl<'s> Writing<'s> {
             through,
             &naming,
         );
-        self.work_mut().builder.abandon(depth);
+        self.writer.builder.abandon(depth);
         let abstracted = abstracted?;
         if !abstracted.occurs {
             return Ok(None);
         }
         let abstracted = abstracted.family;
         let binders = 1 + opened.len();
-        let frame = self.state_mut().values().frame(environment, binders);
+        let frame = self.machine.values().frame(environment, binders);
         let given = std::iter::once(variable).chain(opened.iter().copied());
         for (position, local) in (0u32..).zip(given) {
-            self.state_mut()
+            self.machine
                 .values()
                 .give_in_frame(frame, position, Value::Local(local));
         }
         let over_environment = Environment::of(environment, frame, binders as u32);
-        let over = self.evaluate(abstracted, over_environment)?;
+        let over = self.working().evaluate(abstracted, over_environment)?;
         let typed = commit_if_ok(self, |writing| {
             writing.typing().read_at(
                 abstracted,
@@ -301,14 +300,14 @@ impl<'s> Writing<'s> {
     /// What reading the declared type refuses.
     // tidy(as_it_stands): the value of a proof the search found, as written
     pub fn head_type(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        let value = self.evaluating(|machine, work| machine.force(work, value))?;
+        let value = self.machine.force(self.writer, value)?;
         // The value of a proof found, as written.
-        let mention = match value.as_it_stands().application(self.state().region()) {
+        let mention = match value.as_it_stands().application(self.machine.region()) {
             Some(node) => node.mention(),
             None => match value {
                 Value::Neutral(neutral) => {
-                    let head = self.state().region()[neutral].head();
-                    match self.state().region().member_called(head) {
+                    let head = self.machine.region()[neutral].head();
+                    match self.machine.region().member_called(head) {
                         Some(mention) => mention,
                         None => return Ok(None),
                     }
@@ -328,9 +327,7 @@ impl<'s> Writing<'s> {
                 | Value::Literal(_) => return Ok(None),
             },
         };
-        Ok(Some(self.evaluating(|machine, work| {
-            machine.declared_type(work, mention)
-        })?))
+        Ok(Some(self.machine.declared_type(self.writer, mention)?))
     }
 
     /// A new variable that only names a binder a proof writes whose type
@@ -360,7 +357,7 @@ impl<'s> Writing<'s> {
         steps: &[ProofStep],
         result: &ProofPart,
     ) -> Result<Result<(), Escape>, Refusal> {
-        let goal = self.entries().type_of(unknown).ok_or(Wrong::malformed())?;
+        let goal = self.entries.type_of(unknown).ok_or(Wrong::malformed())?;
         let checked = commit_if_ok(self, |writing| {
             let term = writing
                 .written_proof(unknown, goal, parameters, steps, result)
@@ -368,7 +365,7 @@ impl<'s> Writing<'s> {
             let home = writing
                 .entry_environment(unknown)
                 .ok_or_else(|| Unwritten::Refused(Wrong::malformed().into()))?;
-            writing.count_kept_mut().enter_erased();
+            writing.count.enter_erased();
             // Checked against the type of the hole: a proof of what
             // conversion makes of it, as a congruence to a call that
             // computes to a value. It stands where the hole does, so it is
@@ -377,7 +374,7 @@ impl<'s> Writing<'s> {
             if let Ok(read) = &read {
                 writing.typing().stands_inside(read);
             }
-            writing.count_kept_mut().leave();
+            writing.count.leave();
             let read = read.map_err(|refusal| Unwritten::Refused(refusal.bare()))?;
             Ok((term, read))
         });
@@ -402,8 +399,8 @@ impl<'s> Writing<'s> {
         result: &ProofPart,
     ) -> Result<Inferable, Escape> {
         let kinds = self.kinds_of_parameters(goal, parameters)?;
-        let depth = self.work().builder.unknown_depth(unknown);
-        let detached = self.work_mut().builder.detach(depth);
+        let depth = self.writer.builder.unknown_depth(unknown);
+        let detached = self.writer.builder.detach(depth);
         let written = (|| -> Result<Term, Escape> {
             let mut naming: Vec<(Local, BinderLevel)> = Vec::new();
             let mut functions = Vec::with_capacity(parameters.len());
@@ -411,7 +408,7 @@ impl<'s> Writing<'s> {
                 let mut binders = Vec::with_capacity(group.len());
                 for &(local, type_, mark) in group {
                     let type_ = self.proof_part(unknown, &ProofPart::Value(type_), &naming, &[])?;
-                    let variable = self.work_mut().builder.bind();
+                    let variable = self.writer.builder.bind();
                     let level = variable.level();
                     naming.push((local, level));
                     binders.push((
@@ -427,11 +424,11 @@ impl<'s> Writing<'s> {
             let mut body = self.proof_body(unknown, steps, result, &naming)?;
             // The innermost function first.
             for (binders, kind) in functions.iter().zip(&kinds).rev() {
-                body = self.work_mut().builder.function(*kind, binders, body);
+                body = self.writer.builder.function(*kind, binders, body);
             }
             Ok(body)
         })();
-        self.work_mut().builder.attach(detached);
+        self.writer.builder.attach(detached);
         self.solution_of(unknown, written?, goal)
     }
 
@@ -475,7 +472,7 @@ impl<'s> Writing<'s> {
         for step in steps {
             let type_ = self.proof_part(unknown, &step.type_, &naming, &variables)?;
             let value = self.proof_part(unknown, &step.value, &naming, &variables)?;
-            let variable = self.work_mut().builder.bind();
+            let variable = self.writer.builder.bind();
             if let Some(local) = step.names {
                 let level = variable.level();
                 naming.push((local, level));
@@ -490,7 +487,7 @@ impl<'s> Writing<'s> {
             });
         }
         let result = self.proof_part(unknown, result, &naming, &variables)?;
-        let builder = &mut self.work_mut().builder;
+        let builder = &mut self.writer.builder;
         Ok(if steps.is_empty() {
             result
         } else {
@@ -539,7 +536,7 @@ impl<'s> Writing<'s> {
             ProofPart::Value(value) => quote_within(&mut self.typing(), *value, unknown, naming),
             ProofPart::Step(place) => {
                 let variable = *steps.get(*place).ok_or(Wrong::malformed())?;
-                Ok(self.work_mut().builder.variable(variable).term())
+                Ok(self.writer.builder.variable(variable).term())
             }
             ProofPart::Apply(callee, arguments) => {
                 let callee = self.inferred_part(unknown, callee, naming, steps)?;
@@ -547,11 +544,11 @@ impl<'s> Writing<'s> {
                 for argument in arguments {
                     written.push(self.proof_part(unknown, argument, naming, steps)?);
                 }
-                Ok(self.work_mut().builder.application(callee, &written).term())
+                Ok(self.writer.builder.application(callee, &written).term())
             }
             ProofPart::Field(of, field) => {
                 let of = self.inferred_part(unknown, of, naming, steps)?;
-                Ok(self.work_mut().builder.projection(of, *field).term())
+                Ok(self.writer.builder.projection(of, *field).term())
             }
             ProofPart::Function {
                 kind,
@@ -560,13 +557,13 @@ impl<'s> Writing<'s> {
             } => {
                 let (binders, naming) = self.part_binders(unknown, binders, naming, steps)?;
                 let body = self.proof_part(unknown, body, &naming, steps)?;
-                Ok(self.work_mut().builder.function(*kind, &binders, body))
+                Ok(self.writer.builder.function(*kind, &binders, body))
             }
             ProofPart::FunctionType { binders, result } => {
                 let (binders, naming) = self.part_binders(unknown, binders, naming, steps)?;
                 let result = self.proof_part(unknown, result, &naming, steps)?;
                 Ok(self
-                    .work_mut()
+                    .writer
                     .builder
                     .function_type(Kind::Erased, &binders, result)
                     .term())
@@ -576,11 +573,11 @@ impl<'s> Writing<'s> {
                 for field in fields {
                     written.push(self.proof_part(unknown, field, naming, steps)?);
                 }
-                Ok(self.work_mut().builder.tuple(&written))
+                Ok(self.writer.builder.tuple(&written))
             }
             ProofPart::TupleType { binders } => {
                 let (binders, _) = self.part_binders(unknown, binders, naming, steps)?;
-                Ok(self.work_mut().builder.tuple_type(&binders).term())
+                Ok(self.writer.builder.tuple_type(&binders).term())
             }
             ProofPart::Cases {
                 scrutinee,
@@ -601,9 +598,9 @@ impl<'s> Writing<'s> {
                     naming,
                     steps,
                 )?;
-                let variable = self.work_mut().builder.bind();
+                let variable = self.writer.builder.bind();
                 let motive = self.proof_part(unknown, motive, naming, steps)?;
-                let motive = self.work_mut().builder.branch(&[(variable, None)], motive);
+                let motive = self.writer.builder.branch(&[(variable, None)], motive);
                 let mut written = Vec::with_capacity(branches.len());
                 let type_ = self.local_type(taken);
                 for case in branches {
@@ -611,7 +608,7 @@ impl<'s> Writing<'s> {
                     // searched: a local its refinement defines is written
                     // as its value, and the fields of the probe are the
                     // branch's fields as those of the search are.
-                    let environment = self.work().environment_now();
+                    let environment = self.writer.environment_now();
                     let Some(probe) = self.typing().probe(
                         type_,
                         Value::Local(taken),
@@ -627,13 +624,13 @@ impl<'s> Writing<'s> {
                             check.case_binders(unknown, case, &[&probe], &mut naming, steps)?;
                         // The steps of a branch are its own.
                         let body = check.proof_body(unknown, &case.steps, &case.result, &naming)?;
-                        Ok(check.work_mut().builder.branch_with(&names, &stated, body))
+                        Ok(check.writer.builder.branch_with(&names, &stated, body))
                     });
                     self.typing().unprobe(probe);
                     written.push((case.number, branch?));
                 }
                 Ok(self
-                    .work_mut()
+                    .writer
                     .builder
                     .case(luminus_terms::CaseBound {
                         scrutinee,
@@ -660,13 +657,13 @@ impl<'s> Writing<'s> {
                 let to = self.proof_part(unknown, to, naming, steps)?;
                 let proof = self.inferred_part(unknown, proof, naming, steps)?;
                 let value = self.proof_part(unknown, value, naming, steps)?;
-                Ok(self.work_mut().builder.cast(from, to, proof, value).term())
+                Ok(self.writer.builder.cast(from, to, proof, value).term())
             }
             ProofPart::NoBranch { scrutinee, motive } => {
                 let scrutinee = self.inferred_part(unknown, scrutinee, naming, steps)?;
-                let variable = self.work_mut().builder.bind();
+                let variable = self.writer.builder.bind();
                 let motive = self.proof_part(unknown, motive, naming, steps)?;
-                let builder = &mut self.work_mut().builder;
+                let builder = &mut self.writer.builder;
                 let motive = builder.branch(&[(variable, None)], motive);
                 Ok(builder
                     .case(luminus_terms::CaseBound {
@@ -701,19 +698,19 @@ impl<'s> Writing<'s> {
             self.inferred_part(unknown, &ProofPart::Value(over.value), naming, steps)?;
         // The motive: at the variable of the rule, the function type of the
         // binders to the motive of the cases.
-        let variable = self.work_mut().builder.bind();
+        let variable = self.writer.builder.bind();
         let level = variable.level();
         let mut inside = naming.to_vec();
         inside.push((taken, level));
         let (binders, inside) = self.part_binders(unknown, &over.binders, &inside, steps)?;
         let result = self.proof_part(unknown, motive, &inside, steps)?;
-        let builder = &mut self.work_mut().builder;
+        let builder = &mut self.writer.builder;
         let function_type = builder.function_type(Kind::Erased, &binders, result);
         let motive = builder.branch(&[(variable, None)], function_type);
         let type_ = self.local_type(taken);
         let mut written = Vec::with_capacity(branches.len());
         for case in branches {
-            let environment = self.work().environment_now();
+            let environment = self.writer.environment_now();
             let Some(probe) =
                 self.typing()
                     .probe(type_, Value::Local(taken), case.number, environment)?
@@ -755,7 +752,7 @@ impl<'s> Writing<'s> {
                 let equation_type =
                     check.proof_part(unknown, &ProofPart::Value(equation_type), &naming, steps)?;
                 let solved = if stated {
-                    let equation = check.work_mut().builder.bind();
+                    let equation = check.writer.builder.bind();
                     let level = equation.level();
                     naming.push((over.equation, level));
                     names.push((equation, None));
@@ -768,7 +765,7 @@ impl<'s> Writing<'s> {
                         &naming,
                         steps,
                     )?;
-                    let equation = check.work_mut().builder.bind();
+                    let equation = check.writer.builder.bind();
                     let level = equation.level();
                     naming.push((over.equation, level));
                     Some((equation, equation_type, reflexivity))
@@ -776,7 +773,7 @@ impl<'s> Writing<'s> {
                 let (binders, naming) =
                     check.part_binders(unknown, &over.binders, &naming, steps)?;
                 let body = check.proof_body(unknown, &case.steps, &case.result, &naming)?;
-                let builder = &mut check.work_mut().builder;
+                let builder = &mut check.writer.builder;
                 let mut function = builder.function(Kind::Erased, &binders, body);
                 if let Some((equation, type_, value)) = solved {
                     let statement = Bound::Bind {
@@ -798,7 +795,7 @@ impl<'s> Writing<'s> {
         for argument in &over.arguments {
             arguments.push(self.proof_part(unknown, argument, naming, steps)?);
         }
-        let builder = &mut self.work_mut().builder;
+        let builder = &mut self.writer.builder;
         let matched = builder.case(luminus_terms::CaseBound {
             scrutinee,
             motive,
@@ -834,7 +831,7 @@ impl<'s> Writing<'s> {
         }
         let mut names = Vec::with_capacity(case.fields.len() + case.hypotheses.len());
         for (position, local) in case.fields.iter().enumerate() {
-            let variable = self.work_mut().builder.bind();
+            let variable = self.writer.builder.bind();
             let level = variable.level();
             naming.push((*local, level));
             for probe in probes {
@@ -848,7 +845,7 @@ impl<'s> Writing<'s> {
         for &hypothesis in &case.hypotheses {
             let type_ = self.local_type(hypothesis);
             types.push(self.proof_part(unknown, &ProofPart::Value(type_), naming, steps)?);
-            let variable = self.work_mut().builder.bind();
+            let variable = self.writer.builder.bind();
             let level = variable.level();
             naming.push((hypothesis, level));
             names.push((variable, None));
@@ -870,7 +867,7 @@ impl<'s> Writing<'s> {
         let mut written = Vec::with_capacity(binders.len());
         for (local, type_, mark) in binders {
             let type_ = self.proof_part(unknown, type_, &naming, steps)?;
-            let variable = self.work_mut().builder.bind();
+            let variable = self.writer.builder.bind();
             let level = variable.level();
             naming.push((*local, level));
             written.push((

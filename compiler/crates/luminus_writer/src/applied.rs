@@ -45,14 +45,13 @@ use luminus_conversion::rules_only::CallsForRules;
 use luminus_conversion::rules_only::ConstructorsForRules;
 use luminus_conversion::rules_only::EqualityForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::layer::{HoldsCountKept, HoldsCounting};
+use luminus_count::layer::HoldsCounting;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Target as Import;
 use luminus_typing::layer::HoldsTyping;
 use luminus_typing::rules_only::TypesForRules;
 use luminus_typing::rules_only::WalkForRules;
 use luminus_typing::rules_only::WritesForRules;
-use luminus_work::layer::HoldsWork;
 
 use crate::layer::Writing;
 use crate::value::Value;
@@ -116,7 +115,7 @@ enum RecordOf {
     },
 }
 
-impl<'s> Writing<'s> {
+impl<'s> Writing<'_, 's> {
     /// The rule of a call over values: the callee applied to `values`,
     /// each fitted to its binder (`fitted`), and the type of the call.
     /// A member is mentioned at a site of its own where its block has
@@ -201,7 +200,7 @@ impl<'s> Writing<'s> {
         }
         let result = self.converting().call_result(function, &telescope)?;
         let arguments = self.converting().values(values);
-        let value = self.evaluating(|machine, work| machine.applied(work, function, arguments))?;
+        let value = self.machine.applied(self.writer, function, arguments)?;
         Ok((value, result))
     }
 
@@ -260,13 +259,13 @@ impl<'s> Writing<'s> {
         let Some(former) = self
             .converting()
             .settled_head(of)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
         let Some(constructor) =
-            self.state()
-                .constructor_mention(self.work(), former.mention(), number)
+            self.machine
+                .constructor_mention(self.writer, former.mention(), number)
         else {
             return Ok(None);
         };
@@ -346,34 +345,32 @@ impl<'s> Writing<'s> {
         let value = match (&record.of, &record.telescope) {
             (RecordOf::Tuple, _) => {
                 let fields = self.converting().values(&record.given);
-                self.state_mut().values().tuple(fields)
+                self.machine.values().tuple(fields)
             }
             // A constructor with no binder is its value, at no run: what
             // its former is given are its indices.
             (RecordOf::Constructor { constructor, .. }, None) => {
                 let constructor = *constructor;
-                self.evaluating(|machine, work| {
-                    machine.member_at(work, crate::value::RigidNode::new(constructor, None))
-                })?
+                self.machine
+                    .member_at(self.writer, crate::value::RigidNode::new(constructor, None))?
             }
             (RecordOf::Constructor { former, number, .. }, Some(_)) => {
                 let (former, number) = (*former, *number);
-                let parameters = self.state().parameters(self.work(), former.global())?;
+                let parameters = self.machine.parameters(self.writer, former.global())?;
                 let given = former.given();
                 let mut arguments = Vec::with_capacity(parameters as usize + record.given.len());
                 for position in 0..parameters {
                     arguments.push(
-                        self.state()
+                        self.machine
                             .region()
                             .argument(given, position)
                             .ok_or(Wrong::malformed())?,
                     );
                 }
                 arguments.extend_from_slice(&record.given);
-                let arguments = self.state_mut().run_of(&arguments);
-                self.evaluating(|machine, work| {
-                    machine.constructed(work, former, number, arguments)
-                })?
+                let arguments = self.machine.run_of(&arguments);
+                self.machine
+                    .constructed(self.writer, former, number, arguments)?
             }
         };
         Ok(Some(value))
@@ -515,10 +512,10 @@ impl<'s> Writing<'s> {
     /// read for its verdict alone and stands nowhere: it is given up.
     fn written_fitted(&mut self, value: Value, binder: Value) -> Result<(), Refusal> {
         let term = self.typing().stated_value(value, binder, &[])?;
-        let environment = self.work().environment_now();
-        self.count_kept_mut().enter_erased();
+        let environment = self.writer.environment_now();
+        self.count.enter_erased();
         let checked = self.typing().check_term(term, environment, binder);
-        self.count_kept_mut().leave();
+        self.count.leave();
         match checked {
             Ok(part) => {
                 self.typing().given_up(part);
@@ -540,11 +537,11 @@ impl<'s> Writing<'s> {
     /// site of its own where its block has levels.
     fn member_typed(&mut self, target: Import) -> Result<(Value, Value), Refusal> {
         let site = self.typing().member_site(target)?;
-        let root = self.state().root();
-        let member = self.evaluating(|machine, work| machine.mention(work, root, target, site))?;
-        self.count_kept_mut().enter_erased();
+        let root = self.machine.root();
+        let member = self.machine.mention(self.writer, root, target, site)?;
+        self.count.enter_erased();
         let type_ = self.typing().mention_type(target, site);
-        self.count_kept_mut().leave();
+        self.count.leave();
         Ok((member, type_?))
     }
 }

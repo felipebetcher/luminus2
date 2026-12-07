@@ -16,6 +16,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// The body of a function or a lambda written in a body, in work: a call
@@ -132,7 +133,7 @@ fn recursive_join<'s>(
     let mut made = None;
     let declaring = check.typing().join_begins(Fresh::NEW, interned);
     let written = match fueled {
-        false => check.written_typed(type_)?,
+        false => check.writing().written_typed(type_)?,
         true => {
             let (typed, fuel, _) =
                 crate::termination::fuel::fueled_type(check, node, type_, names)?;

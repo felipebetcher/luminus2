@@ -43,6 +43,7 @@ use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::SizedPart;
 use luminus_rules::terms::Known;
@@ -56,7 +57,7 @@ pub(crate) fn placeholder_at(
     expected: Expected,
     at: At,
 ) -> Stopping<(Unknown, Typed)> {
-    let (unknown, typed) = check.walk_waits(expected)?;
+    let (unknown, typed) = check.writing().walk_waits(expected)?;
     let computed = check.count_kept().position_here().computed();
     let place = check.state.place(at);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
@@ -142,7 +143,7 @@ pub fn with_its_type(
     typed: Typed,
     began: luminus_rules::Began,
 ) -> Stopping<Typed<Inferable>> {
-    Ok(check.with_its_type(typed, began)?)
+    Ok(check.writing().with_its_type(typed, began)?)
 }
 
 /// A part the checker made where the rules infer, as `with_its_type`
@@ -532,7 +533,7 @@ pub fn sized(
     let mut cells = Some(cells);
     let step = check.typing().sized(Fresh::NEW);
     luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
-        SizedPart::Type => Ok(check.written_typed(array.type_)?),
+        SizedPart::Type => Ok(check.writing().written_typed(array.type_)?),
         SizedPart::Statement => luminus_checker_asking::library::mentioned(check, array_length),
         SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::malformed())?),
         SizedPart::Length => {
@@ -660,9 +661,9 @@ pub(crate) fn view_at(
             let value = *values
                 .get(position)
                 .ok_or(luminus_rules::Wrong::malformed())?;
-            Ok(check.written_typed(value)?)
+            Ok(check.writing().written_typed(value)?)
         }
-        luminus_rules::ViewPart::Type => Ok(check.written_typed(pointer)?),
+        luminus_rules::ViewPart::Type => Ok(check.writing().written_typed(pointer)?),
     })?;
     checked(check, node, typed, expected)
 }

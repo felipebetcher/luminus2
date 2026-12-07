@@ -82,6 +82,7 @@ use luminus_reduced::{FunctionWritten, Name, Node, PartWithEnds};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
@@ -805,7 +806,7 @@ fn element_address(
     pointer(check, node, &array)?;
     let type_ = index_type(check, node, &array)?;
     let walked = luminus_rules::Typing::part_apart(check, |check| {
-        let type_ = check.written_typed(type_)?;
+        let type_ = check.writing().written_typed(type_)?;
         let expected = check.typing().as_expected(&type_)?;
         crate::walk::entries::check_against(check, index, expected)
     })?;
@@ -958,7 +959,7 @@ pub(super) fn write_cell(
                         pack,
                         vec![(Some("item"), Operand::Node(value))],
                     )?;
-                    let type_ = check.written_typed(held)?;
+                    let type_ = check.writing().written_typed(held)?;
                     let expected = check.typing().as_expected(&type_)?;
                     luminus_checker_tokens::checked::checked(check, value, typed, expected)
                 })?;
@@ -977,7 +978,7 @@ pub(super) fn write_cell(
 /// The value written to a cell, walked at the type the cell holds.
 fn held_at(check: &mut Walking<'_>, value: Node, held: Value) -> Stopping<Operand> {
     let part = luminus_rules::Typing::part_apart(check, |check| {
-        let type_ = check.written_typed(held)?;
+        let type_ = check.writing().written_typed(held)?;
         let expected = check.typing().as_expected(&type_)?;
         crate::walk::entries::check_against(check, value, expected)
     })?;

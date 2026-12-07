@@ -7,7 +7,6 @@
 
 use luminus_levels::{Keeping, Ranks};
 use luminus_work::layer::HoldsWork;
-use luminus_writer::for_rules::WritingForRules;
 
 use crate::value::Region;
 use luminus_typing::layer::{HoldsTyping, HoldsTypingKept, Typing, TypingKept};
@@ -15,7 +14,7 @@ use luminus_work::builder::Writer;
 use luminus_work::layer::{Layer, Work};
 use luminus_work::run::Limits;
 use luminus_work::stated::StatedRow;
-use luminus_writer::layer::Writing;
+use luminus_writer::layer::WritingLayer;
 
 /// The rules, run over a block in work. A checker makes one for the
 /// block it writes, and holds its own state beside it: the check runs
@@ -23,7 +22,7 @@ use luminus_writer::layer::Writing;
 /// (`typing/brackets.rs`, `Driver`).
 // tidy(layer): the top of the rules, the check whole, which reaches `Writing`
 pub struct Check<'s> {
-    below: Writing<'s>,
+    below: WritingLayer<'s>,
     /// What the statements that ended logged, held against what the
     /// block states where it ends (`ends.rs`). Kept where a statement
     /// ends, which no attempt cuts.
@@ -58,7 +57,7 @@ impl<'s> Check<'s> {
         let stack = luminus_structures::GrowingStack::new(limits.stack, limits.tuning.stacks);
         let keeping = Keeping::new(limits.steps, stack, Box::new(ranks));
         Self {
-            below: Writing::with(work, Some(Box::new(keeping))),
+            below: luminus_writer::layer::new_writing(work, Some(Box::new(keeping))),
             ended: crate::admission::ends::Ended::default(),
         }
     }
@@ -98,15 +97,15 @@ impl<'s> Check<'s> {
 }
 
 impl<'s> std::ops::Deref for Check<'s> {
-    type Target = Writing<'s>;
+    type Target = WritingLayer<'s>;
 
-    fn deref(&self) -> &Writing<'s> {
+    fn deref(&self) -> &WritingLayer<'s> {
         &self.below
     }
 }
 
 impl<'s> std::ops::DerefMut for Check<'s> {
-    fn deref_mut(&mut self) -> &mut Writing<'s> {
+    fn deref_mut(&mut self) -> &mut WritingLayer<'s> {
         &mut self.below
     }
 }
@@ -125,6 +124,13 @@ impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Check<'s> {
     #[inline]
     fn converting(&mut self) -> luminus_conversion::layer::Converting<'_, 's> {
         self.below.converting()
+    }
+}
+
+impl<'s> luminus_writer::layer::HoldsWriting<'s> for Check<'s> {
+    #[inline]
+    fn writing(&mut self) -> luminus_writer::layer::Writing<'_, 's> {
+        self.below.writing()
     }
 }
 

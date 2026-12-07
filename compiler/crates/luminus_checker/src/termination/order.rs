@@ -30,6 +30,7 @@ use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Budget, Local, Value};
@@ -748,7 +749,7 @@ pub(super) fn natural(check: &mut Walking<'_>, number: u32) -> Stopping<Value> {
         .state
         .proved(Role::Natural, Role::EveryNaturalIsAccessible)?;
     let natural = luminus_checker_asking::library::applied(check, natural, &[])?;
-    let written = check.written_typed(natural)?;
+    let written = check.writing().written_typed(natural)?;
     let expected = check.typing().as_expected(&written)?;
     let magnitude: &[u32] = if number == 0 { &[] } else { &[number] };
     let typed = check
@@ -770,6 +771,7 @@ pub(super) fn solve_call(check: &mut Walking<'_>, call: &Call, value: Value) -> 
 
 fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()> {
     check
+        .writing()
         .solve_to(unknown, value, None)?
         .map_err(luminus_checker_state::checker::escaped)?;
     crate::walk::steps::drain(check)

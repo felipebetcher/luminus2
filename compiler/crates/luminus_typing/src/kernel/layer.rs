@@ -392,32 +392,70 @@ impl HoldsTypingKept for Typing<'_, '_> {
     }
 }
 
+/// The parts of the layer of typing, lent apart: those of the count and
+/// what typing keeps. A view of a layer above holds them, and lends the
+/// view of typing from them (`typing_of`). O(1) to make.
+pub struct TypingParts<'c, 's> {
+    pub count: CountParts<'c, 's>,
+    pub kept: &'c mut TypingKept,
+}
+
+/// What the layer of typing lends the layers of the rules above it and
+/// no one else: its parts apart, for a view that holds them all.
+/// `luminus_rules` does not re-export it. O(1).
+pub trait HoldsTypingParts<'s> {
+    /// The parts of the layer and of those beneath, lent apart.
+    fn typing_parts(&mut self) -> TypingParts<'_, 's>;
+}
+
+impl<'s> HoldsTypingParts<'s> for TypingLayer<'s> {
+    #[inline]
+    fn typing_parts(&mut self) -> TypingParts<'_, 's> {
+        TypingParts {
+            count: self.below.count_parts(),
+            kept: &mut self.kept,
+        }
+    }
+}
+
+/// The view of typing over the parts a view of a layer above holds, lent
+/// again. Whoever drives the rules cannot name this function, nor reach
+/// the parts. O(1).
+#[inline]
+pub fn typing_of<'c, 's>(parts: TypingParts<'c, 's>) -> Typing<'c, 's> {
+    let TypingParts {
+        count:
+            CountParts {
+                conversion:
+                    ConversionParts {
+                        working:
+                            Working {
+                                writer,
+                                machine,
+                                entries,
+                                kept: work,
+                            },
+                        kept: conversion,
+                    },
+                count,
+            },
+        kept,
+    } = parts;
+    Typing {
+        writer,
+        machine,
+        entries,
+        work,
+        conversion,
+        count,
+        kept,
+    }
+}
+
 impl<'s> HoldsTyping<'s> for TypingLayer<'s> {
     #[inline]
     fn typing(&mut self) -> Typing<'_, 's> {
-        let CountParts {
-            conversion:
-                ConversionParts {
-                    working:
-                        Working {
-                            writer,
-                            machine,
-                            entries,
-                            kept: work,
-                        },
-                    kept: conversion,
-                },
-            count,
-        } = self.below.count_parts();
-        Typing {
-            writer,
-            machine,
-            entries,
-            work,
-            conversion,
-            count,
-            kept: &mut self.kept,
-        }
+        typing_of(self.typing_parts())
     }
 }
 

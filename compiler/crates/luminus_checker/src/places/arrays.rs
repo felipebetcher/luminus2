@@ -36,6 +36,7 @@ use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_structures::natural;
@@ -90,7 +91,7 @@ fn array_of_length(check: &mut Walking<'_>, like: ArrayType, length: Value) -> S
 
 /// A type a rule may ask a part at, from its value.
 fn expected_of(check: &mut Walking<'_>, type_: Value) -> Stopping<Expected> {
-    let typed = check.written_typed(type_)?;
+    let typed = check.writing().written_typed(type_)?;
     Ok(check.typing().as_expected(&typed)?)
 }
 

@@ -29,6 +29,7 @@
 //! decided. Space: one entry for each mention of a member of the block
 //! where code runs.
 
+use luminus_rules::HoldsWriting;
 use std::num::NonZeroU32;
 
 use luminus_rules::terms::{Acts, Declaration, Member, Read};
@@ -89,7 +90,7 @@ pub fn settle(check: &mut Asking<'_>) {
         // (`late_comparisons`): its statement's list of waits is gone.
         let unknown = late.unknown();
         luminus_checker_state::checker::unknowns(check).forget_waiting(unknown);
-        if let Err(refusal) = check.settle_late(late, &acts) {
+        if let Err(refusal) = check.writing().settle_late(late, &acts) {
             let at = luminus_checker_state::checker::unknowns(check)
                 .entry(unknown)
                 .place;

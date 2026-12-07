@@ -28,6 +28,7 @@ use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
@@ -229,7 +230,7 @@ pub(crate) fn formed<'s>(
                     name,
                     mark: Some(Class::Ghost),
                     constant: false,
-                    type_: check.written_typed(type_)?,
+                    type_: check.writing().written_typed(type_)?,
                 });
             }
             // The value: the former at what was written and at the
@@ -426,7 +427,7 @@ fn left_out(
                     name: None,
                     mark: Some(Class::Ghost),
                     constant: false,
-                    type_: check.written_typed(type_)?,
+                    type_: check.writing().written_typed(type_)?,
                 });
             }
             given_upto(check, arguments.len())?;
@@ -441,7 +442,7 @@ fn left_out(
                 name,
                 mark: None,
                 constant: false,
-                type_: check.written_typed(value)?,
+                type_: check.writing().written_typed(value)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),

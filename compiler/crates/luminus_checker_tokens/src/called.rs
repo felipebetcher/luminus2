@@ -53,6 +53,7 @@ use luminus_rules::Held;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::Shape;
 use luminus_rules::Subject;
@@ -294,7 +295,12 @@ pub fn operand_answer<'s, L: crate::layer::ReachesTokens<'s>>(
             stand_at(check.tokens(), at_node(at));
             let type_ = parameter.expected.type_();
             let part = luminus_rules::Typing::part_apart(check, |check| {
-                Ok::<_, Stop>(check.tokens().written_operand(value, Some(type_))?)
+                Ok::<_, Stop>(
+                    check
+                        .tokens()
+                        .writing()
+                        .written_operand(value, Some(type_))?,
+                )
             })?;
             checked(check.tokens(), at, part, parameter.expected).map(Answer::from)
         }
@@ -528,7 +534,7 @@ fn answered_last(
         Some(*value)
     });
     if let Some(value) = entry {
-        return Ok(Some(check.written_typed(value)?));
+        return Ok(Some(check.writing().written_typed(value)?));
     }
     let answer = check.frames.last::<CallInWork>().and_then(|call| {
         call.found
@@ -540,7 +546,7 @@ fn answered_last(
     match answer {
         None => Ok(None),
         Some((_, crate::Answer::Held(held))) => written(check, &held).map(Some),
-        Some((_, crate::Answer::Fact(value))) => Ok(Some(check.written_typed(value)?)),
+        Some((_, crate::Answer::Fact(value))) => Ok(Some(check.writing().written_typed(value)?)),
         // A hole the contradiction decides where the call stands, so a
         // step after it reads a token and no unknown; where what its type
         // leaves open is not fixed yet, at the end of the statement or of

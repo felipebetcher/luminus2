@@ -172,6 +172,7 @@ use luminus_decide::closure::{
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::Reads;
 use luminus_rules::TypingReads;
@@ -761,7 +762,7 @@ fn stated_equal(
         result: Part::Step(place),
     }
     .placed(steps);
-    let named = check.proof_binder(type_);
+    let named = check.writing().proof_binder(type_);
     steps.push(ProofStep {
         type_: Part::Value(type_),
         value,
@@ -778,8 +779,11 @@ fn solved_hole(
     writing: &Writing,
     place: usize,
 ) -> Stopping<Option<(Value, Value)>> {
-    let (hole, typed) = check.hole_of(type_)?;
-    let written = match check.solve_proof(hole, &[], &writing.steps, &Part::Step(place)) {
+    let (hole, typed) = check.writing().hole_of(type_)?;
+    let written = match check
+        .writing()
+        .solve_proof(hole, &[], &writing.steps, &Part::Step(place))
+    {
         Ok(written) => written.refused_as_none(),
         Err(refusal) => Err(refusal).refused_as_none(),
     };
@@ -2502,7 +2506,7 @@ fn call_node(
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
-        if let Some(callee_type) = check.head_type(forced)?
+        if let Some(callee_type) = check.writing().head_type(forced)?
             && let Some(head) = head_of(check, reader, (block, member), callee_type, type_)?
             && reader.closure.head_form(head).positions.len() == values.len()
         {
@@ -3210,7 +3214,7 @@ fn indices_read(
     {
         return Ok(Vec::new());
     }
-    let Some(former_type) = check.head_type(of)? else {
+    let Some(former_type) = check.writing().head_type(of)? else {
         return Ok(Vec::new());
     };
     let mut telescope = check.converting().telescope(former_type)?;
@@ -4025,7 +4029,7 @@ fn congruence_of_field(
         read.type_,
         read.callee.ok_or(luminus_rules::Wrong::malformed())?,
     );
-    let variable = check.proof_binder(record);
+    let variable = check.writing().proof_binder(record);
     let type_ = equation_of(check, reader, lemmas, left, right)?;
     let value = Part::Apply(
         Box::new(Part::Value(lemmas.congruence)),
@@ -4094,8 +4098,8 @@ fn congruence_of_call(
     differing: &[usize],
     ends: [Part; 3],
 ) -> Stopping<Part> {
-    let held = check.proof_name();
-    let whole = (differing.len() > 1).then(|| check.proof_name());
+    let held = check.writing().proof_name();
+    let whole = (differing.len() > 1).then(|| check.writing().proof_name());
     let mut telescope = check.converting().telescope(callee)?;
     // The binders of the tuple held, and of what differs; each kept
     // argument named in a function by a step that reads its field.
@@ -4106,7 +4110,7 @@ fn congruence_of_call(
     let mut call = Vec::with_capacity(arguments.len());
     for (position, &argument) in arguments.iter().enumerate() {
         let type_ = check.converting().parameter(&telescope)?;
-        let variable = check.proof_binder(type_);
+        let variable = check.writing().proof_binder(type_);
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::Local(variable))?;
         match differing.iter().position(|&at| at == position) {
             Some(field) => {
@@ -4514,7 +4518,7 @@ fn cycle_refuted(
     let of = reader.nodes[x.0 as usize].type_;
     // The term over `x`, built from the last constructor inwards: each
     // constructor's value with its field replaced by the term so far.
-    let variable = check.proof_binder(of);
+    let variable = check.writing().proof_binder(of);
     let (mut over_x, mut over_z) = (value_of(reader, x), Value::Local(variable));
     let mut terms = Vec::with_capacity(cycle.len());
     for &(constructor, position) in cycle.iter().rev() {
@@ -4678,7 +4682,7 @@ fn cycle_refuted(
         &[of, Value::Local(variable), over_z],
     )?
     .0;
-    let same = check.proof_binder(same_type);
+    let same = check.writing().proof_binder(same_type);
     let function = Part::Function {
         kind: luminus_rules::terms::Kind::Erased,
         binders: vec![

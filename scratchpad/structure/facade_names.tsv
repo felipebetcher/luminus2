@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on 84f357efc+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on a2e70c99e+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
@@ -39,6 +39,7 @@ luminus_rules	Environment	luminus_values::environment::Environment	struct	luminu
 luminus_rules	Escape	luminus_typing::kernel::readback::quote::Escape	enum	luminus_typing	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state	
 luminus_rules	Expected	luminus_typing::kernel::typed::Expected	struct	luminus_typing	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	
 luminus_rules	GoalHead	luminus_conversion::types::goals::GoalHead	enum	luminus_conversion	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state	
+luminus_rules	HoldsWriting	luminus_writer::layer::HoldsWriting	trait	luminus_writer	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	
 luminus_rules	Nesting	luminus_work::layer::Nesting	trait	luminus_work	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	
 luminus_rules	ReadsCountKept	luminus_count::layer::ReadsCountKept	trait	luminus_count	4	luminus_checker,luminus_checker_asking,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	Shape	luminus_typing::kernel::readback::shape::Shape	enum	luminus_typing	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	

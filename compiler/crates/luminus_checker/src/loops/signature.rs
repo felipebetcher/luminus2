@@ -22,6 +22,7 @@ use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, Typed, Value};
 
@@ -234,7 +235,7 @@ fn opened_tuple(check: &mut Walking<'_>, types: &[Value]) -> Stopping<Value> {
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                type_: check.written_typed(types[position])?,
+                type_: check.writing().written_typed(types[position])?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -260,7 +261,7 @@ fn part_unknowns(
     parted: &Parted<'_>,
 ) -> Stopping<Vec<Option<(luminus_rules::terms::Unknown, Value)>>> {
     let forced = check.converting().force(type_)?;
-    let Some(declared) = check.head_type(forced)? else {
+    let Some(declared) = check.writing().head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let rebinding = Rebinding::of(check, written, false, &[])?;
@@ -284,7 +285,7 @@ fn part_unknowns(
                         let type_ = type_of(check, name)?;
                         rebinding.written(check, type_, level, position)?
                     }
-                    None => check.written_typed(opened)?,
+                    None => check.writing().written_typed(opened)?,
                 };
                 Ok::<_, Stop>(BinderPart {
                     name: None,
@@ -321,7 +322,7 @@ fn part_unknowns(
                     luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument)?;
                 }
                 let type_ = check.converting().parameter(&telescope)?;
-                Ok(check.written_typed(type_)?)
+                Ok(check.writing().written_typed(type_)?)
             },
         );
         let expected = check.typing().as_expected(&typed?.0)?;
@@ -461,6 +462,7 @@ pub(super) fn signature<'s>(
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
                 type_: check
+                    .writing()
                     .written_typed(opened_type.ok_or(luminus_rules::Wrong::malformed())?)?,
             }),
             // What is carried is typed over the binders before it.
@@ -491,7 +493,7 @@ pub(super) fn signature<'s>(
                         .typing()
                         .with_arguments(value, &arguments)?
                         .ok_or(luminus_rules::Wrong::malformed())?;
-                    type_ = check.written_typed(with)?;
+                    type_ = check.writing().written_typed(with)?;
                 }
                 let name = carried[index].name.map(|name| check.rules.name(name));
                 Ok(BinderPart {

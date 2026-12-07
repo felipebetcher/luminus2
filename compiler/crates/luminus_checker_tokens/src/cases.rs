@@ -61,6 +61,7 @@
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::TypingReads;
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
@@ -106,6 +107,7 @@ impl Scrutinee {
             return Ok(value);
         }
         Ok(check
+            .writing()
             .over_variable(value, self.value, self.variable, &self.through, &[])
             .refused_as_none()?
             .flatten()
@@ -297,7 +299,7 @@ fn scrutinee(
             // variable stands for it in the cases.
             luminus_checker_search::cases::Waited::Value { value, through, .. } => {
                 match check.converting().matched_type(value)? {
-                    Some(type_) => (value, through, check.proof_binder(type_), type_),
+                    Some(type_) => (value, through, check.writing().proof_binder(type_), type_),
                     None => continue,
                 }
             }
@@ -433,7 +435,7 @@ fn one_value(
     // The `match` stands in a type: its value alone is read.
     luminus_rules::Typing::aside(check, |check| {
         let typed = luminus_rules::Typing::part(check, |check| {
-            let motive = check.written_typed(of)?;
+            let motive = check.writing().written_typed(of)?;
             let motive = check.typing().as_expected(&motive)?;
             matched(
                 check,
@@ -513,7 +515,7 @@ fn written_in_front(
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.counting().began();
         let motive = if count == 1 {
-            check.written_typed(types[0])?
+            check.writing().written_typed(types[0])?
         } else {
             luminus_checker_asking::function_drivers::tuple_type_driven(
                 check,
@@ -523,7 +525,7 @@ fn written_in_front(
                         name: None,
                         mark: None,
                         constant: false,
-                        type_: check.written_typed(types[position])?,
+                        type_: check.writing().written_typed(types[position])?,
                     })
                 },
                 |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
@@ -588,7 +590,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
         | Value::Suspended(_)
         | Value::Over(_)
         | Value::Literal(_)) => {
-            let of = check.tokens().written_typed(scrutinee.type_)?;
+            let of = check.tokens().writing().written_typed(scrutinee.type_)?;
             let of = check.tokens().typing().as_expected(&of)?;
             luminus_checker_asking::unify::written_back(check.tokens(), value, of)?
         }

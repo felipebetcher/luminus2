@@ -20,6 +20,7 @@ use luminus_diagnostics::{Diagnostic, Value as Named};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::{Fresh, TagBytes, TagPart, Typed, Value};
 
 use crate::walk::layer::Walking;
@@ -85,9 +86,9 @@ pub(super) fn in_cell(
     let tag = luminus_rules::Typing::part_apart(check, |check| {
         let step = check.typing().tag(Fresh::NEW);
         luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-            TagPart::Type => Ok(check.written_typed(of)?),
+            TagPart::Type => Ok(check.writing().written_typed(of)?),
             TagPart::Token => luminus_checker_tokens::moves::written(check, &held),
-            TagPart::Value => Ok(check.written_typed(value)?),
+            TagPart::Value => Ok(check.writing().written_typed(value)?),
         })
     })?;
     Ok(Some((tag, value)))

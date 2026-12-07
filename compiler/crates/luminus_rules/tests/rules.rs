@@ -5,6 +5,7 @@ use luminus_levels::LeastRanks;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::{
     Admissions, Blocked, Check, Conversion, End, Environment, Fault, Fresh, Given, Levels, Limits,
     Refusal, Region, Value, Wrong, attempt,
@@ -730,11 +731,13 @@ fn a_part_made_in_an_attempt_given_up_is_refused() {
     let natural = naturals.type_(&mut builder);
     let mut check = with_a_type(builder);
     let natural = value_of(&mut check, natural.term());
-    let inside = given_up(&mut check, |check| check.written_typed(natural).unwrap());
+    let inside = given_up(&mut check, |check| {
+        check.writing().written_typed(natural).unwrap()
+    });
     let member = check.reserve_member();
     assert_eq!(check.declare(member, &inside), Err(Wrong::Misplaced.into()));
     let outside = attempt(&mut check, luminus_rules::Kind::Trial, |check| {
-        (End::Keep, check.written_typed(natural).unwrap())
+        (End::Keep, check.writing().written_typed(natural).unwrap())
     });
     assert_eq!(check.declare(member, &outside), Ok(()));
 }

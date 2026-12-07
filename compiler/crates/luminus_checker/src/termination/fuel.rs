@@ -35,6 +35,7 @@ use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, DefaultShape, Typed, Value};
 
@@ -73,7 +74,7 @@ pub(crate) fn binder<'s>(
         3,
         |check, parameter| {
             Ok::<_, luminus_checker_state::checker::Stop>(
-                check.hole_of(parameter.expected.type_())?.1,
+                check.writing().hole_of(parameter.expected.type_())?.1,
             )
         },
     )?;
@@ -163,7 +164,7 @@ pub(crate) fn fueled_type<'s>(
                 name,
                 mark: shape.mark,
                 constant: shape.constant,
-                type_: check.written_typed(parameter)?,
+                type_: check.writing().written_typed(parameter)?,
             })
         },
         |check, position, _, asked| {
@@ -177,7 +178,7 @@ pub(crate) fn fueled_type<'s>(
                 DefaultShape::Written => DefaultPart::Written,
                 DefaultShape::Found => DefaultPart::Found,
                 DefaultShape::Given(default) => {
-                    let typed = check.written_typed(default)?;
+                    let typed = check.writing().written_typed(default)?;
                     DefaultPart::Given(luminus_checker_tokens::checked::checked(
                         check, node, typed, asked,
                     )?)
@@ -201,7 +202,7 @@ pub(crate) fn fueled_type<'s>(
         },
         |check, _| {
             let result = check.converting().result(&telescope.borrow())?;
-            Ok(check.written_typed(result)?)
+            Ok(check.writing().written_typed(result)?)
         },
     );
     let (typed, _) = typed?;
@@ -415,7 +416,7 @@ fn operand(
         let read = luminus_rules::Typing::aside(check, |check| {
             let typed = match type_ {
                 Some(type_) => {
-                    let written = check.written_typed(type_)?;
+                    let written = check.writing().written_typed(type_)?;
                     let expected = check.typing().as_expected(&written)?;
                     crate::walk::entries::check_against(check, node, expected)
                 }

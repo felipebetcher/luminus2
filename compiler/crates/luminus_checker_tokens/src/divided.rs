@@ -24,6 +24,7 @@ use super::*;
 use crate::layer::Tokens;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::{CutThroughPart, MendThroughPart};
 
 /// The token of a former with an instance of `Divisible`, cut by field
@@ -177,7 +178,7 @@ pub(crate) fn mended_through(
             .mend::<luminus_rules::Through>(Fresh::NEW, count);
         let mend =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-                MendThroughPart::Type => Ok(check.written_typed(type_)?),
+                MendThroughPart::Type => Ok(check.writing().written_typed(type_)?),
                 MendThroughPart::Instance => instance_mentioned(check, &instance),
                 MendThroughPart::Piece(position) => Ok(walked
                     .get_mut(position)
@@ -259,7 +260,7 @@ fn tuple_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Typed> {
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.written_typed(types[position])?,
+                type_: check.writing().written_typed(types[position])?,
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),

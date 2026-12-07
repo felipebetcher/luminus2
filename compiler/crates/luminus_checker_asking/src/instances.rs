@@ -37,6 +37,7 @@ use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 
@@ -232,7 +233,11 @@ pub fn from_table(
             return Ok(Tried::GivenUp(true));
         }
         Ok(
-            match check.solve_to(unknown, offered, None)?.refused_as_none()? {
+            match check
+                .writing()
+                .solve_to(unknown, offered, None)?
+                .refused_as_none()?
+            {
                 Some(()) => Tried::Kept(()),
                 None => Tried::GivenUp(false),
             },

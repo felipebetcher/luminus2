@@ -12,6 +12,7 @@ use crate::layer::Asking;
 use luminus_checker_state::checker::Stopping;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::Unknown;
@@ -241,7 +242,7 @@ pub fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
         }));
     }
     let declared = match function {
-        None => check.head_type(forced)?,
+        None => check.writing().head_type(forced)?,
         Some(function) => check.converting().type_of_waiting(function)?,
     };
     let Some(declared) = declared else {

@@ -82,6 +82,7 @@ use luminus_diagnostics::Value as Named;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Kind, Member, Read as _, Target};
 use luminus_rules::{BinderPart, DefaultPart, Local, Step, Typed, Value};
@@ -125,7 +126,7 @@ pub fn monoid_type(
                 name,
                 mark: None,
                 constant: false,
-                type_: check.written_typed(type_)?,
+                type_: check.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -143,7 +144,7 @@ pub fn monoid_type(
             let monoid = crate::library::value(check, monoid)?;
             let (applied, _) =
                 crate::unify::applied(check, luminus_rules::Callee::Value(monoid), &[index])?;
-            Ok(check.written_typed(applied)?)
+            Ok(check.writing().written_typed(applied)?)
         },
     )?;
     Ok(typed)
@@ -541,7 +542,7 @@ fn layer(
         // the entries below, whatever is not decided in them yet, and the
         // index as the casts before leave it, `x[join(start, entry)]`, is
         // the start joined with `x[entry]`.
-        let variable = Value::Local(check.proof_binder(log.of));
+        let variable = Value::Local(check.writing().proof_binder(log.of));
         let over = check.typing().replaced(index, &at, variable)?;
         let whole = joined(check, log, start, over)?;
         let variable_joined = joined(check, log, start, variable)?;

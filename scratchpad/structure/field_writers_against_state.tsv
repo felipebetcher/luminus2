@@ -1,4 +1,4 @@
-# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on 84f357efc+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
+# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on a2e70c99e+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
 struct	field	package_or_hint	state_md	exact	exact_set	exact_lend	exact_within_only	reading
 Asking	heads	luminus_checker_asking	2/1	7/2	0	7	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Asking	premises	luminus_checker_asking	2/2	4/2	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
@@ -45,7 +45,7 @@ Converting	keeping	luminus_conversion/src/layer.rs	1/1					0 fields of the works
 Converting	levels_refused	luminus_conversion/src/layer.rs	2/2					0 fields of the workspace match
 Converting	walking	luminus_conversion/src/layer.rs	3/2 (7 writes)					0 fields of the workspace match
 Count	place		28 sets in 7 files					0 fields of the workspace match
-Counting	count	luminus_count	27/3	1/1	0	1	0	scan higher: 42 other fields named `count`
+Counting	count	luminus_count	27/3	1/1	0	1	0	scan higher: 44 other fields named `count`
 Counting	count_memos	luminus_count/src/layer.rs	1/1					0 fields of the workspace match
 Counting	leans_at	luminus_count/src/layer.rs	3/1					0 fields of the workspace match
 Counting	replaced	luminus_count/src/layer.rs	2/2					0 fields of the workspace match

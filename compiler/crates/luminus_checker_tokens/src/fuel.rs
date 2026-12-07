@@ -16,6 +16,7 @@ use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Local;
 use luminus_rules::Parameter;
 use luminus_rules::Typed;
@@ -209,7 +210,7 @@ fn entry(check: &mut Tokens<'_>, join: Local, parameter: &Parameter, at: At) -> 
             luminus_checker_asking::library::applied(check, every, &[measure])?
         }
     };
-    let typed = check.written_typed(value)?;
+    let typed = check.writing().written_typed(value)?;
     crate::checked::checked(check, node_of(at)?, typed, parameter.expected)
 }
 

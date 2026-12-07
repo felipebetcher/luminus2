@@ -53,6 +53,7 @@
 use luminus_checker_tokens::in_front::EnvironmentInWork;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::{Class, Read as _, Unknown};
@@ -188,7 +189,7 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
         fields.len(),
         |check, position, _| {
             let (name, type_) = fields[position].clone();
-            let type_ = check.written_typed(type_)?;
+            let type_ = check.writing().written_typed(type_)?;
             let name = name.map(|name| check.rules.name(&name));
             Ok::<_, Stop>(BinderPart {
                 name,
@@ -214,6 +215,7 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
         }
         None => {
             check
+                .writing()
                 .solve_to(kept, value, None)?
                 .map_err(luminus_checker_state::checker::escaped)?;
             crate::walk::steps::drain(check)

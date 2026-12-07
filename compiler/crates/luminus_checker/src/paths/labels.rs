@@ -31,6 +31,7 @@ use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_reduced::Node;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
@@ -291,7 +292,7 @@ fn label_signature<'s>(
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| check.state.enter(given[position].0, local),
-        |check, _| Ok(check.written_typed(result)?),
+        |check, _| Ok(check.writing().written_typed(result)?),
     );
     Ok(typed?.0)
 }

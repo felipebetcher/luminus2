@@ -30,6 +30,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::terms::Member;
 use luminus_rules::{Typed, Value};
 
@@ -446,7 +447,7 @@ fn rewritten<'s>(
                                         &[measure],
                                     )?
                                     .0;
-                                    let typed = check.written_typed(value)?;
+                                    let typed = check.writing().written_typed(value)?;
                                     luminus_checker_tokens::checked::checked(
                                         check,
                                         node,

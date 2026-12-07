@@ -15,6 +15,7 @@ use crate::walk::layer::Walking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Value;
 
 /// Where a part must know its result before its ends are walked, as a
@@ -130,7 +131,11 @@ pub(crate) fn decided_if_read(
     // The type expected is read for the scrutinee as written where the
     // `match` is read (`language/syntax.md`, Refinement): what is not
     // known yet holds no occurrence of it.
-    match check.occurs_in(value, scrutinee).refused_as_none() {
+    match check
+        .writing()
+        .occurs_in(value, scrutinee)
+        .refused_as_none()
+    {
         Ok(Some(true)) => {
             check.meetings.change(meeting, |at| {
                 (

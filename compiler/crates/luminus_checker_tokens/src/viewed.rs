@@ -24,6 +24,7 @@ use crate::layer::Tokens;
 use luminus_checker_asking::addresses::{Address, Step};
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ViewedPart;
 
 /// An access to a cell of a some-type taken at the view `view` of its
@@ -178,7 +179,7 @@ fn moved(
         let step = check.typing().viewed(Fresh::NEW, into);
         let moved =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-                ViewedPart::Type => Ok(check.written_typed(stated)?),
+                ViewedPart::Type => Ok(check.writing().written_typed(stated)?),
                 ViewedPart::Token => Ok(token.take().ok_or(luminus_rules::Wrong::malformed())?),
             })?;
         crate::in_front::opened(check, node, began, moved, 1)

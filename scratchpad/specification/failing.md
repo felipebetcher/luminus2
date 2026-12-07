@@ -1876,18 +1876,18 @@ No program fails here. Every attempt is a bracket (`luminus_typing`,
   frozen. Only the rules can make one (`WholeMarkForRules::mark_whole`), and
   no attempt runs on a `Judged`, which only reports.
 
-## The layers of the rules that still forward
+## The layers of the rules, after the ports to parts and views
 
-No program fails here. The layers of work, of conversion, of the count
-and of typing are parts and a view (`compiler/architecture.md`, Who
-runs the rules). What stays:
+No program fails here. The layers of work, of conversion, of the count,
+of typing and of the writer are parts and a view, and forward nothing
+(`compiler/architecture.md`, Who runs the rules). What stays:
 
-- `Writing` forwards through its `for_rules.rs` (8 functions, 46
-  lines), and the rules above typing ask evaluation through 106
-  closures (`evaluating(|`), 18 of them in the writer. Each goes as its
-  crate is ported by the same rules.
-- The view of typing borrows every part of the check, so a function of
-  it reaches all of them: 677 functions take the view, 32 take
+- `Check` is a ring over the writer's, and its rules ask evaluation
+  through 88 closures (`evaluating(|`, `luminus_rules`), which go with
+  the flat check.
+- The views of typing and of the writer borrow every part of the
+  check, so a function of either reaches all of them: 677 functions
+  take the view of typing and 92 the writer's, 32 take
   `TypingKept` alone and 11 read the parts of work through `&`
   (`TypingReads`). A view narrower than typing's, for a rule that reads
   fewer parts, waits on the flat check, where a rule names the parts it
@@ -1911,8 +1911,9 @@ runs the rules). What stays:
   no field of the walk's position, and the log, the position and the
   replay can be parts apart.
 - `ConversionLayer` still reaches `Work` by dereference, as every layer
-  above it does (22 `Deref` and `DerefMut` impls): they go with the
-  forwarders above and the flat check.
+  above it does (22 `Deref` and `DerefMut` impls): a driver reaches
+  the shared reads of the parts of work so (`TypingReads`), and they go
+  with the flat check.
 - Four fields of `ConversionKept` (`memos`, `comparisons`, `comparing`,
   `walking`) are still visible to the crate and written from 10, 3, 4
   and 2 files. Each is the state of one module; private, its writes

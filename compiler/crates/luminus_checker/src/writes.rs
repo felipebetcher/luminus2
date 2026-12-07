@@ -74,6 +74,7 @@ use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
@@ -689,7 +690,7 @@ pub(crate) fn exit<'s>(
             })?,
             None => {
                 let asked = check.frames.get::<Ends>(ends).value;
-                let asked = check.written_typed(asked)?;
+                let asked = check.writing().written_typed(asked)?;
                 let asked = check.typing().as_expected(&asked)?;
                 luminus_rules::Typing::part_apart(check, |check| {
                     crate::blocks::block::block_value(check, node, None, Some(asked))
@@ -1089,7 +1090,7 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
     if naming.is_empty() {
         return Ok(type_);
     }
-    let typed = check.written_typed_naming(type_, &naming)?;
+    let typed = check.writing().written_typed_naming(type_, &naming)?;
     Ok(check.typing().value(&typed)?)
 }
 

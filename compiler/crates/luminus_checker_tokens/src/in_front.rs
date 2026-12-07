@@ -20,6 +20,7 @@ use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::Class;
@@ -522,7 +523,9 @@ fn bind_as<'s>(
     writing.reserve(check, 1);
     let sequence = &mut writing.sequence;
     let binding = write_in_front(check, writing.statement.clone(), typed, |check, typed| {
-        check.bind_in_front(sequence, (typed, began), Some(&text), constant)
+        check
+            .writing()
+            .bind_in_front(sequence, (typed, began), Some(&text), constant)
     })?;
     // Entered once, under the name it has from here on.
     check.state.enter(name, binding);
@@ -539,7 +542,7 @@ fn bind_as<'s>(
 /// decided yet, until the end of the block decides them
 /// (`Check::decide_late`): a rule that needs the value waits for it.
 pub fn decided_late(check: &mut Tokens<'_>, binding: luminus_rules::Local) -> Stopping<()> {
-    if let Some(late) = check.decide_late(binding)? {
+    if let Some(late) = check.writing().decide_late(binding)? {
         luminus_checker_state::checker::unknowns(check)
             .entry_mut(late.unknown())
             .role = luminus_checker_state::unknowns::Purpose::Late;
@@ -576,7 +579,11 @@ pub(crate) fn reserved_local(
         check,
         writing.statement.clone(),
         placeholder,
-        |check, placeholder| check.reserve(sequence, placeholder, began, Some(&text)),
+        |check, placeholder| {
+            check
+                .writing()
+                .reserve(sequence, placeholder, began, Some(&text))
+        },
     );
     let serial = writing.serial;
     put(check, writing);
@@ -787,7 +794,7 @@ impl<'s> Writing<'s> {
         let binding = self.bound(
             check,
             |check| {
-                let of = check.written_typed(type_)?;
+                let of = check.writing().written_typed(type_)?;
                 let asked = check.typing().as_expected(&of)?;
                 Ok(luminus_checker_asking::unify::written_back(
                     check, value, asked,
@@ -818,7 +825,7 @@ impl<'s> Writing<'s> {
         // takes from the value, as a binding by a name does.
         let written_type = match check.tokens().converting().waits_on(type_)? {
             Some(_) => None,
-            None => Some(check.tokens().written_typed(type_)?),
+            None => Some(check.tokens().writing().written_typed(type_)?),
         };
         let binding = declaring.answer(&mut check.tokens().typing(), written_type)?;
         let value = value(check)?;

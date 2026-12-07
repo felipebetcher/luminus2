@@ -29,6 +29,7 @@ use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::{Fresh, Local, Nesting, Typed, Value};
 
@@ -253,7 +254,7 @@ fn rebuilt(
             luminus_rules::Typing::part_apart(check, |check| along(check, field))?
         } else if rest.is_empty() {
             luminus_rules::Typing::part_apart(check, |check| {
-                let type_ = check.written_typed(field_type)?;
+                let type_ = check.writing().written_typed(field_type)?;
                 let expected = check.typing().as_expected(&type_)?;
                 crate::walk::entries::check_against(check, value, expected)
             })?
@@ -348,7 +349,7 @@ pub(crate) fn whole<'s>(
                     // source writes, blamed at the whole use.
                     luminus_checker_tokens::pieces::Unwritten::Decided => {
                         let part = luminus_rules::Typing::part_apart(check, |check| {
-                            let typed = check.written_typed(type_now)?;
+                            let typed = check.writing().written_typed(type_now)?;
                             let expected = check.typing().as_expected(&typed)?;
                             let role = luminus_checker_state::unknowns::Purpose::Hole;
                             let (_, hole) = luminus_checker_asking::unify::unknown_at(

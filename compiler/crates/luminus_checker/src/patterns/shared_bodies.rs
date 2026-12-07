@@ -38,6 +38,7 @@ use luminus_reduced::{Head, Name, Node, Pattern};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::ConstructorNumber;
@@ -349,6 +350,7 @@ impl Rows {
                     .and_then(|at| facts.get(at))
                 {
                     let Some(type_) = check
+                        .writing()
                         .written_typed_naming(fact, &naming(given.len()))
                         .refused_as_none()?
                     else {
@@ -363,6 +365,7 @@ impl Rows {
                 }
                 let (name, type_, mark) = given[position];
                 let Some(type_) = check
+                    .writing()
                     .written_typed_naming(type_, &naming(position))
                     .refused_as_none()?
                 else {
@@ -415,7 +418,9 @@ impl Rows {
                 } else {
                     Vec::new()
                 };
-                Ok(check.written_typed_naming(expected.type_(), &naming)?)
+                Ok(check
+                    .writing()
+                    .written_typed_naming(expected.type_(), &naming)?)
             },
         );
         Ok(typed?.0)
@@ -612,7 +617,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             else {
                 return Ok(None);
             };
-            let Some(mut record) = check.constructor_fields_of(type_, number)? else {
+            let Some(mut record) = check.writing().constructor_fields_of(type_, number)? else {
                 return Ok(None);
             };
             for field in fields {
@@ -620,7 +625,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                 if entry.name.is_some() {
                     return Ok(None);
                 }
-                let Some(of) = check.next_record_field(&record)? else {
+                let Some(of) = check.writing().next_record_field(&record)? else {
                     return Ok(None);
                 };
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
@@ -634,7 +639,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                     None => return Ok(None),
                 }
             }
-            Ok(check.record_value(&record)?)
+            Ok(check.writing().record_value(&record)?)
         }
         Pattern::Apart {
             head: Head::Tuple,
@@ -656,9 +661,9 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             if entries.len() != count || entries.iter().any(|entry| entry.name.is_some()) {
                 return Ok(None);
             }
-            let mut record = check.tuple_fields(type_)?;
+            let mut record = check.writing().tuple_fields(type_)?;
             for entry in entries {
-                let Some(of) = check.next_record_field(&record)? else {
+                let Some(of) = check.writing().next_record_field(&record)? else {
                     return Ok(None);
                 };
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
@@ -672,7 +677,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                     None => return Ok(None),
                 }
             }
-            Ok(check.record_value(&record)?)
+            Ok(check.writing().record_value(&record)?)
         }
         Pattern::Binder { .. }
         | Pattern::Apart { .. }
@@ -696,7 +701,7 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.written_typed(equal)?,
+                type_: check.writing().written_typed(equal)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),

@@ -21,6 +21,7 @@ use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::terms::Class;
 use luminus_rules::{Expected, Fresh, Nesting, Typed, Value};
 
@@ -230,7 +231,7 @@ pub(crate) fn record_of(
     type_: Value,
     parts: Vec<Operand>,
 ) -> Stopping<Typed> {
-    let written = check.written_typed(type_)?;
+    let written = check.writing().written_typed(type_)?;
     let expected = check.typing().as_expected(&written)?;
     if check
         .converting()
@@ -268,7 +269,7 @@ pub(crate) fn record_of(
             .converting()
             .argument_at(parameters, position as u32)?;
         let part = luminus_rules::Typing::part_apart(check, |check| {
-            Ok::<_, Stop>(check.written_typed(value)?)
+            Ok::<_, Stop>(check.writing().written_typed(value)?)
         })?;
         operands.push(Operand::Walked { node, part });
     }

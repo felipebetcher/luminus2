@@ -103,6 +103,7 @@ use luminus_checker_asking::shapes::ConstructorHead;
 use luminus_checker_asking::shapes::Former;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
+use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::Reads;
 use luminus_rules::TypingReads;
@@ -414,7 +415,7 @@ fn by_bounds(
         }
         if let Answer::Proved(proof) = goal.part_bounded(check, fact, &[], true)? {
             let value = proof.placed(&mut steps);
-            let named = check.proof_binder(fact);
+            let named = check.writing().proof_binder(fact);
             steps.push(ProofStep {
                 type_: ProofPart::Value(fact),
                 value,
@@ -806,7 +807,7 @@ pub fn case_bound(
             &sides,
         )?
         .0;
-        hypotheses.push(check.proof_binder(type_));
+        hypotheses.push(check.writing().proof_binder(type_));
     }
     Ok(Some(CaseBound { fields, hypotheses }))
 }
@@ -886,7 +887,7 @@ fn split_decision(
     else {
         return Ok(None);
     };
-    let variable = check.proof_binder(decision_type);
+    let variable = check.writing().proof_binder(decision_type);
     let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(2);
     for form in DecisionForm::ALL {
@@ -1056,14 +1057,14 @@ fn generalized(
         return Ok(None);
     };
     let equal = equal.target(check);
-    let variable = check.proof_binder(type_);
+    let variable = check.writing().proof_binder(type_);
     let equation_type = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(equal),
         &[type_, scrutinee, Value::Local(variable)],
     )?
     .0;
-    let equation = check.proof_binder(equation_type);
+    let equation = check.writing().proof_binder(equation_type);
     let mut binders = Vec::new();
     let mut arguments = Vec::new();
     let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
@@ -1084,12 +1085,13 @@ fn generalized(
     let unnamed = goal.opened_variables();
     for &(proof, type_) in &base.hypotheses {
         match check
+            .writing()
             .over_variable(type_, scrutinee, variable, through_of(type_), &unnamed)
             .refused_as_none()?
             .flatten()
         {
             Some(over) => {
-                let binder = check.proof_binder(over);
+                let binder = check.writing().proof_binder(over);
                 binders.push((binder, ProofPart::Value(over), None));
                 arguments.push(ProofPart::Value(proof));
                 inside.push((Value::Local(binder), over));
@@ -1100,6 +1102,7 @@ fn generalized(
         }
     }
     let motive = check
+        .writing()
         .over_variable(goal.type_(), scrutinee, variable, &[], &unnamed)
         .refused_as_none()?
         .flatten()

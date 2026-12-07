@@ -1,4 +1,4 @@
-# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on 84f357efc+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on a2e70c99e+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 upper	lower	view	item	kind	through	owners	sites
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::operands::Operand	enum	luminus_checker_asking	91	576
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::heads::Handed	struct	luminus_checker_asking	46	161
@@ -2375,24 +2375,26 @@ luminus_checker	luminus_work	test	luminus_work::run::Collection::during	field	lu
 luminus_checker	luminus_work	test	luminus_work::run::Limits::tuning	field	luminus_rules	3	3
 luminus_checker	luminus_work	test	luminus_work::run::Tuning::collection	field	luminus_rules	3	3
 luminus_checker	luminus_work	test	luminus_work::run::Limits::stack	field	luminus_rules	2	2
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_typed	method	-	43	170
+luminus_checker	luminus_writer	source	luminus_writer::layer::HoldsWriting::writing	trait_method	luminus_rules	57	258
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_typed	method	-	43	170
+luminus_checker	luminus_writer	source	luminus_writer::layer::HoldsWriting	trait	luminus_rules	35	104
 luminus_checker	luminus_writer	source	luminus_writer::applied::Callee	enum	luminus_rules	8	24
 luminus_checker	luminus_writer	source	luminus_writer::applied::Callee::Value	variant	luminus_rules	5	15
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::solve_to	method	-	4	12
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::solve_to	method	-	4	12
 luminus_checker	luminus_writer	source	luminus_writer::applied::ConstructorAt::value	field	luminus_rules	3	9
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_signature	method	-	3	9
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_typed_naming	method	-	3	18
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_signature	method	-	3	9
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_typed_naming	method	-	3	18
 luminus_checker	luminus_writer	source	luminus_writer::applied::Callee::Field	variant	luminus_rules	2	6
 luminus_checker	luminus_writer	source	luminus_writer::rule_stands::RuleRefused	enum	luminus_rules	2	33
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::fill_unknown	method	-	2	6
-luminus_checker	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::constructor_fields_of	method	-	1	3
-luminus_checker	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::next_record_field	method	-	1	6
-luminus_checker	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::record_value	method	-	1	6
-luminus_checker	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::tuple_fields	method	-	1	3
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::fill_unknown	method	-	2	6
+luminus_checker	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::constructor_fields_of	method	-	1	3
+luminus_checker	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::next_record_field	method	-	1	6
+luminus_checker	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::record_value	method	-	1	6
+luminus_checker	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::tuple_fields	method	-	1	3
 luminus_checker	luminus_writer	source	luminus_writer::applied::Callee::Member	variant	luminus_rules	1	3
-luminus_checker	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::head_type	method	-	1	3
-luminus_checker	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::occurs_in	method	-	1	3
-luminus_checker	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::solve_proof	method	-	1	3
+luminus_checker	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::head_type	method	-	1	3
+luminus_checker	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::occurs_in	method	-	1	3
+luminus_checker	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::solve_proof	method	-	1	3
 luminus_checker	luminus_writer	source	luminus_writer::proof::ProofCase	struct	luminus_rules	1	3
 luminus_checker	luminus_writer	source	luminus_writer::proof::ProofCase::fields	field	luminus_rules	1	3
 luminus_checker	luminus_writer	source	luminus_writer::proof::ProofCase::hypotheses	field	luminus_rules	1	3
@@ -2415,11 +2417,11 @@ luminus_checker	luminus_writer	source	luminus_writer::rule_stands::RuleRefused::
 luminus_checker	luminus_writer	source	luminus_writer::rule_stands::RuleRefused::OfJudgment	variant	luminus_rules	1	3
 luminus_checker	luminus_writer	source	luminus_writer::rule_stands::RuleRefused::Overlaps	variant	luminus_rules	1	3
 luminus_checker	luminus_writer	source	luminus_writer::rule_stands::RuleRefused::StatusesDisagree	variant	luminus_rules	1	3
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::given_for_solved	method	-	1	3
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::hole_of	method	-	1	3
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::settle_reserved	method	-	1	3
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_operand	method	-	1	3
-luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_over_locals	method	-	1	4
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::given_for_solved	method	-	1	3
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::hole_of	method	-	1	3
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::settle_reserved	method	-	1	3
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_operand	method	-	1	3
+luminus_checker	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_over_locals	method	-	1	4
 luminus_checker	luminus_writer	source	luminus_writer::writes::Reserved::local	method	luminus_rules	1	3
 luminus_checker	luminus_writer	source	luminus_writer::writes::Reserved::unknown	method	luminus_rules	1	3
 luminus_checker_asking	luminus_checker_report	source	luminus_checker_report::blame::blame	function	luminus_checker_report	5	10
@@ -3141,34 +3143,36 @@ luminus_checker_asking	luminus_work	source	luminus_work::run::Tuning::woken	fiel
 luminus_checker_asking	luminus_work	source	luminus_work::run::Wrong::Bound	variant	luminus_rules	1	2
 luminus_checker_asking	luminus_work	source	luminus_work::run::Wrong::Mismatch	variant	luminus_rules	1	2
 luminus_checker_asking	luminus_work	source	luminus_work::run::Wrong::Unfitted	variant	luminus_rules	1	4
+luminus_checker_asking	luminus_writer	source	luminus_writer::layer::HoldsWriting::writing	trait_method	luminus_rules	20	61
 luminus_checker_asking	luminus_writer	source	luminus_writer::applied::Callee	enum	luminus_rules	15	32
 luminus_checker_asking	luminus_writer	source	luminus_writer::applied::Callee::Value	variant	luminus_rules	7	14
+luminus_checker_asking	luminus_writer	source	luminus_writer::layer::HoldsWriting	trait	luminus_rules	6	12
 luminus_checker_asking	luminus_writer	source	luminus_writer::applied::Callee::Member	variant	luminus_rules	4	8
-luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::solve_to	method	-	4	10
+luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::solve_to	method	-	4	10
 luminus_checker_asking	luminus_writer	source	luminus_writer::applied::Callee::Field	variant	luminus_rules	3	6
-luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_typed	method	-	3	8
+luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_typed	method	-	3	8
 luminus_checker_asking	luminus_writer	source	luminus_writer::writes::Late	struct	luminus_rules	3	7
-luminus_checker_asking	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::head_type	method	-	2	4
-luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::solve_to_spine	method	-	2	4
-luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_typed_naming	method	-	2	6
+luminus_checker_asking	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::head_type	method	-	2	4
+luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::solve_to_spine	method	-	2	4
+luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_typed_naming	method	-	2	6
 luminus_checker_asking	luminus_writer	source	luminus_writer::writes::Late::unknown	method	luminus_rules	2	5
-luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::applied	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::called_on	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::constructor_fields	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::constructor_fields_of	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::give_fitted	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::give_record_field	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::next_record_field	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::record_value	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::tuple_at	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::applied	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::called_on	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::constructor_fields	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::constructor_fields_of	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::give_fitted	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::give_record_field	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::next_record_field	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::record_value	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::tuple_at	method	-	1	2
 luminus_checker_asking	luminus_writer	source	luminus_writer::applied::ConstructorAt	struct	luminus_rules	1	2
 luminus_checker_asking	luminus_writer	source	luminus_writer::applied::ConstructorAt::value	field	luminus_rules	1	2
 luminus_checker_asking	luminus_writer	source	luminus_writer::applied::RecordFields	struct	luminus_rules	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::proof_binder	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::fill_unknown	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::hole_of	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::settle_late	method	-	1	2
-luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_naming_of_type	method	-	1	3
+luminus_checker_asking	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::proof_binder	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::fill_unknown	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::hole_of	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::settle_late	method	-	1	2
+luminus_checker_asking	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_naming_of_type	method	-	1	3
 luminus_checker_report	luminus_checker_state	source	luminus_checker_state::checker::Checker	struct	luminus_checker_state	32	72
 luminus_checker_report	luminus_checker_state	source	luminus_checker_state::checker::Checker::state	field	luminus_checker_state	14	61
 luminus_checker_report	luminus_checker_state	source	luminus_checker_state::checker::Where	trait	luminus_checker_state	10	20
@@ -4604,8 +4608,9 @@ luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofStep	st
 luminus_checker_search	luminus_writer	source	luminus_writer::applied::Callee	enum	luminus_rules	43	138
 luminus_checker_search	luminus_writer	source	luminus_writer::applied::Callee::Member	variant	luminus_rules	41	122
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Value	variant	luminus_rules	34	247
+luminus_checker_search	luminus_writer	source	luminus_writer::layer::HoldsWriting::writing	trait_method	luminus_rules	23	82
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Step	variant	luminus_rules	19	67
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::proof_binder	method	-	14	36
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::proof_binder	method	-	14	36
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Apply	variant	luminus_rules	14	41
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofStep::type_	field	luminus_rules	13	30
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofStep::value	field	luminus_rules	13	30
@@ -4618,6 +4623,7 @@ luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::F
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::FunctionType	variant	luminus_rules	8	17
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::NoBranch	variant	luminus_rules	8	16
 luminus_checker_search	luminus_writer	source	luminus_writer::applied::Callee::Value	variant	luminus_rules	7	14
+luminus_checker_search	luminus_writer	source	luminus_writer::layer::HoldsWriting	trait	luminus_rules	7	14
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofCase	struct	luminus_rules	7	16
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cases	variant	luminus_rules	7	17
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Field	variant	luminus_rules	7	16
@@ -4643,35 +4649,35 @@ luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::C
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cast::value	field	luminus_rules	4	8
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Decided	variant	luminus_rules	4	9
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::TupleType	variant	luminus_rules	4	10
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::constructor_fields_of	method	-	3	6
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::next_record_field	method	-	3	8
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::constructor_fields_of	method	-	3	6
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::next_record_field	method	-	3	8
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Sequence::result	field	luminus_rules	3	7
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Sequence::steps	field	luminus_rules	3	7
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::TupleType::binders	field	luminus_rules	3	8
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver::arguments	field	luminus_rules	3	6
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver::binders	field	luminus_rules	3	6
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::record_value	method	-	2	4
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'s>>::tuple_fields	method	-	2	4
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::head_type	method	-	2	4
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::solve_proof	method	-	2	4
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::record_value	method	-	2	4
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::tuple_fields	method	-	2	4
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::head_type	method	-	2	4
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::solve_proof	method	-	2	4
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::DecidedPart	struct	luminus_rules	2	5
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::DecidedPart::goal	field	luminus_rules	2	7
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::DecidedPart::hypotheses	field	luminus_rules	2	5
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::PartBinder	type_alias	luminus_rules	2	6
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofBinder	type_alias	luminus_rules	2	5
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver::value	field	luminus_rules	2	4
-luminus_checker_search	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::hole_of	method	-	2	4
+luminus_checker_search	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::hole_of	method	-	2	4
 luminus_checker_search	luminus_writer	source	luminus_writer::writes::ClosedGoal	struct	luminus_rules	2	5
 luminus_checker_search	luminus_writer	source	luminus_writer::writes::ClosedGoal::goal	method	luminus_rules	2	4
 luminus_checker_search	luminus_writer	source	luminus_writer::applied::RecordFields::fields	method	luminus_rules	1	2
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::over_variable	method	-	1	4
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::proof_name	method	-	1	4
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::over_variable	method	-	1	4
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::proof_name	method	-	1	4
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::DecidedPart::certificate	field	luminus_rules	1	3
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver	struct	luminus_rules	1	2
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver::equation	field	luminus_rules	1	2
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver::reflexivity	field	luminus_rules	1	2
-luminus_checker_search	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::closed_goal	method	-	1	2
-luminus_checker_search	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_typed	method	-	1	2
+luminus_checker_search	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::closed_goal	method	-	1	2
+luminus_checker_search	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_typed	method	-	1	2
 luminus_checker_search	luminus_writer	source	luminus_writer::writes::ClosedGoal::applied	method	luminus_rules	1	2
 luminus_checker_search	luminus_writer	source	luminus_writer::writes::ClosedGoal::locals	method	luminus_rules	1	2
 luminus_checker_state	luminus_conversion	source	luminus_conversion::layer::HoldsConverting::converting	trait_method	luminus_rules	10	41
@@ -6255,22 +6261,24 @@ luminus_checker_tokens	luminus_work	source	luminus_work::run::Wrong::CellType	va
 luminus_checker_tokens	luminus_work	source	luminus_work::run::Wrong::FieldCount	variant	luminus_rules	1	2
 luminus_checker_tokens	luminus_work	source	luminus_work::run::Wrong::Level	variant	luminus_rules	1	2
 luminus_checker_tokens	luminus_work	source	luminus_work::run::Wrong::NotARecord	variant	luminus_rules	1	4
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_typed	method	-	30	78
+luminus_checker_tokens	luminus_writer	source	luminus_writer::layer::HoldsWriting::writing	trait_method	luminus_rules	48	115
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_typed	method	-	30	78
+luminus_checker_tokens	luminus_writer	source	luminus_writer::layer::HoldsWriting	trait	luminus_rules	16	32
 luminus_checker_tokens	luminus_writer	source	luminus_writer::applied::Callee	enum	luminus_rules	9	19
 luminus_checker_tokens	luminus_writer	source	luminus_writer::applied::Callee::Member	variant	luminus_rules	5	11
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::solve_to	method	-	5	10
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::solve_to	method	-	5	10
 luminus_checker_tokens	luminus_writer	source	luminus_writer::applied::Callee::Value	variant	luminus_rules	3	6
-luminus_checker_tokens	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::proof_binder	method	-	3	6
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::written_operand	method	-	2	4
+luminus_checker_tokens	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::proof_binder	method	-	3	6
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_operand	method	-	2	4
 luminus_checker_tokens	luminus_writer	source	luminus_writer::applied::Callee::Typed	variant	luminus_rules	1	2
-luminus_checker_tokens	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'s>>::over_variable	method	-	1	3
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::bind_in_front	method	-	1	2
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::decide_late	method	-	1	2
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::fill_unknown	method	-	1	2
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::reserve	method	-	1	2
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::unknown_read_here	method	-	1	2
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::walk_waits	method	-	1	2
-luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'s>>::with_its_type	method	-	1	2
+luminus_checker_tokens	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::over_variable	method	-	1	3
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::bind_in_front	method	-	1	2
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::decide_late	method	-	1	2
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::fill_unknown	method	-	1	2
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::reserve	method	-	1	2
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::unknown_read_here	method	-	1	2
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::walk_waits	method	-	1	2
+luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::with_its_type	method	-	1	2
 luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::Late::unknown	method	luminus_rules	1	2
 luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::Reserved	struct	luminus_rules	1	2
 luminus_checker_tokens	luminus_writer	source	luminus_writer::writes::Reserved::unknown	method	luminus_rules	1	2
@@ -10800,16 +10808,18 @@ luminus_rules	luminus_work	test	luminus_work::run::Wrong::Malformed	variant	lumi
 luminus_rules	luminus_work	test	luminus_work::run::Wrong::Mismatch	variant	luminus_work	1	2
 luminus_rules	luminus_work	test	luminus_work::run::Wrong::PartDropped	variant	luminus_work	1	1
 luminus_rules	luminus_work	test	luminus_work::run::Wrong::malformed	method	luminus_work	1	1
-luminus_rules	luminus_writer	source	luminus_writer::layer::Writing	struct	luminus_writer	6	22
+luminus_rules	luminus_writer	source	luminus_writer::layer::WritingLayer	struct	luminus_writer	5	18
 luminus_rules	luminus_writer	source	luminus_writer::rule_stands::RuleRefused	enum	luminus_writer	5	19
 luminus_rules	luminus_writer	source	luminus_writer::rule_stands::Stood	struct	luminus_writer	5	15
+luminus_rules	luminus_writer	source	luminus_writer::layer::HoldsWriting	trait	luminus_writer	2	4
 luminus_rules	luminus_writer	source	luminus_writer::rule_stands::Rank	type_alias	luminus_writer	2	7
 luminus_rules	luminus_writer	source	luminus_writer::rule_stands::rule_stands	function	luminus_writer	2	7
 luminus_rules	luminus_writer	source	luminus_writer::applied::Callee	enum	luminus_writer	1	1
 luminus_rules	luminus_writer	source	luminus_writer::applied::ConstructorAt	struct	luminus_writer	1	1
 luminus_rules	luminus_writer	source	luminus_writer::applied::RecordFields	struct	luminus_writer	1	1
-luminus_rules	luminus_writer	source	luminus_writer::for_rules::WritingForRules	trait	luminus_writer	1	3
-luminus_rules	luminus_writer	source	luminus_writer::for_rules::WritingForRules::with	trait_method	luminus_writer	1	4
+luminus_rules	luminus_writer	source	luminus_writer::layer::HoldsWriting::writing	trait_method	luminus_writer	1	4
+luminus_rules	luminus_writer	source	luminus_writer::layer::Writing	struct	luminus_writer	1	4
+luminus_rules	luminus_writer	source	luminus_writer::layer::new_writing	function	luminus_writer	1	4
 luminus_rules	luminus_writer	source	luminus_writer::proof::DecidedPart	struct	luminus_writer	1	1
 luminus_rules	luminus_writer	source	luminus_writer::proof::PartBinder	type_alias	luminus_writer	1	1
 luminus_rules	luminus_writer	source	luminus_writer::proof::ProofBinder	type_alias	luminus_writer	1	1
@@ -10823,7 +10833,9 @@ luminus_rules	luminus_writer	source	luminus_writer::rule_stands::Stood::rule	fie
 luminus_rules	luminus_writer	source	luminus_writer::writes::ClosedGoal	struct	luminus_writer	1	1
 luminus_rules	luminus_writer	source	luminus_writer::writes::Late	struct	luminus_writer	1	1
 luminus_rules	luminus_writer	source	luminus_writer::writes::Reserved	struct	luminus_writer	1	1
-luminus_rules	luminus_writer	test	luminus_writer::writes::<impl layer::Writing<'s>>::written_typed	method	luminus_writer	1	2
+luminus_rules	luminus_writer	test	luminus_writer::layer::HoldsWriting	trait	luminus_writer	1	1
+luminus_rules	luminus_writer	test	luminus_writer::layer::HoldsWriting::writing	trait_method	luminus_writer	1	2
+luminus_rules	luminus_writer	test	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_typed	method	luminus_writer	1	2
 luminus_syntax	luminus_diagnostics	source	luminus_diagnostics::code::Code	enum	luminus_diagnostics	2	20
 luminus_syntax	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Diagnostic	struct	luminus_diagnostics	2	8
 luminus_syntax	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message	struct	luminus_diagnostics	2	11
@@ -10973,7 +10985,7 @@ luminus_typing	luminus_conversion	source	luminus_conversion::comparison::undecid
 luminus_typing	luminus_conversion	source	luminus_conversion::comparison::undecided::Undecided	struct	luminus_conversion	4	18
 luminus_typing	luminus_conversion	source	luminus_conversion::comparison::undecided::UndecidedForRules::fitted_after	trait_method	luminus_conversion	4	19
 luminus_typing	luminus_conversion	source	luminus_conversion::comparison::unify::Equation::left_type	field	luminus_conversion	4	16
-luminus_typing	luminus_conversion	source	luminus_conversion::layer::ConversionParts	struct	luminus_conversion	4	15
+luminus_typing	luminus_conversion	source	luminus_conversion::layer::ConversionParts	struct	luminus_conversion	4	14
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::addresses::AddressStep	enum	luminus_conversion	4	14
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::waits_on	method	luminus_conversion	4	16
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::weak_head::Settled	struct	luminus_conversion	4	15
@@ -11004,8 +11016,8 @@ luminus_typing	luminus_conversion	source	luminus_conversion::comparison::values_
 luminus_typing	luminus_conversion	source	luminus_conversion::comparison::values_of::ValuesOfForRules::values_of	trait_method	luminus_conversion	3	12
 luminus_typing	luminus_conversion	source	luminus_conversion::layer::Aside::levels_aside	trait_method	luminus_conversion	3	24
 luminus_typing	luminus_conversion	source	luminus_conversion::layer::Aside::refined_as	trait_method	luminus_conversion	3	18
-luminus_typing	luminus_conversion	source	luminus_conversion::layer::ConversionParts::kept	field	luminus_conversion	3	12
-luminus_typing	luminus_conversion	source	luminus_conversion::layer::ConversionParts::working	field	luminus_conversion	3	12
+luminus_typing	luminus_conversion	source	luminus_conversion::layer::ConversionParts::kept	field	luminus_conversion	3	11
+luminus_typing	luminus_conversion	source	luminus_conversion::layer::ConversionParts::working	field	luminus_conversion	3	11
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::addresses::<impl layer::Converting<'_, 's>>::static_called	method	luminus_conversion	3	14
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::addresses::AddressesForRules::packing	trait_method	luminus_conversion	3	12
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::checked::CheckedForRules	trait	luminus_conversion	3	9
@@ -11240,6 +11252,7 @@ luminus_typing	luminus_count	source	luminus_count::log::LogForRules::bound	trait
 luminus_typing	luminus_count	source	luminus_count::log::LogForRules::names_its_value	trait_method	luminus_count	5	20
 luminus_typing	luminus_count	source	luminus_count::log::Opened	struct	luminus_count	5	18
 luminus_typing	luminus_count	source	luminus_count::entries::EntriesForRules::made_as	trait_method	luminus_count	4	18
+luminus_typing	luminus_count	source	luminus_count::layer::CountParts	struct	luminus_count	4	17
 luminus_typing	luminus_count	source	luminus_count::log::Computes::Always	variant	luminus_count	4	17
 luminus_typing	luminus_count	source	luminus_count::log::CountKept::stands	method	luminus_count	4	17
 luminus_typing	luminus_count	source	luminus_count::log::LogForRules::apart_begins	trait_method	luminus_count	4	20
@@ -11249,7 +11262,6 @@ luminus_typing	luminus_count	source	luminus_count::log::Logged	struct	luminus_co
 luminus_typing	luminus_count	source	luminus_count::log::Position	enum	luminus_count	4	13
 luminus_typing	luminus_count	source	luminus_count::action::Reason::Own	variant	luminus_count	3	16
 luminus_typing	luminus_count	source	luminus_count::entries::EntriesForRules	trait	luminus_count	3	10
-luminus_typing	luminus_count	source	luminus_count::layer::CountParts	struct	luminus_count	3	15
 luminus_typing	luminus_count	source	luminus_count::layer::Counting	struct	luminus_count	3	11
 luminus_typing	luminus_count	source	luminus_count::log::CountKept::branch_begins	method	luminus_count	3	12
 luminus_typing	luminus_count	source	luminus_count::log::DefinitionBegun	struct	luminus_count	3	17
@@ -11275,8 +11287,8 @@ luminus_typing	luminus_count	source	luminus_count::action::Ran	enum	luminus_coun
 luminus_typing	luminus_count	source	luminus_count::action::Reason::Member	variant	luminus_count	2	12
 luminus_typing	luminus_count	source	luminus_count::here::Here::new_value_stands	method	luminus_count	2	9
 luminus_typing	luminus_count	source	luminus_count::here::Here::nothing_runs	method	luminus_count	2	9
-luminus_typing	luminus_count	source	luminus_count::layer::CountParts::conversion	field	luminus_count	2	8
-luminus_typing	luminus_count	source	luminus_count::layer::CountParts::count	field	luminus_count	2	8
+luminus_typing	luminus_count	source	luminus_count::layer::CountParts::conversion	field	luminus_count	2	7
+luminus_typing	luminus_count	source	luminus_count::layer::CountParts::count	field	luminus_count	2	7
 luminus_typing	luminus_count	source	luminus_count::layer::CountingMark	struct	luminus_count	2	6
 luminus_typing	luminus_count	source	luminus_count::log::Apart	struct	luminus_count	2	9
 luminus_typing	luminus_count	source	luminus_count::log::CountKept::bound_since	method	luminus_count	2	9
@@ -12217,7 +12229,7 @@ luminus_typing	luminus_work	source	luminus_work::run::Wrong::NotARecord	variant	
 luminus_typing	luminus_work	source	luminus_work::entries::Entry::Of	variant	luminus_work	5	21
 luminus_typing	luminus_work	source	luminus_work::entries::Verdict::NoTerm	variant	luminus_work	5	28
 luminus_typing	luminus_work	source	luminus_work::entries::Verdict::Term	variant	luminus_work	5	33
-luminus_typing	luminus_work	source	luminus_work::layer::Working	struct	luminus_work	5	23
+luminus_typing	luminus_work	source	luminus_work::layer::Working	struct	luminus_work	5	22
 luminus_typing	luminus_work	source	luminus_work::builder::Writer	struct	luminus_work	4	14
 luminus_typing	luminus_work	source	luminus_work::entries::Entries	struct	luminus_work	4	14
 luminus_typing	luminus_work	source	luminus_work::entries::Entries::row	method	luminus_work	4	17
@@ -12228,10 +12240,10 @@ luminus_typing	luminus_work	source	luminus_work::entries::MadeAs	enum	luminus_wo
 luminus_typing	luminus_work	source	luminus_work::entries::Verdict::Undecided	variant	luminus_work	4	20
 luminus_typing	luminus_work	source	luminus_work::layer::Levels::Back	variant	luminus_work	4	14
 luminus_typing	luminus_work	source	luminus_work::layer::Nesting	trait	luminus_work	4	15
-luminus_typing	luminus_work	source	luminus_work::layer::Working::entries	field	luminus_work	4	16
-luminus_typing	luminus_work	source	luminus_work::layer::Working::kept	field	luminus_work	4	16
-luminus_typing	luminus_work	source	luminus_work::layer::Working::machine	field	luminus_work	4	16
-luminus_typing	luminus_work	source	luminus_work::layer::Working::writer	field	luminus_work	4	16
+luminus_typing	luminus_work	source	luminus_work::layer::Working::entries	field	luminus_work	4	15
+luminus_typing	luminus_work	source	luminus_work::layer::Working::kept	field	luminus_work	4	15
+luminus_typing	luminus_work	source	luminus_work::layer::Working::machine	field	luminus_work	4	15
+luminus_typing	luminus_work	source	luminus_work::layer::Working::writer	field	luminus_work	4	15
 luminus_typing	luminus_work	source	luminus_work::run::FaultKind::DataOutOfProof	variant	luminus_work	4	16
 luminus_typing	luminus_work	source	luminus_work::run::Wrong::BinderCount	variant	luminus_work	4	16
 luminus_typing	luminus_work	source	luminus_work::builder::Fresh::NEW	assoc_constant	luminus_work	3	18
@@ -13049,16 +13061,22 @@ luminus_work	luminus_values	source	luminus_values::limits::Wrong::Malformed	vari
 luminus_work	luminus_values	source	luminus_values::limits::Wrong::Undeclared	variant	luminus_values	1	3
 luminus_writer	luminus_conversion	source	luminus_conversion::layer::HoldsConverting::converting	trait_method	luminus_conversion	18	123
 luminus_writer	luminus_conversion	source	luminus_conversion::comparison::undecided::Conversion	enum	luminus_conversion	5	19
-luminus_writer	luminus_conversion	source	luminus_conversion::layer::HoldsConverting	trait	luminus_conversion	5	10
+luminus_writer	luminus_conversion	source	luminus_conversion::layer::HoldsConverting	trait	luminus_conversion	5	14
+luminus_writer	luminus_conversion	source	luminus_conversion::layer::ConversionParts	struct	luminus_conversion	4	10
 luminus_writer	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::settled_head	method	luminus_conversion	4	12
 luminus_writer	luminus_conversion	source	luminus_conversion::types::telescope::Telescope	struct	luminus_conversion	4	10
 luminus_writer	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::count	method	luminus_conversion	4	12
 luminus_writer	luminus_conversion	source	luminus_conversion::comparison::questions::QuestionsForRules::conversion	trait_method	luminus_conversion	3	9
 luminus_writer	luminus_conversion	source	luminus_conversion::comparison::undecided::Conversion::Equal	variant	luminus_conversion	3	9
+luminus_writer	luminus_conversion	source	luminus_conversion::layer::ConversionParts::kept	field	luminus_conversion	3	8
+luminus_writer	luminus_conversion	source	luminus_conversion::layer::ConversionParts::working	field	luminus_conversion	3	8
+luminus_writer	luminus_conversion	source	luminus_conversion::layer::Converting	struct	luminus_conversion	3	8
 luminus_writer	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::weak_head	method	luminus_conversion	3	9
 luminus_writer	luminus_conversion	source	luminus_conversion::types::telescope::TelescopeForRules::telescope_of	trait_method	luminus_conversion	3	9
 luminus_writer	luminus_conversion	source	luminus_conversion::comparison::questions::QuestionsForRules	trait	luminus_conversion	2	4
+luminus_writer	luminus_conversion	source	luminus_conversion::kept::ConversionKept	struct	luminus_conversion	2	4
 luminus_writer	luminus_conversion	source	luminus_conversion::layer::RefiningForRules::refine_to	trait_method	luminus_conversion	2	6
+luminus_writer	luminus_conversion	source	luminus_conversion::layer::converting_of	function	luminus_conversion	2	5
 luminus_writer	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsForRules	trait	luminus_conversion	2	4
 luminus_writer	luminus_conversion	source	luminus_conversion::types::equality::EqualityForRules::values	trait_method	luminus_conversion	2	6
 luminus_writer	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::parameter	method	luminus_conversion	2	6
@@ -13073,12 +13091,9 @@ luminus_writer	luminus_conversion	source	luminus_conversion::comparison::undecid
 luminus_writer	luminus_conversion	source	luminus_conversion::comparison::undecided::UndecidedForRules::fitted_after	trait_method	luminus_conversion	1	3
 luminus_writer	luminus_conversion	source	luminus_conversion::kept::ConversionKept::<'s>::levels_mark	method	luminus_conversion	1	3
 luminus_writer	luminus_conversion	source	luminus_conversion::kept::ConversionKept::<'s>::levels_refused_since	method	luminus_conversion	1	3
-luminus_writer	luminus_conversion	source	luminus_conversion::layer::Converting	struct	luminus_conversion	1	3
-luminus_writer	luminus_conversion	source	luminus_conversion::layer::HoldsConversionKept	trait	luminus_conversion	1	2
-luminus_writer	luminus_conversion	source	luminus_conversion::layer::HoldsConversionKept::conversion_kept	trait_method	luminus_conversion	1	6
 luminus_writer	luminus_conversion	source	luminus_conversion::layer::RefiningForRules	trait	luminus_conversion	1	2
 luminus_writer	luminus_conversion	source	luminus_conversion::layer::RefiningForRules::refine_local	trait_method	luminus_conversion	1	3
-luminus_writer	luminus_conversion	source	luminus_conversion::layer::new_conversion	function	luminus_conversion	1	3
+luminus_writer	luminus_conversion	source	luminus_conversion::layer::new_conversion	function	luminus_conversion	1	2
 luminus_writer	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::RulesOfComputationForRules	trait	luminus_conversion	1	2
 luminus_writer	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::RulesOfComputationForRules::frame_of	trait_method	luminus_conversion	1	3
 luminus_writer	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::RulesOfComputationForRules::rule_lemma	trait_method	luminus_conversion	1	3
@@ -13103,22 +13118,26 @@ luminus_writer	luminus_conversion	source	luminus_conversion::types::kinds::<impl
 luminus_writer	luminus_conversion	source	luminus_conversion::types::kinds::<impl layer::Converting<'_, 's>>::telescope_kind	method	luminus_conversion	1	3
 luminus_writer	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::bind	method	luminus_conversion	1	3
 luminus_writer	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::result	method	luminus_conversion	1	3
-luminus_writer	luminus_count	source	luminus_count::layer::HoldsCountKept::count_kept_mut	trait_method	luminus_count	7	30
 luminus_writer	luminus_count	source	luminus_count::layer::HoldsCounting::counting	trait_method	luminus_count	6	21
-luminus_writer	luminus_count	source	luminus_count::layer::HoldsCountKept	trait	luminus_count	4	8
+luminus_writer	luminus_count	source	luminus_count::log::CountKept	struct	luminus_count	6	16
+luminus_writer	luminus_count	source	luminus_count::layer::CountParts	struct	luminus_count	4	13
+luminus_writer	luminus_count	source	luminus_count::layer::CountParts::conversion	field	luminus_count	4	11
 luminus_writer	luminus_count	source	luminus_count::log::Began	struct	luminus_count	4	12
-luminus_writer	luminus_count	source	luminus_count::layer::HoldsCounting	trait	luminus_count	3	6
+luminus_writer	luminus_count	source	luminus_count::layer::CountParts::count	field	luminus_count	3	8
+luminus_writer	luminus_count	source	luminus_count::layer::Counting	struct	luminus_count	3	8
+luminus_writer	luminus_count	source	luminus_count::layer::HoldsCounting	trait	luminus_count	3	10
 luminus_writer	luminus_count	source	luminus_count::log::CountKept::enter_erased	method	luminus_count	3	9
 luminus_writer	luminus_count	source	luminus_count::log::CountKept::leave	method	luminus_count	3	9
-luminus_writer	luminus_count	source	luminus_count::layer::ReadsCountKept	trait	luminus_count	2	4
-luminus_writer	luminus_count	source	luminus_count::layer::ReadsCountKept::count_kept	trait_method	luminus_count	2	9
+luminus_writer	luminus_count	source	luminus_count::layer::counting_of	function	luminus_count	2	5
 luminus_writer	luminus_count	source	luminus_count::log::Began::entry	method	luminus_count	2	6
-luminus_writer	luminus_count	source	luminus_count::log::CountKept	struct	luminus_count	2	6
 luminus_writer	luminus_count	source	luminus_count::log::LogForRules::began_taken	trait_method	luminus_count	2	6
 luminus_writer	luminus_count	source	luminus_count::entries::EntriesForRules	trait	luminus_count	1	2
 luminus_writer	luminus_count	source	luminus_count::entries::EntriesForRules::made_as	trait_method	luminus_count	1	3
-luminus_writer	luminus_count	source	luminus_count::layer::Counting	struct	luminus_count	1	3
-luminus_writer	luminus_count	source	luminus_count::layer::new_count	function	luminus_count	1	3
+luminus_writer	luminus_count	source	luminus_count::layer::HoldsCountKept	trait	luminus_count	1	6
+luminus_writer	luminus_count	source	luminus_count::layer::HoldsCountKept::count_kept_mut	trait_method	luminus_count	1	3
+luminus_writer	luminus_count	source	luminus_count::layer::ReadsCountKept	trait	luminus_count	1	6
+luminus_writer	luminus_count	source	luminus_count::layer::ReadsCountKept::count_kept	trait_method	luminus_count	1	3
+luminus_writer	luminus_count	source	luminus_count::layer::new_count	function	luminus_count	1	2
 luminus_writer	luminus_count	source	luminus_count::log::<impl layer::Counting<'_, 's>>::began_unused	method	luminus_count	1	3
 luminus_writer	luminus_count	source	luminus_count::log::BeganForRules	trait	luminus_count	1	2
 luminus_writer	luminus_count	source	luminus_count::log::BeganForRules::raised	trait_method	luminus_count	1	3
@@ -13138,9 +13157,9 @@ luminus_writer	luminus_count	source	luminus_count::log::WalkHeld	struct	luminus_
 luminus_writer	luminus_count	source	luminus_count::log::WalkHeld::members	method	luminus_count	1	3
 luminus_writer	luminus_count	source	luminus_count::log::WalkHeld::verdict	method	luminus_count	1	3
 luminus_writer	luminus_count	source	luminus_count::records::<impl layer::Counting<'_, 's>>::field_type	method	luminus_count	1	3
-luminus_writer	luminus_levels	source	luminus_levels::facts::Keeping	struct	luminus_levels	3	9
+luminus_writer	luminus_levels	source	luminus_levels::facts::Keeping	struct	luminus_levels	1	2
+luminus_writer	luminus_structures	source	luminus_structures::stack::GrowingStack	struct	luminus_structures	5	12
 luminus_writer	luminus_structures	source	luminus_structures::map::Map	struct	luminus_structures	4	20
-luminus_writer	luminus_structures	source	luminus_structures::stack::GrowingStack	struct	luminus_structures	4	9
 luminus_writer	luminus_structures	source	luminus_structures::map::Map::<K, V>::get	method	luminus_structures	3	10
 luminus_writer	luminus_structures	source	luminus_structures::map::Map::<K, V>::insert	method	luminus_structures	3	10
 luminus_writer	luminus_structures	source	luminus_structures::stack::deeper	function	luminus_structures	2	5
@@ -13277,17 +13296,18 @@ luminus_writer	luminus_terms	source	luminus_terms::statements::Binders::<'_>::le
 luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTyping::typing	trait_method	luminus_typing	38	276
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape	enum	luminus_typing	27	126
 luminus_writer	luminus_typing	source	luminus_typing::kernel::typed::Typed	struct	luminus_typing	16	53
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingLayer	struct	luminus_typing	11	30
 luminus_writer	luminus_typing	source	luminus_typing::kernel::steps::waiting::Fitted	struct	luminus_typing	10	55
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::writes::WritesForRules::stated_value	trait_method	luminus_typing	9	27
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::ReadAs	enum	luminus_typing	7	20
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingLayer	struct	luminus_typing	7	19
 luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::commit_if_ok	function	luminus_typing	7	19
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingKept	struct	luminus_typing	6	16
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::writes::Waits	type_alias	luminus_typing	6	17
 luminus_writer	luminus_typing	source	luminus_typing::kernel::steps::waiting::Fitted::<T>::new	method	luminus_typing	6	21
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::Showing	struct	luminus_typing	5	14
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::OpenEntriesForRules::fill_entry	trait_method	luminus_typing	4	12
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTyping	trait	luminus_typing	4	10
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTypingKept::typing_kept_mut	trait_method	luminus_typing	4	12
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTyping	trait	luminus_typing	4	12
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::Typing	struct	luminus_typing	4	11
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Wrong	variant	luminus_typing	4	11
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::LiftedProofs	struct	luminus_typing	4	10
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::quote_closed	function	luminus_typing	4	11
@@ -13295,9 +13315,7 @@ luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::qu
 luminus_writer	luminus_typing	source	luminus_typing::kernel::reads::TypingReads::entry_environment	trait_method	luminus_typing	4	12
 luminus_writer	luminus_typing	source	luminus_typing::kernel::typed::Typed::<C>::type_	method	luminus_typing	4	15
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::Showing::<'a>::of_type	method	luminus_typing	3	9
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTypingKept::typing_kept	trait_method	luminus_typing	3	9
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::Typing	struct	luminus_typing	3	8
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingKept	struct	luminus_typing	3	8
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingParts	struct	luminus_typing	3	12
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Occurs	variant	luminus_typing	3	8
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::OtherType	variant	luminus_typing	3	8
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::LiftedProofs::take_met	method	luminus_typing	3	9
@@ -13305,6 +13323,7 @@ luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Ta
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::quote	function	luminus_typing	3	8
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::quote_abstracting	function	luminus_typing	3	8
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::type_of_value	method	luminus_typing	3	12
+luminus_writer	luminus_typing	source	luminus_typing::kernel::reads::TypingReads	trait	luminus_typing	3	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::reads::TypingReads::local_type	trait_method	luminus_typing	3	12
 luminus_writer	luminus_typing	source	luminus_typing::kernel::scope::Sequence	struct	luminus_typing	3	8
 luminus_writer	luminus_typing	source	luminus_typing::kernel::steps::in_attempt::InAttempt	struct	luminus_typing	3	8
@@ -13322,8 +13341,10 @@ luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::ReadAs::In
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::ReadAs::Signature	variant	luminus_typing	2	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::ReadsBack	trait	luminus_typing	2	4
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::ReadsBack::read_at	trait_method	luminus_typing	2	6
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTypingKept	trait	luminus_typing	2	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::LayerReadsForRules::own_written	trait_method	luminus_typing	2	6
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingParts::count	field	luminus_typing	2	5
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingParts::kept	field	luminus_typing	2	5
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::typing_of	function	luminus_typing	2	5
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Abstracted::occurs	field	luminus_typing	2	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::ClosedBinder	struct	luminus_typing	2	5
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::OutOfScope	variant	luminus_typing	2	5
@@ -13335,7 +13356,6 @@ luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::qu
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::hole	method	luminus_typing	2	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::writes::WritesForRules	trait	luminus_typing	2	4
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::writes::WritesForRules::unknown_here	trait_method	luminus_typing	2	6
-luminus_writer	luminus_typing	source	luminus_typing::kernel::reads::TypingReads	trait	luminus_typing	2	4
 luminus_writer	luminus_typing	source	luminus_typing::kernel::scope::<impl kernel::layer::Typing<'_, 's>>::room	method	luminus_typing	2	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::scope::ScopeForRules::named_in	trait_method	luminus_typing	2	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::scope::ScopeForRules::statement_part	trait_method	luminus_typing	2	6
@@ -13369,11 +13389,16 @@ luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::OpenEntrie
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::OpenEntriesForRules::reserved_gave	trait_method	luminus_typing	1	3
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::ReadAs::Operand	variant	luminus_typing	1	3
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::Showing::<'a>::part	method	luminus_typing	1	3
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTypingKept	trait	luminus_typing	1	6
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTypingKept::typing_kept	trait_method	luminus_typing	1	3
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTypingKept::typing_kept_mut	trait_method	luminus_typing	1	3
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTypingParts	trait	luminus_typing	1	2
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::HoldsTypingParts::typing_parts	trait_method	luminus_typing	1	3
 luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::LayerReadsForRules	trait	luminus_typing	1	2
 luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingKept::lean_binding	method	luminus_typing	1	3
 luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingKept::take_leaned	method	luminus_typing	1	3
 luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::TypingKept::walk_waits_for	method	luminus_typing	1	3
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::new_typing	function	luminus_typing	1	3
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::new_typing	function	luminus_typing	1	2
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Abstracted::family	field	luminus_typing	1	3
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::LiftedProofs::bind	method	luminus_typing	1	3
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::LiftedProofs::is_bound	method	luminus_typing	1	3
@@ -13426,6 +13451,7 @@ luminus_writer	luminus_values	source	luminus_values::evaluate::state::State::<'s
 luminus_writer	luminus_values	source	luminus_values::nodes::LocalNode::type_	method	luminus_values	6	21
 luminus_writer	luminus_values	source	luminus_values::value::Value::as_it_stands	method	luminus_values	5	18
 luminus_writer	luminus_values	source	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::evaluate	method	luminus_values	4	18
+luminus_writer	luminus_values	source	luminus_values::evaluate::state::State	struct	luminus_values	4	10
 luminus_writer	luminus_values	source	luminus_values::nodes::RigidNode::mention	method	luminus_values	4	12
 luminus_writer	luminus_values	source	luminus_values::region::Values::<'_>::set_value	method	luminus_values	4	12
 luminus_writer	luminus_values	source	luminus_values::nodes::Instance	struct	luminus_values	3	7
@@ -13469,6 +13495,7 @@ luminus_writer	luminus_values	source	luminus_values::evaluate::opening::<impl ev
 luminus_writer	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::constructor_mentions	method	luminus_values	1	3
 luminus_writer	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::declaration	method	luminus_values	1	3
 luminus_writer	luminus_values	source	luminus_values::evaluate::state::State::<'s>::root	method	luminus_values	1	3
+luminus_writer	luminus_values	source	luminus_values::evaluate::state::State::<'s>::stack	method	luminus_values	1	3
 luminus_writer	luminus_values	source	luminus_values::limits::Budget::Stack	variant	luminus_values	1	2
 luminus_writer	luminus_values	source	luminus_values::nodes::Head::local	method	luminus_values	1	3
 luminus_writer	luminus_values	source	luminus_values::nodes::LocalNode::value	method	luminus_values	1	3
@@ -13492,28 +13519,30 @@ luminus_writer	luminus_values	source	luminus_values::value::AsItStands::neutral	
 luminus_writer	luminus_values	source	luminus_values::value::AsItStands::tuple_type	method	luminus_values	1	3
 luminus_writer	luminus_work	source	luminus_work::run::Refusal	enum	luminus_work	49	149
 luminus_writer	luminus_work	source	luminus_work::run::Wrong	enum	luminus_work	35	160
-luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork::work	trait_method	luminus_work	20	69
 luminus_writer	luminus_work	source	luminus_work::builder::Writer::builder	field	luminus_work	19	162
-luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork::work_mut	trait_method	luminus_work	18	150
 luminus_writer	luminus_work	source	luminus_work::run::Wrong::malformed	method	luminus_work	17	83
-luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork::state	trait_method	luminus_work	15	72
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Rule	struct	luminus_work	14	45
 luminus_writer	luminus_work	source	luminus_work::builder::Writer::<'s>::environment_now	method	luminus_work	10	30
-luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork::evaluating	trait_method	luminus_work	10	54
 luminus_writer	luminus_work	source	luminus_work::layer::Nesting::nested	trait_method	luminus_work	8	27
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Symbol	struct	luminus_work	8	24
-luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork::state_mut	trait_method	luminus_work	7	33
-luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork::work_kept	trait_method	luminus_work	7	27
-luminus_writer	luminus_work	source	luminus_work::layer::Work	struct	luminus_work	6	16
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Status	enum	luminus_work	6	27
-luminus_writer	luminus_work	source	luminus_work::layer::Work::<'s>::evaluate	method	luminus_work	5	15
+luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork::working	trait_method	luminus_work	5	15
+luminus_writer	luminus_work	source	luminus_work::layer::Working	struct	luminus_work	5	16
+luminus_writer	luminus_work	source	luminus_work::layer::Working::<'_, 's>::evaluate	method	luminus_work	5	15
+luminus_writer	luminus_work	source	luminus_work::builder::Writer	struct	luminus_work	4	10
+luminus_writer	luminus_work	source	luminus_work::entries::Entries	struct	luminus_work	4	10
+luminus_writer	luminus_work	source	luminus_work::kept::WorkKept	struct	luminus_work	4	10
 luminus_writer	luminus_work	source	luminus_work::kept::WorkKept::<'s>::alive	method	luminus_work	4	12
-luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork	trait	luminus_work	4	8
 luminus_writer	luminus_work	source	luminus_work::layer::Nesting	trait	luminus_work	4	8
+luminus_writer	luminus_work	source	luminus_work::layer::Working::entries	field	luminus_work	4	11
+luminus_writer	luminus_work	source	luminus_work::layer::Working::kept	field	luminus_work	4	11
+luminus_writer	luminus_work	source	luminus_work::layer::Working::machine	field	luminus_work	4	11
+luminus_writer	luminus_work	source	luminus_work::layer::Working::writer	field	luminus_work	4	11
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Assignment	type_alias	luminus_work	4	8
 luminus_writer	luminus_work	source	luminus_work::run::Given	enum	luminus_work	4	10
 luminus_writer	luminus_work	source	luminus_work::entries::Leaned	enum	luminus_work	3	7
-luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork::entries	trait_method	luminus_work	3	9
+luminus_writer	luminus_work	source	luminus_work::layer::HoldsWork	trait	luminus_work	3	8
+luminus_writer	luminus_work	source	luminus_work::layer::Steps	struct	luminus_work	3	8
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Key	enum	luminus_work	3	62
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Rule::binders	field	luminus_work	3	16
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Rule::lemma	field	luminus_work	3	13
@@ -13524,6 +13553,7 @@ luminus_writer	luminus_work	source	luminus_work::run::Wrong::Given	variant	lumin
 luminus_writer	luminus_work	source	luminus_work::run::Wrong::Misplaced	variant	luminus_work	3	18
 luminus_writer	luminus_work	source	luminus_work::entries::Entries::type_of	method	luminus_work	2	6
 luminus_writer	luminus_work	source	luminus_work::entries::Verdict	enum	luminus_work	2	14
+luminus_writer	luminus_work	source	luminus_work::layer::Work	struct	luminus_work	2	4
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Head::rules	field	luminus_work	2	5
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::InForce	struct	luminus_work	2	4
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Key::Applied	variant	luminus_work	2	20
@@ -13555,11 +13585,11 @@ luminus_writer	luminus_work	source	luminus_work::entries::Verdict::Term	variant	
 luminus_writer	luminus_work	source	luminus_work::entries::Verdict::Undecided	variant	luminus_work	1	6
 luminus_writer	luminus_work	source	luminus_work::kept::WorkKept::<'s>::rules_of_computation	method	luminus_work	1	3
 luminus_writer	luminus_work	source	luminus_work::layer::Ends	trait	luminus_work	1	2
-luminus_writer	luminus_work	source	luminus_work::layer::Layer	trait	luminus_work	1	4
+luminus_writer	luminus_work	source	luminus_work::layer::Layer	trait	luminus_work	1	6
 luminus_writer	luminus_work	source	luminus_work::layer::Layer::steps	trait_method	luminus_work	1	3
 luminus_writer	luminus_work	source	luminus_work::layer::Layer::walk_stack	trait_method	luminus_work	1	3
-luminus_writer	luminus_work	source	luminus_work::layer::Steps	struct	luminus_work	1	3
 luminus_writer	luminus_work	source	luminus_work::layer::new_work	function	luminus_work	1	2
+luminus_writer	luminus_work	source	luminus_work::layer::steps_of	function	luminus_work	1	3
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::Head::inside	field	luminus_work	1	3
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::InForce::<'s>::new	method	luminus_work	1	2
 luminus_writer	luminus_work	source	luminus_work::rules_in_force::InForce::<'s>::on	method	luminus_work	1	3
