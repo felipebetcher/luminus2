@@ -56,7 +56,7 @@ pub(crate) fn decided_of(
         // The part is of `Decision(P)` while it waits, so what reads it
         // meanwhile may fix `P`.
         Err(luminus_checker_state::checker::Stop::Waits(on)) => {
-            let expected = decision_of(check, node, proposition)?;
+            let expected = decision_of(&mut check.asking(), node, proposition)?;
             let step = crate::walk::steps::Step::Decide { node, proposition };
             return crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node));
         }
@@ -74,12 +74,16 @@ pub(crate) fn decided_of(
             .with("proposition", Named::Text(printed)),
         ));
     };
-    let expected = decision_of(check, node, proposition)?;
+    let expected = decision_of(&mut check.asking(), node, proposition)?;
     luminus_checker_tokens::checked::checked(&mut check.tokens(), node, decision, expected)
 }
 
 /// `Decision(P)`, as the type a part is asked at.
-fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Expected> {
+fn decision_of(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    node: Node,
+    proposition: Value,
+) -> Stopping<Expected> {
     let decision = check
         .checker
         .needed(Role::Decision, at_node(node), "`decide`")?;

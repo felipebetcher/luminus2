@@ -78,6 +78,7 @@ use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
 use luminus_diagnostics::{Code, Message};
@@ -277,7 +278,7 @@ pub(crate) fn write(
 ) -> Stopping<()> {
     if let Root::Local(local) = place.root
         && crate::places::cells::cell_of(check, local).is_none()
-        && let Some(fields) = fields_held(check, local, &place.steps)?
+        && let Some(fields) = fields_held(&mut check.tokens(), local, &place.steps)?
     {
         return crate::places::records::path_written(check, item, local, &fields, value);
     }
@@ -298,7 +299,7 @@ pub(crate) fn write(
 // tidy(forces_wait decided_for_the_block): where a write through a path of a local reaches, read
 // where the write's statement ends (`language/syntax.md`, Unification; Blocks, Writes)
 fn fields_held(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     local: Local,
     steps: &[(Step, Subject)],
 ) -> Stopping<Option<Vec<Name>>> {
@@ -848,7 +849,7 @@ fn element_address(
         let call = element_call(check, node, Role::IndexOf, array, index)?;
         return in_front(check, node, began, call, 2);
     }
-    let runs = crate::front::bound_in_front::constant_in_front(check);
+    let runs = crate::front::bound_in_front::constant_in_front(&mut check.tokens());
     let array = operand(&mut check.tokens(), node, &array)?;
     if !runs {
         return at_cell(check, node, array, index);
@@ -877,8 +878,8 @@ fn closed(check: &mut Asking<'_, '_>, index: &Operand) -> Stopping<bool> {
 
 /// `at_cell(at, natural(i))`, the address of an element in a type.
 fn at_cell(check: &mut Walking<'_>, node: Node, array: Operand, index: Operand) -> Stopping<Typed> {
-    let at_cell = crate::places::cells::role(check, node, Role::AtCell)?;
-    let natural = crate::places::cells::role(check, node, Role::NaturalOf)?;
+    let at_cell = crate::places::cells::role(check.checker(), node, Role::AtCell)?;
+    let natural = crate::places::cells::role(check.checker(), node, Role::NaturalOf)?;
     let at_cell = luminus_checker_asking::library::mentioned(check.asking().checker, at_cell)?;
     let number = luminus_rules::Typing::part_apart(check, |check| {
         let natural = luminus_checker_asking::library::mentioned(check.asking().checker, natural)?;
@@ -931,7 +932,7 @@ fn element_written(
         let at = element_address(check, item, array, index, Data::Written)?;
         return write_cell(check, item, at, value, false);
     }
-    let write = crate::places::cells::role(check, item, Role::WriteAt)?;
+    let write = crate::places::cells::role(check.checker(), item, Role::WriteAt)?;
     let held = element_type(&mut check.asking(), item, &array)?;
     let array = check.typing().value(&array)?;
     crate::places::cells::written_statement(check, item, move |check| {
@@ -967,7 +968,7 @@ pub(super) fn write_cell(
         check.typing().given_up(at);
         return Ok(());
     }
-    let write = crate::places::cells::role(check, item, Role::Write)?;
+    let write = crate::places::cells::role(check.checker(), item, Role::Write)?;
     let Some(held) = check.typing().pointed(at.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -1083,7 +1084,7 @@ fn opened(
         luminus_checker_tokens::in_front::opened(&mut check.tokens(), node, began, call, count)?
     else {
         return Err(crate::front::bound_in_front::no_statement_takes(
-            check,
+            check.checker(),
             node,
             "a part that takes an access where no statement stands in front",
             "memory.md#access",

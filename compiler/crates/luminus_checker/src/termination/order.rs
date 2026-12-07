@@ -607,7 +607,7 @@ fn steps_at(
     luminus_checker_state::checker::where_entry_stands(
         check,
         (call.fuel, luminus_checker_state::checker::Parts::Apart),
-        |check| step_at(check, binder, call, measure),
+        |check| step_at(&mut check.tokens(), binder, call, measure),
     )?
 }
 
@@ -619,7 +619,12 @@ fn steps_at(
 // tidy(decides quietly): what the measure does at a call, where the call stands
 // tidy(decides quietly_stopped): a measure not shown smaller in one order is asked in another; a
 // measure found is proved
-fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) -> Stopping<Step> {
+fn step_at(
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    binder: Local,
+    call: &Call,
+    measure: Value,
+) -> Stopping<Step> {
     let Some(asked) = check.checker.rules.converting().entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -695,7 +700,15 @@ fn ordered(
         let built = luminus_checker_state::checker::where_entry_stands(
             check,
             (measured.scope, luminus_checker_state::checker::Parts::Apart),
-            |check| nested_fuel(check, (every, every_type), last, before, place),
+            |check| {
+                nested_fuel(
+                    &mut check.tokens(),
+                    (every, every_type),
+                    last,
+                    before,
+                    place,
+                )
+            },
         )??;
         let Some((made, made_type, measure)) = built else {
             return Ok(None);
@@ -736,7 +749,7 @@ type NestedFuel = (Value, Value, Value);
 // definition is measured otherwise, or refused for that
 // tidy(decides quietly): that the measure of an order is objective
 fn nested_fuel(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     (every, every_type): (Value, Value),
     last: Value,
     before: &[Value],

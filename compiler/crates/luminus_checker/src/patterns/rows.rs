@@ -99,6 +99,7 @@ use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::called::unknown_constructor;
 use luminus_checker_tokens::checked::{inferred_here, stand_at};
 use luminus_checker_tokens::in_front::Writing;
@@ -757,7 +758,7 @@ impl Rows {
         if !by_constructor && field_signs(&mut check.checker, type_)?.is_some() {
             return Ok(Kind::Record);
         }
-        match Self::constructors(check, type_)? {
+        match Self::constructors(check.checker(), type_)? {
             Some(variant) => Ok(variant),
             None => {
                 let blamed = self.blamed(place, pattern);
@@ -773,14 +774,16 @@ impl Rows {
     /// A type taken apart by a `match` of the core: its constructors and
     /// the address of its block, where it is a `type`; none otherwise.
     // tidy(decides shape): waits on an unknown head where the constructors of a type are asked
-    pub(super) fn constructors(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<Kind>> {
-        let weak = check.checker.rules.converting().weak_head(type_)?;
+    pub(super) fn constructors(
+        check: &mut luminus_checker_state::checker::Checker<'_>,
+        type_: Value,
+    ) -> Stopping<Option<Kind>> {
+        let weak = check.rules.converting().weak_head(type_)?;
         let mut of = None;
         let constructors = match check.typing().shape(weak)? {
             (Shape::Rigid(mentioned, _), _) => {
                 of = luminus_checker_state::checker::address(mentioned.block);
                 check
-                    .checker
                     .members
                     .constructors(mentioned.block, mentioned.member)
                     .map(<[Constructor]>::to_vec)
@@ -873,7 +876,7 @@ impl Rows {
                 (None, One::Field)
             }
         };
-        let callee = builds(check, self.places[place].type_)?;
+        let callee = builds(check.checker(), self.places[place].type_)?;
         let read = read_entries(
             &mut check.checker,
             pattern,

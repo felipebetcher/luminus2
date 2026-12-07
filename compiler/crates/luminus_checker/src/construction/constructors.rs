@@ -14,6 +14,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::called::{Constructing, Which, constructing, entries_left_out};
 use luminus_checker_tokens::checked::{Answer, checked, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -98,7 +99,7 @@ pub(crate) fn construct<'s>(
         parameters,
     } = constructing(&mut check.tokens(), node, expected.type_(), name)?;
     let declared = head.type_();
-    let callee = builds(check, expected.type_())?;
+    let callee = builds(check.checker(), expected.type_())?;
     let entries = entries.into_iter().flatten();
     if luminus_checker_asking::shapes::kind(
         &mut check.asking(),

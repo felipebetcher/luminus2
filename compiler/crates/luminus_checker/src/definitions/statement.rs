@@ -325,7 +325,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
             }
             let declared = declared(check, unmarked, TypeEnds::Alone(first), None).and_then(
                 |(typed, type_)| {
-                    let what = top_level_class(check, type_, true, mark, declared_type)?;
+                    let what = top_level_class(check.checker(), type_, true, mark, declared_type)?;
                     luminus_checker_state::attributes::placed(
                         &mut check.checker,
                         &attributes,

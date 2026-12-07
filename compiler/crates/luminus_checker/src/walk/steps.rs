@@ -493,7 +493,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
             .solution(walk.placeholder)
             .is_some()
         {
-            solved_meanwhile(check, walk.placeholder, typed, at)
+            solved_meanwhile(&mut check.asking(), walk.placeholder, typed, at)
         } else {
             check
                 .checker
@@ -517,7 +517,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
 /// part's events stand where the walk stood (`Check::taken_up`), and its
 /// term is the unknown's value. O(the two comparisons).
 fn solved_meanwhile(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     placeholder: Unknown,
     typed: Typed,
     at: Place,
@@ -535,13 +535,13 @@ fn solved_meanwhile(
         Ok(fitted) => luminus_checker_asking::unify::fitted_at(&mut check.asking(), fitted, at),
         Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
             Err(luminus_checker_report::blame::mismatch(
-                &mut check.checker,
+                check.checker,
                 differ.found,
                 differ.expected,
                 at,
             ))
         }
-        Err(refusal) => Err(blame(&mut check.checker, refusal.into(), at)),
+        Err(refusal) => Err(blame(check.checker, refusal.into(), at)),
     }
 }
 

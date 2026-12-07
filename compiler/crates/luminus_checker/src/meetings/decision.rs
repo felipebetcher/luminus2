@@ -19,6 +19,7 @@ use luminus_checker_asking::heads::{arguments, differing};
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
 use luminus_reduced::Node;
@@ -449,7 +450,7 @@ pub(crate) fn give<'s>(
         } else if position == written.len() {
             check.typing().variable(Fresh::NEW, value)?
         } else if let Some(&one) = handed.get(after) {
-            crate::loops::handed::current_standing(check, one.origin)?
+            crate::loops::handed::current_standing(check.checker(), one.origin)?
         } else if let Some(&part) = opened.get(after - handed.len()) {
             luminus_checker_asking::unify::written_back(
                 &mut check.asking(),

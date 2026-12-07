@@ -30,6 +30,7 @@ use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, standing};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::Node;
@@ -126,7 +127,7 @@ fn handed_to_label<'s>(
         .collect();
     after.sort_unstable();
     after.dedup();
-    let carried = handed_locals(check, after, &also, &written, None)?;
+    let carried = handed_locals(&mut check.tokens(), after, &also, &written, None)?;
     Ok((written, carried))
 }
 
@@ -161,7 +162,7 @@ pub(crate) fn label<'s>(
             // at the ends of the part.
             let at = writing.ends.zip(writing.sequence.expected());
             let Some((outer, result)) = at else {
-                return Err(not_a_jump(check, node));
+                return Err(not_a_jump(check.checker(), node));
             };
             // The entry is checked against a type of its own, which the type of
             // the sequence solves, so that its ends are told from any other.
@@ -250,7 +251,7 @@ pub(crate) fn label<'s>(
             Ok::<_, Stop>(bound)
         });
     let luminus_checker_tokens::in_front::InFront::Written(bound) = in_front else {
-        return Err(not_a_jump(check, node));
+        return Err(not_a_jump(check.checker(), node));
     };
     let bound = bound?;
     stand_at(check.tokens().checker, at_node(node));

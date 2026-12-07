@@ -25,6 +25,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::termination::Source;
 use luminus_checker_tokens::fuel::{Callee, Fuel, Measured, measure_of};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -180,7 +181,7 @@ fn walk_part<'s>(
         let function =
             own_function(statement, source.value).ok_or(luminus_rules::Wrong::malformed())?;
         let names = binder_names(check, statement, function);
-        let type_ = declared_type(check, member)?;
+        let type_ = declared_type(check.checker(), member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
         let fueled = crate::definitions::statement::reserve(&mut check.checker, At::Node(function));
         check.checker.rules.declare(fueled, &typed)?;
@@ -257,9 +258,12 @@ fn in_statement<'s>(
 }
 
 /// The declared type of a definition, as a value.
-fn declared_type(check: &mut Walking<'_>, member: Member) -> Stopping<Value> {
+fn declared_type(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    member: Member,
+) -> Stopping<Value> {
     use luminus_rules::terms::Read;
-    let type_ = match check.checker.rules.writer().declaration(member) {
+    let type_ = match check.rules.writer().declaration(member) {
         Some(
             luminus_rules::terms::Declaration::Definition { type_, .. }
             | luminus_rules::terms::Declaration::Declared { type_ },
@@ -267,7 +271,6 @@ fn declared_type(check: &mut Walking<'_>, member: Member) -> Stopping<Value> {
         _ => return Err(luminus_rules::Wrong::malformed().into()),
     };
     Ok(check
-        .checker
         .rules
         .evaluate(type_, luminus_rules::Environment::EMPTY)?)
 }

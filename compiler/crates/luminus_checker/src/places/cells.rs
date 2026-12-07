@@ -58,6 +58,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::Played;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::cell_type;
@@ -328,8 +329,8 @@ fn made<'s>(
         Some((some, _)) => (some, true),
         None => (held, false),
     };
-    let cell = role(check, node, Role::FrameCell)?;
-    let write = role(check, node, Role::Write)?;
+    let cell = role(check.checker(), node, Role::FrameCell)?;
+    let write = role(check.checker(), node, Role::Write)?;
     let mut cell_call = move |check: &mut Walking<'s>| {
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.checker.rules.writing().written_typed(held)?)
@@ -357,7 +358,12 @@ fn made<'s>(
                 .written_operand(initial, None)?;
             if packed {
                 let expected = check.typing().as_type(held)?;
-                return crate::construction::some::packed(check, node, given, expected);
+                return crate::construction::some::packed(
+                    &mut check.tokens(),
+                    node,
+                    given,
+                    expected,
+                );
             }
             Ok::<_, Stop>(given)
         })?;
@@ -408,7 +414,7 @@ fn in_front(
     match luminus_checker_tokens::in_front::opened(&mut check.tokens(), node, began, call, count)? {
         Some(names) => Ok(names),
         None => Err(crate::front::bound_in_front::no_statement_takes(
-            check,
+            check.checker(),
             node,
             "an index of a value in no place where no statement stands in front",
             "memory.md#a-local-with-an-address",
@@ -488,7 +494,7 @@ pub(crate) fn written<'s>(
 /// the search. Where and when a cell ends is the end of a path's
 /// (`path_end.rs`, `close`).
 pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell) -> Stopping<()> {
-    let end = role(check, node, Role::EndCell)?;
+    let end = role(check.checker(), node, Role::EndCell)?;
     let mut walk = move |check: &mut Walking<'s>| {
         let end = luminus_checker_asking::library::mentioned(check.asking().checker, end)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
@@ -540,10 +546,12 @@ pub(super) fn written_statement<'s>(
 
 /// The member that plays a role a local with an address reads; LUS1004,
 /// naming the form, where the run has none.
-pub(super) fn role<'s>(check: &mut Walking<'s>, node: Node, name: Role) -> Stopping<Played<'s>> {
-    check
-        .checker
-        .needed(name, at_node(node), "a local with an address")
+pub(super) fn role<'s>(
+    check: &mut luminus_checker_state::checker::Checker<'s>,
+    node: Node,
+    name: Role,
+) -> Stopping<Played<'s>> {
+    check.needed(name, at_node(node), "a local with an address")
 }
 
 /// The member that plays a role a local with an address reads, mentioned
@@ -553,7 +561,7 @@ pub(crate) fn walked(
     node: Node,
     name: Role,
 ) -> Stopping<luminus_rules::Typed> {
-    let played = role(check, node, name)?;
+    let played = role(check.checker(), node, name)?;
     luminus_checker_asking::library::mentioned(check.asking().checker, played)
 }
 
@@ -893,7 +901,7 @@ pub(crate) fn initialized(
     // value of it.
     construct_numbered(check, node, expected, initialized, move |check, asked| {
         if crate::construction::some::packs(&mut check.tokens(), part.type_(), asked.type_())? {
-            return crate::construction::some::packed(check, node, part, asked);
+            return crate::construction::some::packed(&mut check.tokens(), node, part, asked);
         }
         checked(&mut check.tokens(), node, part, asked)
     })

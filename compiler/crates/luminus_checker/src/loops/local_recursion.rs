@@ -13,6 +13,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
@@ -131,7 +132,7 @@ fn recursive_join<'s>(
     let interned = label.map(|label| check.checker.rules.name(label));
     // The join point has a fuel after the function's binders, whose
     // measure is found once its body is walked (`measure.rs`).
-    let fueled = crate::termination::fuel::available(check);
+    let fueled = crate::termination::fuel::available(check.checker());
     let mut made = None;
     let declaring = check.typing().join_begins(Fresh::NEW, interned);
     let written = match fueled {

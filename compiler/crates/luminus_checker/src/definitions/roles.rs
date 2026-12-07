@@ -10,6 +10,7 @@
 use crate::walk::root::Walking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
@@ -61,7 +62,7 @@ pub(crate) fn role_owed(check: &mut Walking<'_>, owed: RoleOwed, member: Member)
         }
         RoleOwed::Defined(role, at) => {
             let known = known_of(&mut check.checker, role, at)?;
-            role_known(check, role, member, known, at)?;
+            role_known(check.checker(), role, member, known, at)?;
             if let Err(stop) =
                 luminus_checker_state::roles::names_fit(&mut check.checker, role, member, at)
                     .and_then(|()| {
@@ -108,7 +109,7 @@ fn known_of(check: &mut Checker<'_>, name: Role, at: Place) -> Stopping<Option<K
 /// checks by its shape (`roles!`): LUS1015 at the attribute where it
 /// has not that shape.
 fn role_known(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     name: Role,
     member: Member,
     known: Option<Known>,
@@ -116,13 +117,12 @@ fn role_known(
 ) -> Stopping<()> {
     if known.is_some()
         && check
-            .checker
             .rules
             .state_known(member, known)
             .refused_as_none()?
             .is_none()
     {
-        return Err(check.checker.error_found_by(
+        return Err(check.error_found_by(
             Code::AttributeDoesNotFit,
             "library.md#roles",
             at,
@@ -146,7 +146,7 @@ pub(super) fn state_role(
     };
     let at = check.checker.here.place(at_node(node));
     let known = known_of(&mut check.checker, name, at)?;
-    role_known(check, name, member, known, at)?;
+    role_known(check.checker(), name, member, known, at)?;
     if let Err(stop) = crate::definitions::expected_types::fits_expected(check, name, member, at) {
         // A member stated no known name stands as any other.
         check

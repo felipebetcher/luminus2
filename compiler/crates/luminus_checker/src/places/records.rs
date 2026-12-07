@@ -26,6 +26,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
@@ -403,7 +404,7 @@ pub(crate) fn whole<'s>(
     let Some(bound) = crate::front::bound_in_front::bound_named(check, node, began, built, name)?
     else {
         return Err(crate::front::bound_in_front::no_statement_takes(
-            check,
+            check.checker(),
             node,
             "a record whose fields were written, used whole where no statement stands in front",
             "memory.md#records",

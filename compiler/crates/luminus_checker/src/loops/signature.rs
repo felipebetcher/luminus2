@@ -241,7 +241,10 @@ fn followed<'s>(
 
 /// The tuple type of the parts of what a loop carries, each erased, at
 /// its type at the entry: the type of its opened binder (`luminus_checker_asking`, `heads.rs`).
-fn opened_tuple(check: &mut Walking<'_>, types: &[Value]) -> Stopping<Value> {
+fn opened_tuple(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    types: &[Value],
+) -> Stopping<Value> {
     let typed = luminus_checker_asking::function_drivers::tuple_type_driven(
         check,
         types.len(),
@@ -426,7 +429,7 @@ pub(super) fn signature<'s>(
                         .map(|(type_, _)| *type_)
                 })
                 .collect();
-            Some(opened_tuple(check, &types)?)
+            Some(opened_tuple(&mut check.asking(), &types)?)
         }
         false => None,
     };

@@ -229,7 +229,7 @@ fn compared(
     let declared = check.checker.rules.evaluate(declared, Environment::EMPTY)?;
     let compare = |check: &mut Walking<'_>| -> Stopping<Conversion> {
         if constructor {
-            by_binders(check, expected, declared)
+            by_binders(&mut check.asking(), expected, declared)
         } else {
             Ok(luminus_checker_asking::unify::converted_at_last(
                 &mut check.asking(),
@@ -259,7 +259,11 @@ fn compared(
 /// Two function types compared binder by binder, under one variable for
 /// each, and then by their results, their kinds aside: the type of a
 /// constructor has the kind its rule gives, which no `type` writes.
-fn by_binders(check: &mut Walking<'_>, expected: Value, declared: Value) -> Stopping<Conversion> {
+fn by_binders(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    expected: Value,
+    declared: Value,
+) -> Stopping<Conversion> {
     let (Some(_), Some(_)) = (
         check
             .checker

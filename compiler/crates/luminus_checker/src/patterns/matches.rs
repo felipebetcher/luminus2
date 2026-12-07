@@ -15,6 +15,7 @@ use crate::statement_end::ends::Settled;
 use crate::walk::entries::infer;
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -169,8 +170,13 @@ pub(crate) fn match_on<'s>(
     // apart by its constructors asks each whether it fits the value
     // (`Check::probe`), which reads its head. Rows that split nothing
     // read neither, and wait on nothing.
-    let waits =
-        crate::patterns::tree::split_waits(check, scrutinee_type, scrutinee_value, &rows, None)?;
+    let waits = crate::patterns::tree::split_waits(
+        &mut check.asking(),
+        scrutinee_type,
+        scrutinee_value,
+        &rows,
+        None,
+    )?;
     if let Some(on) = waits {
         // Its ends are walked when the walk is taken up, after its
         // statement may have gone on.
@@ -231,14 +237,15 @@ pub(crate) fn case_on<'s>(
     // A `match` on an address takes apart the value in the cell, read for
     // its tag (`tags.rs`).
     let mut address = None;
-    let walked = match crate::patterns::tags::in_cell(check, scrutinee, &walked.get().0)? {
-        Some(read) => {
-            let (walked, read_at) = walked.read_in_cell(check, read)?;
-            address = Some(read_at);
-            walked
-        }
-        None => walked,
-    };
+    let walked =
+        match crate::patterns::tags::in_cell(&mut check.tokens(), scrutinee, &walked.get().0)? {
+            Some(read) => {
+                let (walked, read_at) = walked.read_in_cell(check, read)?;
+                address = Some(read_at);
+                walked
+            }
+            None => walked,
+        };
     let (scrutinee_type, scrutinee_value) = (walked.get().0.type_(), walked.get().1);
     // The ends of a binding are those of its block, whose value a branch
     // after `else` gives.

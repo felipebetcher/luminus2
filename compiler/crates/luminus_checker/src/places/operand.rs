@@ -20,6 +20,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::text;
 use luminus_checker_report::printer::constructor_field_signs;
 use luminus_checker_state::checker::{Reading as _, Stopping, name as at_name, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::resolve::untyped;
 use luminus_checker_tokens::called::Which;
 use luminus_checker_tokens::checked::with_its_type;
@@ -63,7 +64,11 @@ pub(crate) fn operand<'s>(
         let name = statement.text(head);
         return match crate::loops::jumps::comes_back(check, node, name, &postfixes)? {
             Some(called) => Ok(called),
-            None => Err(crate::loops::jumps::misplaced_name(check, node, &postfixes)),
+            None => Err(crate::loops::jumps::misplaced_name(
+                check.checker(),
+                node,
+                &postfixes,
+            )),
         };
     }
     // A name that is a root or a module is the head of a path: the
@@ -504,7 +509,7 @@ pub(crate) fn project<'s>(
         let projected = check
             .typing()
             .projection(Fresh::NEW, whole, &subject, position as u32)?;
-        taken_out(check, whole_type, projected.type_(), name)?;
+        taken_out(&mut check.asking(), whole_type, projected.type_(), name)?;
         return Ok(projected);
     }
 }
@@ -517,7 +522,12 @@ pub(crate) fn project<'s>(
 /// written with the parameter `free Type`, which the error says.
 // tidy(as_it_stands): the words of a message: whether the type of a field is a type parameter, as
 // it stands
-fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Name) -> Stopping<()> {
+fn taken_out(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    type_: Value,
+    field_type: Value,
+    name: Name,
+) -> Stopping<()> {
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,

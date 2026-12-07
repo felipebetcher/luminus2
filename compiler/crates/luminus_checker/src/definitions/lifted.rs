@@ -9,6 +9,7 @@ use crate::functions::function::{Awaited, Before, expected_kind, function, kind_
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Children, Node};
@@ -47,7 +48,7 @@ fn lifted<'s>(
 ) -> Stopping<Typed> {
     let member = lifted_member(check, node, walk)?;
     let mention = check.typing().mention(Fresh::NEW, Target::Own(member))?;
-    let asked = kind_asked(check, node, kind, expected)?;
+    let asked = kind_asked(check.checker(), node, kind, expected)?;
     luminus_structures::setting::with(check, asked, |check| {
         checked(&mut check.tokens(), node, mention, expected)
     })
@@ -156,7 +157,7 @@ pub(crate) fn lifted_function(
 ) -> Stopping<Typed> {
     lifted(check, (node, kind), expected, |check, body, signature| {
         let kind = match kind {
-            None => expected_kind(check, expected)?,
+            None => expected_kind(check.checker(), expected)?,
             kind => kind,
         };
         let written = function(

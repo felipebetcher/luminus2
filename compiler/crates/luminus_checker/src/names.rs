@@ -18,6 +18,7 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use luminus_checker_state::roles::own;
 use luminus_checker_tokens::checked::{checked, stand_at};
@@ -253,7 +254,11 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
         return crate::definitions::expected_types::mention_in_text(check, written);
     }
     if crate::loops::in_work::loop_named(check, written).is_some() {
-        return Err(crate::loops::jumps::misplaced_name(check, node, &[]));
+        return Err(crate::loops::jumps::misplaced_name(
+            check.checker(),
+            node,
+            &[],
+        ));
     }
     if let Some(join) = crate::paths::labels::label_join(check, written) {
         return Ok(check.typing().variable(Fresh::NEW, join)?);

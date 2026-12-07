@@ -86,7 +86,7 @@ pub(crate) fn block<'s>(
 /// found, so no class it reads waits. Else it is replayed with a later
 /// statement, or where the definition is whole. O(the sequences open),
 /// beside the replay.
-fn count_finished(check: &mut Walking<'_>) {
+fn count_finished(check: &mut luminus_checker_tokens::view::Tokens<'_, '_>) {
     if check.checker.rules.limits().tuning.replayed != luminus_rules::Replayed::AtEachStatement {
         return;
     }
@@ -187,7 +187,7 @@ fn statements_and_value<'s>(
         if walked.answer().is_none() {
             break;
         }
-        count_finished(check);
+        count_finished(&mut check.tokens());
     }
     // A statement that takes a value apart with other branches gave the
     // block the type those branches have.
@@ -262,17 +262,17 @@ impl<'s> luminus_structures::setting::Setting<Walking<'s>> for Lent {
     type Before = bool;
 
     fn put(self, check: &mut Walking<'s>, _: luminus_structures::setting::Bracket) -> bool {
-        lend(check, self.0)
+        lend(&mut check.tokens(), self.0)
     }
 
     fn put_back(before: bool, check: &mut Walking<'s>, _: luminus_structures::setting::Bracket) {
-        lend(check, before);
+        lend(&mut check.tokens(), before);
     }
 }
 
 /// Says whether the sequence in work is lent (`Lent`), and gives what
 /// it said before.
-fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
+fn lend(check: &mut luminus_checker_tokens::view::Tokens<'_, '_>, lent: bool) -> bool {
     check
         .tokens
         .change_last_frame::<Front, bool>(|front| {
@@ -374,7 +374,9 @@ pub(crate) fn block_value(
             // An end of the type of the environment in force waits for
             // the environment to close, once the body is whole
             // (`environment.rs`).
-            if let Some(on) = crate::functions::environment::awaited(check, expected.type_())? {
+            if let Some(on) =
+                crate::functions::environment::awaited(&mut check.tokens(), expected.type_())?
+            {
                 let step = crate::walk::steps::Step::End { node, expected };
                 return crate::walk::steps::postpone(
                     check,

@@ -343,7 +343,7 @@ pub(crate) fn number(
             let typed = fraction_of(check, node, Role::RationalFraction)?;
             luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
         }
-        Numeric::Float { double } => float_at(check, node, literal, expected, double),
+        Numeric::Float { double } => float_at(&mut check.tokens(), node, literal, expected, double),
         Numeric::Other => Err(Stop::from(luminus_rules::Wrong::NoNumber)),
     }
 }
@@ -370,7 +370,7 @@ fn float(
         return postpone(check, step, Some(expected), on, at_node(node));
     }
     match check.checker.rules.converting().numeric(expected.type_())? {
-        Numeric::Float { double } => float_at(check, node, literal, expected, double),
+        Numeric::Float { double } => float_at(&mut check.tokens(), node, literal, expected, double),
         Numeric::Natural
         | Numeric::Integer
         | Numeric::Fixed { .. }
@@ -391,7 +391,7 @@ fn float(
 /// gives. It stands as `from_bits(precision, bits).x`, a value form, so
 /// the rules read nothing of the decimal.
 fn float_at(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     node: Node,
     literal: Literal,
     expected: Expected,

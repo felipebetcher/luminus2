@@ -71,6 +71,7 @@ use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
 use luminus_checker_state::context::PushedFrame;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -312,7 +313,7 @@ pub(crate) fn handed_out<'s>(
             _ if handed.token && of_a_cell(check, local)? => true,
             Some(name) if read.contains(&name) => true,
             _ => {
-                !used_once(check, local)? && {
+                !used_once(&mut check.tokens(), local)? && {
                     let type_ = check.checker.rules.local_type(local);
                     check.checker.rules.converting().names_any(type_, &locals)?
                 }
@@ -702,7 +703,7 @@ pub(crate) fn exit<'s>(
         };
         operands.push(Operand::Walked { node, part });
         for handed in &carried {
-            operands.push(carried_operand(check, node, *handed)?);
+            operands.push(carried_operand(check.checker(), node, *handed)?);
         }
         let subject = check.checker.rules.counting().subject();
         let function = check.typing().variable(Fresh::NEW, label)?;
@@ -745,7 +746,10 @@ pub(crate) fn exit<'s>(
             };
             check.typing().variable(Fresh::NEW, local)?
         } else {
-            current_standing(check, carried[position - written.len() - 1].origin)?
+            current_standing(
+                check.checker(),
+                carried[position - written.len() - 1].origin,
+            )?
         };
         luminus_checker_tokens::checked::checked(
             &mut check.tokens(),
@@ -763,14 +767,14 @@ pub(crate) fn exit<'s>(
 /// as it stands there, and so is the value of a cell, which the token
 /// found holds.
 pub(crate) fn carried_operand<'s>(
-    check: &mut Walking<'s>,
+    check: &mut luminus_checker_state::checker::Checker<'s>,
     node: Node,
     handed: Handed<'s>,
 ) -> Stopping<Operand> {
-    if searched(&mut check.checker, handed)? {
+    if searched(check, handed)? {
         return Ok(Operand::LeftOut(node));
     }
-    let part = current_standing(check, handed.origin)?;
+    let part = current_standing(check.checker(), handed.origin)?;
     Ok(Operand::Walked { node, part })
 }
 
@@ -803,7 +807,7 @@ pub(crate) fn opened<'s>(
         luminus_checker_tokens::in_front::bound_local(&mut check.tokens(), node, began, result)?
     else {
         return Err(crate::front::bound_in_front::no_statement_takes(
-            check,
+            check.checker(),
             node,
             "a part that writes a local where no statement stands in front",
             "syntax.md#blocks",
@@ -868,7 +872,7 @@ pub(crate) fn opened<'s>(
         });
     let luminus_checker_tokens::in_front::InFront::Written(value) = in_front else {
         return Err(crate::front::bound_in_front::no_statement_takes(
-            check,
+            check.checker(),
             node,
             "a part that writes a local where no statement stands in front",
             "syntax.md#blocks",
@@ -1003,7 +1007,7 @@ pub(crate) fn writing_part<'s, B>(
         let began = check.checker.rules.counting().began();
         let part =
             luminus_rules::Typing::met(check, |check| check.typing().variable(Fresh::NEW, local))?;
-        bound_in_front::bound_constant(check, (node, name), began, part)?;
+        bound_in_front::bound_constant(&mut check.tokens(), (node, name), began, part)?;
     }
     luminus_checker_tokens::checked::checked(&mut check.tokens(), node, opened, value).map(Some)
 }

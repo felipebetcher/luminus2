@@ -39,6 +39,7 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::own;
 use luminus_checker_tokens::called::Which;
 use luminus_checker_tokens::checked::{checked, sort, stand_at};
@@ -388,7 +389,7 @@ pub(crate) fn check_form<'s>(
         // the kind of the type expected, as a lambda is, whether it writes
         // `->` or not (`language/theory.md`, Three kinds of function).
         Expression::Function { .. } => {
-            let kind = expected_kind(check, expected)?;
+            let kind = expected_kind(check.checker(), expected)?;
             let written = function(
                 check,
                 node,
@@ -522,7 +523,7 @@ fn marked_against(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     let Marking::Kind(kind, _) = marking(check.checker.here.statement(), node) else {
         return check_inferred(check, node, expected);
     };
-    let asked = kind_asked(check, node, Some(kind), expected)?;
+    let asked = kind_asked(check.checker(), node, Some(kind), expected)?;
     luminus_structures::setting::with(check, asked, |check| check_inferred(check, node, expected))
 }
 
@@ -555,7 +556,7 @@ fn computed(
         Some(expected) => check_against(check, operand, expected),
         None => infer(check, operand),
     };
-    let runs = crate::front::bound_in_front::constant_in_front(check);
+    let runs = crate::front::bound_in_front::constant_in_front(&mut check.tokens());
     let typed = if runs {
         luminus_rules::Typing::computed(check, walk)?
     } else {
@@ -574,7 +575,7 @@ fn computed(
     match bound_in_front::constant(check, node, began, typed)?.answer() {
         Some(name) => Ok(name),
         None => Err(bound_in_front::no_statement_takes(
-            check,
+            check.checker(),
             node,
             "a `constant`",
             "values.md#constants-and-keys",
@@ -587,14 +588,11 @@ fn computed(
 /// fixes it (`checked`). O(the head of the type).
 // tidy(waits stop_waits): a type expected not known yet expects no number: the form's own type fits
 // it, and fixes it (`checked`)
-fn number_expected(check: &mut Walking<'_>, wanted: Value) -> Stopping<bool> {
-    match check
-        .checker
-        .rules
-        .converting()
-        .numeric(wanted)
-        .refused_as_none()
-    {
+fn number_expected(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    wanted: Value,
+) -> Stopping<bool> {
+    match check.rules.converting().numeric(wanted).refused_as_none() {
         Ok(numeric) => Ok(matches!(
             numeric,
             Some(luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer)
@@ -618,7 +616,7 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     // fits it, and fixes it (`checked`).
     let read = match luminus_checker_tokens::pieces::fields(&mut check.asking(), wanted) {
         Ok(Some(_)) => true,
-        Ok(None) | Err(Stop::Waits(_)) => number_expected(check, wanted)?,
+        Ok(None) | Err(Stop::Waits(_)) => number_expected(check.checker(), wanted)?,
         Err(stop) => return Err(stop),
     };
     let typed = if read {
@@ -626,7 +624,7 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
         if crate::construction::some::packs(&mut check.tokens(), walked.type_(), wanted)? {
             // A value of the full type where some value of the type
             // is expected.
-            return crate::construction::some::packed(check, node, walked, expected);
+            return crate::construction::some::packed(&mut check.tokens(), node, walked, expected);
         }
         match crate::operators::operation::read_as_number(check, node, walked, expected)? {
             // An integer of a fixed type where a number is expected.

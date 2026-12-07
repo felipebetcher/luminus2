@@ -23,6 +23,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
@@ -172,7 +173,7 @@ pub(super) fn entry_invariants<'s>(
 // tidy(forces_wait paths_meet): the entry of a loop is a path of its meeting (`language/values.md`,
 // The carried type)
 pub(super) fn owed_at_entry(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     node: Node,
 ) -> Stopping<Option<(Value, luminus_checker_asking::token_requests::Held)>> {
     use luminus_checker_state::checker::Tried;
@@ -364,7 +365,7 @@ pub(super) fn handed_operands<'s>(
                 })?;
                 Operand::Walked { node, part }
             }
-            None => carried_operand(check, node, handed)?,
+            None => carried_operand(check.checker(), node, handed)?,
         };
         operands.push(operand);
     }

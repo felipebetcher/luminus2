@@ -277,7 +277,9 @@ fn type_labelled<'s>(
         let depth = check.checker.scope.entries().len();
         let result = |check: &mut Walking<'_>| match form.result {
             Some(result) => infer(check, result),
-            None if written_stated == all.len() => at_parameters(check, former, depth, stated),
+            None if written_stated == all.len() => {
+                at_parameters(&mut check.tokens(), former, depth, stated)
+            }
             // The type at the parameters alone is no type: an index is
             // what the constructor says it is.
             None => Err(check.checker.error(
@@ -305,7 +307,7 @@ fn type_labelled<'s>(
         };
         if !items.is_empty() {
             let value = check.typing().value(&type_)?;
-            crate::functions::function::warn_defaults(check, &items, value)?;
+            crate::functions::function::warn_defaults(&mut check.asking(), &items, value)?;
         }
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_name);
@@ -515,12 +517,12 @@ pub(super) fn field_place<C>(
 /// The former at the parameters in scope from `depth`: what a constructor
 /// gives where it writes no result.
 fn at_parameters(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     former: Member,
     depth: usize,
     count: usize,
 ) -> Stopping<Typed> {
-    let head = own(&mut check.checker, former)?;
+    let head = own(check.checker, former)?;
     if count == 0 {
         return Ok(head);
     }

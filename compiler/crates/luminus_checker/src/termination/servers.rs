@@ -108,7 +108,7 @@ pub(crate) struct Progressed {
 /// the head found on the call's path, with what each turn did
 /// (`Turned`).
 pub(crate) fn progressed_at(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     node: Node,
     join: luminus_rules::Local,
     answered: &[Answered],
@@ -151,7 +151,7 @@ pub(crate) fn progressed_at(
             did: turned.did,
             now,
         };
-        if made_progress(check, node, &turn)? {
+        if made_progress(&mut check.searching(), node, &turn)? {
             return Ok(Some(match owes_nothing {
                 true => Turn::Progressed(turn),
                 false => Turn::Owes,
@@ -211,7 +211,11 @@ impl luminus_checker_state::checker::Leaves for Decided {}
 /// Whether a turn made progress: the goals of `grown` and `progress` of
 /// `progressed` at its traces, decided quietly, and nothing of them
 /// kept. A search that spends its budget says so, as a limit does.
-fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stopping<bool> {
+fn made_progress(
+    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    node: Node,
+    turn: &Progressed,
+) -> Stopping<bool> {
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(
             check.asking().checker,

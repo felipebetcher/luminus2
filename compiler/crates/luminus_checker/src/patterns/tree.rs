@@ -18,6 +18,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::called::unknown_constructor;
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
@@ -115,7 +116,7 @@ impl Rows {
         // built (`language/syntax.md`, `match`).
         let kind = match kind {
             Kind::Record if rows.is_empty() => {
-                match Self::constructors(check, self.places[place].type_)? {
+                match Self::constructors(check.checker(), self.places[place].type_)? {
                     Some(variant) => variant,
                     None => return Err(self.record_has_no_branch(&mut check.checker, place)),
                 }
@@ -566,7 +567,7 @@ impl Rows {
             operands.push(Operand::Walked { node: body, part });
         }
         for &origin in carried {
-            let part = crate::loops::handed::current_standing(check, origin)?;
+            let part = crate::loops::handed::current_standing(check.checker(), origin)?;
             operands.push(Operand::Walked { node: body, part });
         }
         stand_at(check.tokens().checker, at_node(body));
@@ -631,7 +632,7 @@ pub(super) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option
 /// apart, reads it where its statement ends (`block.rs`). `rest` is
 /// the pattern of a binding. O(what `fits_wait` costs).
 pub(crate) fn split_waits(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     type_: Value,
     value: Value,
     branches: &[Branch],
@@ -643,7 +644,7 @@ pub(crate) fn split_waits(
     if let Some(on) = check.checker.rules.converting().waits_on(type_)? {
         return Ok(Some(on));
     }
-    if opened_by_fields(check, type_)? {
+    if opened_by_fields(check.checker(), type_)? {
         return Ok(None);
     }
     if let Some(on) = check.checker.rules.converting().waits_on(value)? {
@@ -653,7 +654,7 @@ pub(crate) fn split_waits(
         .into_iter()
         .chain(branches.iter().map(|branch| branch.pattern))
         .collect();
-    fits_wait(check, type_, value, &patterns)
+    fits_wait(&mut check.asking(), type_, value, &patterns)
 }
 
 /// The unknown the rule of a `match` meets as it fits the constructors
@@ -668,7 +669,7 @@ pub(crate) fn split_waits(
 // tidy(waits refusal_stuck): the unknown a probe of a constructor meets is the answer of the
 // question the walk asks before the rule of a `match`, which then waits on it
 fn fits_wait(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     type_: Value,
     value: Value,
     patterns: &[Node],
@@ -730,12 +731,10 @@ fn fits_wait(
 /// Whether a split of a value of this type opens it by its fields,
 /// reading nothing of the value: a record, or a tuple type, that is no
 /// equality, which a constructor may take apart (`Rows::kind`).
-fn opened_by_fields(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
-    Ok(field_signs(&mut check.checker, type_)?.is_some()
-        && check
-            .checker
-            .rules
-            .converting()
-            .equal_sides(type_)?
-            .is_none())
+fn opened_by_fields(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    type_: Value,
+) -> Stopping<bool> {
+    Ok(field_signs(check, type_)?.is_some()
+        && check.rules.converting().equal_sides(type_)?.is_none())
 }

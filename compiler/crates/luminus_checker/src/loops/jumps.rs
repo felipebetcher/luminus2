@@ -23,6 +23,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Node, Postfix};
@@ -155,13 +156,13 @@ pub(crate) fn comes_back<'s>(
 /// runs (LUS5002); the name is no value, and `break` is its only field
 /// (LUS2011).
 pub(crate) fn misplaced_name<'s>(
-    check: &mut Walking<'s>,
+    check: &mut luminus_checker_state::checker::Checker<'s>,
     node: Node,
     postfixes: &[Postfix<'s>],
 ) -> Stop {
     match postfixes {
-        [Postfix::Call(_), ..] | [Postfix::Break, Postfix::Call(_), ..] => not_a_jump(check, node),
-        _ => check.checker.error_found_by(
+        [Postfix::Call(_), ..] | [Postfix::Break, Postfix::Call(_), ..] => not_a_jump(check.checker(), node),
+        _ => check.error_found_by(
             Code::NoSuchField,
             "values.md#loop",
             at_node(node),
@@ -174,14 +175,11 @@ pub(crate) fn misplaced_name<'s>(
 
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
-pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
-    let message = match !check
-        .checker
-        .rules
-        .count_kept()
-        .position_here()
-        .nothing_runs()
-    {
+pub(crate) fn not_a_jump(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    node: Node,
+) -> Stop {
+    let message = match !check.rules.count_kept().position_here().nothing_runs() {
         false => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
@@ -189,7 +187,7 @@ pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
             "a call of a loop and `name.break(...)` are jumps: each stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
     };
-    check.checker.error_found_by(
+    check.error_found_by(
         Code::LoopCallNotInTailPosition,
         "values.md#loop",
         at_node(node),
@@ -233,7 +231,7 @@ pub(crate) fn jumped<'s>(
     let mut at = ends;
     while at != gives {
         let Some((_, outer)) = check.frames.get::<Ends>(at).label else {
-            return Err(not_a_jump(check, node));
+            return Err(not_a_jump(check.checker(), node));
         };
         at = outer;
     }

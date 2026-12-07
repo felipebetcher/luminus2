@@ -74,11 +74,15 @@ pub(super) fn written_open(
         .iter()
         .map(|(path, value)| (path.as_slice(), *value))
         .collect();
-    replaced(check, type_, &paths)
+    replaced(&mut check.asking(), type_, &paths)
 }
 
 /// A value with the part at each path replaced.
-fn replaced(check: &mut Walking<'_>, value: Value, parts: &[(&[u32], Value)]) -> Stopping<Value> {
+fn replaced(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    value: Value,
+    parts: &[(&[u32], Value)],
+) -> Stopping<Value> {
     if let Some((_, whole)) = parts.iter().find(|(path, _)| path.is_empty()) {
         return Ok(*whole);
     }
@@ -95,7 +99,7 @@ fn replaced(check: &mut Walking<'_>, value: Value, parts: &[(&[u32], Value)]) ->
             .map(|(path, part)| (&path[1..], *part))
             .collect();
         if !below.is_empty() {
-            *argument = check.nested(|check| replaced(check, *argument, &below))?;
+            *argument = check.nested(|check| replaced(&mut check.asking(), *argument, &below))?;
         }
     }
     Ok(check

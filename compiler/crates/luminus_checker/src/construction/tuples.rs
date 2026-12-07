@@ -15,6 +15,7 @@ use luminus_checker_asking::function_drivers::of_signature;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, escaped, node as at_node,
 };
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -96,7 +97,7 @@ pub(crate) fn tuple<'s>(
             None => return Err(luminus_rules::Wrong::TupleUnexpected.into()),
         },
     };
-    let callee = builds(check, expected.type_())?;
+    let callee = builds(check.checker(), expected.type_())?;
     let fields = read_entries(
         &mut check.checker,
         node,

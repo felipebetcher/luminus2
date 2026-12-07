@@ -83,7 +83,7 @@ pub(crate) fn given_up(check: &mut TokensKept<'_>, fuel: PushedFrame<Fuel>) -> S
 /// (`waits.rs`) or one that made progress (`servers.rs`), as `turn`
 /// says: its measure need not go down.
 pub(crate) fn turn_at_last_call(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     join: Local,
     turn: luminus_checker_tokens::fuel::Turn,
 ) {

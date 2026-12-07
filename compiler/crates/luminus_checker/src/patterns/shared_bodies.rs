@@ -145,7 +145,7 @@ impl Rows {
             else {
                 continue;
             };
-            let Some(of_row) = pattern_value(check, pattern, type_)? else {
+            let Some(of_row) = pattern_value(&mut check.asking(), pattern, type_)? else {
                 continue;
             };
             facts.push(difference(check, self.node, [type_, value, of_row])?);
@@ -612,7 +612,11 @@ impl Rows {
 /// a constructor at the values of its fields, by position, or a tuple of
 /// them; none for any other pattern, one with a name `as` gives among
 /// them. O(the pattern).
-fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stopping<Option<Value>> {
+fn pattern_value(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    pattern: Node,
+    type_: Value,
+) -> Stopping<Option<Value>> {
     let statement = check.checker.here.statement();
     match statement.pattern(pattern) {
         Pattern::Apart {
@@ -653,7 +657,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                 let Some(of) = check.checker.rules.writing().next_record_field(&record)? else {
                     return Ok(None);
                 };
-                match check.nested(|check| pattern_value(check, entry.value, of))? {
+                match check.nested(|check| pattern_value(&mut check.asking(), entry.value, of))? {
                     Some(value) => {
                         luminus_checker_asking::unify::give_record_field(
                             &mut check.asking(),
@@ -691,7 +695,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                 let Some(of) = check.checker.rules.writing().next_record_field(&record)? else {
                     return Ok(None);
                 };
-                match check.nested(|check| pattern_value(check, entry.value, of))? {
+                match check.nested(|check| pattern_value(&mut check.asking(), entry.value, of))? {
                     Some(value) => {
                         luminus_checker_asking::unify::give_record_field(
                             &mut check.asking(),

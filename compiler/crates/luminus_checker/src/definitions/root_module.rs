@@ -240,7 +240,7 @@ pub(crate) fn entered<'s>(
             items.push(Item::Stated(function, device));
         }
     }
-    for cell in static_cells(check)? {
+    for cell in static_cells(check.checker())? {
         if let Some(access) = cell_access(check, function, cell, Open::Starts)? {
             items.push(Item::Stated(function, access));
         }
@@ -251,8 +251,8 @@ pub(crate) fn entered<'s>(
 /// The cells of static memory of the program, each the mention of the
 /// member declared one: the module's own, then those of the modules below
 /// it. O(the members of the module and the cells below it).
-fn static_cells(check: &mut Walking<'_>) -> Stopping<Vec<Value>> {
-    let names = check.checker.members.names();
+fn static_cells(check: &mut luminus_checker_state::checker::Checker<'_>) -> Stopping<Vec<Value>> {
+    let names = check.members.names();
     let cells: Vec<(&std::sync::Arc<luminus_rules::terms::Block>, Member)> = names
         .cells()
         .chain(
@@ -266,9 +266,8 @@ fn static_cells(check: &mut Walking<'_>) -> Stopping<Vec<Value>> {
         .collect();
     let mut addresses = Vec::with_capacity(cells.len());
     for (block, member) in cells {
-        let address = check.computed_value(|check| {
-            luminus_checker_state::resolve::member(&mut check.checker, block, member)
-        })?;
+        let address = check
+            .computed_value(|check| luminus_checker_state::resolve::member(check, block, member))?;
         addresses.push(address);
     }
     Ok(addresses)
@@ -520,7 +519,7 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
     let addresses = declared_addresses(check)?;
     let mut asked: Vec<Asked> = vec![Asked::Mask, Asked::Obligations];
     asked.extend(addresses.into_iter().map(Asked::Device));
-    asked.extend(static_cells(check)?.into_iter().map(Asked::Cell));
+    asked.extend(static_cells(check.checker())?.into_iter().map(Asked::Cell));
     for asked in asked {
         let found = luminus_checker_state::checker::attempt(check, |check| {
             let type_ = match asked {

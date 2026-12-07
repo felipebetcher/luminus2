@@ -31,6 +31,7 @@ use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -61,7 +62,7 @@ pub(crate) fn loop_<'s>(
     // An `unbounded` loop where code runs carries what its thread owes
     // with nothing owed, found at its entry as an invariant is.
     let owed = match unbounded {
-        true => owed_at_entry(check, node)?,
+        true => owed_at_entry(&mut check.tokens(), node)?,
         false => None,
     };
     if let Some((type_, _)) = &owed {
@@ -85,7 +86,13 @@ pub(crate) fn loop_<'s>(
         .filter_map(|name| local_of(&check.checker.scope, name).map(|(local, _)| local))
         .collect();
     opened_at_entry(check, &named, &written_locals)?;
-    let mut carried = handed_locals(check, named, &[], &bound, Some(&written_locals))?;
+    let mut carried = handed_locals(
+        &mut check.tokens(),
+        named,
+        &[],
+        &bound,
+        Some(&written_locals),
+    )?;
     if let Some(entry) = &entry {
         carried
             .retain(|handed| handed.origin != entry.whole && !entry.found.contains(&handed.origin));
@@ -238,7 +245,7 @@ fn join_point<'s>(
         });
     let luminus_checker_tokens::in_front::InFront::Written(outcome) = in_front else {
         return Err(crate::front::bound_in_front::no_statement_takes(
-            check,
+            check.checker(),
             node,
             "a loop where no statement stands in front",
             "values.md#loop",
@@ -260,7 +267,7 @@ fn join_in<'s>(
 ) -> Stopping<InWork<'s>> {
     // A loop that may end has a fuel, last, whose measure is found once
     // its body is walked (`measure.rs`).
-    let fueled = !unbounded && crate::termination::fuel::available(check);
+    let fueled = !unbounded && crate::termination::fuel::available(check.checker());
     let result = check.frames.get::<Ends>(ends).result;
     // Where its exits meet and what crosses is not decided yet, its result
     // is decided with the meeting, and read under its binders.

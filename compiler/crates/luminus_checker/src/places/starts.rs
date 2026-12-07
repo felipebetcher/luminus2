@@ -87,7 +87,7 @@ pub(super) fn started(
     let Some(of) = check.typing().pointed(at.type_())? else {
         return Ok(false);
     };
-    let Some(constructor) = constructor_number(check, of, name)? else {
+    let Some(constructor) = constructor_number(&mut check.asking(), of, name)? else {
         return Ok(false);
     };
     let address = check.typing().value(at)?;
@@ -249,7 +249,7 @@ fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
 /// The number of the constructor of the cell type `of` the write names:
 /// by its name, or the one of a record for `.(...)`.
 fn constructor_number(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     of: Value,
     name: Option<Name>,
 ) -> Stopping<Option<ConstructorNumber>> {

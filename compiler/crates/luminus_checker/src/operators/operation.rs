@@ -89,6 +89,7 @@ use luminus_checker_search::decisions::{Decides, Field, Written, decision_at, he
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::operations::{Domain, Spelling};
 use luminus_checker_tokens::checked::{checked, field_written};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -676,7 +677,7 @@ fn arithmetic_begun<'s>(
         return field_written(&mut check.tokens(), typed, 0);
     }
     let began = began.take().ok_or(luminus_rules::Wrong::malformed())?;
-    machine_result(check, node, began, typed)
+    machine_result(&mut check.tokens(), node, began, typed)
 }
 
 /// The call of an operation, walked by `walk`: in tracked code, where
@@ -723,7 +724,7 @@ pub(super) fn type_of_operands(operands: &[Operand; 2]) -> Option<Value> {
 /// The result of an operator of the machine: the first field of its
 /// call, which is bound in front of its statement where code runs.
 fn machine_result(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     node: Node,
     began: luminus_rules::Began,
     typed: Typed,
@@ -751,7 +752,7 @@ fn machine_result(
             Some(name) => name,
             None => {
                 return Err(crate::front::bound_in_front::no_statement_takes(
-                    check,
+                    check.checker(),
                     node,
                     "an operator of the machine where no statement stands in front",
                     "values.md#operators",

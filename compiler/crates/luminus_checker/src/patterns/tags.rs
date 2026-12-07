@@ -27,7 +27,6 @@ use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::{Fresh, TagBytes, TagPart, Typed, Value};
 
-use crate::walk::root::Walking;
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_names::names::{At, Place};
@@ -37,7 +36,7 @@ use luminus_names::names::{At, Place};
 /// value; none where `typed` is no such address.
 // tidy(decides read_of_cell_not_full): a cell written `.Uninitialized`, its tag read
 pub(super) fn in_cell(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     node: Node,
     typed: &Typed<luminus_rules::terms::Inferable>,
 ) -> Stopping<Option<(Typed, Value)>> {

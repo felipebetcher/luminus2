@@ -25,6 +25,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::{checked, stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::marks::{Marking, marking};
@@ -190,7 +191,7 @@ pub(super) fn define_ahead(
     if class_refused {
         return Err(Stop::Reported);
     }
-    top_level_class(check, type_, false, None, value)
+    top_level_class(check.checker(), type_, false, None, value)
 }
 
 fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> Stopping<()> {
@@ -316,7 +317,7 @@ fn definition_of<'s>(
         decide_by_type(&mut check.asking(), reserved, type_);
         *member = Some(reserved);
         body(check, reserved, value, first)?;
-        return top_level_class(check, type_, false, None, declared_type);
+        return top_level_class(check.checker(), type_, false, None, declared_type);
     }
     let (kind, form) = match marking(statement, value) {
         Marking::Kind(kind, operand) => (Some(kind), operand),
@@ -393,7 +394,7 @@ fn definition_of<'s>(
         ) {
             check.checker.cycles.keep_source(reserved, source);
         }
-        return top_level_class(check, type_, false, None, value);
+        return top_level_class(check.checker(), type_, false, None, value);
     }
     // The type of what is computed is found from the value: an unknown
     // until the value gives it, which whether a function written inside
@@ -447,13 +448,13 @@ fn definition_of<'s>(
     check.statement_owed.body(defined);
     defining(check, reserved);
     *member = Some(reserved);
-    top_level_class(check, found, false, None, value)
+    top_level_class(check.checker(), found, false, None, value)
 }
 
 /// What the class of its type asks of a member of the top level, blamed
 /// at a node.
 pub(super) fn top_level_class(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     type_: Value,
     external: bool,
     mark: Option<luminus_rules::terms::Class>,
@@ -462,7 +463,7 @@ pub(super) fn top_level_class(
     check
         .typing()
         .declared_class(type_, external, mark)
-        .map_err(|refusal| blame(&mut check.checker, refusal.into(), at_node(node)))
+        .map_err(|refusal| blame(check, refusal.into(), at_node(node)))
 }
 
 /// The function a member's value is (`function`, under its mark, a
@@ -526,17 +527,17 @@ fn own_body<'s>(
                 (Some(kind), _) => {
                     let kind = Some(kind);
                     let written = self::function(check, function, kind, Before::Nothing, awaited)?;
-                    against_declared(check, value, written.typed, expected)
+                    against_declared(&mut check.tokens(), value, written.typed, expected)
                 }
                 // A lambda writes no signature.
                 (None, Some(FunctionWritten::Lambda { parameters, body })) => {
                     lambda(check, function, (parameters, body), expected, awaited.body)
                 }
                 (None, Some(FunctionWritten::Function { .. })) => {
-                    let kind = expected_kind(check, expected)?;
+                    let kind = expected_kind(check.checker(), expected)?;
                     let before = Before::Expected(expected.type_());
                     let written = self::function(check, function, kind, before, awaited)?;
-                    against_declared(check, value, written.typed, expected)
+                    against_declared(&mut check.tokens(), value, written.typed, expected)
                 }
                 (None, Some(FunctionWritten::Type { .. }) | None) => {
                     Err(luminus_rules::Wrong::malformed().into())
@@ -552,7 +553,7 @@ fn own_body<'s>(
 /// (`language/syntax.md`, Definitions), and a mismatch said at the value
 /// names it (`CheckAsked`). O(1) beside the comparison.
 fn against_declared(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     value: Node,
     written: Typed,
     expected: Expected,
@@ -562,6 +563,6 @@ fn against_declared(
     let asked = luminus_checker_state::checker::CheckAsked(Some((place, "syntax.md#definitions")));
     luminus_structures::setting::with(check, asked, |check| {
         checked(&mut check.tokens(), value, written, expected)
-            .map_err(|stop| blame(&mut check.checker, stop, at))
+            .map_err(|stop| blame(check.checker, stop, at))
     })
 }

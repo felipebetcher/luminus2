@@ -325,7 +325,7 @@ pub(crate) fn packs(check: &mut Tokens<'_, '_>, found: Value, expected: Value) -
 /// tuple of the parameters it leaves out, each found from the type of
 /// the value, and the value.
 pub(crate) fn packed(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     node: Node,
     walked: Typed,
     expected: Expected,

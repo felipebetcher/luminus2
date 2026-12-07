@@ -44,9 +44,8 @@ use luminus_rules::{BinderPart, DefaultPart, DefaultShape, Typed, Value};
 
 /// Whether the library gives a fuel: a run with no prelude gives none,
 /// and its loops go down by a list or are refused.
-pub(crate) fn available(check: &mut Walking<'_>) -> bool {
+pub(crate) fn available(check: &mut luminus_checker_state::checker::Checker<'_>) -> bool {
     check
-        .checker
         .members
         .offered(Role::EveryNaturalIsAccessible)
         .is_some()
@@ -105,7 +104,7 @@ pub(crate) fn binder<'s>(
         }
     }
     for &(name, local) in binders.iter().take(measured) {
-        if let Some(candidate) = candidate(check, node, name, local)? {
+        if let Some(candidate) = candidate(&mut check.tokens(), node, name, local)? {
             candidates.push(candidate);
         }
     }
@@ -478,7 +477,7 @@ fn operand(
 /// The measure a binder gives, where its type gives one: `natural(x)`
 /// at an unsigned type, `x` at the `Natural`, `length(x)` at a `List`.
 fn candidate(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     node: luminus_reduced::Node,
     name: Option<&str>,
     of: luminus_rules::Local,
@@ -525,7 +524,7 @@ fn candidate(
                 type_,
             )? {
                 Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
-                    &mut check.checker,
+                    check.checker,
                     mentioned.block,
                     mentioned.member,
                     Role::List,

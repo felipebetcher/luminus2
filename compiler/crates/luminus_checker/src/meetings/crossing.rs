@@ -277,11 +277,12 @@ pub(super) fn answered(
                 answers[at] = Some(held);
                 continue;
             }
-            if first && !place_fixed(check, node, (type_, &opened))? {
+            if first && !place_fixed(&mut check.asking(), node, (type_, &opened))? {
                 continue;
             }
             let taken: Vec<Held> = answers.iter().flatten().cloned().collect();
-            let held = match request(check, node, (type_, &opened), (&taken, given))? {
+            let held = match request(&mut check.tokens(), node, (type_, &opened), (&taken, given))?
+            {
                 Some(held) => held,
                 None => kept_most(&mut check.asking(), node, (type_, &opened), (&taken, given))?,
             };
@@ -318,13 +319,13 @@ pub(super) fn answered(
 /// is at an address and fixes its part (`luminus_checker_tokens`,
 /// `part_fixed_at_address`), read on the request made and given up.
 fn place_fixed(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     node: Node,
     (type_, opened): (Value, &[Vec<u32>]),
 ) -> Stopping<bool> {
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let (asked, _) = open_arguments(check, node, type_, opened)?;
+        let (asked, _) = open_arguments(&mut check.asking(), node, type_, opened)?;
         let fixed = luminus_checker_tokens::part_fixed_at_address(&mut check.asking(), asked)?;
         Ok(Tried::<(), bool>::GivenUp(fixed))
     })?;
@@ -363,14 +364,14 @@ fn live_as(
 /// before it answers it no more, as in a call.
 // tidy(forces_wait paths_meet): what crosses an end of a meeting is asked where paths meet
 fn request(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     node: Node,
     (type_, opened): (Value, &[Vec<u32>]),
     (answered, given): (&[Held], Option<luminus_rules::Local>),
 ) -> Stopping<Option<Held>> {
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let (asked, holes) = open_arguments(check, node, type_, opened)?;
+        let (asked, holes) = open_arguments(&mut check.asking(), node, type_, opened)?;
         let Some(held) = luminus_checker_tokens::answer(
             &mut check.tokens(),
             (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
@@ -409,7 +410,7 @@ fn request(
 /// A token type with each argument that holds an opened part an unknown
 /// of the type of its binder, with those unknowns and their places.
 fn open_arguments(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     node: Node,
     type_: Value,
     opened: &[Vec<u32>],

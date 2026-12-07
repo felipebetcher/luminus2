@@ -39,6 +39,7 @@ use luminus_checker_asking::function_drivers::{Item, argument_holes, driven, of_
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -241,7 +242,7 @@ pub(crate) fn function<'s>(
     if let Some(Form { body: None, .. }) = form(check.checker.here.statement(), node) {
         let (typed, binders) = signature_walked(check, node, kind, awaited.signature)?;
         let type_ = check.typing().value(&typed)?;
-        warn_defaults(check, &binders, type_)?;
+        warn_defaults(&mut check.asking(), &binders, type_)?;
         let type_ = typed.type_();
         return Ok(Written {
             typed,
@@ -309,7 +310,7 @@ pub(crate) fn signature(
         Ok::<_, Stop>(typed)
     })?;
     let type_ = check.typing().value(&typed)?;
-    warn_defaults(check, &binders, type_)?;
+    warn_defaults(&mut check.asking(), &binders, type_)?;
     Ok(Signature {
         typed,
         type_,
@@ -724,7 +725,7 @@ pub(crate) fn open_binder(
 // tidy(waits stop_waits): LUS2053 is said where no stage can answer a binder (`language/syntax.md`,
 // What is left out): where whether one can waits, nothing is said
 pub(crate) fn warn_defaults(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     binders: &[Item],
     type_: Value,
 ) -> Stopping<()> {
@@ -816,16 +817,16 @@ pub(crate) fn infer_function<'s>(
 /// names it at the function (`CheckAsked`), none elsewhere. O(1)
 /// beside the kind of the type expected.
 pub(crate) fn kind_asked(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     node: Node,
     kind: Option<Kind>,
     expected: Expected,
 ) -> Stopping<luminus_checker_state::checker::CheckAsked> {
-    let section = match (kind, expected_kind(check, expected)?) {
+    let section = match (kind, expected_kind(check.checker(), expected)?) {
         (Some(stated), Some(asked)) if stated != asked => Some("theory.md#where-marks-are-written"),
         (Some(_) | None, _) => None,
     };
-    let place = check.checker.here.place(at_node(node));
+    let place = check.here.place(at_node(node));
     Ok(luminus_checker_state::checker::CheckAsked(
         section.map(|section| (place, section)),
     ))
@@ -836,11 +837,13 @@ pub(crate) fn kind_asked(
 // tidy(as_it_stands): the type a function is walked against, where it is a function type: an
 // unknown expected is none, and the function's own type solves it, as the rule of a function does
 // not wait (`luminus_rules`, a function type holds its kind)
-pub(crate) fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stopping<Option<Kind>> {
+pub(crate) fn expected_kind(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    expected: Expected,
+) -> Stopping<Option<Kind>> {
     // As it stands: an unknown expected is no function type, and the
     // function's own type solves it.
     if check
-        .checker
         .rules
         .converting()
         .weak_head(expected.type_())?
@@ -850,10 +853,5 @@ pub(crate) fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stop
     {
         return Ok(None);
     }
-    Ok(check
-        .checker
-        .rules
-        .converting()
-        .telescope(expected.type_())?
-        .kind())
+    Ok(check.rules.converting().telescope(expected.type_())?.kind())
 }

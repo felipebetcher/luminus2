@@ -14,6 +14,7 @@ use crate::blocks::block::unit_typed;
 use crate::places::operand::operand;
 use crate::walk::entries::{infer, not_built};
 use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Answered as _, Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
@@ -169,7 +170,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     let (type_, read) = (walked.get().0.type_(), walked.get().1);
                     luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
                         match crate::patterns::tree::split_waits(
-                            check,
+                            &mut check.asking(),
                             type_,
                             read,
                             &others,

@@ -31,15 +31,12 @@ use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 /// entries: erased where the type is of class `ghost` at its declaration.
 // tidy(waits stop_waits): a constructor whose class waits counts its entries, as an erased one does
 // too, and the rules judge the class once it is known
-pub(crate) fn builds(check: &mut Walking<'_>, type_: Value) -> Stopping<Callee> {
+pub(crate) fn builds(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    type_: Value,
+) -> Stopping<Callee> {
     Ok(
-        match check
-            .checker
-            .rules
-            .converting()
-            .declared_erased(type_)
-            .decided()
-        {
+        match check.rules.converting().declared_erased(type_).decided() {
             Ok(Ok(true)) => Callee::Erased,
             // A class that waits on an unknown counts as one used once: its
             // entries are counted, which an erased one is too, and the rules

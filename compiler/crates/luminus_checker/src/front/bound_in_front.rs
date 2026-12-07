@@ -197,19 +197,13 @@ fn named_or_kept(
 /// build (`what`, `section`).
 // tidy(decides call_is_no_term): a part no statement takes, where the rules say nothing runs
 pub(crate) fn no_statement_takes(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     node: Node,
     what: &'static str,
     section: &'static str,
 ) -> luminus_checker_state::checker::Stop {
-    if !check
-        .checker
-        .rules
-        .count_kept()
-        .position_here()
-        .new_value_stands()
-    {
-        return check.checker.error_found_by(
+    if !check.rules.count_kept().position_here().new_value_stands() {
+        return check.error_found_by(
             Code::CallIsNoTerm,
             "theory.md#rules",
             at_node(node),
@@ -217,7 +211,7 @@ pub(crate) fn no_statement_takes(
                 .with("what", luminus_diagnostics::Value::Text(what.to_owned())),
         );
     }
-    crate::walk::entries::not_built(&mut check.checker, node, what, section)
+    crate::walk::entries::not_built(check, node, what, section)
 }
 
 /// Binds a part in front of the statement in work under a name of the
@@ -262,7 +256,7 @@ pub(crate) fn bound_named<'s>(
 /// statement stands in front to take it, which is the checker's own
 /// state. Elsewhere it is read in its place, inside what is computed
 /// around it (`language/values.md`, Constants and keys).
-pub(crate) fn constant_in_front(check: &mut Walking<'_>) -> bool {
+pub(crate) fn constant_in_front(check: &mut luminus_checker_tokens::view::Tokens<'_, '_>) -> bool {
     check.checker.rules.count_kept().position_here().in_code()
         && check
             .tokens
@@ -305,7 +299,7 @@ pub(crate) fn constant(
 /// as a constant entered under `name`, and answers its local: none where
 /// no sequence stands to take the statement.
 pub(crate) fn bound_constant<'s>(
-    check: &mut Walking<'s>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, 's>,
     (node, name): (Node, &'s str),
     began: Began,
     typed: Typed,

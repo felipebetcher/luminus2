@@ -95,7 +95,9 @@ fn join_called<'s>(
     // A turn of a server loop gives the `Effects` it carries through
     // `progressed` (`servers.rs`).
     let server = match loop_depth(check, join) {
-        Some(_) => crate::termination::servers::progressed_at(check, node, join, &answered)?,
+        Some(_) => {
+            crate::termination::servers::progressed_at(&mut check.tokens(), node, join, &answered)?
+        }
         None => None,
     };
     let progressed = match &server {
@@ -137,7 +139,7 @@ fn join_called<'s>(
         (false, None) => None,
     };
     if let Some(turn) = turn {
-        crate::termination::measure::turn_at_last_call(check, join, turn);
+        crate::termination::measure::turn_at_last_call(&mut check.tokens(), join, turn);
     }
     Ok(called)
 }

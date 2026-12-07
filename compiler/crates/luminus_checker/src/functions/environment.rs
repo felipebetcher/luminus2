@@ -148,7 +148,10 @@ pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Ty
 /// The unknown of the environment in force, where a type holds it: an
 /// end of that type gives the environment back, whole or as a field, and
 /// waits for it to close. O(the type), where an environment is in force.
-pub(crate) fn awaited(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<Unknown>> {
+pub(crate) fn awaited(
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    type_: Value,
+) -> Stopping<Option<Unknown>> {
     let Some(at) = in_force(&check.tokens()) else {
         return Ok(None);
     };
