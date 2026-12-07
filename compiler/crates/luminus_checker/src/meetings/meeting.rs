@@ -67,9 +67,11 @@ pub(crate) struct Meeting<'s> {
     pub(super) handed: Vec<luminus_checker_asking::heads::Handed<'s>>,
     /// The type of its value, as the `match` was asked it.
     pub(super) value: Expected,
-    /// The tokens live where it began whose former declares a log: where
-    /// each log of a token that crosses starts (`Logged`).
-    pub(super) starts: Vec<Held>,
+    /// The tokens live where its paths began whose former declares a
+    /// log: where each log of a token that crosses starts (`Logged`).
+    /// None until its paths begin, where the rows of a `match` have taken
+    /// its scrutinee (`paths_begin`).
+    pub(super) starts: Option<Vec<Held>>,
     /// What crosses, fixed by the first end that falls through.
     pub(super) crossing: Option<Vec<Crossing>>,
     /// For each end, in the order walked, the token that answers each
@@ -133,6 +135,8 @@ pub(crate) enum Change {
     ReadEarly(bool),
     Abstracted(bool),
     Over,
+    /// Its paths began.
+    Began,
 }
 
 impl luminus_structures::Undo<Meeting<'_>> for Change {
@@ -163,6 +167,7 @@ impl luminus_structures::Undo<Meeting<'_>> for Change {
             Self::ReadEarly(before) => meeting.read_early = before,
             Self::Abstracted(before) => meeting.abstracted = before,
             Self::Over => meeting.over = None,
+            Self::Began => meeting.starts = None,
         }
     }
 }
@@ -290,27 +295,35 @@ pub(super) enum EndValue {
     Part(Typed),
 }
 
+/// Where the paths of a part whose ends meet begin
+/// (`language/syntax.md`, `match`, The scrutinee): where the part
+/// begins, or, for a `match`, where its rows have taken its scrutinee,
+/// a statement of its own before its paths. Its uses count where the
+/// rows take it, and an opening of a record uses nothing of it
+/// (`luminus_rules`, `paths.rs`, `opening_uses`), so what is live there
+/// is known once they have.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Begins {
+    Here,
+    WhereTheRowsTake,
+}
+
 /// A `match` whose ends meet begins: its result, an unknown type, and its
-/// place among `CheckerState::meetings`.
+/// place among `CheckerState::meetings`. Its paths begin as `begins`
+/// says.
 pub(crate) fn begin<'s>(
     check: &mut Walking<'s>,
     node: Node,
     (written, handed): (Vec<&'s str>, Vec<luminus_checker_asking::heads::Handed<'s>>),
-    value: Expected,
+    (value, begins): (Expected, Begins),
 ) -> Stopping<(usize, Expected)> {
     let result = crate::walk::entries::unknown_expected(check, node)?;
     let depth = check.state.scope().len();
     let begun_unreached =
         check.is_unreached() || luminus_checker_asking::unify::never_built_here(check)?.is_some();
-    let mut starts = Vec::new();
-    for (_, held) in luminus_checker_asking::unify::live_held(check)? {
-        if !luminus_checker_asking::log_entries::log_positions(check, held.type_)?.is_empty() {
-            starts.push(held);
-        }
-    }
     check.meetings.push(Meeting {
         begun_unreached,
-        starts,
+        starts: None,
         read_early: false,
         result,
         depth,
@@ -325,7 +338,32 @@ pub(crate) fn begin<'s>(
         over: None,
         abstracted: false,
     });
-    Ok((check.meetings.len() - 1, result))
+    let meeting = check.meetings.len() - 1;
+    if begins == Begins::Here {
+        paths_begin(check, meeting)?;
+    }
+    Ok((meeting, result))
+}
+
+/// The paths of a meeting begin where the walk stands, once: what each
+/// log of a token that crosses starts from is read there, of the tokens
+/// live whose former declares a log (`language/syntax.md`, Where paths
+/// meet, Logs). O(the tokens of the scope).
+pub(crate) fn paths_begin(check: &mut Walking<'_>, meeting: usize) -> Stopping<()> {
+    if check.meetings[meeting].starts.is_some() {
+        return Ok(());
+    }
+    let mut starts = Vec::new();
+    for (_, held) in luminus_checker_asking::unify::live_held_of(check, |check, type_| {
+        Ok(!luminus_checker_asking::log_entries::log_positions(check, type_)?.is_empty())
+    })? {
+        starts.push(held);
+    }
+    check.meetings.change(meeting, |at| {
+        at.starts = Some(starts);
+        ((), Change::Began)
+    });
+    Ok(())
 }
 
 /// An end of a `match` whose ends meet: its value made and the scope

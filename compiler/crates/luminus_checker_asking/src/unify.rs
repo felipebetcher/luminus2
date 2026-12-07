@@ -1935,6 +1935,15 @@ pub fn live_tokens(check: &mut Asking<'_>) -> Stopping<Vec<(usize, luminus_rules
 /// place in the scope, in the order of the scope: what a path leaves
 /// where paths meet (`luminus_checker`, `meetings.rs`). O(the tokens of the scope).
 pub fn live_held(check: &mut Asking<'_>) -> Stopping<Vec<(usize, crate::token_requests::Held)>> {
+    live_held_of(check, |_, _| Ok(true))
+}
+
+/// As `live_held`, of the tokens whose type `kept` keeps: the path is
+/// asked of those alone. O(the tokens of the scope, and `kept` of each).
+pub fn live_held_of(
+    check: &mut Asking<'_>,
+    mut kept: impl FnMut(&mut Asking<'_>, Value) -> Stopping<bool>,
+) -> Stopping<Vec<(usize, crate::token_requests::Held)>> {
     enter_scope(check)?;
     let indexed = &check.logs.hypotheses.indexed;
     let mut found: Vec<Token> = check
@@ -1955,7 +1964,7 @@ pub fn live_held(check: &mut Asking<'_>) -> Stopping<Vec<(usize, crate::token_re
             .state
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
-        if !innermost {
+        if !innermost || !kept(check, token.type_)? {
             continue;
         }
         // A field of a record a statement opened is the name the

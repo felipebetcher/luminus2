@@ -368,6 +368,9 @@ pub(super) fn written<'s>(
     let shared = Rows::taken_twice(reached);
     let Some(pattern) = rest else {
         let expected = expected.ok_or(Wrong::malformed())?;
+        if !shared.is_empty() {
+            rows.paths_begin(check)?;
+        }
         if !shared.is_empty()
             && let luminus_checker_tokens::in_front::InFront::Written(joined) =
                 luminus_checker_tokens::in_front::with_sequence(check, (), |check, writing, ()| {
@@ -578,7 +581,27 @@ impl Rows {
         let declared = mark.map(crate::blocks::binding::Declared::Held);
         let (level, _) =
             crate::blocks::binding::bind_with(check, name, declared, written, Some(&mut placed))?;
+        if place == 0 {
+            self.paths_begin(check)?;
+        }
         Ok(Some(level))
+    }
+
+    /// The paths of the meeting of a `match` begin (`meeting.rs`,
+    /// `paths_begin`): where its rows took its scrutinee, or before the
+    /// bodies several rows share, each walked once in its join point in
+    /// front of the statement, before the rows take it. The rows of a
+    /// binding go on in its block, whose paths began with the block.
+    pub(super) fn paths_begin(&self, check: &mut Walking<'_>) -> Stopping<()> {
+        if self.block.is_some() {
+            return Ok(());
+        }
+        let Some(meeting) = crate::writes::ends_at(check, self.node)
+            .and_then(|ends| check.frames.get::<crate::writes::Ends>(ends).meeting())
+        else {
+            return Ok(());
+        };
+        crate::meetings::meeting::paths_begin(check, meeting)
     }
 
     /// The scrutinee that a split takes and a row names, where it is no
@@ -898,6 +921,9 @@ impl Rows {
         let (typed, subject) = self.mention(check, place)?;
         stand_at(check, at_node(self.blamed(place, pattern)));
         let bindings = Self::opened(check, writing, typed, &subject, &names)?;
+        if place == 0 {
+            self.paths_begin(check)?;
+        }
         self.taken.insert(
             place,
             match fields.of_tuple {
@@ -934,6 +960,9 @@ impl Rows {
         let first = self.places.len();
         stand_at(check, at_node(self.blamed(place, pattern)));
         let bindings = Self::opened(check, writing, typed, &subject, &vec![None; count])?;
+        if place == 0 {
+            self.paths_begin(check)?;
+        }
         for (level, binding) in bindings {
             let type_ = check.local_type(binding);
             self.places.push(Place {

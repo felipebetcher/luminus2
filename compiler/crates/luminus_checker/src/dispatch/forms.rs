@@ -23,6 +23,7 @@ use crate::construction::tuples::{tuple, tuple_of_its_fields, tuple_type};
 use crate::definitions::lifted::{lifted_function, lifts, walked_lambda};
 use crate::front::bound_in_front;
 use crate::functions::function::{Awaited, Before, expected_kind, function, kind_asked};
+use crate::meetings::meeting::Begins;
 use crate::names::{mention, named_member, self_with_closed, unapplied};
 use crate::patterns::matches::{match_, match_on, scrutinee_of_match};
 use crate::places::cells::initialized;
@@ -212,7 +213,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let writes = crate::writes::writing_part(
                 check,
                 node,
-                (Some(motive), true),
+                (Some(motive), Some(Begins::WhereTheRowsTake)),
                 |check| scrutinee_of_match(check, scrutinee, branches),
                 |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
             )?;
@@ -225,7 +226,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let writes = crate::writes::writing_part(
                 check,
                 node,
-                (None, true),
+                (None, Some(Begins::Here)),
                 |_| Ok(()),
                 |check, (), asked| block(check, node, items, has_value, Some(asked)),
             )?;
@@ -391,7 +392,7 @@ pub(crate) fn check_form<'s>(
             let writes = crate::writes::writing_part(
                 check,
                 node,
-                (Some(expected), true),
+                (Some(expected), Some(Begins::WhereTheRowsTake)),
                 |check| scrutinee_of_match(check, scrutinee, branches),
                 |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
             )?;
@@ -405,7 +406,7 @@ pub(crate) fn check_form<'s>(
             let writes = crate::writes::writing_part(
                 check,
                 node,
-                (Some(expected), true),
+                (Some(expected), Some(Begins::Here)),
                 |_| Ok(()),
                 |check, (), asked| block(check, node, items, has_value, Some(asked)),
             )?;

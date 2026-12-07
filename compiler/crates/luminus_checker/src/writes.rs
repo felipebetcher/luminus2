@@ -857,13 +857,14 @@ pub(crate) fn opened<'s>(
 /// its paths begin after it: what it binds in front is no path's
 /// (`language/syntax.md`, `match`, The scrutinee), as Lean's compiler
 /// binds a discriminant before the alternatives it joins (`ToLCNF.lean`,
-/// `visitCases`).
+/// `visitCases`). Where its ends meet, they begin as `meets` says, none
+/// where they do not meet (`meeting.rs`, `Begins`).
 // tidy(decides typing_met): a constant a part writes, bound in front of its statement where its
 // paths meet
 pub(crate) fn writing_part<'s, B>(
     check: &mut Walking<'s>,
     node: Node,
-    (expected, meets): (Option<Expected>, bool),
+    (expected, meets): (Option<Expected>, Option<crate::meetings::meeting::Begins>),
     before: impl FnOnce(&mut Walking<'s>) -> Stopping<B>,
     walk: impl FnOnce(&mut Walking<'s>, B, Expected) -> Stopping<Typed>,
 ) -> Stopping<Option<Typed>> {
@@ -879,8 +880,8 @@ pub(crate) fn writing_part<'s, B>(
     let written = read_after(check, node, &written)?;
     // Where nothing runs nothing is counted, and no token is spent on a
     // path: the ends meet only where code runs or is tracked.
-    let meets = meets && !check.position_here().erased();
-    if written.is_empty() && !meets {
+    let meets = meets.filter(|_| !check.position_here().erased());
+    if written.is_empty() && meets.is_none() {
         return Ok(None);
     }
     let subject = check.subject();
@@ -895,12 +896,16 @@ pub(crate) fn writing_part<'s, B>(
     // The ends of a `match` meet: what crosses is decided once each is
     // walked, and its result waits until then (`meetings.rs`).
     let (asked, meeting) = match meets {
-        true => {
-            let (meeting, result) =
-                crate::meetings::meeting::begin(check, node, (written.clone(), Vec::new()), value)?;
+        Some(begins) => {
+            let (meeting, result) = crate::meetings::meeting::begin(
+                check,
+                node,
+                (written.clone(), Vec::new()),
+                (value, begins),
+            )?;
             (result, Some(meeting))
         }
-        false => {
+        None => {
             let result = result_type(check, &written, &[], value.type_())?;
             (check.as_expected(&result)?, None)
         }

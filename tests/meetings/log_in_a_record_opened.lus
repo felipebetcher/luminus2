@@ -1,0 +1,40 @@
+// The scrutinee is a statement of its own, and the paths of a `match`
+// begin after it, where its rows take it (syntax.md, `match`, The
+// scrutinee): a record they open is used by the names they give its
+// fields, not by the opening. So a log in a record a `match` opens starts
+// where the paths began, as it does after the binding by a pattern that
+// the `match` of one branch is (Patterns in a binding).
+#[log(done = opposite(list_monoid()))]
+external Journal: function (done: List(u64)) -> tracked Type;
+external record: function (event: u64, done: List(u64) = _, journal: Journal(done) = _)
+    -> (journal: Journal(.Prepend(event, done)));
+Choice = free type { Left, Right };
+bound = function (done: ghost List(u64), all: (c: Choice, journal: Journal(done))) //~ RULE syntax.md#blocks/patterns-in-a-binding
+    -> (did: ghost List(u64) = _, journal: Journal(append(did, done)) = _) {
+    (c = c1, journal = j1) = all;
+    match c1 {
+        .Left { record(event = 1); }
+        .Right { record(event = 2); record(event = 3); }
+    };
+    (did = _, journal = _)
+};
+// The `match` of one branch that the binding is.
+opened = function (done: ghost List(u64), all: (c: Choice, journal: Journal(done))) //~ RULE syntax.md#match/the-scrutinee
+    -> (did: ghost List(u64) = _, journal: Journal(append(did, done)) = _) {
+    match all { (c = c1, journal = j1) {
+        match c1 {
+            .Left { record(event = 1); }
+            .Right { record(event = 2); record(event = 3); }
+        }
+    } };
+    (did = _, journal = _)
+};
+// Rows that open the record and split on a field of it.
+split = function (done: ghost List(u64), all: (c: Choice, journal: Journal(done))) //~ RULE syntax.md#where-paths-meet/logs
+    -> (did: ghost List(u64) = _, journal: Journal(append(did, done)) = _) {
+    match all {
+        (c = .Left, journal = j1) { record(event = 1); }
+        (c = .Right, journal = j1) { record(event = 2); record(event = 3); }
+    };
+    (did = _, journal = _)
+};

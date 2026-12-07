@@ -223,6 +223,10 @@ impl Rows {
                     asking.answer(check, stated)
                 }
                 SplitStep::AsksBranch(mut asking) => {
+                    // The split took the place before its first branch.
+                    if arms.place == 0 {
+                        self.paths_begin(check)?;
+                    }
                     let offer = asking.offer(check)?;
                     // The rows of the branch of a `match` know which
                     // constructor took the place apart.

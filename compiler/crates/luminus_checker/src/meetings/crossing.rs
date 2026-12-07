@@ -124,7 +124,10 @@ fn logged(
     held: &Held,
     origin: Option<luminus_rules::Local>,
 ) -> Stopping<Vec<Logged>> {
-    let starts = check.meetings[meeting].starts.clone();
+    let starts = check.meetings[meeting]
+        .starts
+        .clone()
+        .ok_or(luminus_rules::Wrong::malformed())?;
     if starts.is_empty() {
         return Ok(Vec::new());
     }

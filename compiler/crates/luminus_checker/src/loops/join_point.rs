@@ -135,7 +135,7 @@ pub(crate) fn loop_<'s>(
                 check,
                 node,
                 (handed.0.clone(), named.clone()),
-                value,
+                (value, crate::meetings::meeting::Begins::Here),
             )?;
             let depth = check.state.scope().len();
             let own_ends = crate::writes::ends_begun(
