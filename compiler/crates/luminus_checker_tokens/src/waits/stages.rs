@@ -1,5 +1,7 @@
 //! The stages that fill what a statement left open, one driver for
-//! all of them (`stages`, `staged`): the search for tokens (`token`),
+//! all of them (`stages`, `staged`): the search for tokens, asked through
+//! the door the search sets in this crate's part (`view.rs`,
+//! `SearchAbove`; `search/stage.rs`, `token`),
 //! the value of a type of one value, the table of instances, a
 //! hypothesis in scope (`Hypotheses`), the decisions of proofs and the
 //! default, each in its order (`Stage`). What woke of this crate is

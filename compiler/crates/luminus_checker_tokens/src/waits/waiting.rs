@@ -281,7 +281,7 @@ fn kept_and_claimed(
 /// claims what its type may come to, as one deferred does (`deferred`):
 /// a later request that reads the claim presses each in turn (`claim_waits_on`).
 /// Where its statement ends it is the token the place gives, and is
-/// answered as it stands where its moves stand (`stages.rs`, `token`),
+/// answered as it stands where its moves stand (`search/stage.rs`, `token`),
 /// whatever fixed the binder. Where no statement stands to hold moves it
 /// is left as any other, answered as it stands. O(1) beside the types
 /// written.

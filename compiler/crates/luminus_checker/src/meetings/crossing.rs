@@ -249,7 +249,7 @@ pub(super) fn entries_left(
 
 /// What an end after the first answers for each token that crosses, and
 /// the parts its answers open. The end asks them as a call asks its
-/// found binders (`luminus_checker_tokens`, `search_call`): first an
+/// found binders (`luminus_checker_tokens`, `search.rs`, `search_call`): first an
 /// outside token still unused, which is that token, and each request
 /// whose address and part no opened part holds open, which its address
 /// chooses; then the rest in order. A token one answers answers no

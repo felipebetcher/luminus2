@@ -5,7 +5,7 @@
 //! The checker keeps what is its own: where the search stands
 //! (`StandingAt`, a setting, `luminus_structures`, `setting.rs`), the
 //! mark of a part walked later, for the one search answered there
-//! (`luminus_checker_tokens`, `stages.rs`, `token`), which each question
+//! (`luminus_checker_tokens`, `search/stage.rs`, `token`), which each question
 //! passes to the count; where a part that failed stood (`said.rs`, `Point`), asked
 //! of as a use there, so that what a search answers rests on it only
 //! where it stands on the path to the search (`unknowns.rs`,

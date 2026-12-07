@@ -815,7 +815,7 @@ request, and fixes what it can reach. Each is a cause of its own.
   (`Purpose::Token`, `moves`), and its stage, where the statement ends,
   answers it as it stands where its moves stand, the place's token set
   aside, unifies with what answers alone, and is the place's token
-  (`stages.rs`, `token`). The moves are written once the binder is
+  (`search/stage.rs`, `token`). The moves are written once the binder is
   fixed. With it, the search's index read a use inside the body of a
   `tracked` lambda as uncounted once the lambda was placed, where nothing
   is counted, even for a search standing inside it, so the moves of a

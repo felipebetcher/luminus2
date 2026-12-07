@@ -475,6 +475,19 @@ it makes the checker (`Members::decided`). How two addresses stand
 to each other is the search for tokens' (`luminus_checker_tokens`,
 `relation.rs`).
 
+The search for tokens is folders by concept: the calls it writes
+(`call/`), the search of a request and its candidates (`search/`), the
+moves and the cuts and mends of a token (`moves/`, with `mend/`), and
+what waits and the stages (`waits/`). The driver of a call and the
+driver of stages run the search again, a call's binders given last once
+its other arguments are walked and a request taken up at an end; both
+reach it through one door of two function pointers the search sets
+where the crate's part is made (`view.rs`, `SearchAbove`), so neither
+driver calls the search by its name. The one recursion the crate keeps
+is the search through its mends: a token found inside another, cut or
+mended to the request, is found again (`search/`, `find`, `chosen`;
+`moves/mend/`).
+
 A step that waits on an unknown names what its crate keeps by an index
 (`luminus_checker_state`, `unknowns.rs`, `Waits::Walk`,
 `Waits::Tokens`): the walk keeps its walks, and the search for tokens

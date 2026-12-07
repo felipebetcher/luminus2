@@ -16,7 +16,7 @@
 //! (`CallInWork`, `left_out`),
 //! waits as an unknown for the end of its statement
 //! (`luminus_checker_asking`, `token_requests.rs`,
-//! `waits_for_its_statement`; `stages.rs`, `token`), where only a token
+//! `waits_for_its_statement`; `search/stage.rs`, `token`), where only a token
 //! as it stands answers it. A request whose part the deciders
 //! cannot compare yet waits with its token, its moves reserved in front
 //! and written once what it waited on is solved (`waiting.rs`).
