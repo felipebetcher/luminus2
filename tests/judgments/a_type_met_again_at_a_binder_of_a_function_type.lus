@@ -1,0 +1,17 @@
+//~ RULE theory.md#what-a-type-is-made-of/cycles
+// A `type` met again inside its own reading at a binder of a function type
+// inside it, as `Self(y)` in `below`, is the type met at the same
+// parameters: each reading binds a new `y` at the same place, and the name
+// of a binder is no part of a parameter. So the walk reads it twice, and
+// the cycle answers, as for `Accessible` of the prelude.
+external Less: function (small: Natural, big: Natural) -> ghost Type;
+Reach = ghost type (x: Natural) {
+    (below: function (y: Natural = _, smaller: Less(y, x)) -> Self(y)),
+};
+
+// A record met again inside its own fields is not shown to have one value.
+same = ghost function (x: Natural, a: Reach(x), b: Reach(x)) -> Equal(a, b) { .Reflexivity }; //~ ERROR LUS2001
+
+// A judgment holds where it holds of the parts, the cycle among them.
+needs = ghost function (T: Type, objective: Objective(T) = _, v: T) -> T { v };
+held = ghost function (x: Natural, a: Reach(x)) -> Reach(x) { needs(T = Reach(x), v = a) };

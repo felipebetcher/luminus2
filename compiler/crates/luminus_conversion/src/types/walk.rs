@@ -51,9 +51,12 @@
 //!   from inside another reading of it, as the class of a function type
 //!   asks the class of its binders, meets the types read around it;
 //! - **cycles**. A `type` met again inside its own reading at parameters
-//!   that convert is answered by the property's assumption, the identity
-//!   of how it joins parts: the least answer for the class and for "holds
-//!   a code address", the greatest for a judgment. At other parameters it
+//!   that convert, or that differ only in which variable of the walk they
+//!   name, each made at the same field or binder of a function type as the
+//!   one in its place (`renamed_alike`), is answered by the property's
+//!   assumption, the identity of how it joins parts: the least answer for
+//!   the class and for "holds a code address", the greatest for a
+//!   judgment. At other parameters it
 //!   is the same assumption where each argument that differs is a type
 //!   with the same final answer of the property as the one in its place:
 //!   no rule takes a type apart (rule 3 of Rules), so a field reads a type
@@ -135,9 +138,16 @@ pub enum Shape {
     Unknown(Unknown),
 }
 
-/// Where a field is: the former, the number of its constructor, and the
-/// number of the field.
-type FieldPlace = (Global, ConstructorNumber, u32);
+/// Where a variable of the walk is bound in the type: a field, by the
+/// former, the number of its constructor and the number of the field; or
+/// a binder of a function type, by the term of the function type and the
+/// number of the binder. Two variables at one place are one binder of the
+/// type, met again (`renamed_alike`).
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Place {
+    Field(Global, ConstructorNumber, u32),
+    Binder(ClosureNode, u32),
+}
 
 /// A part of a type: its type, the polarity it stands at, and the mark of
 /// its binder. An argument of a declared former for a binder that is no
@@ -151,7 +161,7 @@ pub struct Part {
     pub(super) mark: Option<Class>,
     pub(super) of_a_sort: bool,
     pub(super) variable: Option<Local>,
-    place: Option<FieldPlace>,
+    place: Option<Place>,
 }
 
 /// Which property a walk reads, for the stack and the memo.
@@ -202,7 +212,7 @@ pub(crate) struct Walking {
     chosen: Vec<Local>,
     /// The variables made for the binders and the fields a walk that
     /// records them entered, each field with its place (`Property::records`).
-    pub(super) made: Vec<(Local, Option<FieldPlace>)>,
+    pub(super) made: Vec<(Local, Option<Place>)>,
     /// The heads of `inside` an answer leaned on: one found while
     /// leaning on a head further out is not kept (`Heads`).
     heads: luminus_structures::Heads,
@@ -450,6 +460,7 @@ impl<'s> Converting<'s> {
     fn each_part(&mut self, shape: Shape, each: &mut EachPart<'_, 's>) -> Rule<bool> {
         match shape {
             Shape::Function(closure) => {
+                let node = self.state().region()[closure];
                 let mut telescope = self.telescope_of(closure)?;
                 while telescope.given() < telescope.count() {
                     let mark = self.next_binder(&telescope)?.mark;
@@ -461,7 +472,7 @@ impl<'s> Converting<'s> {
                         mark,
                         of_a_sort: true,
                         variable: Some(variable),
-                        place: None,
+                        place: Some(Place::Binder(node, telescope.given())),
                     };
                     if each(self, part)? {
                         return Ok(true);
@@ -578,7 +589,7 @@ impl<'s> Converting<'s> {
                 mark,
                 of_a_sort: true,
                 variable: Some(variable),
-                place: of.map(|(former, constructor)| (former, constructor, number)),
+                place: of.map(|(former, constructor)| Place::Field(former, constructor, number)),
             };
             if each(self, part)? {
                 return Ok(true);
@@ -1058,12 +1069,16 @@ impl<'s> Converting<'s> {
 
     /// Whether a `type` met at `node` is the one met before at `before`
     /// but for which variables of the walk its arguments name: each
-    /// variable made since, a field of a constructor, renamed to the one
-    /// made before it at the same field, the two of one type and the
-    /// renaming one to one on what is met now. Both are then one
-    /// statement over a field, read once (`language/proofs.md`, Depth:
-    /// "where its parameters differ only in which binders inside the type
-    /// they name"). O(the variables made since, and the arguments).
+    /// variable made since, a field of a constructor or a binder of a
+    /// function type, renamed to the one made before it at the same place
+    /// (`Place`), the two of one type and the renaming one to one on what
+    /// is met now. Both are then one statement over a binder inside the
+    /// type: "a `type` met again at the same parameters counts once"
+    /// (`language/theory.md`, What a type is made of, Cycles), a name of a
+    /// binder being no part of what a parameter is. So `Self(y)` in a
+    /// field `function (y: T, smaller: less(y, x)) -> Self(y)`, met at a
+    /// new `y` at each reading, is read twice and no more.
+    /// O(the variables made since, and the arguments).
     fn renamed_alike(&mut self, before: Arguments, node: RigidNode, opened: usize) -> Rule<bool> {
         let parameters = self.state().parameters(self.work(), node.global())?;
         let now = node.given();
@@ -1074,7 +1089,10 @@ impl<'s> Converting<'s> {
         }
         let opened = opened.min(self.walking.made.len());
         // The variables made since that what is met now names, each with
-        // the one made before at the same field.
+        // the one made before at the same place. What is met is read as
+        // written, past an unknown it holds (`names_any_through`): an
+        // unknown was made before the walk, so no solution of it names a
+        // variable the walk made.
         let mut renamed: Vec<Renamed> = Vec::new();
         for at in opened..self.walking.made.len() {
             let (local, place) = self.walking.made[at];
@@ -1083,17 +1101,15 @@ impl<'s> Converting<'s> {
             };
             let mut named = false;
             for &argument in &arguments {
-                named |= self.names_local(argument, local)?;
+                named |= self.names_any_through(argument, &[local], &[])?;
             }
             if !named {
                 continue;
             }
-            let earlier = self.walking.made[..opened].iter().rev().find(|(_, at)| {
-                at.is_some_and(|(former, constructor, field)| {
-                    (constructor, field) == (place.1, place.2)
-                        && self.state().same_global(former, place.0)
-                })
-            });
+            let earlier = self.walking.made[..opened]
+                .iter()
+                .rev()
+                .find(|(_, at)| at.is_some_and(|at| self.same_place(at, place)));
             let Some(&(earlier, _)) = earlier else {
                 return Ok(false);
             };
@@ -1109,7 +1125,7 @@ impl<'s> Converting<'s> {
         // renaming gives.
         for &(_, earlier) in &renamed {
             for &argument in &arguments {
-                if self.names_local(argument, earlier)? {
+                if self.names_any_through(argument, &[earlier], &[])? {
                     return Ok(false);
                 }
             }
@@ -1130,6 +1146,20 @@ impl<'s> Converting<'s> {
             check.same_arguments(before, node.given(), parameters)
         });
         Ok(alike?)
+    }
+
+    /// Whether two places of variables of the walk are one place of the
+    /// type. O(1).
+    fn same_place(&self, one: Place, other: Place) -> bool {
+        match (one, other) {
+            (Place::Field(former, constructor, field), Place::Field(other, its, number)) => {
+                (constructor, field) == (its, number) && self.state().same_global(former, other)
+            }
+            (Place::Binder(one, number), Place::Binder(other, its)) => {
+                number == its && self.state().same_term(one, other)
+            }
+            (Place::Field(..), Place::Binder(..)) | (Place::Binder(..), Place::Field(..)) => false,
+        }
     }
 
     /// The answer of a property of an argument, where it is a type whose
