@@ -1900,9 +1900,9 @@ side, each concept is a part and a view, and nothing forwards
   narrower view. Which of the walk's fields form parts of their own is
   the split of the checker's walk, as typing's is step 4 of
   `scratchpad/structure/plan.md`.
-- `CountKept` holds the log the walk writes and the walk's position
-  (`positions`, `place`, the lambdas, the subjects) as one part of 47
-  fields, private to `log.rs`; the faults (`Faults`) and what the replay
-  leaves (`Replayed`) are parts of their own, and the replay blames a
-  place of its own (`Replay::blamed`). The log and the position are not
-  yet parts apart, and `log.rs` is one file of 4,800 lines.
+- The replay blames a place of its own (`Replay::blamed`), which it sets
+  at each event that carries one, and which five places of the analyses
+  set and leave for the faults after them that say no place (`runs.rs`,
+  `MayNotEnd` and `taken`; `compiled.rs`, `NoLayout`; `captured.rs`). A
+  fault that says its place in every case would leave the replay's place
+  to the events alone. `replay.rs` is 1,768 lines.

@@ -1,4 +1,4 @@
-# Each dependency a package declares: how many of its owners write a name of it (any path, a macro called, a `use`), how many distinct items they name through it, source and tests apart, and a verdict: `unused`, `tests only` (a normal dependency only tests name), `thin` (at most 5 items named by the source, listed). Measured on 60978a116+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each dependency a package declares: how many of its owners write a name of it (any path, a macro called, a `use`), how many distinct items they name through it, source and tests apart, and a verdict: `unused`, `tests only` (a normal dependency only tests name), `thin` (at most 5 items named by the source, listed). Measured on ebf415b7c+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 package	dependency	kind	workspace	source_owners	source_items	test_owners	test_items	verdict	thin_items
 luminus_checker	luminus_levels	normal	1	1	2	0	0	thin	luminus_levels::ranks::LeastRanks; luminus_levels::ranks::LeastRanks::new
 luminus_cli	luminus_checker	normal	1	3	3	1	1	thin	luminus_checker::definitions::block::check_block; luminus_checker_report::printer::dump_core; luminus_checker_state::main_of_build::MAIN
@@ -61,10 +61,10 @@ luminus_cli	luminus_syntax	normal	1	3	8	76	247
 luminus_conversion	luminus_levels	normal	1	22	15	0	0		
 luminus_conversion	luminus_structures	normal	1	136	64	0	0		
 luminus_conversion	luminus_terms	normal	1	402	311	0	0		
-luminus_conversion	luminus_values	normal	1	885	469	0	0		
+luminus_conversion	luminus_values	normal	1	886	469	0	0		
 luminus_conversion	luminus_work	normal	1	616	107	0	0		
 luminus_count	luminus_conversion	normal	1	106	125	0	0		
-luminus_count	luminus_structures	normal	1	83	33	0	0		
+luminus_count	luminus_structures	normal	1	84	33	0	0		
 luminus_count	luminus_terms	normal	1	116	47	0	0		
 luminus_count	luminus_values	normal	1	232	144	0	0		
 luminus_count	luminus_work	normal	1	294	131	0	0		

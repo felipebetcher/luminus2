@@ -1,6 +1,6 @@
-# For each package (upper) and each package whose items it names (lower): the distinct items named, by kind, and how many owners of the upper name them. Measured on 60978a116+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
+# For each package (upper) and each package whose items it names (lower): the distinct items named, by kind, and how many owners of the upper name them. Measured on ebf415b7c+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
 upper	lower	view	declared	items	functions	methods	trait_methods	types	traits	fields	variants	constants	macros	owners	unwritten
-luminus_conversion	luminus_values	source	declared	469	0	269	0	79	3	31	81	6	0	884	65
+luminus_conversion	luminus_values	source	declared	469	0	269	0	79	3	31	81	6	0	885	65
 luminus_typing	luminus_terms	source	declared	424	0	102	10	52	3	127	124	6	0	572	40
 luminus_rules	luminus_terms	source	declared	358	0	38	6	54	1	90	167	2	0	170	27
 luminus_checker	luminus_checker_state	source	declared	328	53	122	5	35	6	59	45	1	2	757	50
@@ -88,7 +88,7 @@ luminus_checker	luminus_values	source	through -,luminus_rules	37	1	13	0	12	0	0	9
 luminus_checker_state	luminus_rules	source	declared	36	0	15	4	10	1	3	3	0	0	37	7
 luminus_work	luminus_structures	source	declared	35	2	19	3	8	2	0	0	1	0	53	8
 luminus_checker_report	luminus_names	source	declared	34	1	13	0	8	0	9	3	0	0	15	6
-luminus_count	luminus_structures	source	declared	33	1	17	3	8	2	0	0	0	2	83	12
+luminus_count	luminus_structures	source	declared	33	1	17	3	8	2	0	0	0	2	84	12
 luminus_writer	luminus_count	source	declared	33	1	11	8	5	8	0	0	0	0	17	9
 luminus_checker_asking	luminus_names	source	declared	32	0	3	0	8	0	5	15	1	0	43	7
 luminus_names	luminus_structures	source	declared	31	1	27	0	3	0	0	0	0	0	64	10

@@ -122,7 +122,7 @@ the parts side by side, none inside another:
 |---|---|---|---|
 | Work | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, and beside them (`WorkKept`) the attempts, the limits, the rows and the rules of computation in force, made with the check | evaluating, the attempts, the entries, the rows |
 | Conversion | `luminus_conversion` | `ConversionKept`: the answers of conversion and the walk beside the region, the comparisons and walks in work, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
-| The count | `luminus_count` | `CountKept`: the log of the count of uses, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
+| The count | `luminus_count` | `CountKept`: the log of the count of uses, where the walk stands, the faults found, what the replays leave, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
 | Typing | `luminus_typing` | `TypingKept`: what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
 | The writer | `luminus_writer` | none | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
 | The check | `luminus_rules` | every part above, and what the statements that ended logged | the end of a statement and of a block, the rules of a declaration, admission, positivity, copies, crossing to C |
@@ -143,8 +143,10 @@ Each concept is a part and a view of the parts, and forwards nothing:
   part. A read or a write of that part alone is a method of it, which
   takes the part alone. A part that holds the state of several modules
   holds each as a part of that module, closed, and lends it
-  (`ConversionKept::memos_mut`): the module's methods are its only
-  writes. A rule of `luminus_rules` is a method of the
+  (`ConversionKept::memos_mut`, `CountKept::faults_mut`): the module's
+  methods are its only writes. A part with many methods keeps them in
+  the files of its module's folder, which read its fields (`log/`). A
+  rule of `luminus_rules` is a method of the
   check and names the part it takes by its field (`self.conversion`,
   `self.machine.force(&self.writer, ..)`); a view reaches a part
   through its lender (`HoldsWork::work_kept`, `HoldsCountKept`,

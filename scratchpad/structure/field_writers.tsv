@@ -1,4 +1,4 @@
-# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on 60978a116+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
+# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on ebf415b7c+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
 package	struct	field	visibility	functions	set	lend	files	modules	crates	within_only	same_name	writing_modules
 luminus_checker_state	checker::Checker	rules	pub	652	0	652	129	130	6	0	12	luminus_checker::blocks::binding,luminus_checker::blocks::block,luminus_checker::calls::call,luminus_checker::calls::entries,luminus_checker::calls::written,luminus_checker::construction::constructors,luminus_checker::construction::some,luminus_checker::construction::tuples,…
 luminus_checker_state	checker::Checker	members	pub	109	0	109	52	52	6	0	18	luminus_checker::blocks::block,luminus_checker::definitions::block,luminus_checker::definitions::expected_types,luminus_checker::definitions::local,luminus_checker::definitions::roles,luminus_checker::definitions::statement,luminus_checker::definitions::types,luminus_checker::loops::entry,…
@@ -44,6 +44,7 @@ luminus_typing	kernel::scope::Sequence	opened	pub(crate)	6	0	6	5	5	1	0	17	luminu
 luminus_checker	walk::root::StatementWalk	name_places	pub(crate)	5	1	4	5	5	1	0	0	luminus_checker::loops::handed,luminus_checker::loops::in_work,luminus_checker::paths::labels,luminus_checker::termination::walked_again,luminus_checker::writes
 luminus_rules	admission::check::Check	machine	pub(crate)	65	0	65	4	4	1	0	6	luminus_rules::admission::check,luminus_rules::copies,luminus_rules::known,luminus_rules::positive
 luminus_values	region::Region	readings	pub(crate)	28	0	28	4	4	1	0	2	luminus_values::evaluate::machine,luminus_values::evaluate::opening,luminus_values::evaluate::program,luminus_values::region
+luminus_count	log::CountKept	walk	private	21	0	21	4	4	1	2	3	luminus_count::log::counting,luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
 luminus_checker_tokens	view::TokensKept	frames	pub(crate)	19	2	17	4	4	1	0	10	luminus_checker_tokens,luminus_checker_tokens::fuel,luminus_checker_tokens::in_front,luminus_checker_tokens::view
 luminus_terms	store::Store	extra	pub(crate)	19	1	18	4	4	1	0	0	luminus_terms::block,luminus_terms::builder,luminus_terms::bytes,luminus_terms::share
 luminus_terms	store::Store	members	pub(crate)	18	0	18	4	4	1	0	18	luminus_terms::block,luminus_terms::builder,luminus_terms::bytes,luminus_terms::share
@@ -52,6 +53,7 @@ luminus_checker	patterns::rows::Rows	places	pub(in patterns)	9	0	9	4	4	1	0	12	lu
 luminus_typing	kernel::scope::Sequence	names	pub(crate)	9	1	8	4	4	1	0	26	luminus_typing::forms::join,luminus_typing::forms::matching,luminus_typing::forms::sequence,luminus_typing::kernel::scope
 luminus_checker	walk::root::LogsMark	bodies	private	8	0	8	4	4	1	0	5	luminus_checker::definitions::definition,luminus_checker::statement_end::members_owed,luminus_checker::termination::walked_again,luminus_checker::walk::root
 luminus_conversion	arithmetic::reader::Reader	made	pub(in arithmetic)	7	0	7	4	4	1	0	10	luminus_conversion::arithmetic::fractions,luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::polynomials,luminus_conversion::arithmetic::quotients
+luminus_count	log::CountKept	begun	private	7	1	6	4	4	1	0	5	luminus_count::log::counting,luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
 luminus_terms	store::Store	paths	pub(crate)	7	1	7	4	4	1	0	8	luminus_terms::block,luminus_terms::builder,luminus_terms::bytes,luminus_terms::share
 luminus_terms	store::Store	sites	pub(crate)	7	6	1	4	4	1	0	3	luminus_terms::block,luminus_terms::builder,luminus_terms::bytes,luminus_terms::share
 luminus_checker	walk::root::LogsMark	known_owed	private	6	0	6	4	4	1	0	0	luminus_checker::definitions::roles,luminus_checker::definitions::statement,luminus_checker::statement_end::members_owed,luminus_checker::walk::root
@@ -63,15 +65,23 @@ luminus_conversion	arithmetic::reader::Reader	fractions	pub(in arithmetic)	4	0	4
 luminus_values	region::Region	answers	pub(crate)	14	0	14	3	3	1	0	8	luminus_values::evaluate::machine,luminus_values::evaluate::opening,luminus_values::region
 luminus_checker	walk::root::Walking	frames	pub(crate)	13	2	11	3	3	1	0	10	luminus_checker::definitions::local,luminus_checker::walk::root,luminus_checker::writes
 luminus_checker	walk::root::Walking	asking	pub(crate)	12	0	12	3	3	1	0	9	luminus_checker::loops::join_point,luminus_checker::loops::loop_heads,luminus_checker::walk::root
+luminus_count	log::CountKept	events	private	12	1	11	3	3	1	0	3	luminus_count::log::counting,luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	faults	private	9	0	9	3	3	1	0	4	luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
 luminus_checker	walk::root::Walking	statement_walk	pub(crate)	7	1	6	4	3	1	34	0	luminus_checker::definitions::definition,luminus_checker::functions::signatures,luminus_checker::walk::root
 luminus_checker_state	checker::Checker	cycles	pub	7	0	7	3	3	1	3	1	luminus_checker::definitions::definition,luminus_checker::statement_end::members_owed,luminus_checker::termination::walked_again
+luminus_count	log::CountKept	writing	private	7	1	6	3	3	1	0	1	luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
 luminus_checker	walk::root::StatementWalk	ends_at	pub(crate)	6	0	6	3	3	1	0	1	luminus_checker::termination::walked_again,luminus_checker::walk::root,luminus_checker::writes
+luminus_count	log::CountKept	captures	private	6	0	6	3	3	1	0	3	luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
 luminus_checker	walk::root::StatementWalk	signature_holes	pub(crate)	5	0	5	3	3	1	0	1	luminus_checker::construction::tuples,luminus_checker::functions::signatures,luminus_checker::walk::root
 luminus_checker_search	view::SearchKept	in_work	pub(crate)	5	0	5	3	3	1	0	2	luminus_checker_search::conditional,luminus_checker_search::deciders,luminus_checker_search::view
+luminus_count	log::CountKept	definition	private	5	2	3	3	3	1	0	1	luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
+luminus_count	log::CountKept	subjects	private	5	1	4	3	3	1	0	2	luminus_count::log::counting,luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	walks_unsaid	private	5	4	1	3	3	1	0	1	luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
 luminus_terms	store::Store	imports	pub(crate)	5	1	5	3	3	1	0	5	luminus_terms::block,luminus_terms::bytes,luminus_terms::share
 luminus_checker	patterns::rows::Rows	taken	pub(in patterns)	4	0	4	3	3	1	0	10	luminus_checker::patterns::rows,luminus_checker::patterns::sides,luminus_checker::patterns::tree
 luminus_checker	walk::root::StatementWalk	defining	pub(crate)	4	3	1	3	3	1	0	1	luminus_checker::definitions::definition,luminus_checker::termination::walked_again,luminus_checker::walk::root
 luminus_conversion	arithmetic::reader::Reader	positive	pub(in arithmetic)	4	0	4	3	3	1	0	3	luminus_conversion::arithmetic::fractions,luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::reader
+luminus_count	log::CountKept	owed_kinds	private	4	0	4	3	3	1	0	1	luminus_count::log::counting,luminus_count::log::kept,luminus_count::log::rules
 luminus_checker	meetings::meeting::Crossing	opened	pub(in meetings)	3	1	3	3	3	1	0	17	luminus_checker::meetings::crossing,luminus_checker::meetings::decision,luminus_checker::meetings::meeting
 luminus_checker_asking	addresses::Address	steps	pub	3	0	3	3	3	1	0	27	luminus_checker_tokens::mend,luminus_checker_tokens::reinterpreted,luminus_checker_tokens::viewed
 luminus_checker_search	conditional::Steps	undecided	pub(crate)	3	0	3	3	3	1	0	5	luminus_checker_search::conditional,luminus_checker_search::decided,luminus_checker_search::held
@@ -81,15 +91,21 @@ luminus_terms	store::Store	rules	pub(crate)	3	0	3	3	3	1	0	12	luminus_terms::bloc
 luminus_checker_search	equality::Reader	closure	pub(crate)	15	0	15	2	2	1	0	5	luminus_checker_search::conditional,luminus_checker_search::equality
 luminus_values	nodes::tables::Nodes	neutrals	private	12	0	12	2	2	1	0	2	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_values	region::Region	cells	pub(crate)	11	0	11	2	2	1	0	10	luminus_values::evaluate::machine,luminus_values::region
+luminus_count	log::CountKept	records	private	10	0	10	2	2	1	0	4	luminus_count::log::kept,luminus_count::log::writes
 luminus_values	nodes::tables::Nodes	locals	private	10	0	10	2	2	1	0	11	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_values	region::Region	collection	pub(crate)	10	0	10	2	2	1	0	3	luminus_values::evaluate::machine,luminus_values::region
+luminus_count	log::CountKept	undecided	private	8	1	7	2	2	1	0	5	luminus_count::log::kept,luminus_count::log::writes
 luminus_values	nodes::NeutralNode	unfolded	pub(crate)	8	5	3	2	2	1	0	0	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_values	nodes::tables::Nodes	flexibles	private	8	0	8	2	2	1	0	2	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_values	nodes::tables::Nodes	suspensions	private	8	0	8	2	2	1	0	2	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_values	region::Region	levels	pub(crate)	8	0	8	2	2	1	0	8	luminus_values::evaluate::program,luminus_values::region
 luminus_checker_asking	view::AskingKept	heads	pub(crate)	7	0	7	2	2	1	0	7	luminus_checker_asking::heads,luminus_checker_asking::view
+luminus_count	log::CountKept	new_values	private	7	6	1	2	2	1	0	3	luminus_count::log::kept,luminus_count::log::writes
 luminus_values	nodes::tables::Nodes	values	private	7	0	7	2	2	1	0	20	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_checker	walk::root::LogsMark	members_owed	private	6	0	6	2	2	1	0	0	luminus_checker::statement_end::members_owed,luminus_checker::walk::root
+luminus_count	log::CountKept	memos	private	6	0	6	2	2	1	0	6	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	misplaced	private	6	5	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	replayed	private	6	0	6	2	2	1	0	2	luminus_count::log::kept,luminus_count::log::writes
 luminus_rules	admission::check::Check	conversion	pub(crate)	6	0	6	2	2	1	0	5	luminus_rules::admission::check,luminus_rules::admission::ends
 luminus_values	nodes::FlexibleNode	solved	pub(crate)	6	3	3	2	2	1	0	0	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_values	nodes::SuspensionNode	forced	pub(crate)	6	3	3	2	2	1	0	1	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
@@ -103,6 +119,10 @@ luminus_checker_search	view::SearchKept	question_budget	pub(crate)	5	1	4	3	2	1	0
 luminus_checker_tokens	view::LogsMark	thawed	private	5	0	5	3	2	1	0	0	luminus_checker_tokens::frozen,luminus_checker_tokens::view
 luminus_checker_tokens	view::TokensKept	reservations_open	pub(crate)	5	0	5	2	2	1	0	1	luminus_checker_tokens::in_front,luminus_checker_tokens::view
 luminus_conversion	arithmetic::reader::Reader	extent	pub(in arithmetic)	5	5	0	2	2	1	0	0	luminus_conversion::arithmetic::polynomials,luminus_conversion::arithmetic::reader
+luminus_count	log::CountKept	lambdas	private	5	0	5	2	2	1	0	3	luminus_count::log::kept,luminus_count::log::rules
+luminus_count	log::CountKept	leans	private	5	0	5	2	2	1	0	2	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	owed	private	5	0	5	2	2	1	0	7	luminus_count::log::kept,luminus_count::log::rules
+luminus_count	log::CountKept	whole_around	private	5	1	4	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
 luminus_values	nodes::tables::Nodes	rigids	private	5	0	5	2	2	1	0	2	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_checker	patterns::rows::Row	tests	pub(in patterns)	4	0	4	2	2	1	0	0	luminus_checker::patterns::rows,luminus_checker::patterns::shared_bodies
 luminus_checker	patterns::rows::Rows	from	pub(in patterns)	4	0	4	2	2	1	0	17	luminus_checker::patterns::rows,luminus_checker::patterns::sides
@@ -116,6 +136,18 @@ luminus_checker_asking	view::AskingKept	premises	pub(crate)	4	0	4	2	2	1	0	2	lumi
 luminus_checker_search	conditional::Matching	steps	pub(crate)	4	0	4	2	2	1	2	27	luminus_checker_search::conditional,luminus_checker_search::equality
 luminus_checker_tokens	view::LogsMark	environments	private	4	0	4	2	2	1	0	0	luminus_checker_tokens::in_front,luminus_checker_tokens::view
 luminus_checker_tokens	view::LogsMark	rests	private	4	0	4	2	2	1	0	0	luminus_checker_tokens::view,luminus_checker_tokens::waiting
+luminus_count	log::CountKept	brackets	private	4	3	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::rules
+luminus_count	log::CountKept	built_at	private	4	3	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	declaring	private	4	3	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	entries_stood	private	4	0	4	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	front_out_of_place	private	4	3	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	fronts	private	4	1	3	2	2	1	0	2	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	held	private	4	1	3	2	2	1	0	24	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	nowhere	private	4	0	4	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	sequences_holding	private	4	3	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	statics_at_value	private	4	0	4	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	taken_early	private	4	0	4	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::Record	stands	private	4	4	0	2	2	1	0	2	luminus_count::log::kept,luminus_count::log::writes
 luminus_count	memos::CountMemos	by_type	pub(crate)	4	0	4	2	2	1	0	0	luminus_count::action,luminus_count::memos
 luminus_count	replay::Replayed	demanded	private	4	0	4	2	2	1	0	1	luminus_count::replay,luminus_count::replay::compiled
 luminus_count	replay::Replayed	reasons	private	4	0	4	2	2	1	0	5	luminus_count::replay,luminus_count::replay::runs
@@ -139,6 +171,11 @@ luminus_checker	walk::root::Walking	shapes	pub(crate)	3	0	3	2	2	1	0	13	luminus_c
 luminus_checker_search	conditional::Steps	stopped	pub(crate)	3	3	0	2	2	1	0	5	luminus_checker_search::conditional,luminus_checker_search::equality
 luminus_checker_search	view::QuestionBudget	operations	pub(crate)	3	0	3	2	2	1	0	5	luminus_checker_search::decided,luminus_checker_search::held
 luminus_conversion	arithmetic::reader::Reading	facts	pub	3	0	3	2	2	1	0	12	luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::reader
+luminus_count	log::CountKept	acted	private	3	2	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	branch_fields	private	3	2	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	leans_at	private	3	0	3	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::CountKept	looked	private	3	0	3	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
+luminus_count	log::Record	early	private	3	3	0	2	2	1	0	0	luminus_count::log::kept,luminus_count::log::writes
 luminus_terms	store::Entry	declaration	pub(crate)	3	3	0	2	2	1	0	0	luminus_terms::builder,luminus_terms::share
 luminus_typing	kernel::scope::Sequence	held	pub(crate)	3	0	3	2	2	1	0	24	luminus_typing::forms::sequence,luminus_typing::kernel::scope
 luminus_typing	kernel::typed::Made	logged	pub(in kernel)	3	2	2	2	2	1	0	3	luminus_typing::kernel::steps::brackets,luminus_typing::kernel::typed
@@ -170,7 +207,8 @@ luminus_conversion	arithmetic::reader::Reading	guarded	pub	2	0	2	2	2	1	0	4	lumin
 luminus_conversion	arithmetic::reader::Reading	unknowns	pub	2	0	2	2	2	1	0	15	luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::reader
 luminus_conversion	comparison::arguments::ArgumentsRest	answer	pub(in comparison)	2	2	0	2	2	1	0	11	luminus_conversion::comparison::arguments,luminus_conversion::comparison::machine
 luminus_conversion	comparison::arguments::BindersRest	answer	pub(in comparison)	2	2	0	2	2	1	0	11	luminus_conversion::comparison::arguments,luminus_conversion::comparison::machine
-luminus_count	log::Fault	type_	pub	2	2	0	2	2	1	0	100	luminus_count::faults,luminus_count::replay::runs
+luminus_count	log::CountKept	replaced	private	2	2	0	2	2	1	0	0	luminus_count::log::rules,luminus_count::log::writes
+luminus_count	log::Lambda	result	private	2	2	0	2	2	1	0	31	luminus_count::log::kept,luminus_count::log::rules
 luminus_names	names::Export	gives	pub	2	1	1	2	2	1	0	3	luminus_checker::definitions::block,luminus_checker::definitions::statement
 luminus_rules	admission::ends::Ended	rows_asked	pub(in admission)	2	1	1	2	2	1	0	1	luminus_rules::admission::check,luminus_rules::admission::ends
 luminus_terms	arithmetic::Problem	differences	pub	2	0	2	2	2	1	0	5	luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::reader
@@ -182,22 +220,16 @@ luminus_terms	store::Store	site_words	pub(crate)	2	1	1	2	2	1	0	0	luminus_terms::
 luminus_typing	kernel::scope::Sequence	owes	pub(crate)	2	2	0	2	2	1	0	2	luminus_typing::forms::sequence,luminus_typing::kernel::scope
 luminus_values	nodes::LocalNode	origin	pub(crate)	2	1	1	2	2	1	0	4	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_values	region::Region	term_reads	pub(crate)	2	0	2	2	2	1	0	0	luminus_values::reads,luminus_values::region
-luminus_count	log::CountKept	walk	private	21	0	21	1	1	1	2	3	luminus_count::log
 luminus_typing	kernel::readback::quote::Quote	bound	private	14	0	14	1	1	1	0	13	luminus_typing::kernel::readback::quote
 luminus_structures	map::Map	entries	private	13	0	13	1	1	1	0	27	luminus_structures::map
-luminus_count	log::CountKept	events	private	12	1	11	1	1	1	0	3	luminus_count::log
 luminus_values	nodes::tables::collect::Marker	work	private	12	0	12	1	1	1	0	10	luminus_values::nodes::tables::collect
-luminus_count	log::CountKept	records	private	10	0	10	1	1	1	0	4	luminus_count::log
 luminus_typing	kernel::termination::bodies::Bodies	callers	private	10	1	9	1	1	1	0	1	luminus_typing::kernel::termination::bodies
 luminus_values	answers::KeptAnswers	stuck	private	10	0	10	2	1	1	0	6	luminus_values::answers
 luminus_values	answers::KeptAnswers	through	private	10	0	10	2	1	1	0	8	luminus_values::answers
 luminus_checker_state	scope::Scope	surrounding	private	9	8	1	1	1	1	0	3	luminus_checker_state::scope
-luminus_count	log::CountKept	faults	private	9	0	9	1	1	1	0	4	luminus_count::log
 luminus_checker_asking	view::AskingKept	frames	private	8	2	6	1	1	1	0	10	luminus_checker_asking::view
 luminus_checker_state	logs::Appended	items	private	8	0	8	1	1	1	0	12	luminus_checker_state::logs
 luminus_checker_state	unknowns::Unknowns	trail	private	8	0	8	1	1	1	0	16	luminus_checker_state::unknowns
-luminus_count	faults::Faults	found	private	8	0	8	1	1	1	0	16	luminus_count::faults
-luminus_count	log::CountKept	undecided	private	8	1	7	1	1	1	0	5	luminus_count::log
 luminus_count	replay::uses::Uses	nodes	private	8	0	8	1	1	1	0	12	luminus_count::replay::uses
 luminus_decide	search::Search	steps	private	8	0	8	1	1	1	0	27	luminus_decide::search
 luminus_structures	map::Bucket	value	private	8	0	8	1	1	1	0	75	luminus_structures::map
@@ -209,9 +241,7 @@ luminus_checker_state	unknowns::Unknowns	steps	private	7	0	7	1	1	1	0	27	luminus_
 luminus_conversion	kept::ConversionKept	keeping	private	7	0	7	1	1	1	0	0	luminus_conversion::kept
 luminus_conversion	memos::ConversionMemos	pairs	private	7	0	7	1	1	1	0	5	luminus_conversion::memos
 luminus_conversion	memos::ConversionMemos	walked	private	7	0	7	1	1	1	0	4	luminus_conversion::memos
-luminus_count	log::CountKept	begun	private	7	1	6	1	1	1	0	5	luminus_count::log
-luminus_count	log::CountKept	new_values	private	7	6	1	1	1	1	0	3	luminus_count::log
-luminus_count	log::CountKept	writing	private	7	1	6	1	1	1	0	1	luminus_count::log
+luminus_count	faults::Faults	found	private	7	0	7	1	1	1	0	16	luminus_count::faults
 luminus_decide	search::Search	derived	private	7	0	7	1	1	1	0	3	luminus_decide::search
 luminus_decide	search::Search	reads	private	7	0	7	1	1	1	0	5	luminus_decide::search
 luminus_levels	facts::Facts	nodes	private	7	0	7	1	1	1	0	12	luminus_levels::facts
@@ -235,10 +265,6 @@ luminus_conversion	memos::ConversionMemos	types	private	6	0	6	1	1	1	0	13	luminus
 luminus_count	faults::Faults	logged	private	6	0	6	1	1	1	0	3	luminus_count::faults
 luminus_count	here::Positions	erased	private	6	4	2	1	1	1	0	10	luminus_count::here
 luminus_count	here::Positions	flows	private	6	0	6	1	1	1	0	1	luminus_count::here
-luminus_count	log::CountKept	captures	private	6	0	6	1	1	1	0	3	luminus_count::log
-luminus_count	log::CountKept	memos	private	6	0	6	1	1	1	0	6	luminus_count::log
-luminus_count	log::CountKept	misplaced	private	6	5	1	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	replayed	private	6	0	6	1	1	1	0	2	luminus_count::log
 luminus_decide	search::Search	tableau	private	6	0	6	1	1	1	0	0	luminus_decide::search
 luminus_levels	facts::Facts	trail	private	6	0	6	1	1	1	0	16	luminus_levels::facts
 luminus_rules	admission::check::Check	entries	pub(crate)	6	0	6	1	1	1	0	27	luminus_rules::admission::check
@@ -267,13 +293,6 @@ luminus_checker_tokens	view::TokensKept	kept	private	5	0	5	1	1	1	0	14	luminus_ch
 luminus_conversion	arithmetic::held_reading::HeldReading	reader	private	5	0	5	1	1	1	0	1	luminus_conversion::arithmetic::held_reading
 luminus_conversion	kept::ConversionKept	memos	private	5	0	5	1	1	1	0	6	luminus_conversion::kept
 luminus_conversion	types::walk::Walking	heads	private	5	0	5	2	1	1	0	7	luminus_conversion::types::walk
-luminus_count	log::CountKept	definition	private	5	2	3	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	lambdas	private	5	0	5	1	1	1	0	3	luminus_count::log
-luminus_count	log::CountKept	leans	private	5	0	5	1	1	1	0	2	luminus_count::log
-luminus_count	log::CountKept	owed	private	5	0	5	1	1	1	0	7	luminus_count::log
-luminus_count	log::CountKept	subjects	private	5	1	4	1	1	1	0	2	luminus_count::log
-luminus_count	log::CountKept	walks_unsaid	private	5	4	1	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	whole_around	private	5	1	4	1	1	1	0	1	luminus_count::log
 luminus_count	log::position::WalkPosition	lambda	private	5	3	2	1	1	1	0	2	luminus_count::log::position
 luminus_count	log::position::WalkPosition	place	private	5	2	3	2	1	1	0	51	luminus_count::log::position
 luminus_count	paths::index::Index	undo	private	5	0	5	1	1	1	0	0	luminus_count::paths::index
@@ -330,20 +349,7 @@ luminus_conversion	kept::ConversionKept	comparisons	private	4	1	3	1	1	1	0	2	lumi
 luminus_conversion	types::walk::Walking	made	private	4	0	4	1	1	1	0	10	luminus_conversion::types::walk
 luminus_count	here::Positions	functions	private	4	0	4	1	1	1	0	6	luminus_count::here
 luminus_count	here::Positions	types	private	4	2	2	1	1	1	0	13	luminus_count::here
-luminus_count	log::CountKept	brackets	private	4	3	1	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	built_at	private	4	3	1	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	closed	private	4	0	4	1	1	1	0	13	luminus_count::log
-luminus_count	log::CountKept	declaring	private	4	3	1	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	entries_stood	private	4	0	4	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	front_out_of_place	private	4	3	1	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	fronts	private	4	1	3	1	1	1	0	2	luminus_count::log
-luminus_count	log::CountKept	held	private	4	1	3	1	1	1	0	24	luminus_count::log
-luminus_count	log::CountKept	nowhere	private	4	0	4	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	owed_kinds	private	4	0	4	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	sequences_holding	private	4	3	1	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	statics_at_value	private	4	0	4	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	taken_early	private	4	0	4	1	1	1	0	1	luminus_count::log
-luminus_count	log::Record	stands	private	4	4	0	1	1	1	0	2	luminus_count::log
+luminus_count	log::CountKept	closed	private	4	0	4	1	1	1	0	13	luminus_count::log::kept
 luminus_count	log::position::WalkPosition	main	private	4	2	2	1	1	1	0	1	luminus_count::log::position
 luminus_count	log::position::WalkPosition	positions	private	4	0	4	1	1	1	0	4	luminus_count::log::position
 luminus_count	memos::CountMemos	called_through	private	4	0	4	2	1	1	0	1	luminus_count::memos
@@ -426,15 +432,10 @@ luminus_conversion	memos::ConversionMemos	shapes	private	3	0	3	1	1	1	0	13	luminu
 luminus_conversion	memos::ConversionMemos	skipped_positions	private	3	0	3	1	1	1	0	1	luminus_conversion::memos
 luminus_conversion	memos::ValuesBeside	region	pub(crate)	3	0	3	1	1	1	0	3	luminus_conversion::memos
 luminus_conversion	types::walk::Walking	chosen	private	3	0	3	1	1	1	0	0	luminus_conversion::types::walk
-luminus_count	log::CountKept	acted	private	3	2	1	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	before	private	3	0	3	1	1	1	0	13	luminus_count::log
-luminus_count	log::CountKept	branch_fields	private	3	2	1	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	leans_at	private	3	0	3	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	looked	private	3	0	3	1	1	1	0	1	luminus_count::log
-luminus_count	log::CountKept	next	private	3	0	3	1	1	1	0	11	luminus_count::log
-luminus_count	log::CountKept	owner	private	3	0	3	1	1	1	0	0	luminus_count::log
-luminus_count	log::CountKept	stamps	private	3	0	3	1	1	1	0	0	luminus_count::log
-luminus_count	log::Record	early	private	3	3	0	1	1	1	0	0	luminus_count::log
+luminus_count	log::CountKept	before	private	3	0	3	1	1	1	0	13	luminus_count::log::kept
+luminus_count	log::CountKept	next	private	3	0	3	1	1	1	0	11	luminus_count::log::kept
+luminus_count	log::CountKept	owner	private	3	0	3	1	1	1	0	0	luminus_count::log::kept
+luminus_count	log::CountKept	stamps	private	3	0	3	1	1	1	0	0	luminus_count::log::kept
 luminus_count	paths::index::Index	unsettled	private	3	1	3	1	1	1	0	4	luminus_count::paths::index
 luminus_count	replay::Replayed	engine	private	3	2	2	1	1	1	0	0	luminus_count::replay
 luminus_count	replay::region::Region	branches	private	3	0	3	1	1	1	0	15	luminus_count::replay::region
@@ -562,15 +563,13 @@ luminus_conversion	types::telescope::Telescope	kind	pub	2	2	0	1	1	1	0	30	luminus
 luminus_conversion	types::telescope::Telescope	row	pub	2	2	0	1	1	1	0	1	luminus_conversion::types::telescope
 luminus_conversion	types::walk::Walking	comparing	private	2	0	2	1	1	1	0	2	luminus_conversion::types::walk
 luminus_conversion	types::walk::Walking	inside	private	2	0	2	1	1	1	0	21	luminus_conversion::types::walk
-luminus_count	log::CountKept	replaced	private	2	2	0	1	1	1	0	0	luminus_count::log
-luminus_count	log::Event::EnterConstant	type_	pub(crate)	2	0	2	1	1	1	0	100	luminus_count::log
-luminus_count	log::Event::EnterConstant	value	pub(crate)	2	0	2	1	1	1	0	75	luminus_count::log
+luminus_count	log::Event::EnterConstant	type_	pub(crate)	2	0	2	1	1	1	0	100	luminus_count::log::writes
+luminus_count	log::Event::EnterConstant	value	pub(crate)	2	0	2	1	1	1	0	75	luminus_count::log::writes
 luminus_count	log::Holds	members	private	2	0	2	1	1	1	0	18	luminus_count::log
 luminus_count	log::Holds	verdict	private	2	2	0	1	1	1	0	4	luminus_count::log
-luminus_count	log::Lambda	result	private	2	2	0	1	1	1	0	31	luminus_count::log
-luminus_count	log::Record	first	pub(crate)	2	2	0	1	1	1	0	16	luminus_count::log
-luminus_count	log::Record	last	pub(crate)	2	2	0	1	1	1	0	10	luminus_count::log
-luminus_count	log::Record	open	pub(crate)	2	2	0	1	1	1	0	14	luminus_count::log
+luminus_count	log::Record	first	pub(crate)	2	2	0	1	1	1	0	16	luminus_count::log::kept
+luminus_count	log::Record	last	pub(crate)	2	2	0	1	1	1	0	10	luminus_count::log::kept
+luminus_count	log::Record	open	pub(crate)	2	2	0	1	1	1	0	14	luminus_count::log::kept
 luminus_count	paths::index::BranchesRead	branch	private	2	1	1	1	1	1	0	0	luminus_count::paths::index
 luminus_count	paths::index::BranchesRead	dead	private	2	0	2	1	1	1	0	4	luminus_count::paths::index
 luminus_count	paths::index::Index	answers	private	2	0	2	1	1	1	0	8	luminus_count::paths::index
@@ -955,8 +954,6 @@ luminus_conversion	comparison::arguments::TelescopesRest	left	pub(in comparison)
 luminus_conversion	comparison::arguments::TelescopesRest	parameter	pub(in comparison)	1	1	0	1	1	1	0	3	luminus_conversion::comparison::arguments
 luminus_conversion	comparison::arguments::TelescopesRest	right	pub(in comparison)	1	0	1	1	1	1	0	33	luminus_conversion::comparison::machine
 luminus_conversion	comparison::machine::Comparisons	at_last	private	1	0	1	1	1	1	0	0	luminus_conversion::comparison::machine
-luminus_conversion	comparison::machine::Cursor	taken	private	1	1	0	1	1	1	0	10	luminus_conversion::comparison::machine
-luminus_conversion	comparison::machine::Rest::Turn	0	pub(in comparison)	1	0	1	1	1	1	0	938	luminus_conversion::comparison::machine
 luminus_conversion	comparison::machine::SidesRest	cursor	private	1	0	1	1	1	1	0	10	luminus_conversion::comparison::machine
 luminus_conversion	comparison::machine::SidesRest	written	private	1	1	0	1	1	1	0	29	luminus_conversion::comparison::machine
 luminus_conversion	comparison::machine::Turn	first	private	1	1	0	1	1	1	0	16	luminus_conversion::comparison::machine
@@ -968,6 +965,8 @@ luminus_conversion	comparison::matches::CastsRest	cursor	pub(in comparison)	1	0	
 luminus_conversion	comparison::matches::ReadsRest	answer	pub(in comparison)	1	1	0	1	1	1	0	11	luminus_conversion::comparison::machine
 luminus_conversion	comparison::matches::ReadsRest	cursor	private	1	0	1	1	1	1	0	10	luminus_conversion::comparison::matches
 luminus_conversion	comparison::spines::SpineAt::Below	0	pub(in comparison)	1	0	1	1	1	1	0	938	luminus_conversion::comparison::spines
+luminus_conversion	comparison::stack::Cursor	taken	private	1	1	0	1	1	1	0	10	luminus_conversion::comparison::stack
+luminus_conversion	comparison::stack::Rest::Turn	0	pub(in comparison)	1	0	1	1	1	1	0	938	luminus_conversion::comparison::machine
 luminus_conversion	comparison::waiting::EtaRest	answer	pub(in comparison)	1	1	0	1	1	1	0	11	luminus_conversion::comparison::machine
 luminus_conversion	comparison::waiting::EtaRest	cursor	private	1	0	1	1	1	1	0	10	luminus_conversion::comparison::waiting
 luminus_conversion	layout::Laid	niche	private	1	1	0	1	1	1	0	0	luminus_conversion::layout
@@ -993,18 +992,18 @@ luminus_conversion	types::mentions::Walk	values_only	private	1	1	0	1	1	1	0	0	lum
 luminus_conversion	types::telescope::Telescope	count	pub	1	1	0	1	1	1	0	42	luminus_conversion::types::equality
 luminus_conversion	types::telescope::Telescope	given	pub	1	1	0	1	1	1	0	16	luminus_conversion::types::telescope
 luminus_conversion	types::walk::Walking	any	private	1	0	1	1	1	1	0	1	luminus_conversion::types::walk
+luminus_count	faults::Fault	type_	pub	1	1	0	1	1	1	0	100	luminus_count::replay::runs
 luminus_count	here::Positions	read_back	private	1	1	0	1	1	1	0	1	luminus_count::here
 luminus_count	here::Positions	serials	private	1	1	0	1	1	1	0	2	luminus_count::here
-luminus_count	log::Capture	path	pub(crate)	1	0	1	1	1	1	0	18	luminus_count::log
-luminus_count	log::CountKept	begans	private	1	1	0	1	1	1	0	0	luminus_count::log
-luminus_count	log::CountKept	paths	private	1	0	1	1	1	1	0	8	luminus_count::log
-luminus_count	log::CountKept	stamped	private	1	1	0	1	1	1	0	0	luminus_count::log
-luminus_count	log::Event::Bind	field	pub(crate)	1	0	1	1	1	1	0	14	luminus_count::log
-luminus_count	log::Event::Bind	place	pub(crate)	1	0	1	1	1	1	0	51	luminus_count::log
-luminus_count	log::Event::EnterConstant	computes	pub(crate)	1	0	1	1	1	1	0	2	luminus_count::log
-luminus_count	log::Fault	found	pub	1	1	0	1	1	1	0	16	luminus_count::faults
-luminus_count	log::OwedKind	now	private	1	1	0	1	1	1	0	1	luminus_count::log
-luminus_count	log::SubjectKind::Taken	constructors	pub	1	0	1	1	1	1	0	11	luminus_count::log
+luminus_count	log::Capture	path	pub(crate)	1	0	1	1	1	1	0	18	luminus_count::log::writes
+luminus_count	log::CountKept	begans	private	1	1	0	1	1	1	0	0	luminus_count::log::counting
+luminus_count	log::CountKept	paths	private	1	0	1	1	1	1	0	8	luminus_count::log::kept
+luminus_count	log::CountKept	stamped	private	1	1	0	1	1	1	0	0	luminus_count::log::kept
+luminus_count	log::Event::Bind	field	pub(crate)	1	0	1	1	1	1	0	14	luminus_count::log::counting
+luminus_count	log::Event::Bind	place	pub(crate)	1	0	1	1	1	1	0	51	luminus_count::log::counting
+luminus_count	log::Event::EnterConstant	computes	pub(crate)	1	0	1	1	1	1	0	2	luminus_count::log::writes
+luminus_count	log::OwedKind	now	private	1	1	0	1	1	1	0	1	luminus_count::log::rules
+luminus_count	log::SubjectKind::Taken	constructors	pub	1	0	1	1	1	1	0	11	luminus_count::log::writes
 luminus_count	paths::index::Index	read	private	1	1	0	1	1	1	0	17	luminus_count::paths::index
 luminus_count	paths::index::Index	stamp	private	1	1	0	1	1	1	0	2	luminus_count::paths::index
 luminus_count	replay::At::Project	field	private	1	0	1	1	1	1	0	14	luminus_count::replay
@@ -2723,26 +2722,6 @@ luminus_conversion	comparison::arguments::BindersRest	results	private	0	0	0	0	0	
 luminus_conversion	comparison::arguments::BindersRest	right	pub(in comparison)	0	0	0	0	0	0	0	33	
 luminus_conversion	comparison::arguments::TelescopesRest	mode	private	0	0	0	0	0	0	0	19	
 luminus_conversion	comparison::arguments::TelescopesRest	results	private	0	0	0	0	0	0	0	3	
-luminus_conversion	comparison::machine::Cursor	count	pub(in comparison)	0	0	0	0	0	0	0	42	
-luminus_conversion	comparison::machine::Rest::Arguments	0	pub(in comparison)	0	0	0	0	0	0	0	938	
-luminus_conversion	comparison::machine::Rest::Arms	0	pub(in comparison)	0	0	0	0	0	0	0	938	
-luminus_conversion	comparison::machine::Rest::AtLast	opened	pub(in comparison)	0	0	0	0	0	0	0	17	
-luminus_conversion	comparison::machine::Rest::Binders	0	pub(in comparison)	0	0	0	0	0	0	0	938	
-luminus_conversion	comparison::machine::Rest::Casts	0	pub(in comparison)	0	0	0	0	0	0	0	938	
-luminus_conversion	comparison::machine::Rest::Eta	0	pub(in comparison)	0	0	0	0	0	0	0	938	
-luminus_conversion	comparison::machine::Rest::Opened	left	pub(in comparison)	0	0	0	0	0	0	0	37	
-luminus_conversion	comparison::machine::Rest::Opened	right	pub(in comparison)	0	0	0	0	0	0	0	33	
-luminus_conversion	comparison::machine::Rest::Reads	0	pub(in comparison)	0	0	0	0	0	0	0	938	
-luminus_conversion	comparison::machine::Rest::Rows	of_types	pub(in comparison)	0	0	0	0	0	0	0	0	
-luminus_conversion	comparison::machine::Rest::Sides	0	pub(in comparison)	0	0	0	0	0	0	0	938	
-luminus_conversion	comparison::machine::Rest::Spine	0	pub(in comparison)	0	0	0	0	0	0	1	938	
-luminus_conversion	comparison::machine::Rest::Telescopes	0	pub(in comparison)	0	0	0	0	0	0	0	938	
-luminus_conversion	comparison::machine::Rest::UnlessOneValue	waiting	pub(in comparison)	0	0	0	0	0	0	0	4	
-luminus_conversion	comparison::machine::Rest::Unopened	left	pub(in comparison)	0	0	0	0	0	0	0	37	
-luminus_conversion	comparison::machine::Rest::Unopened	mode	pub(in comparison)	0	0	0	0	0	0	0	19	
-luminus_conversion	comparison::machine::Rest::Unopened	right	pub(in comparison)	0	0	0	0	0	0	0	33	
-luminus_conversion	comparison::machine::Rest::Written	left	pub(in comparison)	0	0	0	0	0	0	0	37	
-luminus_conversion	comparison::machine::Rest::Written	right	pub(in comparison)	0	0	0	0	0	0	0	33	
 luminus_conversion	comparison::machine::SidesRest	mode	private	0	0	0	0	0	0	0	19	
 luminus_conversion	comparison::machine::SidesRest	one	private	0	0	0	0	0	0	0	3	
 luminus_conversion	comparison::machine::SidesRest	other	private	0	0	0	0	0	0	0	3	
@@ -2756,16 +2735,6 @@ luminus_conversion	comparison::machine::SidesThen::Inner	right	private	0	0	0	0	0
 luminus_conversion	comparison::machine::SidesThen::Inner	rows	private	0	0	0	0	0	0	0	14	
 luminus_conversion	comparison::machine::SidesThen::Outer	left	private	0	0	0	0	0	0	0	37	
 luminus_conversion	comparison::machine::SidesThen::Outer	right	private	0	0	0	0	0	0	0	33	
-luminus_conversion	comparison::machine::Step::Answer	0	pub(in comparison)	0	0	0	0	0	0	0	938	
-luminus_conversion	comparison::machine::Step::Ask	fit	pub(in comparison)	0	0	0	0	0	0	0	6	
-luminus_conversion	comparison::machine::Step::Ask	left	pub(in comparison)	0	0	0	0	0	0	0	37	
-luminus_conversion	comparison::machine::Step::Ask	mode	pub(in comparison)	0	0	0	0	0	0	0	19	
-luminus_conversion	comparison::machine::Step::Ask	right	pub(in comparison)	0	0	0	0	0	0	0	33	
-luminus_conversion	comparison::machine::Step::Pair	before	pub(in comparison)	0	0	0	0	0	0	0	13	
-luminus_conversion	comparison::machine::Step::Pair	keeps	pub(in comparison)	0	0	0	0	0	0	0	1	
-luminus_conversion	comparison::machine::Step::Pair	left	pub(in comparison)	0	0	0	0	0	0	0	37	
-luminus_conversion	comparison::machine::Step::Pair	mode	pub(in comparison)	0	0	0	0	0	0	0	19	
-luminus_conversion	comparison::machine::Step::Pair	right	pub(in comparison)	0	0	0	0	0	0	0	33	
 luminus_conversion	comparison::machine::Turn	keeps_pairs	private	0	0	0	0	0	0	0	0	
 luminus_conversion	comparison::machine::Turn	outer	private	0	0	0	0	0	0	0	0	
 luminus_conversion	comparison::machine::Turn	start	private	0	0	0	0	0	0	0	24	
@@ -2802,6 +2771,36 @@ luminus_conversion	comparison::spines::SpineRest	at	pub(in comparison)	0	0	0	0	0
 luminus_conversion	comparison::spines::SpineRest	left	pub(in comparison)	0	0	0	0	0	0	0	37	
 luminus_conversion	comparison::spines::SpineRest	mode	pub(in comparison)	0	0	0	0	0	0	0	19	
 luminus_conversion	comparison::spines::SpineRest	right	pub(in comparison)	0	0	0	0	0	0	0	33	
+luminus_conversion	comparison::stack::Cursor	count	pub(in comparison)	0	0	0	0	0	0	0	42	
+luminus_conversion	comparison::stack::Rest::Arguments	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	comparison::stack::Rest::Arms	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	comparison::stack::Rest::AtLast	opened	pub(in comparison)	0	0	0	0	0	0	0	17	
+luminus_conversion	comparison::stack::Rest::Binders	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	comparison::stack::Rest::Casts	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	comparison::stack::Rest::Eta	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	comparison::stack::Rest::Opened	left	pub(in comparison)	0	0	0	0	0	0	0	37	
+luminus_conversion	comparison::stack::Rest::Opened	right	pub(in comparison)	0	0	0	0	0	0	0	33	
+luminus_conversion	comparison::stack::Rest::Reads	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	comparison::stack::Rest::Rows	of_types	pub(in comparison)	0	0	0	0	0	0	0	0	
+luminus_conversion	comparison::stack::Rest::Sides	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	comparison::stack::Rest::Spine	0	pub(in comparison)	0	0	0	0	0	0	1	938	
+luminus_conversion	comparison::stack::Rest::Telescopes	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	comparison::stack::Rest::UnlessOneValue	waiting	pub(in comparison)	0	0	0	0	0	0	0	4	
+luminus_conversion	comparison::stack::Rest::Unopened	left	pub(in comparison)	0	0	0	0	0	0	0	37	
+luminus_conversion	comparison::stack::Rest::Unopened	mode	pub(in comparison)	0	0	0	0	0	0	0	19	
+luminus_conversion	comparison::stack::Rest::Unopened	right	pub(in comparison)	0	0	0	0	0	0	0	33	
+luminus_conversion	comparison::stack::Rest::Written	left	pub(in comparison)	0	0	0	0	0	0	0	37	
+luminus_conversion	comparison::stack::Rest::Written	right	pub(in comparison)	0	0	0	0	0	0	0	33	
+luminus_conversion	comparison::stack::Step::Answer	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	comparison::stack::Step::Ask	fit	pub(in comparison)	0	0	0	0	0	0	0	6	
+luminus_conversion	comparison::stack::Step::Ask	left	pub(in comparison)	0	0	0	0	0	0	0	37	
+luminus_conversion	comparison::stack::Step::Ask	mode	pub(in comparison)	0	0	0	0	0	0	0	19	
+luminus_conversion	comparison::stack::Step::Ask	right	pub(in comparison)	0	0	0	0	0	0	0	33	
+luminus_conversion	comparison::stack::Step::Pair	before	pub(in comparison)	0	0	0	0	0	0	0	13	
+luminus_conversion	comparison::stack::Step::Pair	keeps	pub(in comparison)	0	0	0	0	0	0	0	1	
+luminus_conversion	comparison::stack::Step::Pair	left	pub(in comparison)	0	0	0	0	0	0	0	37	
+luminus_conversion	comparison::stack::Step::Pair	mode	pub(in comparison)	0	0	0	0	0	0	0	19	
+luminus_conversion	comparison::stack::Step::Pair	right	pub(in comparison)	0	0	0	0	0	0	0	33	
 luminus_conversion	comparison::undecided::Beside	blocked	private	0	0	0	0	0	0	0	3	
 luminus_conversion	comparison::undecided::Blocked	node	private	0	0	0	0	0	0	0	62	
 luminus_conversion	comparison::undecided::Blocked	of	private	0	0	0	0	0	0	0	41	
@@ -3122,8 +3121,18 @@ luminus_count	constant::Stops::At	0	private	0	0	0	0	0	0	0	938
 luminus_count	constant::Stops::Reads	0	private	0	0	0	0	0	0	0	938	
 luminus_count	constant::Subject::Head	0	private	0	0	0	0	0	0	0	938	
 luminus_count	constant::Subject::Node	0	private	0	0	0	0	0	0	0	938	
+luminus_count	faults::Fault	found	pub	0	0	0	0	0	0	0	16	
+luminus_count	faults::Fault	kind	pub	0	0	0	0	0	0	0	30	
+luminus_count	faults::Fault	local	pub	0	0	0	0	0	0	0	30	
+luminus_count	faults::Fault	other	pub	0	0	0	0	0	0	0	3	
+luminus_count	faults::Fault	path	pub	0	0	0	0	0	0	0	18	
+luminus_count	faults::Fault	place	pub	0	0	0	0	0	0	0	51	
+luminus_count	faults::Fault	stuck	pub	0	0	0	0	0	0	0	6	
 luminus_count	faults::FaultsMark	found	private	0	0	0	0	0	0	0	16	
 luminus_count	faults::FaultsMark	logged	private	0	0	0	0	0	0	0	3	
+luminus_count	faults::StuckAt::Call	0	pub	0	0	0	0	0	0	0	938	
+luminus_count	faults::StuckAt::Local	0	pub	0	0	0	0	0	0	0	938	
+luminus_count	faults::StuckAt::Path	0	pub	0	0	0	0	0	0	0	938	
 luminus_count	here::Around	beside	private	0	0	0	0	0	0	0	4	
 luminus_count	here::Around	checked	private	0	0	0	0	0	0	0	1	
 luminus_count	here::Around	flows	private	0	0	0	0	0	0	0	1	
@@ -3273,12 +3282,6 @@ luminus_count	log::Event::Refine	local	pub(crate)	0	0	0	0	0	0	0	30
 luminus_count	log::Event::Refine	value	pub(crate)	0	0	0	0	0	0	0	75	
 luminus_count	log::Event::Use	local	pub(crate)	0	0	0	0	0	0	0	30	
 luminus_count	log::Event::Use	place	pub(crate)	0	0	0	0	0	0	0	51	
-luminus_count	log::Fault	kind	pub	0	0	0	0	0	0	0	30	
-luminus_count	log::Fault	local	pub	0	0	0	0	0	0	0	30	
-luminus_count	log::Fault	other	pub	0	0	0	0	0	0	0	3	
-luminus_count	log::Fault	path	pub	0	0	0	0	0	0	0	18	
-luminus_count	log::Fault	place	pub	0	0	0	0	0	0	0	51	
-luminus_count	log::Fault	stuck	pub	0	0	0	0	0	0	0	6	
 luminus_count	log::Given	0	private	0	0	0	0	0	0	0	938	
 luminus_count	log::HoldsMark	members	private	0	0	0	0	0	0	0	18	
 luminus_count	log::HoldsMark	verdict	private	0	0	0	0	0	0	0	4	
@@ -3343,9 +3346,6 @@ luminus_count	log::Stands::At	0	private	0	0	0	0	0	0	0	938
 luminus_count	log::StatementDepth	0	pub(crate)	0	0	0	0	0	0	0	938	
 luminus_count	log::StatementDepth	1	private	0	0	0	0	0	0	0	134	
 luminus_count	log::StatementDepth	2	private	0	0	0	0	0	0	0	18	
-luminus_count	log::StuckAt::Call	0	pub	0	0	0	0	0	0	0	938	
-luminus_count	log::StuckAt::Local	0	pub	0	0	0	0	0	0	0	938	
-luminus_count	log::StuckAt::Path	0	pub	0	0	0	0	0	0	0	938	
 luminus_count	log::Subject	0	pub(crate)	0	0	0	0	0	0	0	938	
 luminus_count	log::Subject	1	pub(crate)	0	0	0	0	0	0	0	134	
 luminus_count	log::Subject	2	pub(crate)	0	0	0	0	0	0	0	18	

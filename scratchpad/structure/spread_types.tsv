@@ -1,17 +1,17 @@
-# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on 60978a116+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on ebf415b7c+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 unit	type	home	methods	method_modules	crossing_pairs	other_modules
 luminus_conversion	layer::Converting	layer	593	55	1371	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
 luminus_typing	kernel::layer::Typing	kernel::layer	471	43	661	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
+luminus_count	log::CountKept	log	167	8	388	log::kept,log::rules,log::writes,logged,paths,paths::index,replay
 luminus_values	evaluate::state::State	evaluate::state	191	11	300	evaluate::eliminate,evaluate::machine,evaluate::opening,evaluate::program,evaluate::sequences,floats,holds,numbers,reads,shape
 luminus_rules	admission::check::Check	admission::check	187	10	189	admission::ends,copies,crossing,declaring,known,path_index,positive,printer,termination
-luminus_count	layer::Counting	layer	152	18	168	action,constant,entries,frames,log,logged,looks,matching,paths,paths::index,records,replay,…
+luminus_count	layer::Counting	layer	152	19	181	action,constant,entries,frames,log::counting,log::rules,logged,looks,matching,paths,paths::index,records,…
 luminus_checker	patterns::rows::Rows	patterns::rows	46	4	82	patterns::shared_bodies,patterns::sides,patterns::tree
 luminus_typing	kernel::steps::in_attempt::InAttempt	kernel::steps::in_attempt	50	9	75	forms::binders,forms::call,forms::declarations,forms::join,forms::matching,forms::sequence,kernel::scope,kernel::steps::parts
 luminus_writer	layer::Writing	layer	84	4	64	applied,proof,writes
 luminus_checker	walk::steps::Step	walk::steps	2	1	64	dispatch::taken_up
 luminus_reduced	statement::Statement	statement	37	2	36	form
 luminus_syntax	tree::Statement	tree	31	2	28	form
-luminus_count	log::CountKept	log	167	5	23	logged,paths,paths::index,replay
 luminus_values	nodes::LiteralNode	nodes	5	2	18	nodes::tables::collect
 luminus_checker_state	members::Members	members	45	4	16	main_of_build,resolve,roles
 luminus_values	region::Region	region	45	3	13	levels,readings

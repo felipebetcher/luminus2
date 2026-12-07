@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on 60978a116+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on ebf415b7c+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
@@ -149,7 +149,7 @@ luminus_rules	Defined	luminus_typing::forms::declarations::Defined	struct	luminu
 luminus_rules	End	luminus_typing::kernel::layer::End	enum	luminus_typing	1	luminus_checker_state	
 luminus_rules	Exclusion	luminus_typing::forms::matching::Exclusion	struct	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	FactRead	luminus_conversion::types::judgment::FactRead	enum	luminus_conversion	1	luminus_checker_search	
-luminus_rules	Fault	luminus_count::log::Fault	struct	luminus_count	1	luminus_checker_report	
+luminus_rules	Fault	luminus_count::faults::Fault	struct	luminus_count	1	luminus_checker_report	
 luminus_rules	FaultKind	luminus_work::run::FaultKind	enum	luminus_work	1	luminus_checker_report	
 luminus_rules	Fitted	luminus_typing::kernel::steps::waiting::Fitted	struct	luminus_typing	1	luminus_checker_asking	
 luminus_rules	FunctionStep	luminus_typing::forms::binders::FunctionStep	enum	luminus_typing	1	luminus_checker_asking	
@@ -215,7 +215,7 @@ luminus_rules	Stated	luminus_typing::forms::matching::Stated	enum	luminus_typing
 luminus_rules	StatedRows	luminus_work::stated::StatedRows	type_alias	luminus_work	1	luminus_names	
 luminus_rules	Stood	luminus_writer::rule_stands::Stood	struct	luminus_writer	1	luminus_names	
 luminus_rules	Stops	luminus_conversion::types::goals::Stops	type_alias	luminus_conversion	1	luminus_checker_state	
-luminus_rules	StuckAt	luminus_count::log::StuckAt	enum	luminus_count	1	luminus_checker_report	
+luminus_rules	StuckAt	luminus_count::faults::StuckAt	enum	luminus_count	1	luminus_checker_report	
 luminus_rules	TagBytes	luminus_conversion::layout::TagBytes	enum	luminus_conversion	1	luminus_checker	
 luminus_rules	TagPart	luminus_typing::cells::tags::TagPart	enum	luminus_typing	1	luminus_checker	
 luminus_rules	TakenOver	luminus_writer::proof::TakenOver	struct	luminus_writer	1	luminus_checker_search	

@@ -84,7 +84,7 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_conversion", 3,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("files_over_1500_lines", "luminus_count", 2,
+    ("files_over_1500_lines", "luminus_count", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_reduced", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
@@ -136,14 +136,18 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_cli", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_conversion", 57,
+    ("modules_in_cycles", "luminus_conversion", 58,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. "
      "The part conversion keeps (`kept.rs`) is a module of its own, so that its fields are "
-     "private to it, and it holds the state of the modules that read it through the view"),
-    ("modules_in_cycles", "luminus_count", 21,
+     "private to it, and it holds the state of the modules that read it through the view. "
+     "The stack of the machine (`comparison/stack.rs`) left `machine.rs`, and stands in the "
+     "cycle the machine was in: a rest holds the machine's turn"),
+    ("modules_in_cycles", "luminus_count", 26,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. The search's "
      "index is held in the count beside the log it reads (`CountKept::paths`), and `paths` is the "
-     "reading the replay and the index share, so both stand in the cycle of the log and its layer"),
+     "reading the replay and the index share, so both stand in the cycle of the log and its layer. "
+     "The split of `log.rs` put its five files (`log/`) in the cycle it was in: they are its "
+     "methods, which read the fields of what the count keeps"),
     ("modules_in_cycles", "luminus_names", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_reduced", 4,

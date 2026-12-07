@@ -21,7 +21,8 @@ steps run in this order.
 
 ## The steps
 
-Measured on `6a2e9b345` (2026-12-07).
+Measured on `6a2e9b345` (2026-12-07); the files over 1,500 lines, the
+modules in a cycle and the `pub` items on `ebf415b7c`.
 
 ### 0. Three small fixes. Done.
 
@@ -45,7 +46,8 @@ or the view it takes, and the marks of an attempt are one function over
 the parts (3a). The checker is parts side by side, lent by views of
 the parts each crate of it keeps, and its marks are one function over
 the parts (3b). The region of the values is seven parts, each the
-owner of its fields (3c).
+owner of its fields (3c). What conversion, typing and the count keep is
+private to its owner (3d).
 
 Left, in this order:
 
@@ -54,7 +56,7 @@ Left, in this order:
 | a. The flat check: the rules stand side by side, and a rule names the parts it takes | Done: 0 `evaluating(\|` closures (88 before), 0 `Deref` impls of the rules' layers (10 before; 12 left in the workspace, the checker's layers and types that are no layer), the marks of an attempt one function over the parts (6 `CheckpointPart` impls before) | 0, 0, one function over the parts |
 | b. `CheckerState` by owner, and the checker's views | Done: the checker is 9 parts side by side (`Checker`, 33 fields and 16 visible to the crate before; 2 left visible, `dependents` and `standing_at`, which only the state crate reads), the askers', the search's and the tokens' parts beside it in the walk's root, each with private fields and its own mark; the views `Asking`, `Searching`, `Tokens` lend those parts, 0 `Deref` impls of the ring (4 written, 10 instantiated before) and no `layer!`, `OwnFields` or `Reaches*`; a function takes the part or the narrowest view it reads (336 functions in 107 files lent the whole state before; now 561 the root, 312 `Tokens`, 295 `Asking`, 209 `Searching`, 220 `Checker`, and 227 one part); the marks one function over the parts (`Checker::mark`); the state's modules in a cycle 10, cut 35 (53 before) | parts with private fields |
 | c. `Region` of the values by owner | Done: 7 parts, each with private fields (42 fields, 41 visible to the crate before); each part written from its own module only (the nodes from their tables and the collection under them; 8 files wrote them before); the functions that change several parts take each by name (`Readings::lift`, `enforce`, `refine`, `Collection::collect`), and the region's mark, rollback and clear name every part | 7 parts with private fields |
-| d. What the ports left wide | `CountKept` 50 fields of 3 owners, 30 visible to the crate; `TypingKept` 6 visible; `ConversionKept` 4 visible | each field private to its owner |
+| d. What the ports left wide | Done: 0 fields visible to the crate in `ConversionKept` (4 before), `TypingKept` (6) and `CountKept` (30 of 50); the count is its log (44 fields), the faults (`Faults`), what the replay leaves (`Replayed`) and where the walk stands (`WalkPosition`), each written from its own module only; the replay blames a place of its own, so 0 places are set by hand (22 before); `log.rs` is 1,450 lines and 5 files of `log/` (4,817 before), and 1 file of the count is over 1,500 lines (`replay.rs`; 2 before) | each field private to its owner |
 
 ### 4. The map of the crates. Not started.
 
@@ -91,12 +93,12 @@ failures of the combinations, and the costs recorded in `failing.md`.
 | Measure | At the start | Now |
 |---|---|---|
 | `pub` items no other crate names | 763 | 82 |
-| Files over 1,500 lines | 35 | 23 |
+| Files over 1,500 lines | 35 | 21 |
 | Functions that only forward between layers | 375 | 0 in the rules |
 | Closures that only split a borrow | 484 | 0 |
 | Functions that take the whole view of typing, of the writer | 675, 117 before 3a | 661, 106 |
 | Items in a knot | 638 | 574 |
-| Modules in a cycle | 265 | 320 |
+| Modules in a cycle | 265 | 324 |
 
 The modules in a cycle went up with the files split in step 2. They come
 down with steps 3 and 4.
