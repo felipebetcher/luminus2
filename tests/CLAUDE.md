@@ -72,9 +72,12 @@ its costliest pieces.
 
 A loop of the check that does not end spends the budgets of `Limits`,
 and its program is refused with LUS9002. A piece of work that runs past
-800 s, ten times the costliest piece of the closing run, is held by a
-loop that the budgets do not end in time: the run writes each piece
-still running, by program and tuning, and fails at once. Whoever runs
+the bound of its run is held by a loop that the budgets do not end in
+time: the run writes each piece still running, by program and tuning,
+and fails at once. The bound is 200 s in the quick and the whole run,
+about three times their costliest piece under the load of another
+session, and 800 s in the closing run, ten times its costliest piece
+(`programs.rs`, `hung`). Whoever runs
 a command takes one at three times its usual time as hung and does not
 wait on it: `sample <pid> 2`, then `kill <pid>`. The loop the sample
 shows is the finding.

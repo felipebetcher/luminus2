@@ -58,8 +58,9 @@
 //! it; a tuning that does not say what it says as written fails it as
 //! any program.
 //!
-//! A piece of work that runs past `HUNG` fails the run at once, with the
-//! name of each piece still running (`Shared::watch`).
+//! A piece of work that runs past the bound of its kind of run (`hung`)
+//! fails the run at once, with the name of each piece still running
+//! (`Shared::watch`).
 //!
 //! Only the programs that fail are written, each with what was expected
 //! and with the whole text of a diagnostic nobody marked. The run holds
@@ -468,20 +469,21 @@ impl Shared<'_> {
     }
 
     /// Watches the pieces taken, until the run ends: one taken longer
-    /// than `HUNG` is held by a loop that the budgets of the check do not
-    /// end in time, which would hold the run without end. The run then writes
-    /// each piece that has not ended with how long it ran, and fails at
-    /// once, since a thread cannot be stopped from outside. It wakes when
-    /// a piece ends and when the oldest piece would pass the bound, so it
-    /// costs a look at the pieces taken for each piece that ends.
+    /// than `hung` allows is held by a loop that the budgets of the check
+    /// do not end in time, which would hold the run without end. The run
+    /// then writes each piece that has not ended with how long it ran,
+    /// and fails at once, since a thread cannot be stopped from outside.
+    /// It wakes when a piece ends and when the oldest piece would pass the
+    /// bound, so it costs a look at the pieces taken for each piece that ends.
     fn watch(&self) {
+        let bound = hung(self.run.tunings);
         let mut queue = self.queue.lock().expect("no piece panics under the lock");
         loop {
             if queue.ready.is_empty() && queue.running == 0 {
                 return;
             }
             let oldest = queue.taken.values().map(|(_, since)| *since).min();
-            let left = oldest.map_or(HUNG, |since| HUNG.saturating_sub(since.elapsed()));
+            let left = oldest.map_or(bound, |since| bound.saturating_sub(since.elapsed()));
             if left.is_zero() {
                 let mut said = String::from("FAILED the run\n");
                 for (named, since) in queue.taken.values() {
@@ -492,7 +494,7 @@ impl Shared<'_> {
                     said,
                     "  a piece past {} s has not ended within the budgets of the check: \
                      the loop that holds it is the finding (`tests/CLAUDE.md`, Running)",
-                    HUNG.as_secs()
+                    bound.as_secs()
                 );
                 eprint!("{said}");
                 std::process::exit(1);
@@ -616,13 +618,20 @@ impl Shared<'_> {
     }
 }
 
-/// How long a piece of work may run before the run takes it as one that
-/// does not end: ten times the costliest piece of the closing run, about
-/// 80 s, so that no piece under the load of other runs reaches it. A loop
-/// of the check that spends a step of its budgets ends there, with
-/// LUS9002 on its program; this bound is the last guard, for a loop that
-/// spends none, or whose steps grow dearer as it goes.
-const HUNG: Duration = Duration::from_secs(800);
+/// How long a piece of work may run, in a run of these tunings, before
+/// the run takes it as one that does not end: about three times the
+/// costliest piece of the quick and of the whole run under the load of
+/// another session, each near 67 s, so that a hung piece fails them in a
+/// few minutes; ten times the costliest piece of the closing run, about
+/// 80 s. A loop of the check that spends a step of its budgets ends
+/// there, with LUS9002 on its program; this bound is the last guard, for
+/// a loop that spends none, or whose steps grow dearer as it goes.
+fn hung(tunings: Tunings) -> Duration {
+    match tunings {
+        Tunings::None | Tunings::Commit => Duration::from_secs(200),
+        Tunings::All => Duration::from_secs(800),
+    }
+}
 
 /// When the run started, which the costs it writes read.
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
