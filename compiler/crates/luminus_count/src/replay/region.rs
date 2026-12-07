@@ -207,7 +207,7 @@ impl<'s> Analysis<'s> for Region {
         for entered in paths.entered.iter().rev() {
             match events[entered.event as usize] {
                 Event::EnterHeld { to, .. } if to.is_argument() => {
-                    check.count.fault_at(
+                    check.count.faults_mut().fault_at(
                         using.place,
                         FaultKind::StepWhereOpened,
                         Some(using.local),
@@ -277,9 +277,12 @@ impl<'s> Analysis<'s> for Region {
         if let Some(Instructed::Named(Instruction::Observation, _)) = instruction {
             let given = self.given_at(paths);
             if given.is_none() || self.state.spent.is_none() || self.state.observed {
-                check
-                    .count
-                    .fault_at(place, FaultKind::ObservationOutsideStep, None, given);
+                check.count.faults_mut().fault_at(
+                    place,
+                    FaultKind::ObservationOutsideStep,
+                    None,
+                    given,
+                );
             }
             self.state.observed = true;
             return Ok(());
@@ -296,9 +299,12 @@ impl<'s> Analysis<'s> for Region {
                 | Instructed::Named(Instruction::Observation | Instruction::Resolution, _),
             ) => return Ok(()),
             None => {
-                check
-                    .count
-                    .fault_at(place, FaultKind::StepWhereOpened, None, Some(given));
+                check.count.faults_mut().fault_at(
+                    place,
+                    FaultKind::StepWhereOpened,
+                    None,
+                    Some(given),
+                );
                 return Ok(());
             }
             Some(Instructed::Named(Instruction::Atomic, _)) => None,
@@ -307,6 +313,7 @@ impl<'s> Analysis<'s> for Region {
         if self.state.spent.is_some() {
             check
                 .count
+                .faults_mut()
                 .fault_at(place, FaultKind::StepWhereOpened, None, Some(given));
             return Ok(());
         }
@@ -323,9 +330,12 @@ impl<'s> Analysis<'s> for Region {
             };
             if !admitted {
                 let given = paths.binders[open.binder as usize].place;
-                check
-                    .count
-                    .fault_at(place, FaultKind::InstructionNotAdmitted, None, Some(given));
+                check.count.faults_mut().fault_at(
+                    place,
+                    FaultKind::InstructionNotAdmitted,
+                    None,
+                    Some(given),
+                );
                 break;
             }
         }

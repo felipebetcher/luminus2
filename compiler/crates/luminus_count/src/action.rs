@@ -147,7 +147,7 @@ impl<'s> Counting<'_, 's> {
 
     /// What a call through a function of the block in work runs.
     fn ran_of(&mut self, term: Term, members: &mut Vec<Leaned>) -> Verdict {
-        match self.count.memos.ran.get(&term) {
+        match self.count.memos().ran.get(&term) {
             None | Some(Ran::Nothing) => Verdict::Term,
             Some(Ran::Action) => Verdict::NoTerm,
             Some(&Ran::Leans { start, end }) => {
@@ -176,7 +176,7 @@ impl<'s> Counting<'_, 's> {
     // tidy(decides origin_constant): how a variable is held, for the verdict of a call through it
     fn variable_known(&mut self, local: Local) -> Rule<Verdict> {
         let node = self.machine.region()[local];
-        if self.count.memos.called_through(local) {
+        if self.count.memos().called_through(local) {
             return Ok(Verdict::Term);
         }
         let holding = match node.origin() {
@@ -320,7 +320,7 @@ impl<'s> ActionForRules<'s> for Counting<'_, 's> {
             Some(Declaration::External { .. }) => {
                 let key = (global.source(), global.member());
                 if self.work.limits().tuning.shortcuts.kept
-                    && let Some(known) = self.count.memos.by_type.get(&key)
+                    && let Some(known) = self.count.memos().by_type.get(&key)
                 {
                     return Ok(Some(*known));
                 }
@@ -334,7 +334,7 @@ impl<'s> ActionForRules<'s> for Counting<'_, 's> {
                     Some(_) => self.converting().takes_or_gives_used_once(type_)?,
                     None => false,
                 };
-                self.count.memos.by_type.insert(key, acts);
+                self.count.memos_mut().by_type.insert(key, acts);
                 Ok(Some(acts))
             }
             _ => Ok(Some(false)),

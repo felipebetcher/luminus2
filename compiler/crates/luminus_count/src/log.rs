@@ -618,7 +618,7 @@ pub enum Obligation {
 
 impl Obligation {
     /// The type the obligation is owed of, where it is of one.
-    fn type_(&self) -> Option<Value> {
+    pub(crate) fn type_(&self) -> Option<Value> {
         match *self {
             Self::Fits { type_, .. }
             | Self::Unchanged { type_, .. }
@@ -1132,37 +1132,31 @@ impl SubjectForRules for Subject {
 
 /// The log of the count of one member, as the rules write it.
 pub struct CountKept {
-    pub(crate) events: Vec<Event>,
+    events: Vec<Event>,
     /// The stamp of each event, and the last stamp given: a stamp is
     /// given once, so the events whose stamps are at most one a reader
     /// kept are the part of the log it read that is still there, whatever
     /// a checkpoint took back since (`logged.rs`).
-    pub(crate) stamps: Vec<u32>,
+    stamps: Vec<u32>,
     stamped: u32,
     /// The positions entered around what is typed now (`here.rs`).
-    pub(crate) positions: Positions,
+    positions: Positions,
     /// Where the walk stands, which a fault the walk logs blames
     /// (`fault`): the replay blames its own (`replay.rs`, `Replay::blamed`).
-    pub(crate) place: Spot,
-    pub(crate) faults: Vec<Fault>,
-    /// The faults the walk of the statement in work logged where it
-    /// stood, a call that is no term where nothing runs and an
-    /// obligation judged at once: the same whenever the replay runs. A
-    /// statement that fails says them, before what rests on them
-    /// (`Check::statement_fails`), and one that stands says them with
-    /// what its replay finds, among `faults`.
-    pub(crate) logged: Vec<Fault>,
+    place: Spot,
+    /// What the walk and the replay refuse (`faults.rs`).
+    faults: crate::faults::Faults,
     /// Each statement bound in front in work, innermost last
     /// (`Check::in_front`): the event its statement began at, and its own
     /// `Event::Front`. The positions entered between the two are set
     /// aside while it is written.
-    pub(crate) fronts: Vec<(u32, u32)>,
+    fronts: Vec<(u32, u32)>,
     /// How many brackets of a driver are open (`Driver`).
     brackets: u32,
     /// Where the value of the definition in work stands, while it is
     /// walked: how many positions stand around it, and how many erased
     /// ones.
-    pub(crate) definition: Option<(usize, u32)>,
+    definition: Option<(usize, u32)>,
     /// The first event of the fields the branch entered last binds, and
     /// how many it binds, for its driver to say where each stands
     /// (`field_stands_at`).
@@ -1174,21 +1168,21 @@ pub struct CountKept {
     // serial of their flow, as the count logged them
     held: Set<u32>,
     /// How many calls that are no term were typed and are not bound.
-    pub(crate) new_values: u32,
+    new_values: u32,
     /// How many sequences hold calls bound in front of their statements
     /// and have not ended: a statement ends only where none does, so
     /// what a sequence holds is given where it ends (`sequence_ends`).
-    pub(crate) sequences_holding: u32,
+    sequences_holding: u32,
     /// The members not decided yet that the calls typed and not bound
     /// lean on.
     undecided: Vec<Leaned>,
     /// The members not decided yet that a call or a mention leaned on,
     /// for the events and the functions that name a range of them.
-    pub(crate) leans: Vec<Leaned>,
+    leans: Vec<Leaned>,
     /// The tokens each look takes, as the call gave them, for the events
     /// that name a range of them (`Event::Look`): the replay reads each
     /// once every unknown of its statement is solved.
-    pub(crate) looked: Vec<Value>,
+    looked: Vec<Value>,
     /// How many reasons that hold whatever is decided were logged.
     acted: u32,
     /// Where the function in work, or the one around the join points in
@@ -1199,17 +1193,14 @@ pub struct CountKept {
 
     /// Where the log stood when a part given to a constructor or to a
     /// tuple started.
-    pub(crate) built_at: Option<usize>,
+    built_at: Option<usize>,
     /// For each member written inside the part in work (`member_inside`),
     /// whether the part was whole where it began.
-    pub(crate) whole_around: Vec<bool>,
-    /// The reasons the replay found where code runs, each with the
-    /// member it is a reason of where that is not the member in work.
-    pub(crate) reasons: Vec<(Option<Member>, Reason)>,
+    whole_around: Vec<bool>,
     /// Whether declarations are in work that are not whole: the class of
     /// a `type` is not known before its last constructor, so what is owed
     /// of a class is asked at the replay.
-    pub(crate) declaring: bool,
+    declaring: bool,
     /// The function types whose kind was found while a `type` they read
     /// lacked constructors, each with the kind it was written with. They
     /// outlive the statement: the block asks them again when it ends.
@@ -1217,24 +1208,24 @@ pub struct CountKept {
     /// The kinds a rule branched on that were the least so far.
     /// What a rule owes of a class that read a `type` that lacked
     /// constructors, asked again when the block ends.
-    pub(crate) owed: Vec<(Obligation, Spot)>,
+    owed: Vec<(Obligation, Spot)>,
     /// For each event, the next of its record, the one before it there
     /// (`NONE` for the first), and its record. The events are numbered
     /// in the order they were logged; a record is in the order the
     /// replay reads it.
-    pub(crate) next: Vec<u32>,
+    next: Vec<u32>,
     before: Vec<u32>,
-    pub(crate) owner: Vec<u32>,
+    owner: Vec<u32>,
     /// The search's index of the log (`paths/index.rs`), which it reads
     /// against the stamps and so cuts with the log itself.
-    pub(crate) paths: crate::paths::index::Index,
+    paths: crate::paths::index::Index,
     /// The records of the log: the first is that of the member, and each
     /// other that of a part walked apart or later, which a `Part` event
     /// places.
-    pub(crate) records: Vec<Record>,
+    records: Vec<Record>,
     /// The records being written, innermost last: an event goes to the
     /// last, or to the member's where none is.
-    pub(crate) writing: Vec<u32>,
+    writing: Vec<u32>,
     /// Each record placed nowhere (`placed_nowhere`), in the order they
     /// were, for an attempt given up to say them open again.
     nowhere: Vec<u32>,
@@ -1245,28 +1236,22 @@ pub struct CountKept {
     /// record the engine placed before it was taken, taken elsewhere or
     /// given up, or a subject taken out of its turn (`take_subject`). The
     /// replay refuses it (`Wrong::Misplaced`).
-    pub(crate) misplaced: bool,
+    misplaced: bool,
     /// Whether a statement was written in front of one where something
     /// is counted from where nothing is (`front_begins`): its term stands
     /// in the sequence, where it runs, and its events nowhere, so the
     /// replay refuses it (`Wrong::Misplaced`).
-    pub(crate) front_out_of_place: bool,
+    front_out_of_place: bool,
     /// How many walks taken up gave what no rule was told yet
     /// (`walk_gave`): each is spent by `walk_gives`, `settle_reserved` or
     /// `given_nowhere`, and a statement that ends with one unspent is
     /// refused at the replay (`Wrong::Misplaced`).
-    pub(crate) walks_unsaid: u32,
+    walks_unsaid: u32,
     /// Each record placed early whose part was then taken, in the order
     /// they were, for an attempt given up to say them placed early again.
     taken_early: Vec<u32>,
-    /// The engine of the replay, where it ran over the statements
-    /// finished so far (`Check::count_finished`). It runs only where no
-    /// attempt is open, so an attempt given up leaves it as it was.
-    pub(crate) engine: Option<Box<crate::replay::Engine>>,
-    /// The copies the replays of the block demanded, each with the
-    /// member in work and the place of its call, walked when the block
-    /// ends (`copies.rs`).
-    pub(crate) demanded: Vec<crate::replay::compiled::Demanded>,
+    /// What the replays of the member leave (`replay.rs`).
+    replayed: crate::replay::Replayed,
     /// Each lambda begun in the member, by its number: what a mention
     /// inside one captures (`Check::captured`). A lambda names the one
     /// around it, so the lambdas open where a walk stood are named by the
@@ -1282,14 +1267,14 @@ pub struct CountKept {
     /// it is the last, and the record of a part that closes ends those
     /// made inside it, whose parts were bound or stand where they were
     /// walked (`Check::began_taken`, `parts_closed`).
-    pub(crate) begun: Vec<(u32, u32)>,
+    begun: Vec<(u32, u32)>,
     /// The subjects asked where something is counted and not taken yet,
     /// innermost last, by their events: one is taken only while no
     /// subject asked after it in its record is open (`take_subject`).
     subjects: Vec<u32>,
     /// What the lambdas of the member captured, judged when it is whole
     /// (`replay/captured.rs`).
-    pub(crate) captures: Vec<Capture>,
+    captures: Vec<Capture>,
     /// Where the count stood at each entry made under a lambda and in no
     /// type, in the order made: its solution is read there for what it
     /// captures (`Check::entry_stood`).
@@ -1300,7 +1285,7 @@ pub struct CountKept {
     /// for the cell where it ends (`static_at_value_since`).
     statics_at_value: Vec<u32>,
     /// What the count keeps of the bodies it read (`memos.rs`).
-    pub(crate) memos: CountMemos,
+    memos: CountMemos,
     /// Where what stands is refused where a member not decided yet, or a
     /// statement reserved in front, turns out an action: a call of it
     /// where nothing runs, in the order the rules told it (`lean`).
@@ -1370,8 +1355,7 @@ pub(crate) struct CountMark {
     writing: Vec<u32>,
     positions: Positions,
     place: Spot,
-    faults: usize,
-    logged: usize,
+    faults: crate::faults::FaultsMark,
     fronts: Vec<(u32, u32)>,
     brackets: u32,
     definition: Option<(usize, u32)>,
@@ -1387,11 +1371,10 @@ pub(crate) struct CountMark {
     main: Option<Option<Global>>,
     built_at: Option<usize>,
     whole_around: Vec<bool>,
-    reasons: usize,
+    replayed: crate::replay::ReplayedMark,
     declaring: bool,
     owed_kinds: usize,
     owed: usize,
-    demanded: usize,
     lambdas: usize,
     lambda: Option<u32>,
     begun: Vec<(u32, u32)>,
@@ -1413,6 +1396,120 @@ struct OwedKind {
     /// The kind found so far: the least, and then what each turn of
     /// `kinds_owed` raised it to.
     now: Kind,
+}
+
+/// What the count keeps lends its parts and its log to the modules
+/// that read them: a read of the log is a slice, and every write is a
+/// method of the part it writes. O(1) each.
+impl CountKept {
+    /// The events of the log, numbered in the order logged.
+    pub(crate) fn events(&self) -> &[Event] {
+        &self.events
+    }
+
+    /// The events of the log, taken for the replay to read while it
+    /// writes the rest of what the count keeps; given back after
+    /// (`restore_events`), the replay logging none.
+    pub(crate) fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// Gives back the events the replay took.
+    pub(crate) fn restore_events(&mut self, events: Vec<Event>) {
+        self.events = events;
+    }
+
+    /// The stamp of each event.
+    pub(crate) fn stamps(&self) -> &[u32] {
+        &self.stamps
+    }
+
+    /// For each event, the next of its record.
+    pub(crate) fn next(&self) -> &[u32] {
+        &self.next
+    }
+
+    /// For each event, its record.
+    pub(crate) fn owner(&self) -> &[u32] {
+        &self.owner
+    }
+
+    /// The records of the log, the member's first.
+    pub(crate) fn records(&self) -> &[Record] {
+        &self.records
+    }
+
+    /// The records being written, innermost last.
+    pub(crate) fn writing(&self) -> &[u32] {
+        &self.writing
+    }
+
+    /// The members not decided yet that a call or a mention leaned on.
+    pub(crate) fn leans(&self) -> &[Leaned] {
+        &self.leans
+    }
+
+    /// The tokens each look takes.
+    pub(crate) fn looked(&self) -> &[Value] {
+        &self.looked
+    }
+
+    /// Whether the driver gave a rule what stands in another place, or a
+    /// walk taken up gave what no rule was told: the replay refuses it.
+    pub(crate) fn misplaced(&self) -> bool {
+        self.misplaced || self.walks_unsaid > 0
+    }
+
+    /// Whether a statement was written in front of one where something
+    /// is counted from where nothing is.
+    pub(crate) fn front_out_of_place(&self) -> bool {
+        self.front_out_of_place
+    }
+
+    /// What the lambdas of the member captured, taken to judge.
+    pub(crate) fn take_captures(&mut self) -> Vec<Capture> {
+        std::mem::take(&mut self.captures)
+    }
+
+    /// Owes an obligation of a class asked again when the block ends.
+    pub(crate) fn owe(&mut self, obligation: Obligation, place: Spot) {
+        self.owed.push((obligation, place));
+    }
+
+    /// What the walk and the replay refuse (`faults.rs`).
+    pub(crate) fn faults(&self) -> &crate::faults::Faults {
+        &self.faults
+    }
+
+    /// What the walk and the replay refuse, to say a fault.
+    pub(crate) fn faults_mut(&mut self) -> &mut crate::faults::Faults {
+        &mut self.faults
+    }
+
+    /// What the replays of the member leave (`replay.rs`).
+    pub(crate) fn replayed_mut(&mut self) -> &mut crate::replay::Replayed {
+        &mut self.replayed
+    }
+
+    /// The search's index of the log (`paths/index.rs`).
+    pub(crate) fn index(&self) -> &crate::paths::index::Index {
+        &self.paths
+    }
+
+    /// The search's index of the log, to read the log into it.
+    pub(crate) fn index_mut(&mut self) -> &mut crate::paths::index::Index {
+        &mut self.paths
+    }
+
+    /// What the count keeps of the bodies it read (`memos.rs`).
+    pub(crate) fn memos(&self) -> &CountMemos {
+        &self.memos
+    }
+
+    /// What the count keeps of the bodies it read, to keep more.
+    pub(crate) fn memos_mut(&mut self) -> &mut CountMemos {
+        &mut self.memos
+    }
 }
 
 impl Default for CountKept {
@@ -1438,8 +1535,7 @@ impl CountKept {
             stamped: 0,
             positions: Positions::default(),
             place: Spot::default(),
-            faults: Vec::new(),
-            logged: Vec::new(),
+            faults: crate::faults::Faults::default(),
             fronts: Vec::new(),
             brackets: 0,
             definition: None,
@@ -1454,7 +1550,6 @@ impl CountKept {
             main: None,
             built_at: None,
             whole_around: Vec::new(),
-            reasons: Vec::new(),
             declaring: false,
             owed_kinds: Vec::new(),
             owed: Vec::new(),
@@ -1470,8 +1565,7 @@ impl CountKept {
             front_out_of_place: false,
             walks_unsaid: 0,
             taken_early: Vec::new(),
-            engine: None,
-            demanded: Vec::new(),
+            replayed: crate::replay::Replayed::default(),
             lambdas: Vec::new(),
             entries_stood: Vec::new(),
             lambda: None,
@@ -1614,7 +1708,7 @@ impl CountKept {
         self.walks_unsaid = 0;
         self.subjects.clear();
         self.taken_early.clear();
-        self.engine = None;
+        self.replayed.forget_engine();
     }
 
     /// Forgets what the walk kept beside the log, for the replay: the
@@ -1633,7 +1727,7 @@ impl CountKept {
     /// The state of the count to come back to (`Typing::mark_whole`):
     /// what grows with the member by its length, and what nests by a
     /// copy, which is as deep as the walk.
-    fn mark_log(&self) -> CountMark
+    fn mark_log(&mut self) -> CountMark
     where
         Spot: Copy,
     {
@@ -1642,7 +1736,6 @@ impl CountKept {
             positions,
             place,
             faults,
-            logged,
             fronts,
             brackets,
             definition,
@@ -1657,7 +1750,6 @@ impl CountKept {
             main,
             built_at,
             whole_around,
-            reasons,
             declaring,
             owed_kinds,
             owed,
@@ -1677,9 +1769,7 @@ impl CountKept {
             front_out_of_place,
             walks_unsaid,
             taken_early,
-            // It runs only where no attempt is open (`count_finished`).
-            engine: _,
-            demanded,
+            replayed,
             lambdas,
             lambda,
             // A number is never made again.
@@ -1712,8 +1802,7 @@ impl CountKept {
             writing: writing.clone(),
             positions: positions.clone(),
             place: *place,
-            faults: faults.len(),
-            logged: logged.len(),
+            faults: luminus_structures::Part::mark(faults),
             fronts: fronts.clone(),
             brackets: *brackets,
             definition: *definition,
@@ -1728,11 +1817,10 @@ impl CountKept {
             main: *main,
             built_at: *built_at,
             whole_around: whole_around.clone(),
-            reasons: reasons.len(),
+            replayed: luminus_structures::Part::mark(replayed),
             declaring: *declaring,
             owed_kinds: owed_kinds.len(),
             owed: owed.len(),
-            demanded: demanded.len(),
             lambdas: lambdas.len(),
             lambda: *lambda,
             begun: begun.clone(),
@@ -1824,7 +1912,6 @@ impl CountKept {
             positions,
             place,
             faults,
-            logged,
             fronts,
             brackets,
             definition,
@@ -1839,11 +1926,10 @@ impl CountKept {
             main,
             built_at,
             whole_around,
-            reasons,
             declaring,
             owed_kinds,
             owed,
-            demanded,
+            replayed,
             lambdas,
             lambda,
             begun,
@@ -1859,8 +1945,7 @@ impl CountKept {
         self.events.truncate(events);
         self.positions = positions;
         self.place = place;
-        self.faults.truncate(faults);
-        self.logged.truncate(logged);
+        luminus_structures::Part::back(&mut self.faults, faults);
         self.fronts = fronts;
         self.brackets = brackets;
         self.definition = definition;
@@ -1875,11 +1960,10 @@ impl CountKept {
         self.main = main;
         self.built_at = built_at;
         self.whole_around = whole_around;
-        self.reasons.truncate(reasons);
         self.declaring = declaring;
         self.owed_kinds.truncate(owed_kinds);
         self.owed.truncate(owed);
-        self.demanded.truncate(demanded);
+        luminus_structures::Part::back(&mut self.replayed, replayed);
         self.lambdas.truncate(lambdas);
         for (number, result) in results {
             if let Some(open) = self.lambdas.get_mut(number as usize) {
@@ -1942,7 +2026,7 @@ impl CountKept {
     /// taken, each with the member whose body demanded it and the place
     /// of its call. O(1).
     pub fn take_demanded(&mut self) -> Vec<crate::replay::compiled::Demanded> {
-        std::mem::take(&mut self.demanded)
+        self.replayed.take_demanded()
     }
 
     /// The parts begun in the statement in work are forgotten, as a
@@ -2606,12 +2690,7 @@ impl<'s> Counting<'_, 's> {
     ///
     /// What reading the class of the position's type refuses.
     pub fn found_refused(&mut self, unknown: Unknown) -> Rule<Option<Fault>> {
-        if let Some(fault) = self
-            .count
-            .faults
-            .iter()
-            .find(|fault| fault.found == Some(unknown))
-        {
+        if let Some(fault) = self.count.faults.about_found(unknown) {
             return Ok(Some(fault.clone()));
         }
         let owed = self.count.events.iter().find_map(|event| match *event {
@@ -3211,45 +3290,7 @@ impl CountKept {
     }
 
     pub fn fault(&mut self, kind: FaultKind, local: Option<Local>, other: Option<Spot>) {
-        self.fault_at(self.place, kind, local, other);
-    }
-
-    /// A fault that blames `place`: the replay's, which stands where its
-    /// events do and not where the walk does. O(1).
-    pub(crate) fn fault_at(
-        &mut self,
-        place: Spot,
-        kind: FaultKind,
-        local: Option<Local>,
-        other: Option<Spot>,
-    ) {
-        self.faults.push(Fault {
-            kind,
-            local,
-            path: Vec::new(),
-            place,
-            other,
-            stuck: None,
-            type_: None,
-            found: None,
-        });
-    }
-
-    /// A fault of an obligation, with the type it was owed of, and the
-    /// unknown a value found stands for.
-    pub(crate) fn obligation_fault(
-        &mut self,
-        place: Spot,
-        kind: FaultKind,
-        obligation: &Obligation,
-    ) {
-        self.fault_at(place, kind, None, None);
-        if let Some(fault) = self.faults.last_mut() {
-            fault.type_ = obligation.type_();
-            if let Obligation::Found { unknown, .. } = *obligation {
-                fault.found = Some(unknown);
-            }
-        }
+        self.faults.fault_at(self.place, kind, local, other);
     }
 
     /// What the subject was, said by the rule that was given it. Its
@@ -3631,25 +3672,17 @@ impl CountKept {
     }
 
     /// Whether the walk of the statement in work logged an error where it
-    /// stood (`CountKept::logged`): what the stages then fail to fill may rest
+    /// stood (`Faults`): what the stages then fail to fill may rest
     /// on it. A read that makes nothing. O(the faults it logged).
     #[must_use]
     pub fn logged_an_error(&self) -> bool {
-        self.logged.iter().any(|fault| !fault.kind.is_warning())
+        self.faults.logged_an_error()
     }
 
     /// Takes the faults the walk of the statement in work logged
-    /// (`CountKept::logged`), for a statement that fails to say.
+    /// (`Faults`), for a statement that fails to say.
     pub fn take_logged(&mut self) -> Vec<Fault> {
-        std::mem::take(&mut self.logged)
-    }
-
-    /// Keeps the fault the walk logged last among those it logged where it
-    /// stood (`CountKept::logged`).
-    fn logged_last(&mut self) {
-        if let Some(fault) = self.faults.last() {
-            self.logged.push(fault.clone());
-        }
+        self.faults.take_logged()
     }
 
     pub fn called_through_not_known(&mut self) {
@@ -3770,7 +3803,6 @@ impl CountKept {
         self.declaring = false;
         self.clear_log();
         self.faults.clear();
-        self.logged.clear();
         self.positions.restart();
         self.held.clear();
         self.whole_around.clear();
@@ -3784,7 +3816,7 @@ impl CountKept {
     /// for the member named, whose function stood around the reason
     /// (`member_inside`).
     pub fn take_reasons(&mut self) -> Vec<(Option<Member>, Reason)> {
-        std::mem::take(&mut self.reasons)
+        self.replayed.take_reasons()
     }
 }
 
@@ -3843,7 +3875,7 @@ impl CountKept {
         match verdict {
             Verdict::NoTerm if !self.positions.counted() => {
                 self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
-                self.logged_last();
+                self.faults.logged_last();
             }
             Verdict::NoTerm => self.new_values += 1,
             Verdict::Undecided if !self.positions.counted() => {
@@ -4425,8 +4457,8 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
         match self.judge_whole(obligation) {
             Ok(Some(None)) => Ok(()),
             Ok(Some(Some(kind))) => {
-                self.count.obligation_fault(place, kind, &obligation);
-                self.count.logged_last();
+                self.count.faults.obligation_fault(place, kind, &obligation);
+                self.count.faults.logged_last();
                 Ok(())
             }
             Ok(None) => {
@@ -4442,7 +4474,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     }
 
     fn owed_since(&mut self, mark: Owing) -> Rule<Option<Unknown>> {
-        if let Some(fault) = self.count.faults.get(mark.faults) {
+        if let Some(fault) = self.count.faults.since(mark.faults) {
             return Err(Wrong::Fault(fault.kind).into());
         }
         let waiting = self.count.events.get(mark.events..).unwrap_or_default();
@@ -4598,12 +4630,14 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
         for (obligation, at) in std::mem::take(&mut self.count.owed) {
             match self.judge(obligation) {
                 Ok(None) => {}
-                Ok(Some(kind)) => self.count.obligation_fault(at, kind, &obligation),
-                Err(Refusal::Stuck(_)) => self.count.fault_at(at, FaultKind::Waits, None, None),
+                Ok(Some(kind)) => self.count.faults.obligation_fault(at, kind, &obligation),
+                Err(Refusal::Stuck(_)) => {
+                    self.count.faults.fault_at(at, FaultKind::Waits, None, None)
+                }
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             }
         }
-        Ok(std::mem::take(&mut self.count.faults))
+        Ok(self.count.faults.take_found())
     }
 }
 
@@ -4815,7 +4849,7 @@ impl LogReadsForRules for CountKept {
 
     fn owing_now(&self) -> Owing {
         Owing {
-            faults: self.faults.len(),
+            faults: self.faults.count(),
             events: self.events.len(),
             owed: self.owed.len(),
         }

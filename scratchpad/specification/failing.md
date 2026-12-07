@@ -1894,16 +1894,9 @@ side, each concept is a part and a view, and nothing forwards
   `scratchpad/structure/plan.md`). The narrowing taken so far: the open
   entries' rules over the view of work, the reads of the reading back
   over `ReadsWork`, and the check of a rule over the parts it reads.
-- `CountKept` is one part of 50 fields, 30 of them visible to the crate
-  and 14 written from more than one file (`scratchpad/structure/state.py`).
-  They are three owners: the log the walk writes, the walk's position
-  (`positions`, `place`, the lambdas, the subjects) and what the replay
-  leaves (`engine`, `demanded`, the faults). The cut waits on `place`,
-  the spot a fault blames: the walk sets it where its driver says it
-  stands (`at`), and the replay keeps the walk's, sets it by hand 22
-  times (`replay*.rs`) before the analyses of an event and 21 faults
-  read it, and puts the walk's back where it ends (`run_engine`). Once
-  the replay's place is its own, given to the analyses each event calls
-  (`each_checked!`) and to each fault as an argument, the replay writes
-  no field of the walk's position, and the log, the position and the
-  replay can be parts apart.
+- `CountKept` holds the log the walk writes and the walk's position
+  (`positions`, `place`, the lambdas, the subjects) as one part of 47
+  fields, private to `log.rs`; the faults (`Faults`) and what the replay
+  leaves (`Replayed`) are parts of their own, and the replay blames a
+  place of its own (`Replay::blamed`). The log and the position are not
+  yet parts apart, and `log.rs` is one file of 4,800 lines.

@@ -14,6 +14,7 @@
 pub mod action;
 mod constant;
 mod entries;
+mod faults;
 mod frames;
 pub mod here;
 pub mod layer;

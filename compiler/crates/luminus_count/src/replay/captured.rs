@@ -96,7 +96,7 @@ impl<'s> Counting<'_, 's> {
                 .is_some()
             {
                 *blamed = capture.place;
-                self.count.fault_at(
+                self.count.faults_mut().fault_at(
                     capture.place,
                     FaultKind::CaptureOfFactNotObjective,
                     Some(capture.local),

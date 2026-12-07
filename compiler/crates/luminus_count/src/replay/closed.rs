@@ -137,7 +137,7 @@ impl<'s> Analysis<'s> for Closed {
             .is_some_and(|computing| computing.event == index as u32)
         {
             self.start = Some(Start {
-                faults: check.count.faults.len(),
+                faults: check.count.faults().count(),
                 new_values: self.new_values,
                 refused_uses: self.refused_uses,
             });
@@ -157,14 +157,14 @@ impl<'s> Analysis<'s> for Closed {
         self.closed_parts.insert(entered.event, closed);
         if paths.standing_of(entered).is_some() {
             let start = self.start.take().ok_or(Wrong::malformed())?;
-            if check.count.faults.len() == start.faults
+            if check.count.faults().count() == start.faults
                 && self.new_values == start.new_values
                 && self.refused_uses == start.refused_uses
             {
                 check.constant_whole(events, entered.event)?;
             }
-            self.last_refused =
-                check.count.faults.len() > start.faults || self.refused_uses > start.refused_uses;
+            self.last_refused = check.count.faults().count() > start.faults
+                || self.refused_uses > start.refused_uses;
         }
         Ok(())
     }
@@ -249,6 +249,7 @@ impl<'s> Analysis<'s> for Closed {
             };
             check
                 .count
+                .faults_mut()
                 .fault_at(using.place, kind, Some(using.local), None);
         }
         Ok(())
@@ -371,11 +372,7 @@ impl<'s> Counting<'_, 's> {
             // rests on that refusal (`static_mentioned`).
             if let StuckAt::Call(call) = stuck
                 && self.static_cell(call) == Some(true)
-                && self
-                    .count
-                    .faults
-                    .iter()
-                    .any(|fault| fault.kind == FaultKind::StaticElsewhere)
+                && self.count.faults().any_of(FaultKind::StaticElsewhere)
             {
                 return Ok(());
             }
@@ -386,7 +383,7 @@ impl<'s> Counting<'_, 's> {
                 StuckAt::UsedOnce => (None, FaultKind::ConstantUsedOnce),
                 StuckAt::Call(_) | StuckAt::Unknown => (None, FaultKind::Stuck),
             };
-            self.count.faults.push(Fault {
+            self.count.faults_mut().push(Fault {
                 kind,
                 local,
                 path: Vec::new(),

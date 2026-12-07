@@ -392,6 +392,7 @@ impl<'s> Analysis<'s> for Uses {
         {
             check
                 .count
+                .faults_mut()
                 .fault_at(*blamed, FaultKind::PartLeft, None, None);
         }
         Ok(())
@@ -448,7 +449,7 @@ impl<'s> Analysis<'s> for Uses {
         let held = check.held_through(whole, &using.parts)?;
         let path: Vec<u32> = using.parts.iter().map(|part| part.0).collect();
         let fault = |check: &mut Counting<'_, 's>, kind, other| {
-            check.count.faults.push(Fault {
+            check.count.faults_mut().push(Fault {
                 kind,
                 local: Some(local),
                 path: path.clone(),
@@ -548,7 +549,7 @@ impl<'s> Analysis<'s> for Uses {
     ) -> Rule<()> {
         let mut nodes: Vec<(Slot, Local, Vec<u32>)> = Vec::with_capacity(tokens.len());
         let fault = |check: &mut Counting<'_, 's>, kind, local, path: &[u32], other| {
-            check.count.faults.push(Fault {
+            check.count.faults_mut().push(Fault {
                 kind,
                 local,
                 path: path.to_vec(),
@@ -716,7 +717,7 @@ impl Uses {
         self.fill(node, Some(first), u32::MAX);
         if !paths.never_returns() && self.used_below(node).is_none() {
             let binder = &paths.binders[self.nodes[node].binder as usize];
-            check.count.faults.push(Fault {
+            check.count.faults_mut().push(Fault {
                 kind: FaultKind::NeverUsed,
                 local: Some(binder.local),
                 path: self.path_of(node),
@@ -799,7 +800,7 @@ impl Uses {
         for (node, other) in lacking {
             let entry = &self.nodes[node];
             let Some(used) = entry.joined else { continue };
-            check.count.faults.push(Fault {
+            check.count.faults_mut().push(Fault {
                 kind: FaultKind::BranchesDisagree,
                 local: Some(paths.binders[entry.binder as usize].local),
                 path: self.path_of(node),
@@ -922,7 +923,7 @@ impl Uses {
             let node = self.slots[binder as usize];
             let type_ = check.machine.region()[local].type_();
             if let Some(path) = self.unused(check, node, type_, Value::Local(local), held)? {
-                check.count.faults.push(Fault {
+                check.count.faults_mut().push(Fault {
                     kind: FaultKind::NeverUsed,
                     local: Some(local),
                     path,

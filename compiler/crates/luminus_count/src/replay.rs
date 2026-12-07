@@ -580,6 +580,70 @@ struct Replay {
     compiled: Compiled,
 }
 
+/// What the replays of a member leave, a part of what the count keeps
+/// written here alone: the engine, kept between the runs over the
+/// statements finished (`count_finished`), the copies the replays of the
+/// block demanded, walked when the block ends (`copies.rs`), and the
+/// reasons found where code runs, each with the member it is a reason of
+/// where that is not the member in work.
+#[derive(Default)]
+pub(crate) struct Replayed {
+    /// It runs only where no attempt is open, so an attempt given up
+    /// leaves it as it was.
+    engine: Option<Box<Engine>>,
+    demanded: Vec<compiled::Demanded>,
+    reasons: Vec<(Option<luminus_terms::Member>, crate::action::Reason)>,
+}
+
+/// Where what the replays left stood at a mark: each list by its length.
+pub(crate) struct ReplayedMark {
+    demanded: usize,
+    reasons: usize,
+}
+
+impl luminus_structures::Part for Replayed {
+    type Mark = ReplayedMark;
+
+    fn mark(&mut self) -> ReplayedMark {
+        let Self {
+            // It runs only where no attempt is open (`count_finished`).
+            engine: _,
+            demanded,
+            reasons,
+        } = self;
+        ReplayedMark {
+            demanded: demanded.len(),
+            reasons: reasons.len(),
+        }
+    }
+
+    fn keep(&mut self, _: ReplayedMark) {}
+
+    fn back(&mut self, mark: ReplayedMark) {
+        self.demanded.truncate(mark.demanded);
+        self.reasons.truncate(mark.reasons);
+    }
+}
+
+impl Replayed {
+    /// The copies the replays demanded since they were last taken.
+    pub(crate) fn take_demanded(&mut self) -> Vec<compiled::Demanded> {
+        std::mem::take(&mut self.demanded)
+    }
+
+    /// The reasons the replays found since they were last taken.
+    pub(crate) fn take_reasons(
+        &mut self,
+    ) -> Vec<(Option<luminus_terms::Member>, crate::action::Reason)> {
+        std::mem::take(&mut self.reasons)
+    }
+
+    /// The log is forgotten: the engine that read it goes.
+    pub(crate) fn forget_engine(&mut self) {
+        self.engine = None;
+    }
+}
+
 /// The engine, its analyses, and where it stands in the log, kept
 /// between its runs: each statement is read once, where it is finished
 /// (`Check::count_finished`), and what is left where the member is whole
@@ -712,11 +776,12 @@ impl<'s> Counting<'_, 's> {
         }
         let mut engine = self
             .count
+            .replayed_mut()
             .engine
             .take()
             .unwrap_or_else(|| Box::new(Engine::new()));
         self.run_engine(&mut engine, false);
-        self.count.engine = Some(engine);
+        self.count.replayed_mut().engine = Some(engine);
     }
 
     /// Reads the log from where the engine stands: to its end where the
@@ -727,7 +792,7 @@ impl<'s> Counting<'_, 's> {
         if engine.ended {
             return;
         }
-        let events = std::mem::take(&mut self.count.events);
+        let events = self.count.take_events();
         engine.replay.blamed = self.count.standing_spot();
         let refined = self.machine.region().refined();
         self.converting().refine_to(engine.refined);
@@ -736,11 +801,11 @@ impl<'s> Counting<'_, 's> {
         // what is read there is read for what it owes alone.
         loop {
             let at = match engine.last {
-                u32::MAX => self.count.records[engine.record as usize].first,
-                last => self.count.next[last as usize],
+                u32::MAX => self.count.records()[engine.record as usize].first,
+                last => self.count.next()[last as usize],
             };
             if at == u32::MAX {
-                if !whole && self.count.records[engine.record as usize].open {
+                if !whole && self.count.records()[engine.record as usize].open {
                     break;
                 }
                 if !engine.owed_only {
@@ -782,7 +847,7 @@ impl<'s> Counting<'_, 's> {
                 engine.replay.closed.visits(index);
                 if !matches!(events[index], Event::Part { .. }) {
                     self.count
-                        .answers_due(engine, Some(self.count.stamps[index]));
+                        .answers_due(engine, Some(self.count.stamps()[index]));
                 }
             }
             if let Event::Part { record, erased } = events[index] {
@@ -825,7 +890,9 @@ impl<'s> Counting<'_, 's> {
                 }
                 Err(Refusal::Stuck(_)) => {
                     let blamed = engine.replay.blamed;
-                    self.count.fault_at(blamed, FaultKind::Waits, None, None);
+                    self.count
+                        .faults_mut()
+                        .fault_at(blamed, FaultKind::Waits, None, None);
                     engine.ended = true;
                     break;
                 }
@@ -836,10 +903,10 @@ impl<'s> Counting<'_, 's> {
                 }
             }
         }
-        debug_assert!(self.count.events.is_empty(), "the replay logs no event");
+        debug_assert!(self.count.events().is_empty(), "the replay logs no event");
         engine.refined = self.machine.region().refined();
         self.converting().refine_to(refined);
-        self.count.events = events;
+        self.count.restore_events(events);
     }
 
     /// One event of the log, where the engine stands.
@@ -1018,7 +1085,7 @@ impl<'s> Counting<'_, 's> {
                 replay.blamed = place;
                 let mut tokens = Vec::with_capacity((end - start) as usize);
                 for index in start..end {
-                    let value = self.count.looked[index as usize];
+                    let value = self.count.looked()[index as usize];
                     tokens.push(self.resolve_looked(&replay.paths, value, place)?);
                 }
                 each_checked!(replay, self, looked(&tokens, runs, place))?;
@@ -1177,8 +1244,12 @@ impl<'s> Counting<'_, 's> {
                 replay.blamed = place;
                 match self.judge_whole(obligation)? {
                     Some(None) => {}
-                    Some(Some(kind)) => self.count.obligation_fault(place, kind, &obligation),
-                    None => self.count.owed.push((obligation, place)),
+                    Some(Some(kind)) => {
+                        self.count
+                            .faults_mut()
+                            .obligation_fault(place, kind, &obligation)
+                    }
+                    None => self.count.owe(obligation, place),
                 }
             }
             Event::ErasedMention { place } => {
@@ -1600,7 +1671,7 @@ impl CountKept {
     /// O(the answers, each as `Uses::spent_by`).
     fn certify(&mut self, replay: &Replay, answers: Vec<Answer>) {
         for answer in answers {
-            let stamps = &self.stamps;
+            let stamps = self.stamps();
             let found = replay
                 .uses
                 .spent_by(&replay.paths, answer.local, &answer.path, |event| {
@@ -1609,7 +1680,7 @@ impl CountKept {
                         .is_none_or(|&stamp| stamp <= answer.stamp)
                 });
             if found.is_some() != answer.spent.is_some() {
-                self.faults.push(crate::log::Fault {
+                self.faults_mut().push(crate::log::Fault {
                     kind: FaultKind::PathsParted,
                     local: Some(answer.local),
                     path: answer.path,
@@ -1654,14 +1725,15 @@ impl<'s> ReplayForRules<'s> for Counting<'_, 's> {
         if self.count.part_dropped() {
             return Err(Wrong::PartDropped);
         }
-        if self.count.misplaced || self.count.walks_unsaid > 0 {
+        if self.count.misplaced() {
             return Err(Wrong::Misplaced);
         }
-        let front_out_of_place = self.count.front_out_of_place;
-        let captures = std::mem::take(&mut self.count.captures);
+        let front_out_of_place = self.count.front_out_of_place();
+        let captures = self.count.take_captures();
         self.count.restart();
         let mut engine = self
             .count
+            .replayed_mut()
             .engine
             .take()
             .unwrap_or_else(|| Box::new(Engine::new()));
@@ -1672,13 +1744,17 @@ impl<'s> ReplayForRules<'s> for Counting<'_, 's> {
             let mut blamed = self.count.standing_spot();
             match self.judge_captures(captures, &mut blamed) {
                 Ok(()) => {}
-                Err(Refusal::Stuck(_)) => self.count.fault_at(blamed, FaultKind::Waits, None, None),
+                Err(Refusal::Stuck(_)) => {
+                    self.count
+                        .faults_mut()
+                        .fault_at(blamed, FaultKind::Waits, None, None)
+                }
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => outcome = Err(wrong),
             }
         }
-        let faults = std::mem::take(&mut self.count.faults);
+        let faults = self.count.faults_mut().take_found();
         // What the walk logged is among them.
-        self.count.logged.clear();
+        self.count.faults_mut().forget_logged();
         // A statement in front written from where nothing is counted
         // stands where its events do not: refused where the member
         // stands otherwise, and what refused the member is said where it

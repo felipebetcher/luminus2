@@ -106,6 +106,7 @@ impl<'s> Analysis<'s> for Runs {
         {
             check
                 .count
+                .faults_mut()
                 .fault_at(at, FaultKind::NothingToLookAt, None, None);
         }
         if !paths.before_constant(using.binder)
@@ -151,22 +152,30 @@ impl<'s> Analysis<'s> for Runs {
         {
             check
                 .count
+                .faults_mut()
                 .fault_at(at, FaultKind::NothingToLookAt, None, None);
         }
         match paths.flow() {
             _ if no_term && !paths.here().new_value_stands() => {
-                check
-                    .count
-                    .fault_at(place, FaultKind::NoTermWhereNothingRuns, None, None);
+                check.count.faults_mut().fault_at(
+                    place,
+                    FaultKind::NoTermWhereNothingRuns,
+                    None,
+                    None,
+                );
             }
             _ if paths.tracked() && runs_action => {
-                check
-                    .count
-                    .fault_at(place, FaultKind::NoTermWhereNothingRuns, None, None);
+                check.count.faults_mut().fault_at(
+                    place,
+                    FaultKind::NoTermWhereNothingRuns,
+                    None,
+                    None,
+                );
             }
             Some(At::Once { .. } | At::Copied | At::Result) if erased => {
                 check
                     .count
+                    .faults_mut()
                     .fault_at(place, FaultKind::ErasedFunctionRuns, None, None);
             }
             _ => {}
@@ -198,15 +207,18 @@ impl<'s> Analysis<'s> for Runs {
                 if let Some(Some(At::Once { .. } | At::Copied | At::Result)) =
                     paths.entered.last().map(|entered| entered.at)
                 {
-                    check
-                        .count
-                        .fault_at(place, FaultKind::ErasedFunctionRuns, None, None);
+                    check.count.faults_mut().fault_at(
+                        place,
+                        FaultKind::ErasedFunctionRuns,
+                        None,
+                        None,
+                    );
                 }
             }
             Event::Reason(reason) => {
                 if paths.here().compiled() {
                     let member = self.members.last().copied();
-                    check.count.reasons.push((member, reason));
+                    check.count.replayed_mut().reasons.push((member, reason));
                 }
             }
             Event::Member(member) => self.members.push(member),
@@ -218,22 +230,26 @@ impl<'s> Analysis<'s> for Runs {
                     // What follows and says no place of its own is blamed
                     // here.
                     *blamed = place;
-                    check
-                        .count
-                        .fault_at(place, FaultKind::MayNotEndErased, None, None);
+                    check.count.faults_mut().fault_at(
+                        place,
+                        FaultKind::MayNotEndErased,
+                        None,
+                        None,
+                    );
                 } else if let Some(at) = self.runs_here(paths) {
                     // What may not end runs: erased with the `match`
                     // around it, the code would go on where the branch
                     // does not.
                     check
                         .count
+                        .faults_mut()
                         .fault_at(at, FaultKind::NothingToLookAt, None, None);
                     *blamed = place;
                 }
             }
             Event::Leans { start, end, place } if paths.erased() => {
                 for at in start..end {
-                    let member = check.count.leans[at as usize];
+                    let member = check.count.leans()[at as usize];
                     check.count.lean(member, place);
                 }
             }
@@ -336,9 +352,10 @@ impl Runs {
             *blamed = place;
             check
                 .count
+                .faults_mut()
                 .fault_at(place, FaultKind::NothingToLookAt, None, None);
             // A value out of the program: its type says why.
-            if !in_program && let Some(fault) = check.count.faults.last_mut() {
+            if !in_program && let Some(fault) = check.count.faults_mut().last_mut() {
                 fault.type_ = Some(type_);
             }
         }

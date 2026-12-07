@@ -13,7 +13,7 @@
 //! **A copy demanded.** A call compiled where it stands, of a function
 //! with instance binders, whose instance arguments are value forms once
 //! the replay knows them, demands that copy: it is kept, with the place
-//! of the call, for the end of the block (`CountKept::demanded`). One whose
+//! of the call, for the end of the block (`Replayed::take_demanded`). One whose
 //! arguments wait on constants of the definition is demanded by each
 //! copy of the definition instead.
 //!
@@ -103,10 +103,11 @@ impl Compiled {
                     *blamed = place;
                     check
                         .count
+                        .faults_mut()
                         .fault_at(place, FaultKind::NoLayout, local, None);
                 }
             }
-            Owed::Copy(demanded) => check.count.demanded.push(demanded),
+            Owed::Copy(demanded) => check.count.replayed_mut().demanded.push(demanded),
         }
         Ok(())
     }

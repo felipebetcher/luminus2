@@ -1172,10 +1172,10 @@ impl Counting<'_, '_> {
     /// index. The index is taken out of the count while it is asked, as
     /// what it reads is the count's.
     fn asked<T>(&mut self, question: impl FnOnce(&Index, &mut Self) -> T) -> T {
-        let mut index = std::mem::take(&mut self.count.paths);
+        let mut index = std::mem::take(self.count.index_mut());
         index.read_log(self);
         let answer = question(&index, self);
-        self.count.paths = index;
+        *self.count.index_mut() = index;
         answer
     }
 
@@ -1222,7 +1222,7 @@ impl Counting<'_, '_> {
                 Point::Marked(_) => None,
                 Point::Ending(writing) => self.count.walked_apart_holding(last, writing),
             };
-            let index = &mut self.count.paths;
+            let index = self.count.index_mut();
             index.answers.entry(point).or_default().push(Answer {
                 stamp,
                 local,
@@ -1310,11 +1310,11 @@ impl Counting<'_, '_> {
     /// Keeps the `match`es open where a part walked later was marked, at
     /// the event that stands for it, for a search answered there.
     pub fn mark_later(&mut self, at: u32) {
-        let mut index = std::mem::take(&mut self.count.paths);
+        let mut index = std::mem::take(self.count.index_mut());
         index.read_log(self);
         index.open_at_later.insert(at, index.open.clone());
         index.undo.push((at, Undo::Later(at)));
-        self.count.paths = index;
+        *self.count.index_mut() = index;
     }
 }
 
@@ -1341,7 +1341,7 @@ impl CountKept {
     /// only when it next reads the log, and an answer stands while the
     /// event it was given after does. O(the answers × log of the events).
     pub(crate) fn answers_at(&self, point: Point) -> Vec<Answer> {
-        self.paths
+        self.index()
             .answers
             .get(&point)
             .map_or_else(Vec::new, |answers| {

@@ -72,7 +72,7 @@ impl<'s> Counting<'_, 's> {
     /// so no answer around rests on a question the count asked for
     /// itself.
     fn binding_ends_logged(&mut self, at: u32) -> Option<bool> {
-        let Event::Bind { local, refined, .. } = self.count.events[at as usize] else {
+        let Event::Bind { local, refined, .. } = self.count.events()[at as usize] else {
             return Some(false);
         };
         let in_force = self.machine.region().refined();
@@ -173,7 +173,7 @@ impl CountKept {
     /// computes, false for an event that binds nothing.
     fn bound_where_computed(&self, at: u32) -> bool {
         matches!(
-            self.events.get(at as usize),
+            self.events().get(at as usize),
             Some(Event::Bind { computed: true, .. })
         )
     }
