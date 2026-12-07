@@ -105,7 +105,9 @@ use luminus_terms::{Class, Instruction, Kind, Kinded, Member};
 
 use crate::action::{FunctionMark, Ran, Reason};
 use crate::evaluate::Kinding;
-use crate::here::{Here, Positions, Standing};
+use crate::here::{Here, Standing};
+
+mod position;
 use crate::layer::Counting;
 use crate::memos::CountMemos;
 use crate::value::{Global, Holding, ListItems, Local, Origin, Value};
@@ -1139,11 +1141,8 @@ pub struct CountKept {
     /// a checkpoint took back since (`logged.rs`).
     stamps: Vec<u32>,
     stamped: u32,
-    /// The positions entered around what is typed now (`here.rs`).
-    positions: Positions,
-    /// Where the walk stands, which a fault the walk logs blames
-    /// (`fault`): the replay blames its own (`replay.rs`, `Replay::blamed`).
-    place: Spot,
+    /// Where the walk stands (`log/position.rs`).
+    walk: position::WalkPosition,
     /// What the walk and the replay refuse (`faults.rs`).
     faults: crate::faults::Faults,
     /// Each statement bound in front in work, innermost last
@@ -1185,12 +1184,6 @@ pub struct CountKept {
     looked: Vec<Value>,
     /// How many reasons that hold whatever is decided were logged.
     acted: u32,
-    /// Where the function in work, or the one around the join points in
-    /// work, is the body of `main`: the first thread its `Mask` names,
-    /// where it has one. Its exits may leave what `main` may leave
-    /// (`luminus_typing`, `main_type.rs`, `left_in_main`).
-    main: Option<Option<Global>>,
-
     /// Where the log stood when a part given to a constructor or to a
     /// tuple started.
     built_at: Option<usize>,
@@ -1258,8 +1251,6 @@ pub struct CountKept {
     /// innermost alone, which a walk taken up later stands in again
     /// (`Later`).
     lambdas: Vec<Lambda>,
-    /// The innermost lambda open around what is typed now, erased or not.
-    lambda: Option<u32>,
     /// How many `Began`s were made: the number of the next.
     begans: u32,
     /// The `Began`s open, innermost last, by their numbers, each with the
@@ -1353,8 +1344,7 @@ pub(crate) struct CountMark {
     walks_unsaid: u32,
     taken_early: usize,
     writing: Vec<u32>,
-    positions: Positions,
-    place: Spot,
+    walk: position::WalkPosition,
     faults: crate::faults::FaultsMark,
     fronts: Vec<(u32, u32)>,
     brackets: u32,
@@ -1368,7 +1358,6 @@ pub(crate) struct CountMark {
     leans: usize,
     looked: usize,
     acted: u32,
-    main: Option<Option<Global>>,
     built_at: Option<usize>,
     whole_around: Vec<bool>,
     replayed: crate::replay::ReplayedMark,
@@ -1376,7 +1365,6 @@ pub(crate) struct CountMark {
     owed_kinds: usize,
     owed: usize,
     lambdas: usize,
-    lambda: Option<u32>,
     begun: Vec<(u32, u32)>,
     subjects: Vec<u32>,
     statics_at_value: usize,
@@ -1521,7 +1509,8 @@ impl Default for CountKept {
 impl CountKept {
     /// The innermost lambda open around what is typed now. O(1).
     fn innermost_lambda(&self) -> Option<Lambda> {
-        self.lambda
+        self.walk
+            .lambda()
             .and_then(|number| self.lambdas.get(number as usize))
             .copied()
     }
@@ -1533,8 +1522,7 @@ impl CountKept {
             events: Vec::new(),
             stamps: Vec::new(),
             stamped: 0,
-            positions: Positions::default(),
-            place: Spot::default(),
+            walk: position::WalkPosition::default(),
             faults: crate::faults::Faults::default(),
             fronts: Vec::new(),
             brackets: 0,
@@ -1547,7 +1535,6 @@ impl CountKept {
             leans: Vec::new(),
             looked: Vec::new(),
             acted: 0,
-            main: None,
             built_at: None,
             whole_around: Vec::new(),
             declaring: false,
@@ -1568,7 +1555,6 @@ impl CountKept {
             replayed: crate::replay::Replayed::default(),
             lambdas: Vec::new(),
             entries_stood: Vec::new(),
-            lambda: None,
             begans: 0,
             begun: Vec::new(),
             subjects: Vec::new(),
@@ -1641,7 +1627,7 @@ impl CountKept {
     /// record being written. O(1).
     fn new_record(&mut self, where_asked: bool) -> u32 {
         let within = self.writing.last().copied().unwrap_or(0);
-        let erased = !self.positions.counted();
+        let erased = !self.walk.positions().counted();
         self.records
             .push(Record::opened(within, where_asked, erased));
         self.records.len() as u32 - 1
@@ -1715,11 +1701,10 @@ impl CountKept {
     /// log is read once, and the positions, the uses and the calls not
     /// bound are the walk's.
     pub(crate) fn restart(&mut self) {
-        self.positions.restart();
+        self.walk.restart();
         self.new_values = 0;
         self.undecided.clear();
         self.lambdas.clear();
-        self.lambda = None;
         self.begun.clear();
         self.entries_stood.clear();
     }
@@ -1733,8 +1718,7 @@ impl CountKept {
     {
         let Self {
             events,
-            positions,
-            place,
+            walk,
             faults,
             fronts,
             brackets,
@@ -1747,7 +1731,6 @@ impl CountKept {
             leans,
             looked,
             acted,
-            main,
             built_at,
             whole_around,
             declaring,
@@ -1771,7 +1754,6 @@ impl CountKept {
             taken_early,
             replayed,
             lambdas,
-            lambda,
             // A number is never made again.
             begans: _,
             // Marked beside the log (`CountKeptMark`).
@@ -1785,7 +1767,7 @@ impl CountKept {
             statics_at_value,
         } = self;
         let mut results = Vec::new();
-        let mut at = *lambda;
+        let mut at = walk.lambda();
         while let Some(open) = at.and_then(|number| lambdas.get(number as usize)) {
             results.push((at.unwrap_or_default(), open.result));
             at = open.around;
@@ -1800,8 +1782,7 @@ impl CountKept {
             walks_unsaid: *walks_unsaid,
             taken_early: taken_early.len(),
             writing: writing.clone(),
-            positions: positions.clone(),
-            place: *place,
+            walk: luminus_structures::Part::mark(walk),
             faults: luminus_structures::Part::mark(faults),
             fronts: fronts.clone(),
             brackets: *brackets,
@@ -1814,7 +1795,6 @@ impl CountKept {
             leans: leans.len(),
             looked: looked.len(),
             acted: *acted,
-            main: *main,
             built_at: *built_at,
             whole_around: whole_around.clone(),
             replayed: luminus_structures::Part::mark(replayed),
@@ -1822,7 +1802,6 @@ impl CountKept {
             owed_kinds: owed_kinds.len(),
             owed: owed.len(),
             lambdas: lambdas.len(),
-            lambda: *lambda,
             begun: begun.clone(),
             subjects: subjects.clone(),
             statics_at_value: statics_at_value.len(),
@@ -1909,8 +1888,7 @@ impl CountKept {
             walks_unsaid: _,
             taken_early: _,
             writing: _,
-            positions,
-            place,
+            walk,
             faults,
             fronts,
             brackets,
@@ -1923,7 +1901,6 @@ impl CountKept {
             leans,
             looked,
             acted,
-            main,
             built_at,
             whole_around,
             declaring,
@@ -1931,7 +1908,6 @@ impl CountKept {
             owed,
             replayed,
             lambdas,
-            lambda,
             begun,
             subjects,
             statics_at_value,
@@ -1943,8 +1919,7 @@ impl CountKept {
         self.entries_stood.truncate(entries_stood);
         self.statics_at_value.truncate(statics_at_value);
         self.events.truncate(events);
-        self.positions = positions;
-        self.place = place;
+        luminus_structures::Part::back(&mut self.walk, walk);
         luminus_structures::Part::back(&mut self.faults, faults);
         self.fronts = fronts;
         self.brackets = brackets;
@@ -1957,7 +1932,6 @@ impl CountKept {
         self.leans.truncate(leans);
         self.looked.truncate(looked);
         self.acted = acted;
-        self.main = main;
         self.built_at = built_at;
         self.whole_around = whole_around;
         self.declaring = declaring;
@@ -1970,17 +1944,10 @@ impl CountKept {
                 open.result = result;
             }
         }
-        self.lambda = lambda;
         self.begun = begun;
         self.subjects = subjects;
     }
 }
-luminus_structures::field_setting!(
-    /// Where the count stands in the source, for the extent of a walk
-    /// (`luminus_structures`, `setting.rs`).
-    CountPlace(Spot) for [] CountKept,
-    |count| &mut count.place
-);
 
 impl CountKept {
     /// Notes that what stands at a spot is refused where what it leaned
@@ -1999,7 +1966,7 @@ impl CountKept {
     /// Runs `log` with the count standing at `place`, as where a part
     /// taken earlier stood. O(1) beside `log`.
     pub fn logged_at<T>(&mut self, place: Spot, log: impl FnOnce(&mut Self) -> T) -> T {
-        luminus_structures::setting::with(self, CountPlace(place), log)
+        luminus_structures::setting::with(self, position::CountPlace(place), log)
     }
 
     /// Whether the walk stands inside the record of a statement that
@@ -2019,7 +1986,7 @@ impl CountKept {
     /// A term written back is read, or its reading ended: nothing in it
     /// is counted. O(1).
     pub fn reading_back(&mut self, begins: bool) {
-        self.positions.reading_back(begins);
+        self.walk.positions_mut().reading_back(begins);
     }
 
     /// The copies the replays of the block demanded since they were last
@@ -2046,7 +2013,7 @@ impl CountKept {
     /// function may have keys. What it answers is given back to
     /// `definition_value_ends`. O(1).
     pub fn definition_value_begins(&mut self) -> Option<(usize, u32)> {
-        let depth = self.positions.depth();
+        let depth = self.walk.positions().depth();
         self.definition.replace(depth)
     }
 
@@ -2064,12 +2031,14 @@ impl CountKept {
     /// stands in it meanwhile. Whether something was counted, for
     /// `found_definition_ends`. O(1).
     pub fn found_definition_begins(&mut self, type_: Option<crate::value::Value>) -> bool {
-        let counted = self.positions.counted();
+        let counted = self.walk.positions().counted();
         if counted {
-            self.positions.enter(crate::here::Standing::Constant {
-                computes: crate::log::Computes::WhereFree,
-                type_,
-            });
+            self.walk
+                .positions_mut()
+                .enter(crate::here::Standing::Constant {
+                    computes: crate::log::Computes::WhereFree,
+                    type_,
+                });
         }
         counted
     }
@@ -2077,7 +2046,7 @@ impl CountKept {
     /// The walk of the value `found_definition_begins` entered ended.
     pub fn found_definition_ends(&mut self, counted: bool) {
         if counted {
-            self.positions.leave_counted();
+            self.walk.positions_mut().leave_counted();
         }
     }
 
@@ -2089,15 +2058,17 @@ impl CountKept {
         // only what was walked where something is: the term of one
         // written from where nothing is would run, and its events would
         // stand nowhere.
-        if began.is_some() && !self.positions.counted() {
+        if began.is_some() && !self.walk.positions().counted() {
             self.front_out_of_place = true;
         }
-        began.filter(|_| self.positions.counted()).map(|began| {
-            self.push(crate::log::Event::Front { began });
-            let front = self.events.len() as u32 - 1;
-            self.fronts.push((began, front));
-            front
-        })
+        began
+            .filter(|_| self.walk.positions().counted())
+            .map(|began| {
+                self.push(crate::log::Event::Front { began });
+                let front = self.events.len() as u32 - 1;
+                self.fronts.push((began, front));
+                front
+            })
     }
 
     /// The statement in front ended. O(1).
@@ -2126,7 +2097,7 @@ impl CountKept {
     /// said once a walk taken up later gives the part; none where the
     /// walk stands erased. O(1).
     pub fn holding_slot(&mut self) -> Option<u32> {
-        self.positions.counted().then(|| {
+        self.walk.positions().counted().then(|| {
             self.push(crate::log::Event::Holding);
             self.events.len() as u32 - 1
         })
@@ -2229,10 +2200,7 @@ pub(crate) type Faults<'s> = Vec<Fault>;
 #[derive(Clone, Copy, Debug)]
 pub struct CountStood {
     splice: Option<(u32, u32)>,
-    positions: crate::here::Stood,
-    main: Option<Option<Global>>,
-    place: Spot,
-    lambda: Option<u32>,
+    walk: position::WalkStood,
 }
 
 impl CountStood {
@@ -2246,10 +2214,7 @@ impl CountStood {
 /// What the count stood in before a walk taken up later, to stand in
 /// again once it ends (`Counting::count_resumes`).
 pub struct CountResumed {
-    positions: Positions,
-    main: Option<Option<Global>>,
-    place: Spot,
-    lambda: Option<u32>,
+    walk: position::WalkPosition,
     splice: Option<(u32, u32)>,
 }
 
@@ -2295,7 +2260,7 @@ impl<'s> Counting<'_, 's> {
     /// Says where the driver stands: the spot the count blames from
     /// here on, and where a site made from here on was made.
     pub fn at(&mut self, place: Spot) {
-        self.count.place = place;
+        self.count.walk.stand_at(place);
         self.work.stand_at(place);
     }
 
@@ -2305,7 +2270,7 @@ impl<'s> Counting<'_, 's> {
     pub fn subject(&mut self) -> Subject {
         let raised = self.raised();
         let attempt = self.work.attempt_now();
-        if !self.count.positions.counted() {
+        if !self.count.walk.positions().counted() {
             return Subject(None, raised, attempt);
         }
         self.count.push(Event::Nothing);
@@ -2863,13 +2828,13 @@ impl<'s> Counting<'_, 's> {
         from: Option<Value>,
         value: Option<u32>,
     ) {
-        let place = self.count.place;
-        let holding = if !self.count.positions.counted() {
+        let place = self.count.walk.place();
+        let holding = if !self.count.walk.positions().counted() {
             Holding::Erased
         } else {
             Holding::Held {
                 mark,
-                tracked: self.count.positions.in_tracked(),
+                tracked: self.count.walk.positions().in_tracked(),
             }
         };
         self.machine.values().set_origin(
@@ -2880,7 +2845,7 @@ impl<'s> Counting<'_, 's> {
             },
         );
         let refined = self.machine.region().refined();
-        let computed = self.count.positions.here().computed();
+        let computed = self.count.walk.positions().here().computed();
         self.count.log(Event::Bind {
             local,
             mark,
@@ -2897,10 +2862,10 @@ impl<'s> Counting<'_, 's> {
     /// statements a driver binds in front of it (`Check::in_front`): the replay
     /// keeps how many positions stand there. O(1).
     pub fn statement_depth(&mut self) -> StatementDepth {
-        if !self.count.positions.counted() {
+        if !self.count.walk.positions().counted() {
             return StatementDepth(
                 None,
-                self.count.positions.erased_depth(),
+                self.count.walk.positions().erased_depth(),
                 self.machine.region().locals_made(),
             );
         }
@@ -3163,16 +3128,13 @@ impl CountKept {
     /// Where the count stands, for a part walked later: its record is
     /// opened here where it is not erased. O(1).
     pub fn count_stood(&mut self) -> CountStood {
-        let splice = (self.positions.counted()).then(|| {
+        let splice = (self.walk.positions().counted()).then(|| {
             let record = self.new_record(true);
             (self.place(record, false), record)
         });
         CountStood {
             splice,
-            positions: self.positions.stood(),
-            main: self.main,
-            place: self.place,
-            lambda: self.lambda,
+            walk: self.walk.stood(),
         }
     }
 
@@ -3182,10 +3144,7 @@ impl CountKept {
     fn count_standing(&self) -> CountStood {
         CountStood {
             splice: None,
-            positions: self.positions.stood(),
-            main: self.main,
-            place: self.place,
-            lambda: self.lambda,
+            walk: self.walk.stood(),
         }
     }
 
@@ -3215,7 +3174,8 @@ impl CountKept {
         (environment, refinement): (crate::value::Environment, Option<crate::value::Refinement>),
     ) {
         let Some(lambda) = stood
-            .lambda
+            .walk
+            .lambda()
             .and_then(|number| self.lambdas.get(number as usize))
             .copied()
         else {
@@ -3240,10 +3200,7 @@ impl CountKept {
     pub fn count_resumes(&mut self, stood: &CountStood) -> CountResumed {
         let count = self;
         let resumed = CountResumed {
-            positions: count.positions.resume(&stood.positions),
-            main: std::mem::replace(&mut count.main, stood.main),
-            place: std::mem::replace(&mut count.place, stood.place),
-            lambda: std::mem::replace(&mut count.lambda, stood.lambda),
+            walk: count.walk.resume(&stood.walk),
             splice: stood.splice,
         };
         if let Some((_, record)) = stood.splice {
@@ -3256,7 +3213,7 @@ impl CountKept {
     /// the walk taken up stood: none, zero, where it said nothing yet.
     #[must_use]
     pub fn standing_spot(&self) -> Spot {
-        self.place
+        self.walk.place()
     }
 
     /// Says that the calls typed since a mark are bound: a statement in
@@ -3284,13 +3241,13 @@ impl CountKept {
     }
 
     pub(crate) fn log(&mut self, event: Event) {
-        if self.positions.counted() {
+        if self.walk.positions().counted() {
             self.push(event);
         }
     }
 
     pub fn fault(&mut self, kind: FaultKind, local: Option<Local>, other: Option<Spot>) {
-        self.faults.fault_at(self.place, kind, local, other);
+        self.faults.fault_at(self.walk.place(), kind, local, other);
     }
 
     /// What the subject was, said by the rule that was given it. Its
@@ -3316,7 +3273,7 @@ impl CountKept {
                 .skip(1)
                 .filter(|&open| owner[open as usize] != record),
         );
-        if !self.positions.counted() {
+        if !self.walk.positions().counted() {
             return None;
         }
         // A statement in front stands where its statement began, so a
@@ -3331,7 +3288,7 @@ impl CountKept {
         );
         self.events[event as usize] = Event::EnterSubject {
             kind,
-            place: self.place,
+            place: self.walk.place(),
         };
         self.push(Event::Leave);
         Some(event)
@@ -3342,14 +3299,17 @@ impl CountKept {
     /// written in it; nothing where none was entered, as for an erased
     /// one. O(1).
     pub fn hold_here(&mut self, mark: u32) {
-        let serial = self.positions.serial();
-        if self.positions.counted() && self.positions.innermost().is_some() && serial > mark {
+        let serial = self.walk.positions().serial();
+        if self.walk.positions().counted()
+            && self.walk.positions().innermost().is_some()
+            && serial > mark
+        {
             self.held.insert(serial);
         }
     }
 
     pub fn enter_erased(&mut self) {
-        self.positions.enter_erased();
+        self.walk.positions_mut().enter_erased();
     }
 
     /// Enters an erased position that is a type: the type of a binder, a
@@ -3357,7 +3317,7 @@ impl CountKept {
     /// states. A mention there is no capture (`language/syntax.md`, What
     /// no lambda captures).
     pub fn enter_type(&mut self) {
-        self.positions.enter_type();
+        self.walk.positions_mut().enter_type();
     }
 
     /// A field read of a path walked since `since`: the captures its
@@ -3406,18 +3366,18 @@ impl CountKept {
     #[must_use]
     // tidy(decides positions_here): the one answer to what the position the walk stands at is
     pub fn position_here(&self) -> Here {
-        self.positions.here()
+        self.walk.positions().here()
     }
 
     /// Enters a position that is not known to be erased.
     fn flow(&mut self, standing: Standing) {
-        self.positions.enter(standing);
+        self.walk.positions_mut().enter(standing);
     }
 
     /// Enters the value of a name whose type is found from the value,
     /// and leaves it: the answer of the first is given to the second.
     pub fn enter_untyped(&mut self) -> bool {
-        let counted = self.positions.counted();
+        let counted = self.walk.positions().counted();
         if counted {
             self.flow(Standing::Untyped);
         }
@@ -3426,7 +3386,7 @@ impl CountKept {
 
     pub fn leave_untyped(&mut self, counted: bool) {
         if counted {
-            self.positions.leave_counted();
+            self.walk.positions_mut().leave_counted();
         }
     }
 
@@ -3442,7 +3402,7 @@ impl CountKept {
         if logged.is_empty() || self.said(logged.record) {
             return;
         }
-        let erased = !self.positions.counted();
+        let erased = !self.walk.positions().counted();
         self.place(logged.record, erased);
     }
 
@@ -3470,7 +3430,7 @@ impl CountKept {
             return;
         };
         let here = self.records[placed.within as usize].last == part
-            && placed.erased == (!self.positions.counted());
+            && placed.erased == (!self.walk.positions().counted());
         if !here {
             self.misplaced = true;
         }
@@ -3498,7 +3458,7 @@ impl CountKept {
 
     /// Leaves the position entered last.
     pub fn leave(&mut self) {
-        if self.positions.leave() {
+        if self.walk.positions_mut().leave() {
             self.push(Event::Leave);
         }
     }
@@ -3549,8 +3509,8 @@ impl CountKept {
     /// tracked function, which the replay says where it is not known
     /// now.
     pub fn may_not_end_here(&mut self) {
-        let place = self.place;
-        if !self.positions.counted() || self.positions.in_tracked() {
+        let place = self.walk.place();
+        if !self.walk.positions().counted() || self.walk.positions().in_tracked() {
             self.fault(FaultKind::MayNotEndErased, None, None);
         } else {
             self.log(Event::MayNotEnd { place });
@@ -3578,7 +3538,7 @@ impl CountKept {
     /// thread with nothing owed, where code runs: one where nothing runs,
     /// or in a tracked function, is refused as what may not end.
     pub fn unbounded_owes(&mut self) {
-        if self.positions.counted() && !self.positions.in_tracked() {
+        if self.walk.positions().counted() && !self.walk.positions().in_tracked() {
             self.fault(FaultKind::UnboundedOwes, None, None);
         }
     }
@@ -3590,7 +3550,7 @@ impl CountKept {
     /// that runs, has no statement there. O(1).
     #[must_use]
     pub fn erased_in_front_of(&self, depth: &StatementDepth) -> bool {
-        self.positions.in_no_type_since(depth.1)
+        self.walk.positions().in_no_type_since(depth.1)
     }
 
     /// A call compiled here, of a function with instance binders, in the
@@ -3602,7 +3562,7 @@ impl CountKept {
         arguments: crate::value::Arguments,
         member: Option<luminus_terms::Member>,
     ) {
-        let place = self.place;
+        let place = self.walk.place();
         self.log(Event::Copy {
             function,
             arguments,
@@ -3612,7 +3572,7 @@ impl CountKept {
     }
 
     pub fn erased_mention(&mut self) {
-        let place = self.place;
+        let place = self.walk.place();
         self.log(Event::ErasedMention { place });
     }
 
@@ -3628,7 +3588,7 @@ impl CountKept {
     /// its tokens were. `runs` says the look is the load of a tag where
     /// code runs.
     pub fn look(&mut self, tokens: Vec<Value>, runs: bool) {
-        let place = self.place;
+        let place = self.walk.place();
         let start = self.looked.len() as u32;
         self.looked.extend(tokens);
         let end = self.looked.len() as u32;
@@ -3643,7 +3603,7 @@ impl CountKept {
     /// A reason the member in work is an action, where what is typed now
     /// runs: the replay says whether it does.
     pub fn reason(&mut self, reason: Reason, decided: Option<bool>) {
-        if !self.positions.counted() || self.positions.in_tracked() {
+        if !self.walk.positions().counted() || self.walk.positions().in_tracked() {
             return;
         }
         match (reason, decided) {
@@ -3659,7 +3619,7 @@ impl CountKept {
     /// constructor, of a former or of a tuple, or that no such part
     /// starts here.
     pub fn given_starts(&mut self, built: bool) {
-        self.built_at = (built && self.positions.counted()).then_some(self.events.len());
+        self.built_at = (built && self.walk.positions().counted()).then_some(self.events.len());
     }
 
     /// Whether what is typed now is the whole of a part given to a
@@ -3697,16 +3657,16 @@ impl CountKept {
     /// The calls of its body are those of the function, not of what
     /// holds it.
     pub fn function_ends(&mut self, begun: FunctionMark) -> Ran {
-        let place = self.place;
+        let place = self.walk.place();
         self.log(Event::EndFunction { place });
-        self.main = begun.around_main;
+        self.walk.leave_main(begun.around_main);
         if begun.lambda
             && let Some(lambda) = self.innermost_lambda()
         {
-            self.lambda = lambda.around;
-            self.positions.lambda_ends(lambda.types);
+            self.walk.leave_lambda(lambda.around);
+            self.walk.positions_mut().lambda_ends(lambda.types);
         }
-        self.positions.function_ends();
+        self.walk.positions_mut().function_ends();
         self.bound_since(begun.raised);
         if self.acted > begun.surely {
             Ran::Action
@@ -3724,9 +3684,9 @@ impl CountKept {
     /// runs is what the sequence runs, so its calls stay those of the
     /// sequence.
     pub fn rest_ends(&mut self) {
-        let place = self.place;
+        let place = self.walk.place();
         self.log(Event::EndFunction { place });
-        self.positions.function_ends();
+        self.walk.positions_mut().function_ends();
     }
 
     /// The members not decided yet of a range of those leaned on.
@@ -3790,7 +3750,7 @@ impl CountKept {
     }
 
     pub fn branch_ends(&mut self) {
-        let place = self.place;
+        let place = self.walk.place();
         self.log(Event::EndBranch { place });
     }
 
@@ -3803,7 +3763,7 @@ impl CountKept {
         self.declaring = false;
         self.clear_log();
         self.faults.clear();
-        self.positions.restart();
+        self.walk.positions_mut().restart();
         self.held.clear();
         self.whole_around.clear();
         self.new_values = 0;
@@ -3841,7 +3801,7 @@ impl CountKept {
         match self.verdict_since(mark) {
             Verdict::NoTerm => {}
             Verdict::Undecided => {
-                let place = self.place;
+                let place = self.walk.place();
                 for member in self.undecided_since(mark).to_vec() {
                     self.lean(member, place);
                 }
@@ -3853,13 +3813,13 @@ impl CountKept {
 
     /// Enters the position of the body of a function.
     pub fn enter_result(&mut self, type_: Value) {
-        if self.positions.counted() {
-            let place = self.place;
+        if self.walk.positions().counted() {
+            let place = self.walk.place();
             self.push(Event::EnterResult { type_, place });
-            let in_tracked = self.positions.in_tracked();
+            let in_tracked = self.walk.positions().in_tracked();
             self.flow(CountKept::result_standing(in_tracked, type_));
         } else {
-            self.positions.enter_erased();
+            self.walk.positions_mut().enter_erased();
         }
     }
 
@@ -3873,12 +3833,12 @@ impl CountKept {
         instruction: Option<Instructed>,
     ) {
         match verdict {
-            Verdict::NoTerm if !self.positions.counted() => {
+            Verdict::NoTerm if !self.walk.positions().counted() => {
                 self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
                 self.faults.logged_last();
             }
             Verdict::NoTerm => self.new_values += 1,
-            Verdict::Undecided if !self.positions.counted() => {
+            Verdict::Undecided if !self.walk.positions().counted() => {
                 if !self.position_here().read_back() {
                     for &member in members {
                         self.lean(member, place);
@@ -3918,7 +3878,7 @@ impl CountKept {
     /// Tells whoever runs the rules that what stands here is refused
     /// where a member not decided yet is an action.
     pub fn lean_here(&mut self, leaned: Leaned) {
-        let place = self.place;
+        let place = self.walk.place();
         self.lean(leaned, place);
     }
 }
@@ -4144,11 +4104,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
             self.parts_closed();
             self.count.close(record);
         }
-        let count = &mut self.count;
-        count.positions.resumed(resumed.positions);
-        count.main = resumed.main;
-        count.place = resumed.place;
-        count.lambda = resumed.lambda;
+        self.count.walk.resumed(resumed.walk);
     }
 
     fn raised(&self) -> Raised {
@@ -4184,7 +4140,10 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     fn definition_begins(&mut self, type_: Value) -> DefinitionBegun {
         let entry = self.enter_constant(type_, Computes::WhereFree);
         let mark = self.raised();
-        let around = self.count.definition.replace(self.count.positions.depth());
+        let around = self
+            .count
+            .definition
+            .replace(self.count.walk.positions().depth());
         DefinitionBegun {
             entry,
             mark,
@@ -4220,7 +4179,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
         self.count.captures.push(Capture {
             local,
             path: Vec::new(),
-            place: self.count.place,
+            place: self.count.walk.place(),
             environment,
             refinement: self.machine.region().refined(),
             kind: lambda.kind,
@@ -4231,7 +4190,8 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     fn lambda_result(&mut self, result: Value) {
         if let Some(lambda) = self
             .count
-            .lambda
+            .walk
+            .lambda()
             .and_then(|number| self.count.lambdas.get_mut(number as usize))
         {
             lambda.result = Some(result);
@@ -4239,11 +4199,11 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     }
 
     fn enter_held(&mut self, type_: Value, mark: Option<Class>, to: Given) -> Result<(), Wrong> {
-        if self.count.positions.counted() {
-            let in_tracked = self.count.positions.in_tracked();
+        if self.count.walk.positions().counted() {
+            let in_tracked = self.count.walk.positions().in_tracked();
             // Where the class of the value around waits, it is held alone
             // here; the replay asks again once it is known.
-            let enclosing = match self.enclosing(self.count.positions.innermost(), to) {
+            let enclosing = match self.enclosing(self.count.walk.positions().innermost(), to) {
                 Ok(held) => held,
                 Err(Refusal::Stuck(_)) => Held::Linear,
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
@@ -4263,7 +4223,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
                 return Ok(());
             }
         }
-        self.count.positions.enter_erased();
+        self.count.walk.positions_mut().enter_erased();
         Ok(())
     }
 
@@ -4316,15 +4276,15 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     // tidy(decides positions_here): the binding logs whether it stands where the checker computes,
     // which the replay reads of it and not of where it stands
     fn bound_constant(&mut self, local: Local) {
-        let place = self.count.place;
-        let origin = if !self.count.positions.counted() {
+        let place = self.count.walk.place();
+        let origin = if !self.count.walk.positions().counted() {
             Origin::Bound(Holding::Erased)
         } else {
             Origin::Constant
         };
         self.machine.values().set_origin(local, origin);
         let refined = self.machine.region().refined();
-        let computed = self.count.positions.here().computed();
+        let computed = self.count.walk.positions().here().computed();
         self.count.log(Event::Bind {
             local,
             mark: None,
@@ -4338,14 +4298,14 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     }
 
     fn enter_constant(&mut self, type_: Value, computes: Computes) -> Entry {
-        if !self.count.positions.counted() {
-            self.count.positions.enter_erased();
+        if !self.count.walk.positions().counted() {
+            self.count.walk.positions_mut().enter_erased();
             return Entry(None);
         }
         // Where the class of the type waits, the replay reads it.
         let computes = self.computes_of(type_, computes).unwrap_or(computes);
         let entry = Entry(Some(self.count.events.len() as u32));
-        let place = self.count.place;
+        let place = self.count.walk.place();
         self.count.push(Event::EnterConstant {
             type_,
             value: None,
@@ -4376,7 +4336,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     }
 
     fn mention_local(&mut self, local: Local) -> Value {
-        let place = self.count.place;
+        let place = self.count.walk.place();
         self.count.log(Event::Use { local, place });
         self.machine.region()[local].type_()
     }
@@ -4393,7 +4353,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
         // stands (`language/theory.md`, Three kinds of function). One
         // whose kind is not found yet is logged too, and the replay
         // erases its body where it is not tracked.
-        let erased = self.count.positions.function_begins(kind);
+        let erased = self.count.walk.positions_mut().function_begins(kind);
         self.count.log(Event::Function {
             kind,
             framed,
@@ -4406,14 +4366,16 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
             // A lambda that stands in a type is in that type position
             // whole, so it captures nothing (`language/syntax.md`, What no
             // lambda captures).
-            let types = self.count.positions.lambda_opens();
-            let around = self.count.lambda;
+            let types = self.count.walk.positions().lambda_opens();
             let open = self
                 .count
                 .innermost_lambda()
                 .map_or(0, |lambda| lambda.open)
                 + 1;
-            self.count.lambda = Some(self.count.lambdas.len() as u32);
+            let around = self
+                .count
+                .walk
+                .enter_lambda(self.count.lambdas.len() as u32);
             self.count.lambdas.push(Lambda {
                 locals: self.machine.region().locals_made(),
                 kind,
@@ -4426,10 +4388,11 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
         // A join point is code of the function around it, and leaves
         // what it leaves; any other function is the body of `main` or
         // none.
-        let around_main = self.count.main;
-        if framed == Framed::Function {
-            self.count.main = main;
-        }
+        let around_main = if framed == Framed::Function {
+            self.count.walk.enter_main(main)
+        } else {
+            self.count.walk.main()
+        };
         FunctionMark {
             around_main,
             surely: self.count.acted,
@@ -4449,7 +4412,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     }
 
     fn oblige(&mut self, obligation: Obligation) -> Result<(), Wrong> {
-        let place = self.count.place;
+        let place = self.count.walk.place();
         if self.count.declaring {
             self.count.push(Event::Oblige(obligation, place));
             return Ok(());
@@ -4751,7 +4714,7 @@ pub trait LogReadsForRules {
 
 impl LogReadsForRules for CountKept {
     fn count_place(&self) -> Spot {
-        self.place
+        self.walk.place()
     }
 
     fn entry_stood(&self, unknown: Unknown) -> Option<CountStood> {
@@ -4787,18 +4750,18 @@ impl LogReadsForRules for CountKept {
     }
 
     fn at_value_of_definition(&self) -> bool {
-        self.definition == Some(self.positions.depth())
+        self.definition == Some(self.walk.positions().depth())
     }
 
     fn held_here(&self) -> bool {
-        if !self.positions.counted() || self.positions.in_tracked() {
+        if !self.walk.positions().counted() || self.walk.positions().in_tracked() {
             return false;
         }
-        self.at_value_of_definition() || self.held.contains(&self.positions.serial())
+        self.at_value_of_definition() || self.held.contains(&self.walk.positions().serial())
     }
 
     fn positions_entered(&self) -> u32 {
-        self.positions.serials()
+        self.walk.positions().serials()
     }
 
     fn may_capture_here(&self) -> bool {
@@ -4814,14 +4777,14 @@ impl LogReadsForRules for CountKept {
     }
 
     fn position(&self) -> Position {
-        if !self.positions.counted() {
+        if !self.walk.positions().counted() {
             return Position::Erased;
         }
-        Position::Counted(self.positions.serial())
+        Position::Counted(self.walk.positions().serial())
     }
 
     fn entry(&self) -> Entry {
-        Entry((self.positions.counted()).then_some(self.events.len() as u32))
+        Entry((self.walk.positions().counted()).then_some(self.events.len() as u32))
     }
 
     fn static_at_value_since(&self, start: Option<u32>) -> bool {
@@ -4836,7 +4799,7 @@ impl LogReadsForRules for CountKept {
     }
 
     fn main_in_work(&self) -> Option<Option<Global>> {
-        self.main
+        self.walk.main()
     }
 
     fn compiled_here(&self) -> bool {

@@ -71,7 +71,7 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // binder that runs was refused where its class was known at the call
     // and accepted where unification found it. The state below `Here` is
     // private to its module, and only the count asks it.
-    Question { rule: "decides", name: "positions_here", texts: &["positions.here("], scope: &Group::ALL },
+    Question { rule: "decides", name: "positions_here", texts: &["positions.here(", "positions().here("], scope: &Group::ALL },
     // A value found where the program asks one, for a `_` or a binder
     // left out, is refused by the rules (`Obligation::Found`); the checker
     // proposes and says nothing of where it stands.
