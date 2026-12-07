@@ -53,8 +53,10 @@
 //! crate drains its own and those below, never one above, as Lean's
 //! `MetaM` processes its postponed constraints and only the elaborator
 //! resumes a postponed elaboration. `ready` is one queue for each crate,
-//! each step numbered by when it woke, so a crate takes its steps in the
-//! order they woke across its queues and skips none of a crate above.
+//! the steps one solution wakes numbered together, in the order they
+//! waited, so a crate takes the wakes in the order the run says across its
+//! queues, the steps of one wake in the order they waited whatever the
+//! run says, and skips none of a crate above.
 //! The policy of a drain is one function for the three (`drain_since`),
 //! each crate given the steps of its own and below to take up.
 //!
@@ -368,15 +370,31 @@ impl Unknowns {
     /// whose steps may go on since another unknown they hold was given one
     /// (`heads::where_it_stands`). The rules' checkpoint takes the value
     /// back where an attempt is given up, and the trail what it woke.
+    ///
+    /// The steps of the wake are queued under one number, in the order
+    /// they waited: the list holds the last to wait first, so each queue's
+    /// part of it is turned around. So the requests at one token are
+    /// answered in the order they are written (`language/tokens.md`, A
+    /// request that waits) under every order of the run, as Lean takes its
+    /// pending problems in the order they were made. O(the steps woken).
     pub fn wake(&mut self, unknown: Unknown) {
         let mut next = self.entries[unknown.index()].waiting.take();
+        if next.is_none() {
+            return;
+        }
         if self.attempts > 0 {
             self.trail.push(Undo::Woke(unknown, next));
         }
+        let before = self.ready.each_ref().map(Vec::len);
         while let Some(waiting) = next {
-            self.ready_push(waiting);
+            let by = self.steps[waiting as usize].what.taken_up_by() as usize;
+            self.ready[by].push((self.woke, waiting));
             next = self.steps[waiting as usize].next;
         }
+        for (ready, before) in self.ready.iter_mut().zip(before) {
+            ready[before..].reverse();
+        }
+        self.woke += 1;
     }
 
     /// Each comparison that waits on an unknown made from the one of
@@ -480,17 +498,31 @@ impl Unknowns {
 
     /// The next step woken since `mark` that `by` takes up, of its
     /// own queue or of one below, above the floor of the innermost
-    /// attempt, in the order the run says (`Woken`): the last woken
-    /// first, or, as a test of that order, the first, which costs the
-    /// steps woken after it. O(the crates), and the steps after it where
-    /// the first is taken.
+    /// attempt, the wakes in the order the run says (`Woken`): the last
+    /// woken first, or, as a test of that order, the first, which costs
+    /// the steps woken after it. Within one wake, the first to wait.
+    /// O(the crates), the steps after it where the first is taken, and
+    /// the steps of its wake where the last is.
     fn next_ready(&mut self, mark: usize, woken: Woken, by: TakenUpBy) -> Option<u32> {
         let mut best: Option<(usize, usize, u32)> = None;
         for queue in 0..=by as usize {
             let ready = &self.ready[queue];
             let floor = self.floor.ready[queue];
             let at = match woken {
-                Woken::LastFirst => ready.len().checked_sub(1).filter(|&at| at >= floor),
+                Woken::LastFirst => {
+                    ready
+                        .len()
+                        .checked_sub(1)
+                        .filter(|&at| at >= floor)
+                        .map(|last| {
+                            let wake = ready[last].0;
+                            let mut first = last;
+                            while first > floor && ready[first - 1].0 == wake {
+                                first -= 1;
+                            }
+                            first
+                        })
+                }
                 Woken::FirstFirst | Woken::AtStatementEnd => {
                     let from =
                         floor.max(ready.partition_point(|&(woke, _)| (woke as usize) < mark));

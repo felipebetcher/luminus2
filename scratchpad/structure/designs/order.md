@@ -27,8 +27,8 @@ orders of `Woken` are the default `LastFirst`, `FirstFirst` and
   rule's reader that says "no" of an unknown, an answer read off a term's
   written form, and the walk's sequence.
 - The two orders of `Woken` are enough as a net. The first of the 6
-  moves takes up the requests of a statement in the order they were made.
-  It should close the two programs.
+  moves takes up the steps one solution wakes in the order they waited,
+  under every order. It closes the two programs (Order 1).
 
 ## 0. What was read
 
@@ -318,6 +318,16 @@ waits, says: "the requests at one token are answered in the order they
 are written". The claims (`blocking`, `claims_wait`) keep that order only
 where an earlier request already claimed the token.
 
+**The steps, read in Order 1.** The requests at 806 are five kept moves
+(`Waits::Tokens`, steps 3 to 7), in the walk's queue, not stages. Three
+wait on one unknown and two on another. The list of the steps on an
+unknown holds the last to wait first, and `wake` queued it in that
+order. `LastFirst` took the last queued, so the first to wait: steps
+3, 4, 5, then 6, 7. `FirstFirst` took the first queued, so the last to
+wait: 5, 4, 3, then 7, and LUS4008. The step's number is not the order
+written in general either: a stage that waits again is a new step
+(`wait_new`).
+
 **Its place.** It is neither one of the 21 nor a wait read now. It
 stands beside row 55, in the same function, and beside row 60
 (`compare`), where another token that answers first drops a wait. It is
@@ -335,8 +345,9 @@ the same error at the same line. It is the same cause.
 - `pressed` is the only function that reads a value as it stands. It
   runs only at a `Boundary`, whose field is private and whose
   constructors are the boundaries the text names.
-- The ready steps of a statement are taken in the order they were made,
-  as Lean takes its pending problems.
+- The steps one solution wakes are taken in the order they waited, under
+  every order of the run, as Lean takes its pending problems in the order
+  they were made.
 
 **What a type refuses.**
 
@@ -407,20 +418,20 @@ load of the machine does not move it.
 Each move stands whole by itself. The sizes are estimates from the code
 read.
 
-1. **The requests of a statement answered in the order they were made.**
-   - The change: in `next_ready`, the ready steps of the tokens' queue
-     are taken by the number of their step, the order of the text in the
-     walk, not by when they woke. Lean takes its pending problems in the
-     order they were made.
-   - Size: `unknowns.rs`, about 30 lines; one queue becomes a heap; no
-     public signature.
+1. **The steps one solution wakes, taken in the order they waited.**
+   Done (Order 1).
+   - The change: `wake` queues the steps of one unknown under one number,
+     in the order they waited. `next_ready` orders the wakes as the run
+     says, and takes the steps of one wake first to wait first. Lean
+     takes its pending problems in the order they were made.
+   - The design said the stages' queue, by the number of the step. The
+     code said otherwise: the requests are kept moves in the walk's
+     queue, and a step's number is not the order it waited.
+   - Size: `unknowns.rs`, 40 lines; no signature.
    - It moves `array_list.lus` and `lend.lus` under both orders: 2
-     programs, 4 failing checks of the closing run. That is a prediction,
-     not run.
-   - It leaves `FirstFirst` with nothing to change in that queue, and
-     the reading of a count as written (rows 55 and 60).
-   - The risk: it changes the default order, so other programs may move.
-     The whole run says which.
+     programs. No other program moved.
+   - It leaves the order between wakes to the run, and the reading of a
+     count as written (rows 55 and 60).
 2. **The places with a boundary read under `pressed`: rows 3, 7, 10, 12,
    21, 22, 20 and 41.**
    - The change: each returns its wait (`keeping`). The boundary's step
@@ -487,10 +498,10 @@ read.
 - **The kinds are readings.** An L whose later check does not read the
   same unknown is an R. Rows 48 and 49 rest on the stages reading the
   type again where the statement ends.
-- **Move 1 rests on one thing.** It assumes the step numbers follow the
-  order the requests are written in. If a request is made out of that
-  order (given last, or bound in front), the order made is not the
-  order written, and move 1 needs the place in the text as its key.
+- **Move 1 rests on one thing.** It assumes the steps on one unknown
+  wait in the order their requests are written. A request given last or
+  bound in front waits where it is asked, so later than one written
+  after it. No program showed that order yet.
 - **Move 4 adds a step to the walk of a form.** A form that waits holds
   its part. If a rule read past it as a probe does, that is the shape of
   the 8 waits nothing kept.
