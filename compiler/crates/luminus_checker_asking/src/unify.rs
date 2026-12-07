@@ -760,21 +760,10 @@ fn solved_with(
         );
     }
     let (shape, other) = check.typing().shape(other)?;
-    let other_unknown = match shape {
-        Shape::Unknown {
-            unknown: found,
-            environment: read_in,
-        } => (Some(read_in) == check.checker.rules.entry_environment(found)).then_some(found),
-        Shape::Sort(..)
-        | Shape::FunctionType
-        | Shape::Function
-        | Shape::TupleType
-        | Shape::Tuple(_)
-        | Shape::Rigid(..)
-        | Shape::Constructed(..)
-        | Shape::Local(_)
-        | Shape::Neutral(_)
-        | Shape::Literal(_) => None,
+    let other_unknown = if let Some((found, read_in)) = shape.unknown() {
+        (Some(read_in) == check.checker.rules.entry_environment(found)).then_some(found)
+    } else {
+        None
     };
     match check
         .checker

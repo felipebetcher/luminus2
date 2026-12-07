@@ -135,22 +135,16 @@ pub(super) fn written_calls(
             let shape = check.typing().shape(value)?.0;
             match shape.member_applied() {
                 Some((_, Some(arguments))) => arguments,
-                Some((_, None)) | None => match shape {
-                    Shape::Neutral(neutral) => match called(&check.checker.rules, neutral) {
-                        Some((_, _, arguments)) => arguments,
-                        None => continue,
-                    },
-                    Shape::Sort(..)
-                    | Shape::FunctionType
-                    | Shape::Function
-                    | Shape::TupleType
-                    | Shape::Tuple(_)
-                    | Shape::Rigid(..)
-                    | Shape::Constructed(..)
-                    | Shape::Local(_)
-                    | Shape::Unknown { .. }
-                    | Shape::Literal(_) => continue,
-                },
+                Some((_, None)) | None => {
+                    if let Some(neutral) = shape.neutral() {
+                        match called(&check.checker.rules, neutral) {
+                            Some((_, _, arguments)) => arguments,
+                            None => continue,
+                        }
+                    } else {
+                        continue;
+                    }
+                }
             }
         };
         for position in 0..arguments.count() {
@@ -324,21 +318,15 @@ fn call_node(
     let shape = check.typing().shape(forced)?.0;
     let applied = match shape.member_applied() {
         Some((mentioned, arguments)) => Some((mentioned.block, mentioned.member, arguments)),
-        None => match shape {
-            Shape::Neutral(neutral) => called(&check.checker.rules, neutral)
-                .or(without_body(&mut check.checker.rules, neutral)?)
-                .map(|(block, member, arguments)| (block, member, Some(arguments))),
-            Shape::Sort(..)
-            | Shape::FunctionType
-            | Shape::Function
-            | Shape::TupleType
-            | Shape::Tuple(_)
-            | Shape::Local(_)
-            | Shape::Unknown { .. }
-            | Shape::Literal(_)
-            | Shape::Rigid(..)
-            | Shape::Constructed(..) => None,
-        },
+        None => {
+            if let Some(neutral) = shape.neutral() {
+                called(&check.checker.rules, neutral)
+                    .or(without_body(&mut check.checker.rules, neutral)?)
+                    .map(|(block, member, arguments)| (block, member, Some(arguments)))
+            } else {
+                None
+            }
+        }
     };
     if let Some((block, member, arguments)) = applied {
         let values = match arguments {

@@ -18,7 +18,7 @@ use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::layer::{HoldsCountKept, HoldsCounting};
 use luminus_count::log::{Given, Obligation};
 use luminus_count::rules_only::LogForRules;
-use luminus_terms::{Class, Form, Known, Primitive, Read, Term, WrittenPrimitive};
+use luminus_terms::{Class, Known, Primitive, Read, Term, WrittenPrimitive};
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -267,30 +267,14 @@ fn array_type_stated(
     head: Value,
     sort: Value,
 ) -> Rule<Term> {
-    check.stated(node, head, sort, |form| match form {
-        Form::Primitive {
-            type_,
-            primitive: Primitive::Array { .. } | Primitive::RepeatedArray { .. },
-        } => Some(type_),
-        Form::Variable(_)
-        | Form::Mention(..)
-        | Form::Sort(..)
-        | Form::FunctionType { .. }
-        | Form::Function { .. }
-        | Form::Application { .. }
-        | Form::Sequence { .. }
-        | Form::Match(..)
-        | Form::TupleType { .. }
-        | Form::Tuple { .. }
-        | Form::Projection { .. }
-        | Form::Primitive { .. }
-        | Form::Cast { .. }
-        | Form::Decided { .. }
-        | Form::Ap { .. }
-        | Form::Number { .. }
-        | Form::Offset { .. }
-        | Form::List { .. }
-        | Form::Unknown { .. } => None,
+    check.stated(node, head, sort, |form| {
+        if let Some((type_, Primitive::Array { .. } | Primitive::RepeatedArray { .. })) =
+            form.primitive()
+        {
+            Some(type_)
+        } else {
+            None
+        }
     })
 }
 
@@ -302,31 +286,16 @@ fn array_cells_stated(
     cells: Value,
     sort: Value,
 ) -> Rule<Term> {
-    check.stated(node, cells, sort, |form| match form {
-        Form::Primitive {
-            primitive:
-                Primitive::Array { cells_type, .. } | Primitive::RepeatedArray { cells_type, .. },
-            ..
-        } => Some(cells_type),
-        Form::Variable(_)
-        | Form::Mention(..)
-        | Form::Sort(..)
-        | Form::FunctionType { .. }
-        | Form::Function { .. }
-        | Form::Application { .. }
-        | Form::Sequence { .. }
-        | Form::Match(..)
-        | Form::TupleType { .. }
-        | Form::Tuple { .. }
-        | Form::Projection { .. }
-        | Form::Primitive { .. }
-        | Form::Cast { .. }
-        | Form::Decided { .. }
-        | Form::Ap { .. }
-        | Form::Number { .. }
-        | Form::Offset { .. }
-        | Form::List { .. }
-        | Form::Unknown { .. } => None,
+    check.stated(node, cells, sort, |form| {
+        if let Some((
+            _,
+            Primitive::Array { cells_type, .. } | Primitive::RepeatedArray { cells_type, .. },
+        )) = form.primitive()
+        {
+            Some(cells_type)
+        } else {
+            None
+        }
     })
 }
 

@@ -638,8 +638,8 @@ fn at_head<'s>(check: &mut Searching<'_, 's>, value: Value) -> Stopping<Option<H
             mentioned.block.map(|block| (block, mentioned.member)),
             arguments,
         ),
-        None => match shape {
-            Shape::Neutral(neutral) => {
+        None => {
+            if let Some(neutral) = shape.neutral() {
                 let read = check.checker.rules.neutral(neutral);
                 match (read.head, read.elimination) {
                     (
@@ -651,18 +651,10 @@ fn at_head<'s>(check: &mut Searching<'_, 's>, value: Value) -> Stopping<Option<H
                     ),
                     _ => (None, None),
                 }
+            } else {
+                (None, None)
             }
-            Shape::Sort(..)
-            | Shape::FunctionType
-            | Shape::Function
-            | Shape::TupleType
-            | Shape::Tuple(_)
-            | Shape::Local(_)
-            | Shape::Unknown { .. }
-            | Shape::Literal(_)
-            | Shape::Rigid(..)
-            | Shape::Constructed(..) => (None, None),
-        },
+        }
     };
     let Some((block, member)) = head else {
         return Ok(None);
@@ -760,26 +752,20 @@ fn decided_at(
     let (shape, _) = check.typing().shape(read)?;
     let (mentioned, arguments) = match shape.member_applied() {
         Some((mentioned, Some(arguments))) => (mentioned, arguments),
-        Some((_, None)) | None => match shape {
-            Shape::Neutral(neutral) => match check.checker.rules.neutral(neutral) {
-                luminus_rules::NeutralShape {
-                    head: HeadShape::Definition(mentioned),
-                    elimination: Some(EliminationShape::Apply(arguments)),
-                    ..
-                } => (mentioned, arguments),
-                _ => return Ok(None),
-            },
-            Shape::Sort(..)
-            | Shape::FunctionType
-            | Shape::Function
-            | Shape::TupleType
-            | Shape::Tuple(_)
-            | Shape::Rigid(..)
-            | Shape::Constructed(..)
-            | Shape::Local(_)
-            | Shape::Unknown { .. }
-            | Shape::Literal(_) => return Ok(None),
-        },
+        Some((_, None)) | None => {
+            if let Some(neutral) = shape.neutral() {
+                match check.checker.rules.neutral(neutral) {
+                    luminus_rules::NeutralShape {
+                        head: HeadShape::Definition(mentioned),
+                        elimination: Some(EliminationShape::Apply(arguments)),
+                        ..
+                    } => (mentioned, arguments),
+                    _ => return Ok(None),
+                }
+            } else {
+                return Ok(None);
+            }
+        }
     };
     let values = (0..arguments.count())
         .map(|position| {

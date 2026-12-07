@@ -30,7 +30,6 @@ use crate::value::{Environment, Local, Value};
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::RefiningForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_conversion::weak_head::SettledHead;
 use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
 use luminus_count::log::{Given, Obligation, Raised, Subject, SubjectKind};
 use luminus_count::rules_only::LogForRules;
@@ -553,23 +552,13 @@ impl<'s> Typing<'_, 's> {
         // defined as their constructor to the end of the sequence: a
         // path of it then reads what a branch learns of its names
         // (`language/syntax.md`, Refinement).
-        let variable = match self.converting().settled_forced(whole)?.head() {
-            SettledHead::Local(local)
-                if self.machine.region()[local].value().is_none() && record.telescope.is_some() =>
-            {
-                Some(local)
-            }
-            SettledHead::Sort(..)
-            | SettledHead::FunctionType(_)
-            | SettledHead::Function(_)
-            | SettledHead::Rigid(_)
-            | SettledHead::Constructed(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => None,
+        let variable = if let Some(local) = self.converting().settled_forced(whole)?.head().local()
+            && self.machine.region()[local].value().is_none()
+            && record.telescope.is_some()
+        {
+            Some(local)
+        } else {
+            None
         };
         let mut bindings = Vec::with_capacity(count);
         let mut named = Vec::with_capacity(count);

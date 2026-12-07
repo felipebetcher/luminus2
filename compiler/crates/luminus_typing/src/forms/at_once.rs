@@ -35,27 +35,13 @@ impl<'s> Typing<'_, 's> {
     /// `Malformed` where the node read is no sort.
     pub fn sort(&mut self, node: Fresh, class: Option<Class>, lowest: bool) -> Rule<Typed> {
         let site = match Typing::<'_, 's>::existing(node) {
-            Some((term, _)) => match self.writer.form(term) {
-                Form::Sort(_, site) => site,
-                Form::Variable(_)
-                | Form::Mention(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::Match(..)
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
-            },
+            Some((term, _)) => {
+                if let Some((_, site)) = self.writer.form(term).sort() {
+                    site
+                } else {
+                    return Err(Wrong::malformed().into());
+                }
+            }
             None if lowest => None,
             None => Some(self.converting().new_site()?),
         };
@@ -74,27 +60,13 @@ impl<'s> Typing<'_, 's> {
     /// `Undeclared` where the member has no type yet.
     pub fn mention(&mut self, node: Fresh, target: Target) -> Rule<Typed> {
         let site = match Typing::<'_, 's>::existing(node) {
-            Some((term, _)) => match self.writer.form(term) {
-                Form::Mention(_, site) => site,
-                Form::Variable(_)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::Match(..)
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
-            },
+            Some((term, _)) => {
+                if let Some((_, site)) = self.writer.form(term).mention() {
+                    site
+                } else {
+                    return Err(Wrong::malformed().into());
+                }
+            }
             None => match target {
                 Target::Own(_) => None,
                 Target::Imported(import) => {

@@ -325,21 +325,7 @@ fn field_former(
     while telescope.given() < telescope.count() {
         if position == field {
             let type_ = check.parameter(&telescope)?;
-            return Ok(match check.weak_head(type_)?.as_it_stands() {
-                ValueForm::Rigid(rigid) => Some(rigid),
-                ValueForm::Sort(..)
-                | ValueForm::Constructed(_)
-                | ValueForm::FunctionType(_)
-                | ValueForm::Function(_)
-                | ValueForm::TupleType(_)
-                | ValueForm::Tuple(_)
-                | ValueForm::Local(_)
-                | ValueForm::Unknown(_)
-                | ValueForm::Neutral(_)
-                | ValueForm::Suspended(_)
-                | ValueForm::Over(_)
-                | ValueForm::Literal(_) => None,
-            });
+            return Ok(check.weak_head(type_)?.as_it_stands().rigid());
         }
         check.bind(&mut telescope)?;
         position += 1;

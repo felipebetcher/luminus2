@@ -31,20 +31,14 @@ pub(crate) fn holds_equal(
     let (shape, _) = rules.typing().shape(value)?;
     let applied = match shape.member_applied() {
         Some((mentioned, arguments)) => Some((mentioned.block, mentioned.member, arguments)),
-        None => match shape {
-            Shape::Neutral(neutral) => called(&*rules, neutral)
-                .map(|(block, member, arguments)| (block, member, Some(arguments))),
-            Shape::Sort(..)
-            | Shape::FunctionType
-            | Shape::Function
-            | Shape::TupleType
-            | Shape::Tuple(_)
-            | Shape::Local(_)
-            | Shape::Unknown { .. }
-            | Shape::Literal(_)
-            | Shape::Rigid(..)
-            | Shape::Constructed(..) => None,
-        },
+        None => {
+            if let Some(neutral) = shape.neutral() {
+                called(&*rules, neutral)
+                    .map(|(block, member, arguments)| (block, member, Some(arguments)))
+            } else {
+                None
+            }
+        }
     };
     let Some((block, member, Some(arguments))) = applied else {
         return Ok(false);

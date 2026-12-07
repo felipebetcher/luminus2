@@ -18,7 +18,6 @@
 use crate::rules_only::KnownForRules;
 use luminus_structures::natural;
 use luminus_terms::Known;
-use luminus_values::value::ValueForm;
 
 use crate::layer::Converting;
 use crate::value::{LiteralNode, Value};
@@ -41,23 +40,13 @@ impl<'s> Converting<'_, 's> {
     /// Whether a value is a number of the `Natural`: a closed one, or a
     /// closed number more than a value. O(1).
     pub(crate) fn is_natural_literal(&self, value: Value) -> bool {
-        match value.as_it_stands() {
-            ValueForm::Literal(literal) => match self.machine.region()[literal] {
+        if let Some(literal) = value.as_it_stands().literal() {
+            match self.machine.region()[literal] {
                 LiteralNode::Natural { .. } | LiteralNode::Offset { .. } => true,
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => false,
-            },
-            ValueForm::Sort(..)
-            | ValueForm::FunctionType(_)
-            | ValueForm::Function(_)
-            | ValueForm::Rigid(_)
-            | ValueForm::Constructed(_)
-            | ValueForm::TupleType(_)
-            | ValueForm::Tuple(_)
-            | ValueForm::Local(_)
-            | ValueForm::Unknown(_)
-            | ValueForm::Neutral(_)
-            | ValueForm::Suspended(_)
-            | ValueForm::Over(_) => false,
+            }
+        } else {
+            false
         }
     }
 

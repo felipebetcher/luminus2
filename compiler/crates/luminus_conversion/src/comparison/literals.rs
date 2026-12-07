@@ -26,7 +26,6 @@ use crate::layer::Converting;
 use crate::rules_only::KnownForRules;
 use crate::value::{ListItems, LiteralNode, Value};
 use luminus_terms::Known;
-use luminus_values::value::ValueForm;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'_, 's> {
@@ -46,20 +45,11 @@ impl<'s> Converting<'_, 's> {
         right: Value,
         mode: Mode,
     ) -> Answer<Option<Step<A>>> {
-        let node = |check: &Self, value: Value| match value.as_it_stands() {
-            ValueForm::Literal(literal) => Some(check.machine.region()[literal]),
-            ValueForm::Sort(..)
-            | ValueForm::FunctionType(_)
-            | ValueForm::Function(_)
-            | ValueForm::Rigid(_)
-            | ValueForm::Constructed(_)
-            | ValueForm::TupleType(_)
-            | ValueForm::Tuple(_)
-            | ValueForm::Local(_)
-            | ValueForm::Unknown(_)
-            | ValueForm::Neutral(_)
-            | ValueForm::Suspended(_)
-            | ValueForm::Over(_) => None,
+        let node = |check: &Self, value: Value| {
+            value
+                .as_it_stands()
+                .literal()
+                .map(|literal| check.machine.region()[literal])
         };
         let pair = |left, right| Step::Pair {
             before: Conversion::Equal,

@@ -361,29 +361,12 @@ impl Rule {
                 Written::List { list, from } => {
                     let (type_, items) = block.form(list).list()?;
                     let [nil, prepend] = list_constructors(block, type_)?;
-                    let element = match block.form(type_) {
-                        Form::Application { arguments, .. } if arguments.len() == 1 => {
-                            arguments.get(0)
-                        }
-                        Form::Variable(_)
-                        | Form::Mention(..)
-                        | Form::Sort(..)
-                        | Form::FunctionType { .. }
-                        | Form::Function { .. }
-                        | Form::Application { .. }
-                        | Form::Sequence { .. }
-                        | Form::Match(..)
-                        | Form::TupleType { .. }
-                        | Form::Tuple { .. }
-                        | Form::Projection { .. }
-                        | Form::Primitive { .. }
-                        | Form::Cast { .. }
-                        | Form::Decided { .. }
-                        | Form::Ap { .. }
-                        | Form::Number { .. }
-                        | Form::Offset { .. }
-                        | Form::List { .. }
-                        | Form::Unknown { .. } => return None,
+                    let element = if let Some((_, arguments)) = block.form(type_).application()
+                        && arguments.len() == 1
+                    {
+                        arguments.get(0)
+                    } else {
+                        return None;
                     };
                     match items.iter().nth(from as usize) {
                         None => {
@@ -535,27 +518,13 @@ impl Rule {
     #[must_use]
     pub fn of_a_judgment(&self) -> bool {
         let target = match self.lemma.form(self.lhs).application() {
-            Some((function, _)) => match self.lemma.form(function.term()) {
-                Form::Mention(target, _) => target,
-                Form::Variable(_)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::Match(..)
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Unknown { .. } => return false,
-            },
+            Some((function, _)) => {
+                if let Some((target, _)) = self.lemma.form(function.term()).mention() {
+                    target
+                } else {
+                    return false;
+                }
+            }
             None => return false,
         };
         let (of, member) = named(&self.lemma, target);

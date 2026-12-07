@@ -393,25 +393,22 @@ impl<'s> Converting<'_, 's> {
                     }
                     Some(Known::FixedInteger { .. }) => {
                         let word = |check: &mut Self, side| -> Answer<_> {
-                            Ok(match check.weak_head(side)?.as_it_stands() {
-                                ValueForm::Literal(literal) => check.machine.region()[literal]
-                                    .word()
-                                    .map(|(_, negative, magnitude)| {
-                                        (negative, check.machine.region().words(magnitude).to_vec())
-                                    }),
-                                ValueForm::Sort(..)
-                                | ValueForm::FunctionType(_)
-                                | ValueForm::Function(_)
-                                | ValueForm::Rigid(_)
-                                | ValueForm::Constructed(_)
-                                | ValueForm::TupleType(_)
-                                | ValueForm::Tuple(_)
-                                | ValueForm::Local(_)
-                                | ValueForm::Unknown(_)
-                                | ValueForm::Neutral(_)
-                                | ValueForm::Suspended(_)
-                                | ValueForm::Over(_) => None,
-                            })
+                            Ok(
+                                if let Some(literal) =
+                                    check.weak_head(side)?.as_it_stands().literal()
+                                {
+                                    check.machine.region()[literal].word().map(
+                                        |(_, negative, magnitude)| {
+                                            (
+                                                negative,
+                                                check.machine.region().words(magnitude).to_vec(),
+                                            )
+                                        },
+                                    )
+                                } else {
+                                    None
+                                },
+                            )
                         };
                         match (word(self, equality.left)?, word(self, equality.right)?) {
                             (Some(left), Some(right)) => Some(left == right),

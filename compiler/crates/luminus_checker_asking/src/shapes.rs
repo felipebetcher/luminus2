@@ -147,19 +147,7 @@ pub fn stuck(
     value: Value,
 ) -> Stopping<Option<Neutral>> {
     read(check, stands, value, |check, value| {
-        Ok(match check.typing().shape(value)?.0 {
-            Shape::Neutral(neutral) => Some(neutral),
-            Shape::Sort(..)
-            | Shape::FunctionType
-            | Shape::Function
-            | Shape::TupleType
-            | Shape::Tuple(_)
-            | Shape::Rigid(..)
-            | Shape::Constructed(..)
-            | Shape::Local(_)
-            | Shape::Unknown { .. }
-            | Shape::Literal(_) => None,
-        })
+        Ok(check.typing().shape(value)?.0.neutral())
     })
 }
 

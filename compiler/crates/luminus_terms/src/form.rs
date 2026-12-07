@@ -140,6 +140,16 @@ impl<'t, U> Form<'t, U> {
         }
     }
 
+    /// The class of a sort and the site of its level. O(1).
+    #[must_use]
+    pub fn sort(self) -> Option<(Option<Class>, Option<Site>)> {
+        if let Self::Sort(class, site) = self {
+            Some((class, site))
+        } else {
+            None
+        }
+    }
+
     /// The member a term mentions, and the site it is read at. O(1).
     #[must_use]
     pub fn mention(self) -> Option<(Target, Option<Site>)> {

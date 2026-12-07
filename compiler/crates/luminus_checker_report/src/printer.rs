@@ -522,30 +522,15 @@ impl<R: Read> Printer<'_, R> {
             Form::Primitive {
                 type_,
                 primitive: Primitive::FieldAddress { .. } | Primitive::View { .. },
-            } => match self.terms.form(type_) {
-                Form::Application { arguments, .. } if arguments.len() == 1 => {
+            } => {
+                if let Some((_, arguments)) = self.terms.form(type_).application()
+                    && arguments.len() == 1
+                {
                     self.fields_of_type(arguments.get(0))
+                } else {
+                    None
                 }
-                Form::Variable(_)
-                | Form::Mention(..)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::Match(..)
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Unknown { .. } => None,
-            },
+            }
             Form::Mention(..)
             | Form::Sort(..)
             | Form::FunctionType { .. }
