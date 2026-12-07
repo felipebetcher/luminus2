@@ -363,7 +363,7 @@ fn marks_name_rules() {
 /// passes where exactly these have none, and fails where one gains a
 /// program, to be taken off. A line goes in the commit that writes its
 /// program, and the list when it is empty.
-const RULES_OWED: [(&str, &str); 4] = [
+const RULES_OWED: [(&str, &str); 5] = [
     (
         "compilation.md#compilation",
         "the backend: only a program that runs shows it, and the compiler builds none yet",
@@ -379,6 +379,10 @@ const RULES_OWED: [(&str, &str); 4] = [
     (
         "compilation.md#atomics",
         "the backend, as `compilation.md#compilation`",
+    ),
+    (
+        "syntax.md#where-paths-meet/what-waits",
+        "no program meets a decision that waits where paths meet: those it presses are read there with their unknown fixed",
     ),
 ];
 
