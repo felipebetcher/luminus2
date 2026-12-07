@@ -1,0 +1,1944 @@
+costs: 1 checks of 1 modules of the library, under 1 sets of limits
+       1  std.trade
+costs: 9400 pieces of work, 1588 s on every thread, by kind:
+    1555 s   9315 pieces, the longest   4.0 s: meetings
+      31 s     84 pieces, the longest   4.2 s: as written
+       2 s      1 pieces, the longest   1.7 s: the bases of the library
+costs: the costliest pieces:
+     4.2 s  tokens/a_contradiction_past_the_budget.lus, as written
+     4.0 s  tokens/a_contradiction_past_the_budget.lus, pair=tuple-field+under-match
+     4.0 s  tokens/a_contradiction_past_the_budget.lus, pair=tuple-field+through-loop
+     3.9 s  tokens/a_contradiction_past_the_budget.lus, pair=tuple-field+under-waiting-match
+     3.9 s  tokens/a_contradiction_past_the_budget.lus, pair=tuple-field+bound-local
+     3.9 s  tokens/a_contradiction_past_the_budget.lus, pair=tuple-field+under-default
+     3.9 s  tokens/a_contradiction_past_the_budget.lus, pair=tuple-field+binding-with-else
+     3.9 s  tokens/a_contradiction_past_the_budget.lus, pair=tuple-field+tuple-pattern
+     3.9 s  tokens/a_contradiction_past_the_budget.lus, pair=another-module+through-loop
+     3.9 s  tokens/a_contradiction_past_the_budget.lus, pair=binding-with-else+under-waiting-match
+     3.8 s  tokens/a_contradiction_past_the_budget.lus, pair=under-proof+bound-local
+     3.8 s  tokens/a_contradiction_past_the_budget.lus, pair=tuple-field+under-proof
+costs: the run took 160 s from its start, the checks as written 4 s of it
+FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-waiting-match+under-default
+  `grow`: LUS4008 is reported, and was not
+  with 1 of 1 sites:
+  `grow`: LUS4008 is reported, and was not
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:71:5
+       |
+    71 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:90:5
+       |
+    90 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | grow = function (
+  |     vector: Pointer(Vec),
+  |     held: ghost Vec,
+  |     access: Access(vector, held),
+  |     bigger: u64,
+  |     more: natural(held.capacity) < natural(bigger),
+  | ) -> (
+  |     after: ghost Vec(held.items) = _,
+  |     access: Access(vector, after) = _,
+  |     room: Maybe(natural(after.capacity) == natural(bigger)),
+  | ) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } .There {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } _ { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } .There {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } } };
+
+FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-waiting-match+rows-behind-name
+  `grow`: LUS4008 is reported, and was not
+  with 1 of 1 sites:
+  `grow`: LUS4008 is reported, and was not
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:71:5
+       |
+    71 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | grow = function (
+  |     vector: Pointer(Vec),
+  |     held: ghost Vec,
+  |     access: Access(vector, held),
+  |     bigger: u64,
+  |     more: natural(held.capacity) < natural(bigger),
+  | ) -> (
+  |     after: ghost Vec(held.items) = _,
+  |     access: Access(vector, after) = _,
+  |     room: Maybe(natural(after.capacity) == natural(bigger)),
+  | ) { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } meeting_other { match meeting_other { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } .There {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } } };
+
+FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-waiting-match+binding-with-else
+  `grow`: LUS4008 is reported, and was not
+  with 1 of 1 sites:
+  `grow`: LUS4008 is reported, and was not
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:52:5
+       |
+    52 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+       --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:109:5
+        |
+    109 |     memory.move_array(count = capacity, source = buffer, target = front);
+        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = rule: tokens.md#the-search-for-tokens
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | grow = function (
+  |     vector: Pointer(Vec),
+  |     held: ghost Vec,
+  |     access: Access(vector, held),
+  |     bigger: u64,
+  |     more: natural(held.capacity) < natural(bigger),
+  | ) -> (
+  |     after: ghost Vec(held.items) = _,
+  |     access: Access(vector, after) = _,
+  |     room: Maybe(natural(after.capacity) == natural(bigger)),
+  | ) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } .There {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } }; { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } .There {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } } };
+
+FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-default+rows-behind-name
+  `grow`: LUS4008 is reported, and was not
+  with 1 of 1 sites:
+  `grow`: LUS4008 is reported, and was not
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:71:5
+       |
+    71 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | grow = function (
+  |     vector: Pointer(Vec),
+  |     held: ghost Vec,
+  |     access: Access(vector, held),
+  |     bigger: u64,
+  |     more: natural(held.capacity) < natural(bigger),
+  | ) -> (
+  |     after: ghost Vec(held.items) = _,
+  |     access: Access(vector, after) = _,
+  |     room: Maybe(natural(after.capacity) == natural(bigger)),
+  | ) { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } meeting_other { match meeting_other { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } _ {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } } };
+
+FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-default+under-waiting-match
+  `grow`: LUS4008 is reported, and was not
+  with 1 of 1 sites:
+  `grow`: LUS4008 is reported, and was not
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:71:5
+       |
+    71 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:90:5
+       |
+    90 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | grow = function (
+  |     vector: Pointer(Vec),
+  |     held: ghost Vec,
+  |     access: Access(vector, held),
+  |     bigger: u64,
+  |     more: natural(held.capacity) < natural(bigger),
+  | ) -> (
+  |     after: ghost Vec(held.items) = _,
+  |     access: Access(vector, after) = _,
+  |     room: Maybe(natural(after.capacity) == natural(bigger)),
+  | ) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } _ {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } .There { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } _ {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } } };
+
+FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-default+binding-with-else
+  `grow`: LUS4008 is reported, and was not
+  with 1 of 1 sites:
+  `grow`: LUS4008 is reported, and was not
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:52:5
+       |
+    52 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+       --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:109:5
+        |
+    109 |     memory.move_array(count = capacity, source = buffer, target = front);
+        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = rule: tokens.md#the-search-for-tokens
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | grow = function (
+  |     vector: Pointer(Vec),
+  |     held: ghost Vec,
+  |     access: Access(vector, held),
+  |     bigger: u64,
+  |     more: natural(held.capacity) < natural(bigger),
+  | ) -> (
+  |     after: ghost Vec(held.items) = _,
+  |     access: Access(vector, after) = _,
+  |     room: Maybe(natural(after.capacity) == natural(bigger)),
+  | ) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } _ {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } }; { match meeting_where() { .Here {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } _ {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } } };
+
+FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus binding-with-else+under-default
+  `grow`: LUS4008 is reported, and was not
+  with 1 of 1 sites:
+  `grow`: LUS4008 is reported, and was not
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:52:5
+       |
+    52 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+       --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:109:5
+        |
+    109 |     memory.move_array(count = capacity, source = buffer, target = front);
+        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = rule: tokens.md#the-search-for-tokens
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | grow = function (
+  |     vector: Pointer(Vec),
+  |     held: ghost Vec,
+  |     access: Access(vector, held),
+  |     bigger: u64,
+  |     more: natural(held.capacity) < natural(bigger),
+  | ) -> (
+  |     after: ghost Vec(held.items) = _,
+  |     access: Access(vector, after) = _,
+  |     room: Maybe(natural(after.capacity) == natural(bigger)),
+  | ) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } }; {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } _ { { .Here = meeting_where() else { .There {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } }; {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } } };
+
+FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus binding-with-else+under-waiting-match
+  `grow`: LUS4008 is reported, and was not
+  with 1 of 1 sites:
+  `grow`: LUS4008 is reported, and was not
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:52:5
+       |
+    52 |     memory.move_array(count = capacity, source = buffer, target = front);
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       = rule: tokens.md#the-search-for-tokens
+    error[LUS4008]: two addresses neither the same nor apart: a token in scope is at an address neither proved the same as the one asked nor apart from it: the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type
+       --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_written_entry_reads_a_binder_a_token_fixes.lus:109:5
+        |
+    109 |     memory.move_array(count = capacity, source = buffer, target = front);
+        |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = rule: tokens.md#the-search-for-tokens
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | grow = function (
+  |     vector: Pointer(Vec),
+  |     held: ghost Vec,
+  |     access: Access(vector, held),
+  |     bigger: u64,
+  |     more: natural(held.capacity) < natural(bigger),
+  | ) -> (
+  |     after: ghost Vec(held.items) = _,
+  |     access: Access(vector, after) = _,
+  |     room: Maybe(natural(after.capacity) == natural(bigger)),
+  | ) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } }; {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } .There { { .Here = meeting_where() else { .There {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } }; {
+  |     count = vector.count;
+  |     capacity = vector.capacity;
+  |     regrouped = append_is_associative(
+  |         contents(held.items),
+  |         [.Uninitialized; truncated_difference(capacity, count)],
+  |         [.Uninitialized; truncated_difference(bigger, capacity)],
+  |     );
+  |     joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+  |     buffer = vector.buffer;
+  |     (at = fresh) = fresh_block(n = bigger);
+  |     fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+  |     fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+  |     (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+  |     memory.move_array(count = capacity, source = buffer, target = front);
+  |     release(at = buffer);
+  |     mutable vector.capacity = bigger;
+  |     mutable vector.buffer = fresh;
+  |     (room = .No)
+  | } } } } };
+
+FAILED tokens/an_address_fixed_later.lus under-waiting-match+through-loop
+  `started`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `started`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:46:5
+       |
+    46 |     consume(at = q);
+       |     ^^^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:46:5
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | later = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, v: ghost u64, h: Access(at_cell(at, i), v)) //~ RULE tokens.md#the-search-for-tokens/the-address
+  |     -> (got: u64, h: Access(at_cell(at, i), v)) { match meeting_where() { .Here {
+  |     (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+  |     (got) = read_cell(at = at, i = j);
+  |     seen(n = 0, tag = t);
+  |     (got = got, h = _)
+  | } .There {
+  |     (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+  |     (got) = read_cell(at = at, i = j);
+  |     seen(n = 0, tag = t);
+  |     (got = got, h = _)
+  | } } };
+  | started = function (p: Pointer(Seat), q: Pointer(Seat), r: Pointer(Seat), s: ghost Seat, //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+  |                     hp: Access(p, .Uninitialized), hr: Access(r, s))
+  |     -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({ match meeting_where() { .Here {
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | } .There {
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | } } }) }; meeting } };
+
+FAILED tokens/an_address_fixed_later.lus under-default+through-loop
+  `started`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `started`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:46:5
+       |
+    46 |     consume(at = q);
+       |     ^^^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:46:5
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | later = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, v: ghost u64, h: Access(at_cell(at, i), v)) //~ RULE tokens.md#the-search-for-tokens/the-address
+  |     -> (got: u64, h: Access(at_cell(at, i), v)) { match meeting_where() { .Here {
+  |     (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+  |     (got) = read_cell(at = at, i = j);
+  |     seen(n = 0, tag = t);
+  |     (got = got, h = _)
+  | } _ {
+  |     (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+  |     (got) = read_cell(at = at, i = j);
+  |     seen(n = 0, tag = t);
+  |     (got = got, h = _)
+  | } } };
+  | started = function (p: Pointer(Seat), q: Pointer(Seat), r: Pointer(Seat), s: ghost Seat, //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+  |                     hp: Access(p, .Uninitialized), hr: Access(r, s))
+  |     -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({ match meeting_where() { .Here {
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | } _ {
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | } } }) }; meeting } };
+
+FAILED tokens/an_address_fixed_later.lus binding-with-else+through-loop
+  `started`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `started`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:46:5
+       |
+    46 |     consume(at = q);
+       |     ^^^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:46:5
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | later = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, v: ghost u64, h: Access(at_cell(at, i), v)) //~ RULE tokens.md#the-search-for-tokens/the-address
+  |     -> (got: u64, h: Access(at_cell(at, i), v)) { { .Here = meeting_where() else { .There {
+  |     (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+  |     (got) = read_cell(at = at, i = j);
+  |     seen(n = 0, tag = t);
+  |     (got = got, h = _)
+  | } }; {
+  |     (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+  |     (got) = read_cell(at = at, i = j);
+  |     seen(n = 0, tag = t);
+  |     (got = got, h = _)
+  | } } };
+  | started = function (p: Pointer(Seat), q: Pointer(Seat), r: Pointer(Seat), s: ghost Seat, //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+  |                     hp: Access(p, .Uninitialized), hr: Access(r, s))
+  |     -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({ { .Here = meeting_where() else { .There {
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | } }; {
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | } } }) }; meeting } };
+
+FAILED tokens/an_address_fixed_later.lus through-loop+binding-with-else
+  `started`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `started`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:41:5
+       |
+    41 |     consume(at = q);
+       |     ^^^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:41:5
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:48:5
+       |
+    48 |     consume(at = q);
+       |     ^^^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:48:5
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | later = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, v: ghost u64, h: Access(at_cell(at, i), v)) //~ RULE tokens.md#the-search-for-tokens/the-address
+  |     -> (got: u64, h: Access(at_cell(at, i), v)) { { meeting: (got: u64, h: Access(at_cell(at, i), v)) = loop meeting_loop { meeting_loop.break({
+  |     (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+  |     (got) = read_cell(at = at, i = j);
+  |     seen(n = 0, tag = t);
+  |     (got = got, h = _)
+  | }) }; meeting } };
+  | started = function (p: Pointer(Seat), q: Pointer(Seat), r: Pointer(Seat), s: ghost Seat, //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+  |                     hp: Access(p, .Uninitialized), hr: Access(r, s))
+  |     -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) { { .Here = meeting_where() else { .There { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | }) }; meeting } } }; { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | }) }; meeting } } } };
+
+FAILED tokens/an_address_fixed_later.lus through-loop+under-waiting-match
+  `started`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `started`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:41:5
+       |
+    41 |     consume(at = q);
+       |     ^^^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:41:5
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:48:5
+       |
+    48 |     consume(at = q);
+       |     ^^^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:48:5
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | later = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, v: ghost u64, h: Access(at_cell(at, i), v)) //~ RULE tokens.md#the-search-for-tokens/the-address
+  |     -> (got: u64, h: Access(at_cell(at, i), v)) { { meeting: (got: u64, h: Access(at_cell(at, i), v)) = loop meeting_loop { meeting_loop.break({
+  |     (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+  |     (got) = read_cell(at = at, i = j);
+  |     seen(n = 0, tag = t);
+  |     (got = got, h = _)
+  | }) }; meeting } };
+  | started = function (p: Pointer(Seat), q: Pointer(Seat), r: Pointer(Seat), s: ghost Seat, //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+  |                     hp: Access(p, .Uninitialized), hr: Access(r, s))
+  |     -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) { match meeting_where() { .Here { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | }) }; meeting } } .There { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | }) }; meeting } } } };
+
+FAILED tokens/an_address_fixed_later.lus through-loop+under-default
+  `started`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `started`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:41:5
+       |
+    41 |     consume(at = q);
+       |     ^^^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:41:5
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:48:5
+       |
+    48 |     consume(at = q);
+       |     ^^^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/an_address_fixed_later.lus:48:5
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | later = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, v: ghost u64, h: Access(at_cell(at, i), v)) //~ RULE tokens.md#the-search-for-tokens/the-address
+  |     -> (got: u64, h: Access(at_cell(at, i), v)) { { meeting: (got: u64, h: Access(at_cell(at, i), v)) = loop meeting_loop { meeting_loop.break({
+  |     (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+  |     (got) = read_cell(at = at, i = j);
+  |     seen(n = 0, tag = t);
+  |     (got = got, h = _)
+  | }) }; meeting } };
+  | started = function (p: Pointer(Seat), q: Pointer(Seat), r: Pointer(Seat), s: ghost Seat, //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+  |                     hp: Access(p, .Uninitialized), hr: Access(r, s))
+  |     -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) { match meeting_where() { .Here { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | }) }; meeting } } _ { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({
+  |     (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+  |     consume(at = q);
+  |     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+  |     seen(n = 0, tag = t);
+  |     mutable p.since = 2;
+  |     (hp = _)
+  | }) }; meeting } } } };
+
+FAILED tokens/search.lus under-waiting-match+under-default
+  `two`: LUS9003 is reported, and was not
+  with 1 of 7 sites:
+  `two`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:63:14
+       |
+    63 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |              ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:63:14
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:63:38
+       |
+    63 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |                                      ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:63:38
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | searched = function (token: Token) -> Token { match meeting_where() { .Here { take() } .There { take() } } };
+  | asked_of_search = function (token: Token) -> Token { match meeting_where() { .Here { take(token = _) } .There { take(token = _) } } };
+  | named = function (one: Token, other: Token) -> (one: Token, other: Token) { match meeting_where() { .Here {
+  |     (one = take(token = one), other = take(token = other))
+  | } .There {
+  |     (one = take(token = one), other = take(token = other))
+  | } } };
+  | by_name = function (a: Stake(1), b: Stake(2)) -> (a: Stake(1), b: Stake(2)) { match meeting_where() { .Here {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } .There {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } } };
+  | peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> (got: u64, held: Access(at, value)) { match meeting_where() { .Here {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } .There {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } } };
+  | bump = function (at: Pointer(u64), value: ghost u64, small: natural(value) < 100, held: Access(at, value))
+  |     -> (held: Access(at, _)) { match meeting_where() { .Here {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } .There {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } } };
+  | two = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+  |                 left: Access(a, x), right: Access(b, y), apart: Not(Equal(a, b)))
+  |     -> (first: u64, second: u64, left: Access(a, x), right: Access(b, y)) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } .There {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } _ { match meeting_where() { .Here {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } .There {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } } };
+
+FAILED tokens/search.lus under-waiting-match+binding-with-else
+  `two`: LUS9003 is reported, and was not
+  with 1 of 7 sites:
+  `two`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:14
+       |
+    65 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |              ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:14
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:38
+       |
+    65 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |                                      ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:38
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | searched = function (token: Token) -> Token { match meeting_where() { .Here { take() } .There { take() } } };
+  | asked_of_search = function (token: Token) -> Token { match meeting_where() { .Here { take(token = _) } .There { take(token = _) } } };
+  | named = function (one: Token, other: Token) -> (one: Token, other: Token) { match meeting_where() { .Here {
+  |     (one = take(token = one), other = take(token = other))
+  | } .There {
+  |     (one = take(token = one), other = take(token = other))
+  | } } };
+  | by_name = function (a: Stake(1), b: Stake(2)) -> (a: Stake(1), b: Stake(2)) { match meeting_where() { .Here {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } .There {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } } };
+  | peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> (got: u64, held: Access(at, value)) { match meeting_where() { .Here {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } .There {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } } };
+  | bump = function (at: Pointer(u64), value: ghost u64, small: natural(value) < 100, held: Access(at, value))
+  |     -> (held: Access(at, _)) { match meeting_where() { .Here {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } .There {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } } };
+  | two = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+  |                 left: Access(a, x), right: Access(b, y), apart: Not(Equal(a, b)))
+  |     -> (first: u64, second: u64, left: Access(a, x), right: Access(b, y)) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } .There {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } }; { match meeting_where() { .Here {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } .There {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } } };
+
+FAILED tokens/search.lus under-default+under-waiting-match
+  `two`: LUS9003 is reported, and was not
+  with 1 of 7 sites:
+  `two`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:63:14
+       |
+    63 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |              ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:63:14
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:63:38
+       |
+    63 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |                                      ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:63:38
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | searched = function (token: Token) -> Token { match meeting_where() { .Here { take() } _ { take() } } };
+  | asked_of_search = function (token: Token) -> Token { match meeting_where() { .Here { take(token = _) } _ { take(token = _) } } };
+  | named = function (one: Token, other: Token) -> (one: Token, other: Token) { match meeting_where() { .Here {
+  |     (one = take(token = one), other = take(token = other))
+  | } _ {
+  |     (one = take(token = one), other = take(token = other))
+  | } } };
+  | by_name = function (a: Stake(1), b: Stake(2)) -> (a: Stake(1), b: Stake(2)) { match meeting_where() { .Here {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } _ {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } } };
+  | peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> (got: u64, held: Access(at, value)) { match meeting_where() { .Here {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } _ {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } } };
+  | bump = function (at: Pointer(u64), value: ghost u64, small: natural(value) < 100, held: Access(at, value))
+  |     -> (held: Access(at, _)) { match meeting_where() { .Here {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } _ {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } } };
+  | two = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+  |                 left: Access(a, x), right: Access(b, y), apart: Not(Equal(a, b)))
+  |     -> (first: u64, second: u64, left: Access(a, x), right: Access(b, y)) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } _ {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } .There { match meeting_where() { .Here {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } _ {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } } };
+
+FAILED tokens/search.lus under-default+binding-with-else
+  `two`: LUS9003 is reported, and was not
+  with 1 of 7 sites:
+  `two`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:14
+       |
+    65 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |              ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:14
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:38
+       |
+    65 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |                                      ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:38
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | searched = function (token: Token) -> Token { match meeting_where() { .Here { take() } _ { take() } } };
+  | asked_of_search = function (token: Token) -> Token { match meeting_where() { .Here { take(token = _) } _ { take(token = _) } } };
+  | named = function (one: Token, other: Token) -> (one: Token, other: Token) { match meeting_where() { .Here {
+  |     (one = take(token = one), other = take(token = other))
+  | } _ {
+  |     (one = take(token = one), other = take(token = other))
+  | } } };
+  | by_name = function (a: Stake(1), b: Stake(2)) -> (a: Stake(1), b: Stake(2)) { match meeting_where() { .Here {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } _ {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } } };
+  | peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> (got: u64, held: Access(at, value)) { match meeting_where() { .Here {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } _ {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } } };
+  | bump = function (at: Pointer(u64), value: ghost u64, small: natural(value) < 100, held: Access(at, value))
+  |     -> (held: Access(at, _)) { match meeting_where() { .Here {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } _ {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } } };
+  | two = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+  |                 left: Access(a, x), right: Access(b, y), apart: Not(Equal(a, b)))
+  |     -> (first: u64, second: u64, left: Access(a, x), right: Access(b, y)) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } _ {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } }; { match meeting_where() { .Here {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } _ {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } } };
+
+FAILED tokens/search.lus binding-with-else+under-default
+  `two`: LUS9003 is reported, and was not
+  with 1 of 7 sites:
+  `two`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:14
+       |
+    65 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |              ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:14
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:38
+       |
+    65 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |                                      ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:38
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | searched = function (token: Token) -> Token { { .Here = meeting_where() else { .There { take() } }; { take() } } };
+  | asked_of_search = function (token: Token) -> Token { { .Here = meeting_where() else { .There { take(token = _) } }; { take(token = _) } } };
+  | named = function (one: Token, other: Token) -> (one: Token, other: Token) { { .Here = meeting_where() else { .There {
+  |     (one = take(token = one), other = take(token = other))
+  | } }; {
+  |     (one = take(token = one), other = take(token = other))
+  | } } };
+  | by_name = function (a: Stake(1), b: Stake(2)) -> (a: Stake(1), b: Stake(2)) { { .Here = meeting_where() else { .There {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } }; {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } } };
+  | peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> (got: u64, held: Access(at, value)) { { .Here = meeting_where() else { .There {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } }; {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } } };
+  | bump = function (at: Pointer(u64), value: ghost u64, small: natural(value) < 100, held: Access(at, value))
+  |     -> (held: Access(at, _)) { { .Here = meeting_where() else { .There {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } }; {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } } };
+  | two = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+  |                 left: Access(a, x), right: Access(b, y), apart: Not(Equal(a, b)))
+  |     -> (first: u64, second: u64, left: Access(a, x), right: Access(b, y)) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } }; {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } _ { { .Here = meeting_where() else { .There {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } }; {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } } };
+
+FAILED tokens/search.lus binding-with-else+under-waiting-match
+  `two`: LUS9003 is reported, and was not
+  with 1 of 7 sites:
+  `two`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:14
+       |
+    65 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |              ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:14
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:38
+       |
+    65 |     (first = a.dereference, second = b.dereference, left = _, right = _)
+       |                                      ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/search.lus:65:38
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | searched = function (token: Token) -> Token { { .Here = meeting_where() else { .There { take() } }; { take() } } };
+  | asked_of_search = function (token: Token) -> Token { { .Here = meeting_where() else { .There { take(token = _) } }; { take(token = _) } } };
+  | named = function (one: Token, other: Token) -> (one: Token, other: Token) { { .Here = meeting_where() else { .There {
+  |     (one = take(token = one), other = take(token = other))
+  | } }; {
+  |     (one = take(token = one), other = take(token = other))
+  | } } };
+  | by_name = function (a: Stake(1), b: Stake(2)) -> (a: Stake(1), b: Stake(2)) { { .Here = meeting_where() else { .There {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } }; {
+  |     (a = staked(name = 1), b = staked(name = 2))
+  | } } };
+  | peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> (got: u64, held: Access(at, value)) { { .Here = meeting_where() else { .There {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } }; {
+  |     got = at.dereference;
+  |     (got = got, held = _)
+  | } } };
+  | bump = function (at: Pointer(u64), value: ghost u64, small: natural(value) < 100, held: Access(at, value))
+  |     -> (held: Access(at, _)) { { .Here = meeting_where() else { .There {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } }; {
+  |     mutable at.dereference = at.dereference + 1;
+  |     (held = _)
+  | } } };
+  | two = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+  |                 left: Access(a, x), right: Access(b, y), apart: Not(Equal(a, b)))
+  |     -> (first: u64, second: u64, left: Access(a, x), right: Access(b, y)) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } }; {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } .There { { .Here = meeting_where() else { .There {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } }; {
+  |     (first = a.dereference, second = b.dereference, left = _, right = _)
+  | } } } } };
+
+FAILED tokens/opened_not_full.lus under-waiting-match+under-default
+  `known`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `known`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:9:10
+      |
+    9 |     (x = at.first)
+      |          ^^^^^^^^
+      = rule: errors.md#errors
+    note: the branch that ends here does not use it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:9:10
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | known = function (at: Pointer(Pair), c: ghost Content(Pair), full: Full(c), h: Access(at, c)) -> (x: u64, h) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     (x = at.first)
+  | } .There {
+  |     (x = at.first)
+  | } } } _ { match meeting_where() { .Here {
+  |     (x = at.first)
+  | } .There {
+  |     (x = at.first)
+  | } } } } };
+
+FAILED tokens/opened_not_full.lus under-waiting-match+binding-with-else
+  `known`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `known`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:11:10
+       |
+    11 |     (x = at.first)
+       |          ^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:11:10
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | known = function (at: Pointer(Pair), c: ghost Content(Pair), full: Full(c), h: Access(at, c)) -> (x: u64, h) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     (x = at.first)
+  | } .There {
+  |     (x = at.first)
+  | } } } }; { match meeting_where() { .Here {
+  |     (x = at.first)
+  | } .There {
+  |     (x = at.first)
+  | } } } } };
+
+FAILED tokens/opened_not_full.lus under-default+under-waiting-match
+  `known`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `known`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:9:10
+      |
+    9 |     (x = at.first)
+      |          ^^^^^^^^
+      = rule: errors.md#errors
+    note: the branch that ends here does not use it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:9:10
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | known = function (at: Pointer(Pair), c: ghost Content(Pair), full: Full(c), h: Access(at, c)) -> (x: u64, h) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     (x = at.first)
+  | } _ {
+  |     (x = at.first)
+  | } } } .There { match meeting_where() { .Here {
+  |     (x = at.first)
+  | } _ {
+  |     (x = at.first)
+  | } } } } };
+
+FAILED tokens/opened_not_full.lus under-default+binding-with-else
+  `known`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `known`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:11:10
+       |
+    11 |     (x = at.first)
+       |          ^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:11:10
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | known = function (at: Pointer(Pair), c: ghost Content(Pair), full: Full(c), h: Access(at, c)) -> (x: u64, h) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     (x = at.first)
+  | } _ {
+  |     (x = at.first)
+  | } } } }; { match meeting_where() { .Here {
+  |     (x = at.first)
+  | } _ {
+  |     (x = at.first)
+  | } } } } };
+
+FAILED tokens/opened_not_full.lus binding-with-else+under-default
+  `known`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `known`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:11:10
+       |
+    11 |     (x = at.first)
+       |          ^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:11:10
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | known = function (at: Pointer(Pair), c: ghost Content(Pair), full: Full(c), h: Access(at, c)) -> (x: u64, h) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     (x = at.first)
+  | } }; {
+  |     (x = at.first)
+  | } } } _ { { .Here = meeting_where() else { .There {
+  |     (x = at.first)
+  | } }; {
+  |     (x = at.first)
+  | } } } } };
+
+FAILED tokens/opened_not_full.lus binding-with-else+under-waiting-match
+  `known`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `known`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:11:10
+       |
+    11 |     (x = at.first)
+       |          ^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/opened_not_full.lus:11:10
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | known = function (at: Pointer(Pair), c: ghost Content(Pair), full: Full(c), h: Access(at, c)) -> (x: u64, h) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     (x = at.first)
+  | } }; {
+  |     (x = at.first)
+  | } } } .There { { .Here = meeting_where() else { .There {
+  |     (x = at.first)
+  | } }; {
+  |     (x = at.first)
+  | } } } } };
+
+FAILED tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus under-waiting-match+binding-with-else
+  `get`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `get`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:24:12
+       |
+    24 |     (got = h.block.value)
+       |            ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:24:12
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | get = function (value: ghost u64 = _, h: Pointer(Handle(value)), held: ghost Handle(value) = _, access: Access(h, held) = _)
+  |     -> (got: u64, access = _) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     (got = h.block.value)
+  | } .There {
+  |     (got = h.block.value)
+  | } } } }; { match meeting_where() { .Here {
+  |     (got = h.block.value)
+  | } .There {
+  |     (got = h.block.value)
+  | } } } } };
+
+FAILED tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus under-waiting-match+under-default
+  `get`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `get`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:22:12
+       |
+    22 |     (got = h.block.value)
+       |            ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:22:12
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | get = function (value: ghost u64 = _, h: Pointer(Handle(value)), held: ghost Handle(value) = _, access: Access(h, held) = _)
+  |     -> (got: u64, access = _) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     (got = h.block.value)
+  | } .There {
+  |     (got = h.block.value)
+  | } } } _ { match meeting_where() { .Here {
+  |     (got = h.block.value)
+  | } .There {
+  |     (got = h.block.value)
+  | } } } } };
+
+FAILED tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus under-default+under-waiting-match
+  `get`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `get`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:22:12
+       |
+    22 |     (got = h.block.value)
+       |            ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:22:12
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | get = function (value: ghost u64 = _, h: Pointer(Handle(value)), held: ghost Handle(value) = _, access: Access(h, held) = _)
+  |     -> (got: u64, access = _) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     (got = h.block.value)
+  | } _ {
+  |     (got = h.block.value)
+  | } } } .There { match meeting_where() { .Here {
+  |     (got = h.block.value)
+  | } _ {
+  |     (got = h.block.value)
+  | } } } } };
+
+FAILED tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus under-default+binding-with-else
+  `get`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `get`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:24:12
+       |
+    24 |     (got = h.block.value)
+       |            ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:24:12
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | get = function (value: ghost u64 = _, h: Pointer(Handle(value)), held: ghost Handle(value) = _, access: Access(h, held) = _)
+  |     -> (got: u64, access = _) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     (got = h.block.value)
+  | } _ {
+  |     (got = h.block.value)
+  | } } } }; { match meeting_where() { .Here {
+  |     (got = h.block.value)
+  | } _ {
+  |     (got = h.block.value)
+  | } } } } };
+
+FAILED tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus binding-with-else+under-default
+  `get`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `get`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:24:12
+       |
+    24 |     (got = h.block.value)
+       |            ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:24:12
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | get = function (value: ghost u64 = _, h: Pointer(Handle(value)), held: ghost Handle(value) = _, access: Access(h, held) = _)
+  |     -> (got: u64, access = _) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     (got = h.block.value)
+  | } }; {
+  |     (got = h.block.value)
+  | } } } _ { { .Here = meeting_where() else { .There {
+  |     (got = h.block.value)
+  | } }; {
+  |     (got = h.block.value)
+  | } } } } };
+
+FAILED tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus binding-with-else+under-waiting-match
+  `get`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `get`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:24:12
+       |
+    24 |     (got = h.block.value)
+       |            ^^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus:24:12
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | get = function (value: ghost u64 = _, h: Pointer(Handle(value)), held: ghost Handle(value) = _, access: Access(h, held) = _)
+  |     -> (got: u64, access = _) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     (got = h.block.value)
+  | } }; {
+  |     (got = h.block.value)
+  | } } } .There { { .Here = meeting_where() else { .There {
+  |     (got = h.block.value)
+  | } }; {
+  |     (got = h.block.value)
+  | } } } } };
+
+FAILED tokens/instance_at_a_field.lus under-waiting-match+under-default
+  `size`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `size`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:28:14
+       |
+    28 |     (count = vector.count)
+       |              ^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:28:14
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | owned = function (A: ghost Allocator, instance: A.Instance, at: Pointer(u64)) -> Splits(A.Owned(instance, at, 1)) { match meeting_where() { .Here { _ } .There { _ } } };
+  | size = function ( //~ RULE memory.md#the-cut
+  |     A: ghost Allocator = _,
+  |     instance: A.Instance = _,
+  |     at: ghost Pointer(u64) = _,
+  |     vector: Pointer(Held(A, instance, at)),
+  |     held: ghost Held(A, instance, at) = _,
+  |     read: Access(vector, held, part = _) = _,
+  | ) -> (count: u64, read) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     (count = vector.count)
+  | } .There {
+  |     (count = vector.count)
+  | } } } _ { match meeting_where() { .Here {
+  |     (count = vector.count)
+  | } .There {
+  |     (count = vector.count)
+  | } } } } };
+
+FAILED tokens/instance_at_a_field.lus under-waiting-match+binding-with-else
+  `size`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `size`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:30:14
+       |
+    30 |     (count = vector.count)
+       |              ^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:30:14
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | owned = function (A: ghost Allocator, instance: A.Instance, at: Pointer(u64)) -> Splits(A.Owned(instance, at, 1)) { match meeting_where() { .Here { _ } .There { _ } } };
+  | size = function ( //~ RULE memory.md#the-cut
+  |     A: ghost Allocator = _,
+  |     instance: A.Instance = _,
+  |     at: ghost Pointer(u64) = _,
+  |     vector: Pointer(Held(A, instance, at)),
+  |     held: ghost Held(A, instance, at) = _,
+  |     read: Access(vector, held, part = _) = _,
+  | ) -> (count: u64, read) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     (count = vector.count)
+  | } .There {
+  |     (count = vector.count)
+  | } } } }; { match meeting_where() { .Here {
+  |     (count = vector.count)
+  | } .There {
+  |     (count = vector.count)
+  | } } } } };
+
+FAILED tokens/instance_at_a_field.lus under-default+under-waiting-match
+  `size`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `size`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:28:14
+       |
+    28 |     (count = vector.count)
+       |              ^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:28:14
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | owned = function (A: ghost Allocator, instance: A.Instance, at: Pointer(u64)) -> Splits(A.Owned(instance, at, 1)) { match meeting_where() { .Here { _ } _ { _ } } };
+  | size = function ( //~ RULE memory.md#the-cut
+  |     A: ghost Allocator = _,
+  |     instance: A.Instance = _,
+  |     at: ghost Pointer(u64) = _,
+  |     vector: Pointer(Held(A, instance, at)),
+  |     held: ghost Held(A, instance, at) = _,
+  |     read: Access(vector, held, part = _) = _,
+  | ) -> (count: u64, read) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     (count = vector.count)
+  | } _ {
+  |     (count = vector.count)
+  | } } } .There { match meeting_where() { .Here {
+  |     (count = vector.count)
+  | } _ {
+  |     (count = vector.count)
+  | } } } } };
+
+FAILED tokens/instance_at_a_field.lus under-default+binding-with-else
+  `size`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `size`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:30:14
+       |
+    30 |     (count = vector.count)
+       |              ^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:30:14
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | owned = function (A: ghost Allocator, instance: A.Instance, at: Pointer(u64)) -> Splits(A.Owned(instance, at, 1)) { match meeting_where() { .Here { _ } _ { _ } } };
+  | size = function ( //~ RULE memory.md#the-cut
+  |     A: ghost Allocator = _,
+  |     instance: A.Instance = _,
+  |     at: ghost Pointer(u64) = _,
+  |     vector: Pointer(Held(A, instance, at)),
+  |     held: ghost Held(A, instance, at) = _,
+  |     read: Access(vector, held, part = _) = _,
+  | ) -> (count: u64, read) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     (count = vector.count)
+  | } _ {
+  |     (count = vector.count)
+  | } } } }; { match meeting_where() { .Here {
+  |     (count = vector.count)
+  | } _ {
+  |     (count = vector.count)
+  | } } } } };
+
+FAILED tokens/instance_at_a_field.lus binding-with-else+under-default
+  `size`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `size`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:30:14
+       |
+    30 |     (count = vector.count)
+       |              ^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:30:14
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | owned = function (A: ghost Allocator, instance: A.Instance, at: Pointer(u64)) -> Splits(A.Owned(instance, at, 1)) { { .Here = meeting_where() else { .There { _ } }; { _ } } };
+  | size = function ( //~ RULE memory.md#the-cut
+  |     A: ghost Allocator = _,
+  |     instance: A.Instance = _,
+  |     at: ghost Pointer(u64) = _,
+  |     vector: Pointer(Held(A, instance, at)),
+  |     held: ghost Held(A, instance, at) = _,
+  |     read: Access(vector, held, part = _) = _,
+  | ) -> (count: u64, read) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     (count = vector.count)
+  | } }; {
+  |     (count = vector.count)
+  | } } } _ { { .Here = meeting_where() else { .There {
+  |     (count = vector.count)
+  | } }; {
+  |     (count = vector.count)
+  | } } } } };
+
+FAILED tokens/instance_at_a_field.lus binding-with-else+under-waiting-match
+  `size`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `size`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:30:14
+       |
+    30 |     (count = vector.count)
+       |              ^^^^^^^^^^^^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/tokens/instance_at_a_field.lus:30:14
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | owned = function (A: ghost Allocator, instance: A.Instance, at: Pointer(u64)) -> Splits(A.Owned(instance, at, 1)) { { .Here = meeting_where() else { .There { _ } }; { _ } } };
+  | size = function ( //~ RULE memory.md#the-cut
+  |     A: ghost Allocator = _,
+  |     instance: A.Instance = _,
+  |     at: ghost Pointer(u64) = _,
+  |     vector: Pointer(Held(A, instance, at)),
+  |     held: ghost Held(A, instance, at) = _,
+  |     read: Access(vector, held, part = _) = _,
+  | ) -> (count: u64, read) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     (count = vector.count)
+  | } }; {
+  |     (count = vector.count)
+  | } } } .There { { .Here = meeting_where() else { .There {
+  |     (count = vector.count)
+  | } }; {
+  |     (count = vector.count)
+  | } } } } };
+
+meetings: 79 programs, 9454 checks (9315 of 9315 rewrites and pairs), 38 failed, 0 wait; 156 pairs of features have no statement, 106 only a rewritten one

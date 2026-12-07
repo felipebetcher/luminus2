@@ -1147,8 +1147,8 @@ fn solved_as(
 /// a header before its body.
 pub fn at_an_end<'s, L: crate::view::HoldsAsking<'s>, T>(
     check: &mut L,
-    end: impl FnOnce(&mut L) -> Stopping<T>,
-) -> Stopping<T> {
+    end: impl FnOnce(&mut L) -> T,
+) -> T {
     luminus_structures::setting::with(
         check,
         luminus_checker_state::unknowns::StatementEnding(true),

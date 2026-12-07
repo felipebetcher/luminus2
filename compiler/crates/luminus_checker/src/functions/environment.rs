@@ -245,7 +245,7 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
                 .writing()
                 .solve_to(kept, value, None)?
                 .map_err(Stop::from)?;
-            crate::walk::steps::drain(check)
+            Ok(crate::walk::steps::drain(check)?)
         }
     }
 }

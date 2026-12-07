@@ -70,9 +70,10 @@ use crate::dispatch::taken_up::in_its_place;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Children, LiteralKind, Name, Node, TypeSource};
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_report::blame::blame;
+use luminus_checker_report::blame::{blame, wait_said};
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{TakenUp, Waiting, Waits};
+use luminus_checker_state::waited::Ending;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::waits::waiting::{Postponed, TokensStep};
 use luminus_diagnostics::{Code, Message};
@@ -296,12 +297,12 @@ pub(crate) enum Choice {
 /// wakes (`drain`).
 pub(crate) fn take_up_chosen(check: &mut Walking<'_>, chosen: Chosen) -> Stopping<()> {
     take_up_alone(check, chosen.kept, Some(chosen.choice))?;
-    drain(check)
+    Ok(drain(check)?)
 }
 
 /// Takes up what was woken, of every crate, until nothing is
 /// (`drain_since`).
-pub(crate) fn drain(check: &mut Walking<'_>) -> Stopping<()> {
+pub(crate) fn drain(check: &mut Walking<'_>) -> Ending<()> {
     drain_since(check, 0).map(|_| ())
 }
 
@@ -309,7 +310,7 @@ pub(crate) fn drain(check: &mut Walking<'_>) -> Stopping<()> {
 /// was taken up: where a stage solved what it waited on, the end it
 /// stood at runs the stages again for what it made (`ends.rs`,
 /// `stages_and_woken`).
-pub(crate) fn drained(check: &mut Walking<'_>) -> Stopping<bool> {
+pub(crate) fn drained(check: &mut Walking<'_>) -> Ending<bool> {
     drain_since(check, 0)
 }
 
@@ -318,9 +319,10 @@ pub(crate) fn drained(check: &mut Walking<'_>) -> Stopping<bool> {
 /// below (`luminus_checker_tokens`, `stages.rs`, `taken_up`). Only the
 /// walk takes up a walk, at its own points: where a part is walked
 /// (`entries.rs`, `infer` and `check_against`) and where a statement, a
-/// block or a definition ends. O(the steps taken up) beside what each
-/// costs.
-fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
+/// block or a definition ends. Each step taken up says a wait it meets at
+/// its own place, so none leaves the drain. O(the steps taken up) beside
+/// what each costs.
+fn drain_since(check: &mut Walking<'_>, mark: usize) -> Ending<bool> {
     luminus_checker_state::unknowns::drain_since(
         check,
         mark,
@@ -357,16 +359,28 @@ fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
 /// reads no part of it still open that could go on. A `match` that read
 /// an operand still open would wait, and one taken up after the loop
 /// around it went on no longer stands in that loop.
-pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
+pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Ending<()> {
     luminus_checker_asking::unify::at_an_end(check, |check| drain_since(check, mark).map(|_| ()))
 }
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at
 /// an end is walked, and its term solves the unknown that stood for it.
+/// A wait it meets is said at its place (`wait_said`), where the
+/// walk stood, not at the part that drained.
+fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> Ending<()> {
+    let at = luminus_checker_state::checker::step(&check.checker, kept).place;
+    walk_taken_up(check, kept, chosen, at).map_err(|stop| wait_said(&mut check.checker, stop, at))
+}
+
+/// A walk taken up where it stood, at `at` (`take_up_alone`).
 // tidy(decides typing_resumed): a step kept with the place it stood in, taken up there
-fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
+fn walk_taken_up<'s>(
+    check: &mut Walking<'s>,
+    kept: u32,
+    chosen: Option<Choice>,
+    at: Place,
+) -> Stopping<()> {
     let waiting = luminus_checker_state::checker::unknowns(&mut check.checker).step_mut(kept);
-    let at = waiting.place;
     let what = match waiting.what {
         Waits::Walk(index) => Waits::Walk(index),
         Waits::Tokens(index) => Waits::Tokens(index),

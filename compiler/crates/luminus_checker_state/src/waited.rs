@@ -41,6 +41,16 @@ pub enum Ended {
     Refusal(Refused),
 }
 
+/// What a step whose wait cannot leave it ends in: an answer, or an end
+/// that is no wait (`luminus_checker_state`, `unknowns.rs`, `drain_since`).
+pub type Ending<T> = Result<T, Ended>;
+
+impl From<Wrong> for Ended {
+    fn from(wrong: Wrong) -> Self {
+        Self::Refusal(wrong.into())
+    }
+}
+
 impl From<Ended> for Stop {
     fn from(ended: Ended) -> Self {
         match ended {

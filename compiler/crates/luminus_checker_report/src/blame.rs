@@ -9,6 +9,7 @@ use luminus_checker_state::checker::{
     Checker, Refused, Rejection, Reported, Stop, Stopping, Where, passed, unknowns,
 };
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_state::waited::{AnswerOrWait, Ended, Waited};
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::Wrong;
 
@@ -47,6 +48,25 @@ pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
         Stop::Refusal(refused) => said(check, refused, at),
     }
     Reported
+}
+
+/// A stop whose wait goes no further: the wait is said at `at`, as where
+/// a statement ends (`blame_ended`), and the rest passes on as it is. A
+/// step taken up where it woke ends here, at its own place
+/// (`luminus_checker_state`, `unknowns.rs`, `drain_since`): passed out
+/// of the drain, its wait would be named at whatever part drained.
+pub fn wait_said<'s, C: crate::printer::Says<'s>>(
+    check: &mut Checker<'s, C>,
+    stop: Stop,
+    at: impl Where,
+) -> Ended {
+    match Waited::keeping(stop) {
+        Err(ended) => ended,
+        Ok(AnswerOrWait::Waits(_)) => {
+            blame_ended(check, stop, at);
+            Ended::Reported
+        }
+    }
 }
 
 /// A stop said at the place blamed where the walk goes on past it: a

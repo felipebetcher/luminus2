@@ -25,13 +25,13 @@ use luminus_checker_asking::unify::{
 };
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
-use luminus_checker_report::blame::blame;
+use luminus_checker_report::blame::{blame, wait_said};
 use luminus_checker_search::driver::{Decision, When};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried};
 use luminus_checker_state::unknowns::{self, Purpose, TakenUp, TakenUpBy, Waiting, Waits};
-use luminus_checker_state::waited::{AnswerOrWait, Ended, Juncture, Later, Waited};
+use luminus_checker_state::waited::{self, AnswerOrWait, Ended, Juncture, Later, Waited};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_rules::HoldsConverting;
@@ -46,27 +46,30 @@ use value_open::ValueOpen;
 
 /// Takes up a step of this crate or below that woke: the stages again
 /// for an unknown they kept waiting, or a step of the askers
-/// (`luminus_checker_asking`, `woken.rs`, `taken_up`).
-pub fn taken_up(check: &mut Tokens<'_, '_>, kept: u32) -> Stopping<()> {
-    let Waits::Stages { unknown, ended } =
-        luminus_checker_state::checker::step(check.checker, kept).what
-    else {
+/// (`luminus_checker_asking`, `woken.rs`, `taken_up`). A wait it meets is
+/// said at its place (`wait_said`).
+pub fn taken_up(check: &mut Tokens<'_, '_>, kept: u32) -> waited::Ending<()> {
+    let step = luminus_checker_state::checker::step(check.checker, kept);
+    let at = step.place;
+    let Waits::Stages { unknown, ended } = step.what else {
         return luminus_checker_asking::woken::taken_up(&mut check.asking(), kept);
     };
     luminus_checker_state::checker::unknowns(check.checker).mark_answered(kept);
-    check.nested(|check| woken(check, unknown, ended))
+    check
+        .nested(|check| woken(check, unknown, ended))
+        .map_err(|stop| wait_said(check.checker, stop, at))
 }
 
 /// Takes up what woke of this crate and below, until nothing is
 /// (`drain_since`).
-fn drain(check: &mut Tokens<'_, '_>) -> Stopping<()> {
+fn drain(check: &mut Tokens<'_, '_>) -> waited::Ending<()> {
     drain_since(check, 0)
 }
 
 /// Takes up what woke of this crate and below since `mark`, and what
 /// that wakes (`unknowns::drain_since`): a walk woken is left to the
 /// walk. O(the steps taken up) beside what each costs.
-fn drain_since(check: &mut Tokens<'_, '_>, mark: usize) -> Stopping<()> {
+fn drain_since(check: &mut Tokens<'_, '_>, mark: usize) -> waited::Ending<()> {
     unknowns::drain_since(check, mark, TakenUpBy::Tokens, |check, kept| {
         taken_up(check, kept).map(|()| TakenUp::Step)
     })
@@ -76,7 +79,7 @@ fn drain_since(check: &mut Tokens<'_, '_>, mark: usize) -> Stopping<()> {
 /// A part ends where it meets its type (`checked.rs`, `checked`):
 /// what its meeting woke of this crate and below since `mark` is taken
 /// up, held or not, as at the end of a statement.
-pub(crate) fn part_ends(check: &mut Tokens<'_, '_>, mark: usize) -> Stopping<()> {
+pub(crate) fn part_ends(check: &mut Tokens<'_, '_>, mark: usize) -> waited::Ending<()> {
     at_an_end(check, |check| drain_since(check, mark))
 }
 
@@ -892,7 +895,7 @@ fn defaults_for(check: &mut Tokens<'_, '_>, unknowns: &[Unknown]) -> Stopping<()
                 stages(check, &Over::one(unknown.index()), Ending::Taken)?;
             }
         }
-        drain(check)
+        Ok(drain(check)?)
     })
 }
 

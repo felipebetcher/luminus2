@@ -434,7 +434,7 @@ pub(super) fn fitted(
 ) -> Stopping<()> {
     let given = made_at(&mut check.asking(), maker_type, measure)?;
     match luminus_checker_asking::unify::fit(&mut check.asking(), given, fuel.fuel_type) {
-        Ok(()) => crate::walk::steps::drain(check),
+        Ok(()) => Ok(crate::walk::steps::drain(check)?),
         Err(refusal) => Err(refusal.into()),
     }
 }
@@ -827,7 +827,7 @@ pub(super) fn solve_call(check: &mut Walking<'_>, call: &Call, value: Value) -> 
         return solve(check, call.fuel, value);
     }
     luminus_checker_asking::unify::fits_or_waits(&mut check.asking(), call.passed, value)?;
-    crate::walk::steps::drain(check)
+    Ok(crate::walk::steps::drain(check)?)
 }
 
 fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()> {
@@ -837,7 +837,7 @@ fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()
         .writing()
         .solve_to(unknown, value, None)?
         .map_err(Stop::from)?;
-    crate::walk::steps::drain(check)
+    Ok(crate::walk::steps::drain(check)?)
 }
 
 /// A role a measure of termination reads, applied, with its type

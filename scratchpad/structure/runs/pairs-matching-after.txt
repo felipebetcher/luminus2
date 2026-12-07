@@ -1,0 +1,2016 @@
+costs: 0 checks of 0 modules of the library, under 0 sets of limits
+costs: 7491 pieces of work, 516 s on every thread, by kind:
+     482 s   7443 pieces, the longest   0.4 s: meetings
+      32 s     47 pieces, the longest   2.8 s: as written
+       2 s      1 pieces, the longest   2.4 s: the bases of the library
+costs: the costliest pieces:
+     2.8 s  matching/default.lus, as written
+     2.6 s  matching/contradiction.lus, as written
+     2.6 s  matching/binding_reads_a_proof_its_statement_answers.lus, as written
+     2.6 s  matching/branch_types.lus, as written
+     2.5 s  matching/as_names_a_value_used_once.lus, as written
+     2.5 s  matching/address_of_no_name.lus, as written
+     2.5 s  matching/address_of_a_path.lus, as written
+     2.5 s  matching/default_names_ghost.lus, as written
+     2.5 s  matching/binding_fixed_later.lus, as written
+     2.5 s  matching/default_names_a_field_of_a_call.lus, as written
+     2.4 s  the base of the library, as written
+     0.6 s  matching/refinement.lus, as written
+costs: the run took 52 s from its start, the checks as written 3 s of it
+FAILED matching/address_of_a_path.lus under-waiting-match+rows-behind-name
+  `path`: LUS9003 is reported, and was not
+  with 1 of 3 sites:
+  `path`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:41
+       |
+    10 |     (r = match p { .Empty { 0 } .Full { 1 } })
+       |                                         ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:41
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | path = function (p: Pointer(Box), pair: ghost Pair, h: Access(p, pair.right)) -> (r: u64, h) { match meeting_where() { .Here { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } .Full { 1 } })
+  | } .There { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_a_path.lus rows-behind-name+under-waiting-match
+  `path`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `path`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:92
+       |
+    10 |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+       |                                                                                            ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:92
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | path = function (p: Pointer(Box), pair: ghost Pair, h: Access(p, pair.right)) -> (r: u64, h) { match meeting_where() { .Here { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } .There { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_a_path.lus rows-behind-name+under-default
+  `path`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `path`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:92
+       |
+    10 |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+       |                                                                                            ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:92
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | path = function (p: Pointer(Box), pair: ghost Pair, h: Access(p, pair.right)) -> (r: u64, h) { match meeting_where() { .Here { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } _ { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_a_path.lus under-default+rows-behind-name
+  `path`: LUS9003 is reported, and was not
+  with 1 of 3 sites:
+  `path`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:41
+       |
+    10 |     (r = match p { .Empty { 0 } .Full { 1 } })
+       |                                         ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:41
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | path = function (p: Pointer(Box), pair: ghost Pair, h: Access(p, pair.right)) -> (r: u64, h) { match meeting_where() { .Here { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } .Full { 1 } })
+  | } _ { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_a_path.lus rows-behind-name+binding-with-else
+  `path`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `path`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:92
+       |
+    10 |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+       |                                                                                            ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:92
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | path = function (p: Pointer(Box), pair: ghost Pair, h: Access(p, pair.right)) -> (r: u64, h) { { .Here = meeting_where() else { .There { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } }; { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_a_path.lus binding-with-else+rows-behind-name
+  `path`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `path`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:41
+       |
+    10 |     (r = match p { .Empty { 0 } .Full { 1 } })
+       |                                         ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_a_path.lus:10:41
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | path = function (p: Pointer(Box), pair: ghost Pair, h: Access(p, pair.right)) -> (r: u64, h) { { .Here = meeting_where() else { .There { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } .Full { 1 } })
+  | } }; { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_no_name.lus under-waiting-match+rows-behind-name
+  `named`: LUS9003 is reported, and was not
+  with 1 of 3 sites:
+  `named`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:41
+       |
+    10 |     (r = match p { .Empty { 0 } .Full { 1 } })
+       |                                         ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:41
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | named = function (p: Pointer(Box), v: ghost Box, h: Access(p, v)) -> (r: u64, h) { match meeting_where() { .Here { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } .Full { 1 } })
+  | } .There { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_no_name.lus under-default+rows-behind-name
+  `named`: LUS9003 is reported, and was not
+  with 1 of 3 sites:
+  `named`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:41
+       |
+    10 |     (r = match p { .Empty { 0 } .Full { 1 } })
+       |                                         ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:41
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | named = function (p: Pointer(Box), v: ghost Box, h: Access(p, v)) -> (r: u64, h) { match meeting_where() { .Here { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } .Full { 1 } })
+  | } _ { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_no_name.lus rows-behind-name+under-default
+  `named`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `named`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:92
+       |
+    10 |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+       |                                                                                            ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:92
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | named = function (p: Pointer(Box), v: ghost Box, h: Access(p, v)) -> (r: u64, h) { match meeting_where() { .Here { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } _ { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_no_name.lus rows-behind-name+under-waiting-match
+  `named`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `named`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:92
+       |
+    10 |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+       |                                                                                            ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:92
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | named = function (p: Pointer(Box), v: ghost Box, h: Access(p, v)) -> (r: u64, h) { match meeting_where() { .Here { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } .There { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_no_name.lus rows-behind-name+binding-with-else
+  `named`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `named`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:92
+       |
+    10 |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+       |                                                                                            ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:92
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | named = function (p: Pointer(Box), v: ghost Box, h: Access(p, v)) -> (r: u64, h) { { .Here = meeting_where() else { .There { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } }; { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/address_of_no_name.lus binding-with-else+rows-behind-name
+  `named`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `named`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:41
+       |
+    10 |     (r = match p { .Empty { 0 } .Full { 1 } })
+       |                                         ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/address_of_no_name.lus:10:41
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | named = function (p: Pointer(Box), v: ghost Box, h: Access(p, v)) -> (r: u64, h) { { .Here = meeting_where() else { .There { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } .Full { 1 } })
+  | } }; { //~ RULE syntax.md#match/a-match-on-an-address
+  |     (r = match p { .Empty { 0 } meeting_other { match meeting_other { .Empty { 0 } .Full { 1 } } } })
+  | } } };
+
+FAILED matching/match_address.lus under-default
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-waiting-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+      |
+    8 |         .Full(value) { (n = 1, held = _) }
+      |                             ^
+      = rule: errors.md#errors
+    note: the branch that ends here does not use it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | };
+
+FAILED matching/match_address.lus under-match+under-waiting-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { match Meeting.Here { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } .There { match Meeting.Here { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus binding-with-else
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-match+under-default
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { match Meeting.Here { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } _ { match Meeting.Here { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-match+binding-with-else
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There { match Meeting.Here { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } }; { match Meeting.Here { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-match+rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:9:29
+      |
+    9 |         .Full(value) { (n = 1, held = _) }
+      |                             ^
+      = rule: errors.md#errors
+    note: the branch that ends here does not use it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:9:29
+  | Meeting = free type { Here, There };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match Meeting.Here { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-waiting-match+under-proof
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+       |
+    12 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+  | Meeting = free type { Here, There };
+  | meeting_same = function (m: Meeting) -> std.prelude.Equal(m, m) { .Reflexivity };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_same(.Here) { .Reflexivity { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-waiting-match+under-or-pattern
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here | .There { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-waiting-match+under-default
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } _ { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-waiting-match+under-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match Meeting.Here { .Here { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-waiting-match+binding-with-else
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:16:24
+       |
+    16 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:16:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } }; { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-waiting-match+type-bound-local
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: { meeting = function () -> Meeting; meeting };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-waiting-match+bound-local
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } }; meeting } };
+
+FAILED matching/match_address.lus under-waiting-match+type-named
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+       |
+    12 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+  | Meeting = free type { Here, There };
+  | meeting_type_meeting_where_37 = function () -> Meeting;
+  | external meeting_where: meeting_type_meeting_where_37;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-waiting-match+rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 3 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } meeting_other { match meeting_other { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-waiting-match+through-loop
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = loop meeting_loop { meeting_loop.break({ match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } }) }; meeting } };
+
+FAILED matching/match_address.lus under-waiting-match+declared-ahead
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:13:24
+       |
+    13 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:13:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag: function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v)));
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-default+under-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match Meeting.Here { .Here { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-default+under-or-pattern
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here | .There { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-default+under-waiting-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } .There { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-default+under-proof
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+       |
+    12 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+  | Meeting = free type { Here, There };
+  | meeting_same = function (m: Meeting) -> std.prelude.Equal(m, m) { .Reflexivity };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_same(.Here) { .Reflexivity { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-default+binding-with-else
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:16:24
+       |
+    16 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:16:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } }; { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-default+bound-local
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } }; meeting } };
+
+FAILED matching/match_address.lus under-default+type-named
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+       |
+    12 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+  | Meeting = free type { Here, There };
+  | meeting_type_meeting_where_37 = function () -> Meeting;
+  | external meeting_where: meeting_type_meeting_where_37;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-default+type-bound-local
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: { meeting = function () -> Meeting; meeting };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-default+through-loop
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = loop meeting_loop { meeting_loop.break({ match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } }) }; meeting } };
+
+FAILED matching/match_address.lus under-default+rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 3 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } meeting_other { match meeting_other { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-default+declared-ahead
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:13:24
+       |
+    13 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:13:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag: function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v)));
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-default+reduce-hole-pattern
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } meeting_hole_610 {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-or-pattern+rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here | .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus under-or-pattern+reduce-alternatives
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | }  } };
+
+FAILED matching/match_address.lus under-proof+under-waiting-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+       |
+    12 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | meeting_same = function (m: Meeting) -> std.prelude.Equal(m, m) { .Reflexivity };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { match meeting_same(.Here) { .Reflexivity {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } .There { match meeting_same(.Here) { .Reflexivity {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-proof+binding-with-else
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+       |
+    12 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | meeting_same = function (m: Meeting) -> std.prelude.Equal(m, m) { .Reflexivity };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There { match meeting_same(.Here) { .Reflexivity {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } }; { match meeting_same(.Here) { .Reflexivity {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-proof+under-default
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+       |
+    12 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | meeting_same = function (m: Meeting) -> std.prelude.Equal(m, m) { .Reflexivity };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { match meeting_same(.Here) { .Reflexivity {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } _ { match meeting_same(.Here) { .Reflexivity {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus under-proof+rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | Meeting = free type { Here, There };
+  | meeting_same = function (m: Meeting) -> std.prelude.Equal(m, m) { .Reflexivity };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_same(.Here) { .Reflexivity {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus binding-with-else+under-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match Meeting.Here { .Here { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus binding-with-else+under-or-pattern
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here | .There { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus binding-with-else+under-waiting-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:16:24
+       |
+    16 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:16:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } .There { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus binding-with-else+under-proof
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+       |
+    12 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+  | Meeting = free type { Here, There };
+  | meeting_same = function (m: Meeting) -> std.prelude.Equal(m, m) { .Reflexivity };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_same(.Here) { .Reflexivity { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus binding-with-else+under-default
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:16:24
+       |
+    16 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:16:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } _ { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } } } };
+
+FAILED matching/match_address.lus binding-with-else+bound-local
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } }; meeting } };
+
+FAILED matching/match_address.lus binding-with-else+type-bound-local
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: { meeting = function () -> Meeting; meeting };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus binding-with-else+type-named
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+       |
+    12 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:12:24
+  | Meeting = free type { Here, There };
+  | meeting_type_meeting_where_37 = function () -> Meeting;
+  | external meeting_where: meeting_type_meeting_where_37;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus binding-with-else+through-loop
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = loop meeting_loop { meeting_loop.break({ { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } }) }; meeting } };
+
+FAILED matching/match_address.lus binding-with-else+declared-ahead
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:13:24
+       |
+    13 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:13:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag: function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v)));
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus binding-with-else+rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 2 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus binding-with-else+reduce-binding-else
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { match meeting_where() { .Here { {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | } }} };
+
+FAILED matching/match_address.lus rows-behind-name+under-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:9:29
+      |
+    9 |         .Full(value) { (n = 1, held = _) }
+      |                             ^
+      = rule: errors.md#errors
+    note: the branch that ends here does not use it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:9:29
+  | Meeting = free type { Here, There };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match Meeting.Here { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus rows-behind-name+under-default
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } _ {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus rows-behind-name+under-or-pattern
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here | .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus rows-behind-name+under-waiting-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus rows-behind-name+binding-with-else
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } }; {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus rows-behind-name+under-proof
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | Meeting = free type { Here, There };
+  | meeting_same = function (m: Meeting) -> std.prelude.Equal(m, m) { .Reflexivity };
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_same(.Here) { .Reflexivity {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | } } };
+
+FAILED matching/match_address.lus rows-behind-name+bound-local
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+      |
+    8 |         .Full(value) { (n = 1, held = _) }
+      |                             ^
+      = rule: errors.md#errors
+    note: the branch that ends here does not use it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | }; meeting } };
+
+FAILED matching/match_address.lus rows-behind-name+through-loop
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+      |
+    8 |         .Full(value) { (n = 1, held = _) }
+      |                             ^
+      = rule: errors.md#errors
+    note: the branch that ends here does not use it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = loop meeting_loop { meeting_loop.break({
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | }) }; meeting } };
+
+FAILED matching/match_address.lus rows-behind-name+declared-ahead
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | read_tag: function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v)));
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | };
+
+FAILED matching/match_address.lus bound-local+under-waiting-match
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { { meeting: (n: u64, held: Access(at, .Initialized(v))) = {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | }; meeting } } .There { { meeting: (n: u64, held: Access(at, .Initialized(v))) = {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | }; meeting } } } };
+
+FAILED matching/match_address.lus bound-local+under-default
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here { { meeting: (n: u64, held: Access(at, .Initialized(v))) = {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | }; meeting } } _ { { meeting: (n: u64, held: Access(at, .Initialized(v))) = {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | }; meeting } } } };
+
+FAILED matching/match_address.lus bound-local+rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+      |
+    8 |         .Full(value) { (n = 1, held = _) }
+      |                             ^
+      = rule: errors.md#errors
+    note: the branch that ends here does not use it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | }; meeting } };
+
+FAILED matching/match_address.lus bound-local+binding-with-else
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+       |
+    11 |         .Empty0 { (n = 0, held = _) }
+       |                        ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:11:24
+  | Meeting = free type { Here, There };
+  | external meeting_where: function () -> Meeting;
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { .Here = meeting_where() else { .There { { meeting: (n: u64, held: Access(at, .Initialized(v))) = {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | }; meeting } } }; { { meeting: (n: u64, held: Access(at, .Initialized(v))) = {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) }
+  |     }
+  | }; meeting } } } };
+
+FAILED matching/match_address.lus declared-ahead+rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+       |
+    10 |         .Full(value) { (n = 1, held = _) }
+       |                             ^
+       = rule: errors.md#errors
+    note: the branch that ends here does not use it
+      --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:10:29
+  | read_tag: function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v)));
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) {
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | };
+
+FAILED matching/match_address.lus through-loop+rows-behind-name
+  `read_tag`: LUS9003 is reported, and was not
+  with 1 of 1 sites:
+  `read_tag`: LUS9003 is reported, and was not
+    error[LUS9003]: a fault of the compiler: the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+      |
+    8 |         .Full(value) { (n = 1, held = _) }
+      |                             ^
+      = rule: errors.md#errors
+    note: the branch that ends here does not use it
+     --> /Users/me/.t3/worktrees/luminus2/t3-3c92b60b-aefab21b6e8f510d/compiler/crates/luminus_cli/../../../tests/matching/match_address.lus:8:29
+  | read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+  |     -> (n: u64, held: Access(at, .Initialized(v))) { { meeting: (n: u64, held: Access(at, .Initialized(v))) = loop meeting_loop { meeting_loop.break({
+  |     match at {
+  |         .Full(value) { (n = 1, held = _) }
+  |         meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+  |         .Empty0 { (n = 0, held = _) } } }
+  |     }
+  | }) }; meeting } };
+
+meetings: 47 programs, 7513 checks (7443 of 7443 rewrites and pairs), 76 failed, 0 wait; 154 pairs of features have no statement, 136 only a rewritten one

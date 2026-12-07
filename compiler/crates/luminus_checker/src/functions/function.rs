@@ -574,7 +574,7 @@ fn compared_ahead(check: &mut Walking<'_>, written: Value, expected: Value) -> S
         )
     })?;
     match tried {
-        Tried::Kept(()) => crate::walk::steps::drain(check),
+        Tried::Kept(()) => Ok(crate::walk::steps::drain(check)?),
         Tried::GivenUp(()) => Ok(()),
     }
 }

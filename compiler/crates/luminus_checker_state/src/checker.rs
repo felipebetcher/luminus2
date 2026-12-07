@@ -614,6 +614,12 @@ impl Stops for Refused {
     }
 }
 
+impl Stops for crate::waited::Ended {
+    fn stop(self) -> Stop {
+        self.into()
+    }
+}
+
 impl Stops for Wrong {
     fn stop(self) -> Stop {
         self.into()
