@@ -37,9 +37,10 @@
 //! (`Members::constructors`), its declaration, and whether two
 //! values are one (`same_member`); the member a value is a call of,
 //! rigid or waiting (`member_called`); whether it is a call of the member
-//! a role names (`library::library_call`, and `roles::plays` of a
-//! member read); the kind of a type (`kind`); the neutral a value is
-//! (`stuck`); and whether it is a literal (`literal`). A reader of a
+//! a role names (`library::library_call`, `former_call` for a former,
+//! and `roles::plays` of a member read); the kind of a type (`kind`); the
+//! neutral a value is (`stuck`); and whether it is a literal
+//! (`literal`). A reader of a
 //! rule that answers the rules' refusal reads the head as it stands
 //! (`called_as_it_stands`).
 //!

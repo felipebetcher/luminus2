@@ -72,7 +72,9 @@ checker's, each with private fields in the module of its concept (3e).
 
 Done: only the rules build `Expected` and `Comparison`; one reading of a
 statement's paths, checked by the replay in every check; one reader of
-which unknowns are open; one lookup of the member playing a role. The
+which unknowns are open; one lookup of the member playing a role, and
+one comparison of a value with it (`played_call`, `plays`), the only
+one that can be written. The
 fields of `Typed` and `Made` are private to `typed.rs`, and each way a
 rule makes or changes a typed term is a function there; the field of
 `Admitted` is private to `admitted.rs`, and its makers to `admission/`.
@@ -82,8 +84,8 @@ Left:
 - `Value` is closed: above conversion, the head of a value is read
   through the door that waits. 13 readers read variants raw today
   (`designs/base.md`).
-- The five copies of `copies.md` that still stand (its numbers 2, 3, 5,
-  7 and 8) are one function each.
+- The four copies of `copies.md` that still stand (its numbers 2, 3, 7
+  and 8) are one function each.
 
 ### 6. The rules and the language, in organised code. Not started.
 
@@ -109,7 +111,7 @@ what it touches.
 | `Value` is closed (`base.md`, move 5) | 5 | every mention of a variant of `Value`, measured on `c22a7e246`: 485 lines in values, 598 in conversion, and 453 in 65 files of the 11 crates above (typing 130, count 86, search 59, tokens 43, layout 41, writer 33, rules 32, checker 19, asking 8, report 1, state 1); most of those above build a value, 13 read one unlisted | `Value` is a struct whose field is private to `luminus_values`; rustc refuses a raw read above conversion |
 | A view of one form is an `if let` (`base.md`, move 6) | 5 | 97 lists of every variant that pick one | no such list |
 | Four copies are one function each (`copies.md`, 2, 3, 7, 8) | 5 | the meaning of an escape (2 places), the reader of a goal's head (2), taking up what woke since a mark (3), what enters a constant standing (2) | each has one implementation |
-| A role's former applied is asked in one place (`copies.md`, 5) | 5 | 7 comparisons by hand in the checker's crates, most in the search | none by hand; after the search is four crates |
+| A role's former applied is asked in one place (`copies.md`, 5) | 5 | Done: 0 comparisons by hand of a role's member outside `roles.rs` (9 before: `Valid`, `Kept`, `Full` and `Array` in the propositions, `Empty` in equality, `natural` in unification, a trait's field in the tokens, `Content` in the walk, and the operations of numbers in the state). `Played::is` is private to `roles.rs`, so the compiler refuses the next one. A reader of a former's role asks `played_call` at the weak head (`library::former_call`), and one that read a member asks `plays`. The owner now also reads a stuck call of a member with no body (`natural` at an unknown), which only unification's copy read. 0 verdicts changed: every role the copies read is a declared former or that external, where the two readings agree. Instructions: the quick run 1,409.7 G to 1,413.1 G | none by hand; after the search is four crates |
 | The names of the crates | 4 | renames only | last |
 
 No task, because the verification of the designs refuted them: an order

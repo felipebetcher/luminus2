@@ -178,21 +178,22 @@ fixes of `history.md` on the copy.
 ### 5. Whether a value is a role's former applied (inside the checker)
 
 - **What.** A value's head is the member that plays a role in this run.
-- **Places.** The owner is `luminus_checker_state/src/roles.rs`,
-  `played_call` and `plays`. About 10 places compare `member ==` and
-  `Arc::ptr_eq` by hand, in `checker_search/src/valid.rs` (`asked_rigid`,
-  `kept_rigid`), `contents.rs`, `equality.rs` (`is_member`),
-  `checker_asking/src/unify.rs`, `checker_tokens/src/moves.rs` and
-  `checker/src/expression.rs` (`duplicates.md`; all still stand).
-- **In step.** Nothing. The owner reads through the value and takes a
-  neutral call of a role's member. The copies read the weak head as it
-  stands, so they can answer differently (`duplicates.md`, "The copies
-  that differ", 2).
-- **Why.** No reason found. The owner is in a crate every reader sits
-  above.
-- **Rows.** None on this question. The a2 rows `b0b772639` and
-  `8f8d27bc4` were in the same two files, each a copy of another
-  question there.
+- **Places.** One owner, `luminus_checker_state/src/roles.rs`:
+  `played_call` for a value (rigid, a definition that waits, or a member
+  with no body that waits) and `plays` for a member already read. The
+  askers read a value through it (`library::library_call`, and
+  `former_call` at the weak head for a former's role). `Played::is` is
+  private to `roles.rs`, so no reader can compare by hand.
+- **In step.** Yes.
+- **Read, and no copy.** Whether a value is a constructor of the type
+  that plays a role (`.Initialized(v)` of `Content`, a constructor of
+  `Result`, `luminus_checker_propositions/src/contents.rs`) is another
+  question, and reads `Played::in_block`. Readers that read a member by
+  a reading of their own and ask `plays` (`termination/fuel.rs`,
+  `termination/waits.rs`, `loops/calls.rs`, `places/cells.rs`,
+  `addresses.rs`, `decisions.rs`) ask the owner of the comparison; each
+  reads a declared former, where its reading and `played_call`'s agree.
+- **Rows.** None.
 
 ### 6. The library member a role names, applied (inside the checker)
 
@@ -292,7 +293,7 @@ the lines of the copy that would go.
 | 2. Escape | The writer's `escaped` is made public and re-exported by `luminus_rules`; the checker's is `Stop::from` of it. 2 files, 1 line of the facade, 8 lines go, 3 callers unchanged. | — | — | — | The first. |
 | 3. Goal head | `goal_head` is made generic over a holder that reaches `Converting`, which the chain of layers already does. `goals.rs` (1 signature), `layer.rs` (30 lines go), 8 sites unchanged. | — | — | — | The first. |
 | 4. Unknowns | Conversion gives one walk with what it leaves out as an argument (nothing, proofs, proofs and one value). `mentions.rs`, `token_requests.rs` (4 sites). | — | — | — | First settle in the text which question a request asks, then the first. |
-| 5. Role's former | The ~10 readers call `played_call`. 6 files. | — | — | — | The first. |
+| 5. Role's former | Done: every reader asks `played_call` or `plays`; `Played::is` is private. | — | — | — | Done. |
 | 6. Library member | Done: the readers call the one lookup by its kind. | — | — | — | The first. |
 | 7. Drain | One `drain_since` in `luminus_checker_state` beside `next_ready`, given the layer's way to take a step up. 3 files. | — | — | — | The first. |
 | 8. Constant standing | — | The engine tells an analysis the standing it entered; `compiled.rs` reads no event for it. `replay.rs` (`Analysis`), `compiled.rs`. | — | — | The second. |
