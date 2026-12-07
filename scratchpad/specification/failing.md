@@ -1556,25 +1556,45 @@ them parting from the count.
 ## The cost of a check with no shortcut
 
 The whole run checks each program of `tests/` with no shortcut, no
-collection and the smallest stacks. On most programs that costs about
-five times the check as written. On four it is the costliest piece of
-the run, 35 to 75 s beside the other threads. Instructions alone, the
-base of the library (28.4G) taken off:
+collection and the smallest stacks. Instructions alone, the base of the
+library (28.4G) taken off:
 
-| Program | As written | No shortcut | `stuck` alone off |
-|---|---|---|---|
-| `concurrency/region_operations.lus` | 4.7G | 353G | 224G |
-| `memory/an_address_moved_back_to_its_own_number.lus` | 54G | 310G | 113G |
-| `loops/call_taken_up_late.lus` | 9.0G | 200G | 11G |
-| `memory/mend_at_what_the_statement_asks.lus` | 5.4G | 128G | 6.4G |
+| Program | As written | No shortcut | `stuck` off | `kept` off | `types` off |
+|---|---|---|---|---|---|
+| `concurrency/region_operations.lus` | 3.1G | 16G | 4.5G | 5.4G | 3.9G |
+| `memory/an_address_moved_back_to_its_own_number.lus` | 47G | 199G | 49G | 72G | 106G |
+| `loops/call_taken_up_late.lus` | 6.7G | 23G | 8.1G | 9.7G | 8.9G |
+| `memory/mend_at_what_the_statement_asks.lus` | 3.6G | 20G | 5.0G | 6.3G | 5.6G |
 
-Neither collection nor the stacks moves these counts: the shortcuts
-carry them. `region_operations`, 110 lines, costs 48 times its check
-with `stuck` alone off: a neutral found to open no further is opened
-again at each comparison that meets it, so the plain path that shortcut
-stands for repeats the same opening. `an_address_moved_back`, 33 lines,
-costs 54G as written, where decided equality fits the moves of its law
-to their binders for five holes. Not read further.
+`an_address_moved_back` with no shortcut is the costliest piece of the
+whole run, 38 s. With `types` alone off it costs 58G more than as
+written, under `walk_inferred` of the finished walk
+(`luminus_typing`, `finished/walk.rs`), which types again a term the
+shortcut holds; with `kept` alone off, 25G more. Not read further.
+
+What costs most as written is outside the plain path:
+
+- **The lock of the mutex.** Every program that calls `mutex.lock`
+  (the four `lock_*` and `unlock_in_any_order` of `concurrency/`,
+  `examples/mutex_counter.lus`) costs about 530G, 26 s. Of its 3,000
+  searches of decided arithmetic, three, of 16 to 20 unknowns and 45 to
+  59 facts, spend the whole budget, 67M operations of the simplex each,
+  99% of what the searches spend, and stop; 24 more stop with nothing
+  left. They are one question asked as its hypotheses grow: the
+  words of a ticket, split into halves by `div` and `mod` of 2^32. Its
+  refutation needs that a multiple of 2^32 strictly between -2^32 and
+  2^32 is zero, a combination of bounds made whole, which no split
+  finds: branch and bound splits on one unknown, `x <= 2^32 - 2`, then
+  `2^32 - 3`, one value at a time down a range of 2^32, and the
+  directions of Bromberger's reduction (`luminus_decide`, `bounded.rs`)
+  walk it the same way. A cut does it at once (Gomory's, or the cuts
+  from proofs of Dillig, Dillig and Aiken, CAV 2009, as Z3 and Griggio's
+  solver cut before they branch), written as the sum and the division
+  the certificate has.
+- **`examples/tagged.lus`**, 320G, 32 s, has no search that stops:
+  about 40% of it is under `read_number` (`luminus_conversion`,
+  `arithmetic/polynomials.rs`), mostly the readback of the values it
+  reads. Not counted for what repeats.
 
 ## Kept out of every run
 
