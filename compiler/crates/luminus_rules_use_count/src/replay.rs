@@ -98,11 +98,12 @@ mod closed;
 pub mod compiled;
 mod region;
 mod runs;
+pub(crate) mod search;
 #[cfg(test)]
 mod undone;
 mod uses;
 
-use luminus_terms::{Class, Kind, Kinded};
+use luminus_terms::{Class, Kind, Kinded, Unknown};
 
 use crate::here::{Here, Positions, PositionsBefore, SetAside, Standing};
 use crate::layer::Counting;
@@ -114,7 +115,7 @@ use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::class::Held;
 
 use crate::log::CountKept;
-use crate::paths::index::{Answer, Point};
+use crate::paths::index::{Answer, Asked, Point};
 use crate::paths::skeleton::{Skeleton, Step, Undone};
 use closed::Closed;
 use compiled::Compiled;
@@ -287,6 +288,53 @@ struct Paths {
     /// What undoes each change made since a mark, where a driver marked
     /// one; nothing is kept where none did (`PathsUndo`).
     trail: Trail<PathsUndo>,
+    /// Whether the search's driver reads it (`search.rs`): where a class
+    /// waits it reads the walk's choice, and keeps the first such read.
+    search: bool,
+    waited: Option<Waited>,
+}
+
+/// A class question that waited where the search's driver read the walk's
+/// choice in its place, to ask again (`search.rs`).
+#[derive(Clone, Copy, Debug)]
+enum Waited {
+    Held {
+        in_tracked: bool,
+        enclosing: Held,
+        type_: Value,
+        mark: Option<Class>,
+        to: Given,
+    },
+    Constant {
+        type_: Value,
+        computes: Computes,
+    },
+    Result {
+        standing: Standing,
+    },
+    Kind {
+        kind: Kinded<Unknown>,
+    },
+    Bound {
+        event: u32,
+    },
+    Class {
+        mark: Option<Class>,
+        type_: Value,
+        inside: Held,
+    },
+}
+
+/// The answer of a class question, or, read by the search's driver where
+/// the class waits, the walk's choice, keeping the question.
+fn walked<T>(paths: &mut Paths, asked: Rule<T>, waited: Waited, choice: T) -> Rule<T> {
+    match asked {
+        Err(Refusal::Stuck(_)) if paths.search => {
+            paths.waited.get_or_insert(waited);
+            Ok(choice)
+        }
+        asked => asked,
+    }
 }
 
 /// What undoes one change of `Paths`: each change is made by a method of
@@ -342,6 +390,8 @@ impl Paths {
             constant: None,
             subjects: Map::default(),
             trail: Trail::new(),
+            search: false,
+            waited: None,
         }
     }
 
@@ -920,6 +970,8 @@ pub(crate) struct Replayed {
     /// It runs only where no attempt is open, so an attempt given up
     /// leaves it as it was.
     engine: Option<Box<Engine>>,
+    /// The search's driver, where the account runs (`search.rs`).
+    search: Option<Box<search::SearchDriver>>,
     demanded: Vec<compiled::Demanded>,
     reasons: Vec<(Option<luminus_terms::Member>, crate::action::Reason)>,
 }
@@ -937,6 +989,7 @@ impl luminus_structures::Part for Replayed {
         let Self {
             // It runs only where no attempt is open (`count_finished`).
             engine: _,
+            search: _,
             demanded,
             reasons,
         } = self;
@@ -970,6 +1023,7 @@ impl Replayed {
     /// The log is forgotten: the engine that read it goes.
     pub(crate) fn forget_engine(&mut self) {
         self.engine = None;
+        self.search = None;
     }
 }
 
@@ -1043,7 +1097,6 @@ impl Engine {
     /// From here, each change of the paths and of the uses is kept, to
     /// go back to (`back`). A driver that reads past what is finished
     /// marks; the final run never does, and keeps nothing. O(1).
-    #[expect(dead_code, reason = "no driver reads past what is finished yet")]
     fn mark(&mut self) -> EngineMark {
         EngineMark {
             paths: self.replay.paths.mark(),
@@ -1053,7 +1106,6 @@ impl Engine {
 
     /// Undoes each change of the paths and of the uses since `mark`.
     /// O(the changes since).
-    #[expect(dead_code, reason = "no driver reads past what is finished yet")]
     fn back(&mut self, mark: EngineMark) {
         self.replay.uses.back(mark.uses);
         self.replay.paths.back(mark.paths);
@@ -1079,7 +1131,12 @@ macro_rules! each {
             compiled,
         } = &mut *$replay;
         let analyses: [&mut dyn Analysis<'s>; 5] = [closed, runs, uses, region, compiled];
-        for analysis in analyses {
+        let search = paths.search;
+        for (number, analysis) in analyses.into_iter().enumerate() {
+            // The search's driver runs the uses alone.
+            if search && number != 2 {
+                continue;
+            }
             analysis.$hook(paths $(, $argument)*);
         }
     }};
@@ -1102,7 +1159,11 @@ macro_rules! each_checked {
         } = &mut *$replay;
         let analyses: [&mut dyn Analysis<'s>; 5] = [closed, runs, uses, region, compiled];
         let mut outcome = Ok(());
-        for analysis in analyses {
+        let search = paths.search;
+        for (number, analysis) in analyses.into_iter().enumerate() {
+            if search && number != 2 {
+                continue;
+            }
             outcome = analysis.$hook($check, paths, blamed $(, $argument)*);
             if outcome.is_err() {
                 break;
@@ -1293,7 +1354,8 @@ impl<'s> Counting<'_, 's> {
                     // of a `free` one. A result that is a token flows out
                     // of the program, as into a binder of a token.
                     let standing = CountKept::result_standing(paths.positions.in_tracked(), type_);
-                    let held = self.held_at(standing)?;
+                    let held = self.held_at(standing);
+                    let held = walked(paths, held, Waited::Result { standing }, Held::Linear)?;
                     paths.change_positions(|positions| positions.enter(standing));
                     match held {
                         Held::Ghost => Some(At::Unheld),
@@ -1368,7 +1430,13 @@ impl<'s> Counting<'_, 's> {
                     Held::Ghost
                 } else {
                     let type_ = self.machine.region()[local].type_();
-                    let held = self.converting().held(mark, type_, inside)?;
+                    let held = self.converting().held(mark, type_, inside);
+                    let waited = Waited::Class {
+                        mark,
+                        type_,
+                        inside,
+                    };
+                    let held = walked(&mut replay.paths, held, waited, Held::Linear)?;
                     self.held_bound(local, held, computed)
                 };
                 // A path that holds a value of a type no constructor of
@@ -1376,8 +1444,13 @@ impl<'s> Counting<'_, 's> {
                 // leaves is excused, as after a `match` with no branch, but
                 // for the value that ended it, which is held at its class.
                 // The engine stands under the refinement of the binding.
-                let never = matches!(self.binding_ends(local), Ok(true));
+                let ends = self.binding_ends(local);
                 let paths = &mut replay.paths;
+                let event = index as u32;
+                let never = matches!(
+                    walked(paths, ends, Waited::Bound { event }, false),
+                    Ok(true)
+                );
                 let ends = never && !paths.never_returns();
                 if never {
                     paths.reach_step(Step::Ended);
@@ -1407,7 +1480,10 @@ impl<'s> Counting<'_, 's> {
                         && !replay.paths.before_constant(using.binder)
                     {
                         let whole = replay.paths.binders[using.binder as usize].held;
-                        let held = self.held_through(whole, &using.parts)?;
+                        let held = match self.held_through(whole, &using.parts) {
+                            Err(Refusal::Stuck(_)) if replay.paths.search => Held::Linear,
+                            held => held?,
+                        };
                         replay.paths.hold_subject(event, (held, held));
                     }
                     each_checked!(replay, self, used(events, &using))?;
@@ -1449,13 +1525,18 @@ impl<'s> Counting<'_, 's> {
                 framed,
                 erased,
             } => {
-                let kind = self.kind_value(kind)?;
+                let found = self.kind_value(kind).map(Kinded::Is);
                 let paths = &mut replay.paths;
+                let kind = walked(paths, found, Waited::Kind { kind }, kind)?;
                 // A tracked function counts its tokens wherever it stands;
                 // one that stood where the walk set aside erased positions
                 // is erased where it is not tracked (`Check::function_begins`).
-                paths.change_positions(|positions| positions.function_begins(Kinded::Is(kind)));
-                let body_erased = kind == Kind::Erased || (erased && kind != Kind::Tracked);
+                // One whose kind waits is counted, as the walk counted it.
+                paths.change_positions(|positions| positions.function_begins(kind));
+                let body_erased = match kind {
+                    Kinded::Is(kind) => kind == Kind::Erased || (erased && kind != Kind::Tracked),
+                    Kinded::Waits(_) => false,
+                };
                 if body_erased {
                     paths.change_positions(Positions::enter_erased);
                 }
@@ -1527,8 +1608,12 @@ impl<'s> Counting<'_, 's> {
                     paths.reach_step(Step::Ended);
                 }
             }
+            // The search's driver reads under the refinements in force
+            // where the walk stands, and ends none of them (`search.rs`).
             Event::Refine { local, value } => {
-                self.converting().refine_local(local, value);
+                if !replay.paths.search {
+                    self.converting().refine_local(local, value);
+                }
             }
             Event::EndBranch { place } => {
                 let paths = &mut replay.paths;
@@ -1536,7 +1621,9 @@ impl<'s> Counting<'_, 's> {
                 let refined = branches.refined;
                 paths.reach_step(Step::BranchEnd);
                 let ended = each_checked!(replay, self, branch_ends(place));
-                self.converting().refine_to(refined);
+                if !replay.paths.search {
+                    self.converting().refine_to(refined);
+                }
                 ended?;
             }
             Event::EndBranches => {
@@ -1608,7 +1695,15 @@ impl<'s> Counting<'_, 's> {
                 },
             ) if in_cell.reads() => Held::Ghost,
             (Some(&(own, _)), _) => own,
-            (None, _) => self.converting().held(None, type_, Held::Linear)?,
+            (None, _) => {
+                let held = self.converting().held(None, type_, Held::Linear);
+                let waited = Waited::Class {
+                    mark: None,
+                    type_,
+                    inside: Held::Linear,
+                };
+                walked(paths, held, waited, Held::Linear)?
+            }
         };
         let held = if paths.runs_nothing_taking(own) {
             Held::Ghost
@@ -1656,7 +1751,27 @@ impl<'s> Counting<'_, 's> {
             paths.enter(None, index, true);
             return Ok(());
         }
-        let at = match self.held_standing(in_tracked, enclosing, type_, mark, to)? {
+        let standing = self.held_standing(in_tracked, enclosing, type_, mark, to);
+        let waited = Waited::Held {
+            in_tracked,
+            enclosing,
+            type_,
+            mark,
+            to,
+        };
+        // Where the class waits, the walk held the position counted and
+        // alone (`Check::enter_held`).
+        let alone = Standing::Held {
+            type_,
+            mark,
+            inside: to.held_inside(in_tracked, enclosing),
+        };
+        let held = if in_tracked {
+            Held::Tracked
+        } else {
+            Held::Linear
+        };
+        let at = match walked(paths, standing, waited, Some((alone, held)))? {
             None => {
                 paths.change_positions(Positions::enter_erased);
                 None
@@ -1694,7 +1809,8 @@ impl<'s> Counting<'_, 's> {
             paths.enter(None, index, true);
             return Ok(());
         }
-        let computes = self.computes_of(type_, computes)?;
+        let found = self.computes_of(type_, computes);
+        let computes = walked(paths, found, Waited::Constant { type_, computes }, computes)?;
         paths.change_positions(|positions| {
             positions.enter(Standing::Constant {
                 computes,
@@ -1727,7 +1843,11 @@ impl<'s> Counting<'_, 's> {
             // nothing keeps: what makes it runs where something in it
             // runs, as a `match` whose value it is (rule 5 of Rules).
             SubjectKind::Callee { type_ } => {
-                if self.converting().held(None, type_, Held::Linear)? == Held::Ghost {
+                let held = match self.converting().held(None, type_, Held::Linear) {
+                    Err(Refusal::Stuck(_)) if paths.search => Held::Linear,
+                    held => held?,
+                };
+                if held == Held::Ghost {
                     At::Unheld
                 } else {
                     At::Callee
@@ -1984,14 +2104,54 @@ impl CountKept {
     fn certify(&mut self, replay: &Replay, answers: Vec<Answer>) {
         for answer in answers {
             let stamps = self.stamps();
-            let found = replay
-                .uses
-                .spent_by(&replay.paths, answer.local, &answer.path, |event| {
-                    stamps
-                        .get(event as usize)
-                        .is_none_or(|&stamp| stamp <= answer.stamp)
-                });
-            if found.is_some() != answer.spent.is_some() {
+            let logged = |event: u32| {
+                stamps
+                    .get(event as usize)
+                    .is_none_or(|&stamp| stamp <= answer.stamp)
+            };
+            let (uses, paths) = (&replay.uses, &replay.paths);
+            // What the count reads of what was asked, at its point.
+            let read = match answer.asked {
+                Asked::Spent { whole, before, .. } => {
+                    // A local the replay has not bound yet is bound after
+                    // the point: every use on the path to it stands before.
+                    let before = before.and_then(|before| uses.born(paths, before));
+                    Asked::Spent {
+                        whole,
+                        before: None,
+                        spent: uses.spent_by(
+                            paths,
+                            (answer.local, &answer.path),
+                            (whole, before),
+                            logged,
+                        ),
+                    }
+                }
+                Asked::Opened(_) => {
+                    Asked::Opened(uses.opened_into(paths, answer.local, &answer.path))
+                }
+                Asked::Bound(_) => Asked::Bound(paths.of_local.contains_key(&answer.local)),
+            };
+            if let Some(said) = answer.driver {
+                eprintln!(
+                    "ACCOUNT44 C {} {} {} {} {} {}",
+                    answer.asked.kind(),
+                    answer.asked.agrees(read),
+                    said.asked.map_or("none", |said| if said.agrees(read) {
+                        "true"
+                    } else {
+                        "false"
+                    }),
+                    said.waited,
+                    said.past_open,
+                    answer.choice
+                );
+            }
+            let found = match read {
+                Asked::Spent { spent, .. } => spent,
+                Asked::Opened(_) | Asked::Bound(_) => None,
+            };
+            if answer.choice && found.is_some() != answer.spent.is_some() {
                 self.faults_mut().push(crate::faults::Fault {
                     kind: FaultKind::PathsParted,
                     local: Some(answer.local),

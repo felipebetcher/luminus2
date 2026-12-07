@@ -64,7 +64,7 @@ use crate::value::{Local, Origin, Value};
 use luminus_rules_block_in_work::layer::Nesting;
 use luminus_rules_block_in_work::run::FaultKind;
 use luminus_rules_block_in_work::run::Spot;
-use luminus_rules_block_in_work::run::Wrong;
+use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::class::Held;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
@@ -121,6 +121,10 @@ struct Branches {
     /// The slot of the scrutinee that the default branch in work was
     /// given back, with where the `match` had used it.
     given_back: Option<(Slot, Spot)>,
+    /// How many records stood opened on the path where it began, and
+    /// those its branches that returned opened (`opened_on_path`).
+    opened: usize,
+    opened_by_branches: Vec<Slot>,
 }
 
 pub(super) struct Uses {
@@ -139,6 +143,10 @@ pub(super) struct Uses {
     /// subject: its fields stay in it.
     // tidy(table): no answer: the slot of each record a pattern opened, in one replay of a log
     opened: Map<u32, Slot>,
+    /// The slots of the records opened on the path to here: one opened in
+    /// a branch is put aside where the branch ends, and stands again
+    /// where its `match` ends, where the branch returned.
+    opened_on_path: Vec<Slot>,
     branches: Vec<Branches>,
     /// Where `bound` stood where each function around began.
     functions: Vec<usize>,
@@ -169,6 +177,9 @@ enum UsesUndo {
     Touched,
     FirstEnd(Option<Spot>),
     GivenBack(Option<(Slot, Spot)>),
+    OpenedOnPath(usize),
+    PutAside(Vec<Slot>),
+    OpenedByBranches(usize),
     BranchesEnded(Branches),
     FunctionBegan,
     FunctionEnded(usize),
@@ -184,6 +195,7 @@ impl Uses {
             bound: Vec::new(),
             taken: Map::default(),
             opened: Map::default(),
+            opened_on_path: Vec::new(),
             branches: Vec::new(),
             functions: Vec::new(),
             clock: 0,
@@ -256,6 +268,13 @@ impl Uses {
             }
             UsesUndo::FunctionEnded(bound) => self.functions.push(bound),
             UsesUndo::Clock(clock) => self.clock = clock,
+            UsesUndo::OpenedOnPath(length) => self.opened_on_path.truncate(length),
+            UsesUndo::PutAside(opened) => self.opened_on_path.extend(opened),
+            UsesUndo::OpenedByBranches(length) => {
+                if let Some(innermost) = self.branches.last_mut() {
+                    innermost.opened_by_branches.truncate(length);
+                }
+            }
         }
     }
 
@@ -286,7 +305,8 @@ impl Uses {
             .map(|index| &self.nodes[Slot::from_index(index)])
             .collect();
         format!(
-            "{nodes:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {}",
+            "{nodes:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {}",
+            self.opened_on_path,
             self.slots,
             self.trail,
             self.bound,
@@ -433,19 +453,22 @@ impl Uses {
     pub(super) fn spent_by(
         &self,
         paths: &Paths,
-        local: Local,
-        path: &[u32],
+        (local, path): (Local, &[u32]),
+        (whole, before): (bool, Option<u32>),
         logged: impl Fn(u32) -> bool,
     ) -> Option<Spot> {
         let filled = |node: Slot| {
             let entry = &self.nodes[node];
-            entry.used.filter(|_| logged(entry.used_event))
+            entry.used.filter(|_| {
+                logged(entry.used_event) && before.is_none_or(|tick| entry.used_at < tick)
+            })
         };
         let binder = *paths.of_local.get(&local)?;
         let mut node = *self.slots.get(binder as usize)?;
         // The local is itself a part, as a field a pattern bound out of
-        // what it opened: a whole above it filled spends it too.
-        let mut above = Some(node);
+        // what it opened: a whole above it filled spends it too. Where not
+        // `whole`, only a use that read a field of the local counts.
+        let mut above = whole.then_some(node);
         while let Some(at) = above {
             if let Some(place) = filled(at) {
                 return Some(place);
@@ -468,6 +491,30 @@ impl Uses {
             }
             pending.push(self.nodes[child].next);
             pending.push(self.nodes[child].first_child);
+        }
+        None
+    }
+
+    /// The tick its binding took of the clock, of a local the replay
+    /// binds (`clock`). O(1).
+    pub(super) fn born(&self, paths: &Paths, local: Local) -> Option<u32> {
+        let binder = *paths.of_local.get(&local)?;
+        let node = *self.slots.get(binder as usize)?;
+        Some(self.nodes[node].born)
+    }
+
+    /// The length of the path of the part of a local at a path, or of a
+    /// part above it, a statement on the path to here opened into names:
+    /// the least where several did (`opened_on_path`). O(the path × the
+    /// parts opened on the path).
+    pub(super) fn opened_into(&self, paths: &Paths, local: Local, path: &[u32]) -> Option<usize> {
+        let binder = *paths.of_local.get(&local)?;
+        let mut node = *self.slots.get(binder as usize)?;
+        for depth in 0..=path.len() {
+            if self.opened_on_path.contains(&node) {
+                return Some(depth);
+            }
+            node = self.child(node, *path.get(depth)?)?;
         }
         None
     }
@@ -676,7 +723,10 @@ impl<'s> Analysis<'s> for Uses {
             let binder = &paths.binders[binder as usize];
             (binder.held, binder.depth)
         };
-        let held = check.held_through(whole, &using.parts)?;
+        let held = match check.held_through(whole, &using.parts) {
+            Err(Refusal::Stuck(_)) if paths.search => Held::Linear,
+            held => held?,
+        };
         let path: Vec<u32> = using.parts.iter().map(|part| part.0).collect();
         let fault = |check: &mut Counting<'_, 's>, kind, other| {
             check.count.faults_mut().push(Fault {
@@ -728,7 +778,14 @@ impl<'s> Analysis<'s> for Uses {
                 };
                 let node = self.locate(binder, &path);
                 self.opens(event, node);
-                if !check.opening_uses(type_)? {
+                let length = self.opened_on_path.len();
+                self.opened_on_path.push(node);
+                self.changes.record(|| UsesUndo::OpenedOnPath(length));
+                let opening_uses = match check.opening_uses(type_) {
+                    Err(Refusal::Stuck(_)) if paths.search => true,
+                    opening_uses => opening_uses?,
+                };
+                if !opening_uses {
                     return Ok(());
                 }
                 None
@@ -867,6 +924,8 @@ impl<'s> Analysis<'s> for Uses {
             touched: Vec::new(),
             first_end: None,
             given_back: None,
+            opened: self.opened_on_path.len(),
+            opened_by_branches: Vec::new(),
         });
         self.changes.record(|| UsesUndo::BranchesBegan);
     }
@@ -886,6 +945,12 @@ impl<'s> Analysis<'s> for Uses {
         let Some(branches) = self.branches.pop() else {
             return;
         };
+        if returning > 0 {
+            let length = self.opened_on_path.len();
+            self.opened_on_path
+                .extend_from_slice(&branches.opened_by_branches);
+            self.changes.record(|| UsesUndo::OpenedOnPath(length));
+        }
         let touched: &[(Slot, Counted)] = if returning == 0 {
             &[]
         } else {
@@ -988,6 +1053,18 @@ impl Uses {
             return Err(Wrong::malformed().into());
         }
         let filled = self.split_filled(trail);
+        let opened_from = self.branches.last().map_or(0, |branches| branches.opened);
+        let opened = self
+            .opened_on_path
+            .split_off(opened_from.min(self.opened_on_path.len()));
+        self.changes.record(|| UsesUndo::PutAside(opened.clone()));
+        if !paths.never_returns()
+            && let Some(innermost) = self.branches.last_mut()
+        {
+            let length = innermost.opened_by_branches.len();
+            innermost.opened_by_branches.extend(opened);
+            self.changes.record(|| UsesUndo::OpenedByBranches(length));
+        }
         let filled = self.whole_by_fields(check, paths, filled, binders)?;
         let returns = !paths.never_returns();
         let first_end = self.branches.last().ok_or(Wrong::malformed())?.first_end;

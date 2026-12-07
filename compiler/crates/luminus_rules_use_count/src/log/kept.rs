@@ -286,6 +286,37 @@ impl CountKept {
         true
     }
 
+    /// Whether a record is placed nowhere yet, and then whether nothing
+    /// is counted where it was opened: the search's driver reads it at
+    /// the end of the record it was opened inside, as it logs nothing
+    /// (`replay/search.rs`). O(1).
+    pub(crate) fn unplaced(&self, record: u32) -> Option<bool> {
+        let record = self.records.get(record as usize)?;
+        (record.stands == Stands::Open).then_some(record.erased)
+    }
+
+    /// Whether a record stands nowhere: itself, or a record it was walked
+    /// inside, as in a part given up. O(the records around it).
+    pub(crate) fn stands_nowhere(&self, mut record: u32) -> bool {
+        loop {
+            let Some(at) = self.records.get(record as usize) else {
+                return true;
+            };
+            if at.stands == Stands::Nowhere {
+                return true;
+            }
+            if record == 0 {
+                return false;
+            }
+            record = at.within;
+        }
+    }
+
+    /// Whether a record is being written. O(the records being written).
+    pub(crate) fn being_written(&self, record: u32) -> bool {
+        self.writing.contains(&record)
+    }
+
     /// Places a record at a `Part` event logged for it. O(1).
     pub(super) fn place(&mut self, record: u32, erased: bool) -> u32 {
         let part = self.push(Event::Part { record, erased });

@@ -134,6 +134,7 @@ use crate::log::CountKept;
 use crate::logged::LoggedEvent;
 use crate::paths::skeleton::{Skeleton, Step, Undone};
 use crate::paths::spends;
+use crate::replay::search::{Question, Said};
 use crate::value::Local;
 use luminus_rules_block_in_work::run::{Rule, Spot};
 use luminus_rules_conversion::layer::HoldsConverting;
@@ -231,6 +232,65 @@ pub(crate) struct Answer {
     pub(crate) path: Vec<u32>,
     pub(crate) spent: Option<Spot>,
     pub(crate) walked_apart: Option<u32>,
+    /// What was asked and answered, whether the search's choice of a
+    /// token rests on it, and what the search's driver said of it
+    /// (`replay/search.rs`, the account).
+    pub(crate) asked: Asked,
+    pub(crate) choice: bool,
+    pub(crate) driver: Option<Said>,
+}
+
+/// What a question of the index asked, with its answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// Where the slot of the local at the path was spent: by any use
+    /// where `whole`, else by one that read a field of the local on the
+    /// way; of the uses before the binding of `before`, where given.
+    Spent {
+        whole: bool,
+        before: Option<Local>,
+        spent: Option<Spot>,
+    },
+    /// The length of the path of the part a statement on the path opened
+    /// into names.
+    Opened(Option<usize>),
+    /// Whether the log binds the local.
+    Bound(bool),
+}
+
+impl Asked {
+    /// Whether two answers agree: of a slot, whether it was spent.
+    pub(crate) fn agrees(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Spent { spent, .. }, Self::Spent { spent: other, .. }) => {
+                spent.is_some() == other.is_some()
+            }
+            _ => self == other,
+        }
+    }
+
+    pub(crate) fn kind(self) -> &'static str {
+        match self {
+            Self::Spent {
+                before: Some(_), ..
+            } => "before",
+            Self::Spent { whole: false, .. } => "field",
+            Self::Spent { .. } => "spent",
+            Self::Opened(_) => "opened",
+            Self::Bound(_) => "bound",
+        }
+    }
+}
+
+/// Whether the account of the search's driver runs, and whether its
+/// answers are the ones the search uses: `ONE_ACCOUNT_44` set, and set
+/// to `alone`.
+pub(crate) fn account() -> (bool, bool) {
+    static ACCOUNT: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+    *ACCOUNT.get_or_init(|| match std::env::var("ONE_ACCOUNT_44") {
+        Ok(alone) => (true, alone == "alone"),
+        Err(_) => (false, false),
+    })
 }
 
 /// Where a path was read to. A part walked later stands at the `Part`
@@ -347,6 +407,9 @@ impl Index {
         }
         let start = self.undo.len();
         let length = check.count.log_length();
+        if account().0 && length > kept {
+            eprintln!("ACCOUNT44 I {}", length - kept);
+        }
         for at in kept..length {
             self.take(check, at);
         }
@@ -521,6 +584,9 @@ impl Index {
             while let Some(at) = event
                 && at < self.read
             {
+                if account().0 {
+                    eprintln!("ACCOUNT44 I 1");
+                }
                 self.reach(check, at);
                 event = check.count.logged_after(at);
             }
@@ -1197,7 +1263,119 @@ impl Counting<'_, '_> {
         path: &[u32],
         standing: Option<u32>,
     ) -> Rule<Option<Spot>> {
-        self.asked(|index, check| index.spent(check, local, path, true, (None, standing)))
+        self.spent_said(local, path, (true, None), standing, false)
+    }
+
+    /// Answers where the slot of a local at a path was spent (`spent`);
+    /// where the account runs, beside the search's driver, and keeps both
+    /// answers for the replay to check (`keep_answer`).
+    fn spent_said(
+        &mut self,
+        local: Local,
+        path: &[u32],
+        (whole, before): (bool, Option<Order>),
+        standing: Option<u32>,
+        choice: bool,
+    ) -> Rule<Option<Spot>> {
+        let spent =
+            self.asked(|index, check| index.spent(check, local, path, whole, (before, standing)))?;
+        if !account().0 {
+            if choice {
+                self.keep_answer(
+                    (local, path),
+                    (
+                        Asked::Spent {
+                            whole,
+                            before: None,
+                            spent,
+                        },
+                        None,
+                    ),
+                    standing,
+                    true,
+                );
+            }
+            return Ok(spent);
+        }
+        // The local whose binding bounds the uses asked; one bound before
+        // the log is no bound the index reads, and is not asked.
+        let before = match before {
+            None => None,
+            Some((_, at)) => match self.count.events().get(at as usize) {
+                Some(&crate::log::Event::Bind { local, .. }) => Some(local),
+                _ => return Ok(spent),
+            },
+        };
+        let asked = Asked::Spent {
+            whole,
+            before,
+            spent,
+        };
+        let question = Question::Spent {
+            local,
+            path,
+            whole,
+            before,
+        };
+        let said = self.compare(asked, question, standing);
+        self.keep_answer((local, path), (asked, Some(said)), standing, choice);
+        Ok(match (account().1, said.asked) {
+            (true, Some(Asked::Spent { spent, .. })) => spent,
+            _ => spent,
+        })
+    }
+
+    /// Asks the search's driver what the index answered, and says
+    /// whether the two agree (the account).
+    fn compare(&mut self, asked: Asked, question: Question<'_>, standing: Option<u32>) -> Said {
+        let said = self.driver_says(question, standing);
+        eprintln!(
+            "ACCOUNT44 Q {} {} {} {} {}",
+            asked.kind(),
+            said.asked.is_some_and(|said| said.agrees(asked)),
+            said.asked.is_some(),
+            said.waited,
+            said.past_open
+        );
+        said
+    }
+
+    /// Keeps an answer beside the point the path was read to, where the
+    /// search stands or else the record being written, and the replay
+    /// reads that point and checks it. O(the path).
+    fn keep_answer(
+        &mut self,
+        (local, path): (Local, &[u32]),
+        (asked, driver): (Asked, Option<Said>),
+        standing: Option<u32>,
+        choice: bool,
+    ) {
+        let Some(last) = self.count.log_length().checked_sub(1) else {
+            return;
+        };
+        let point =
+            standing.map_or_else(|| Point::Ending(self.count.record_writing()), Point::Marked);
+        let stamp = self.count.log_stamp(last);
+        let walked_apart = match point {
+            Point::Marked(_) => None,
+            Point::Ending(writing) => self.count.walked_apart_holding(last, writing),
+        };
+        let spent = match asked {
+            Asked::Spent { spent, .. } => spent,
+            Asked::Opened(_) | Asked::Bound(_) => None,
+        };
+        let index = self.count.index_mut();
+        index.answers.entry(point).or_default().push(Answer {
+            stamp,
+            local,
+            path: path.to_vec(),
+            spent,
+            walked_apart,
+            asked,
+            choice,
+            driver,
+        });
+        index.undo.push((last, Undo::Answer(point)));
     }
 
     /// As `path_spent`, for the search's choice of a token, which rests
@@ -1215,26 +1393,7 @@ impl Counting<'_, '_> {
         path: &[u32],
         standing: Option<u32>,
     ) -> Rule<Option<Spot>> {
-        let spent = self.path_spent(local, path, standing)?;
-        if let Some(last) = self.count.log_length().checked_sub(1) {
-            let point =
-                standing.map_or_else(|| Point::Ending(self.count.record_writing()), Point::Marked);
-            let stamp = self.count.log_stamp(last);
-            let walked_apart = match point {
-                Point::Marked(_) => None,
-                Point::Ending(writing) => self.count.walked_apart_holding(last, writing),
-            };
-            let index = self.count.index_mut();
-            index.answers.entry(point).or_default().push(Answer {
-                stamp,
-                local,
-                path: path.to_vec(),
-                spent,
-                walked_apart,
-            });
-            index.undo.push((last, Undo::Answer(point)));
-        }
-        Ok(spent)
+        self.spent_said(local, path, (true, None), standing, true)
     }
 
     /// As `path_spent`, of a use that stands before `before`: tokens a
@@ -1251,7 +1410,7 @@ impl Counting<'_, '_> {
         before: Order,
         standing: Option<u32>,
     ) -> Rule<Option<Spot>> {
-        self.asked(|index, check| index.spent(check, local, path, true, (Some(before), standing)))
+        self.spent_said(local, path, (true, Some(before)), standing, false)
     }
 
     /// As `path_spent`, of a use that read a field of the local on the
@@ -1268,14 +1427,20 @@ impl Counting<'_, '_> {
         path: &[u32],
         standing: Option<u32>,
     ) -> Rule<Option<Spot>> {
-        self.asked(|index, check| index.spent(check, local, path, false, (None, standing)))
+        self.spent_said(local, path, (false, None), standing, false)
     }
 
     /// Where the binding of a local stands (`Order`), where the log binds
     /// it; none for one bound before the log of the definition in work
     /// began.
     pub fn path_bound_at(&mut self, local: Local) -> Option<Order> {
-        self.asked(|index, _| index.bound.get(&local).copied())
+        let bound = self.asked(|index, _| index.bound.get(&local).copied());
+        if account().0 {
+            let asked = Asked::Bound(bound.is_some());
+            let said = self.compare(asked, Question::Bound { local }, None);
+            self.keep_answer((local, &[]), (asked, Some(said)), None, false);
+        }
+        bound
     }
 
     /// Where a statement on the path to where the search stands opened
@@ -1289,7 +1454,19 @@ impl Counting<'_, '_> {
         path: &[u32],
         standing: Option<u32>,
     ) -> Option<usize> {
-        self.asked(|index, check| index.opened_into_names(check, local, path, standing))
+        let opened =
+            self.asked(|index, check| index.opened_into_names(check, local, path, standing));
+        if account().0 {
+            let asked = Asked::Opened(opened);
+            let said = self.compare(asked, Question::Opened { local, path }, standing);
+            self.keep_answer((local, path), (asked, Some(said)), standing, false);
+            if account().1
+                && let Some(Asked::Opened(said)) = said.asked
+            {
+                return said;
+            }
+        }
+        opened
     }
 
     /// Whether the event at `at` stands on the path to where the search

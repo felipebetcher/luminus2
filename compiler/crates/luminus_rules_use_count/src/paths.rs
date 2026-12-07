@@ -71,7 +71,7 @@ impl<'s> Counting<'_, 's> {
     /// walk notes, a read not final and the unknowns met, is taken back,
     /// so no answer around rests on a question the count asked for
     /// itself.
-    fn binding_ends_logged(&mut self, at: u32) -> Option<bool> {
+    pub(crate) fn binding_ends_logged(&mut self, at: u32) -> Option<bool> {
         let Event::Bind { local, refined, .. } = self.count.events()[at as usize] else {
             return Some(false);
         };
