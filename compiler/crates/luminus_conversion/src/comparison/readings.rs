@@ -77,12 +77,6 @@ impl<'s> Converting<'_, 's> {
         }
     }
 
-    /// The deepest refinement in force a reading that began at `start`
-    /// read: what it found holds wherever that one is in force.
-    pub fn read_under(&self, start: crate::value::ReadingStart) -> crate::value::ReadUnder {
-        self.machine.region().read_under(start)
-    }
-
     /// The first unknown a reading that began at `start` met unsolved,
     /// other than `other_than`, that is still not solved: what its
     /// answer waits on. O(1) where it met none.

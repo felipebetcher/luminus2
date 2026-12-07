@@ -26,6 +26,7 @@
 //! asked once where the answer matters. Space: the members around, and
 //! the subjects that are a constant.
 
+use crate::constant::CountReads;
 use luminus_terms::Member;
 
 use super::{Analysis, At, Entered, Paths, Rule, Using};

@@ -104,13 +104,6 @@ impl<'s> Converting<'_, 's> {
         self.machine.region().refined()
     }
 
-    /// Whether what was learned under a refinement still holds: it is
-    /// among those in force, or is none. O(the refinements in force).
-    #[must_use]
-    pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
-        self.machine.region().in_force(refinement)
-    }
-
     /// How the constructors of a `type` lie in memory at its arguments
     /// (`language/compilation.md`, Layout): the one decision the layout
     /// lays a `type` out by, and the judgments that read what a value

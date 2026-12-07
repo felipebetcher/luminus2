@@ -76,6 +76,7 @@
 use crate::kernel::entries::OpenEntriesForRules;
 use crate::kernel::readback::writes::WritesForRules;
 use crate::kernel::types::TypesForRules;
+use luminus_conversion::layer::ConversionReads;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
 use luminus_count::rules_only::EntriesForRules;
@@ -662,7 +663,7 @@ impl<'s> Typing<'_, 's> {
         self.work.alive(part.made.attempt)?;
         // What a branch learned holds of a part made under it, and only
         // where the branch's refinement is in force.
-        if !self.converting().in_force(part.made.refined) {
+        if !self.in_force(part.made.refined) {
             return Err(Wrong::Misplaced);
         }
         // A part is written in the scope it was made in, and only there

@@ -38,6 +38,7 @@
 use super::{Analysis, Entered, Paths, Rule};
 use crate::action::ActionForRules;
 use crate::constant::ConstantForRules;
+use crate::constant::CountReads;
 use crate::layer::Counting;
 use crate::log::Event;
 use crate::value::Head;

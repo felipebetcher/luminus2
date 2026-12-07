@@ -72,6 +72,7 @@ use luminus_checker_state::roles::own;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::At;
 use luminus_reduced::{Children, FunctionWritten, Name, Node};
+use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -293,7 +294,7 @@ fn closed_local<'s>(check: &mut Walking<'s>, name: &'s str, local: Local) -> Clo
         name,
         local,
         type_: check.local_type(local),
-        constant: check.counting().is_constant(local),
+        constant: check.is_constant(local),
         level: None,
         of_former: false,
     }

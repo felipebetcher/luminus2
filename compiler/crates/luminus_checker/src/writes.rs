@@ -71,6 +71,7 @@ use luminus_checker_state::context::PushedFrame;
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
+use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -239,7 +240,7 @@ pub(crate) fn read_after<'s>(
     // A constant written is handed out whether read or not: where the
     // paths meet the checker computes it, which a branch it cannot decide
     // stops (`language/values.md`, Constants that change).
-    let constant = |check: &mut Walking<'s>, name: &str| matches!(local_of(check, name), Some((local, _)) if check.counting().is_constant(local));
+    let constant = |check: &Walking<'s>, name: &str| matches!(local_of(check, name), Some((local, _)) if check.is_constant(local));
     let read: Vec<bool> = names
         .iter()
         .map(|name| follows(name) || handed_on(name))
@@ -941,7 +942,7 @@ pub(crate) fn writing_part<'s, B>(
         .iter()
         .copied()
         .filter(
-            |name| matches!(local_of(check, name), Some((local, _)) if check.counting().is_constant(local)),
+            |name| matches!(local_of(check, name), Some((local, _)) if check.is_constant(local)),
         )
         .collect();
     // The part is bound in front of the statement, as the value of a
@@ -1046,7 +1047,7 @@ pub(crate) fn write<'s>(
     // Constants that change).
     let type_ = check.local_type(local);
     let type_ = telescoped(check, type_)?;
-    let constant = check.counting().is_constant(local);
+    let constant = check.is_constant(local);
     let origin = check.state.origin_of(local);
     let written = crate::blocks::binding::bind_written(check, name, (type_, constant), value)?;
     // The new local stands for what the local it writes stood for, so a

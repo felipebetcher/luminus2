@@ -24,7 +24,7 @@ use crate::rules_only::TelescopeForRules;
 use luminus_work::builder::Writer;
 use luminus_work::entries::Entries;
 use luminus_work::kept::WorkKept;
-use luminus_work::layer::{Layer, Levels, Steps, Working};
+use luminus_work::layer::{Layer, Levels, ReadsWork, Steps, Working};
 use luminus_work::run::Wrong;
 
 use crate::comparison::machine::Comparisons;
@@ -51,6 +51,61 @@ pub struct Converting<'c, 's> {
     pub(crate) work: &'c mut WorkKept<'s>,
     /// What conversion keeps.
     pub(crate) kept: &'c mut ConversionKept<'s>,
+}
+
+/// What conversion reads through a shared borrow, of the region and of
+/// what it keeps alone: whoever holds the parts reads it so, the check
+/// and the views, and a driver through the check, writing nothing. Each
+/// is written once, here. O(1) unless said.
+pub trait ConversionReads<'s>: ReadsWork<'s> {
+    /// What conversion keeps, read.
+    fn conversion_kept(&self) -> &ConversionKept<'s>;
+
+    /// The deepest refinement in force a reading that began at `start`
+    /// read: what it found holds wherever that one is in force.
+    #[must_use]
+    fn read_under(&self, start: crate::value::ReadingStart) -> crate::value::ReadUnder {
+        self.state().region().read_under(start)
+    }
+
+    /// Whether what was learned under a refinement still holds: it is
+    /// among those in force, or is none. O(the refinements in force).
+    #[must_use]
+    fn in_force(&self, refinement: Option<crate::value::Refinement>) -> bool {
+        self.state().region().in_force(refinement)
+    }
+
+    /// The unknown the first pair of a blocked answer waits on
+    /// (`ConversionKept::first_waits_on`). O(the nodes above that pair).
+    #[must_use]
+    fn first_waits_on(
+        &self,
+        blocked: crate::comparison::undecided::Blocked,
+    ) -> Option<luminus_terms::Unknown> {
+        self.conversion_kept().first_waits_on(blocked)
+    }
+}
+
+/// The view reads the parts it holds.
+impl<'s> ReadsWork<'s> for Converting<'_, 's> {
+    fn work(&self) -> &Writer<'s> {
+        self.writer
+    }
+    fn state(&self) -> &State<'s> {
+        self.machine
+    }
+    fn entries(&self) -> &Entries {
+        self.entries
+    }
+    fn work_kept(&self) -> &WorkKept<'s> {
+        self.work
+    }
+}
+
+impl<'s> ConversionReads<'s> for Converting<'_, 's> {
+    fn conversion_kept(&self) -> &ConversionKept<'s> {
+        self.kept
+    }
 }
 
 /// What holds the parts conversion reads, and lends them as the view

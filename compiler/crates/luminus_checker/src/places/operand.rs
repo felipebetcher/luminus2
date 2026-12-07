@@ -24,6 +24,7 @@ use luminus_checker_tokens::checked::with_its_type;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Stands;
 use luminus_reduced::{Children, Name, Naming, Node, Postfix};
+use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -220,7 +221,7 @@ pub(crate) fn operand<'s>(
         {
             let written = statement.text(name);
             match luminus_checker_asking::heads::local_of(check, written) {
-                Some((local, _)) if check.counting().is_constant(local) => {
+                Some((local, _)) if check.is_constant(local) => {
                     Some(check.typing().variable(Fresh::NEW, local)?)
                 }
                 Some(_) => None,

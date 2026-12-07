@@ -136,6 +136,24 @@ impl<'s> HoldsConverting<'s> for Counting<'_, 's> {
     }
 }
 
+/// The view reads the parts it holds.
+impl<'s> luminus_work::layer::ReadsWork<'s> for Counting<'_, 's> {
+    fn work(&self) -> &Writer<'s> {
+        self.writer
+    }
+    fn state(&self) -> &State<'s> {
+        self.machine
+    }
+    fn entries(&self) -> &Entries {
+        self.entries
+    }
+    fn work_kept(&self) -> &WorkKept<'s> {
+        self.work
+    }
+}
+
+impl<'s> crate::constant::CountReads<'s> for Counting<'_, 's> {}
+
 impl<'s> Layer<'s> for Counting<'_, 's> {
     fn steps(&mut self) -> Steps<'_, 's> {
         luminus_work::layer::steps_of(self.machine)

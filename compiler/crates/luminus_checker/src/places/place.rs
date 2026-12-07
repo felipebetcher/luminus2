@@ -79,6 +79,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 pub(crate) use luminus_reduced::Step;
 use luminus_reduced::{FunctionWritten, Name, Node, PartWithEnds};
+use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -1168,7 +1169,7 @@ fn cell_read(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool
         }
     };
     // A binder where nothing runs, or a constant, has no cell.
-    if !check.counting().bound_where_counted(local) || check.counting().is_constant(local) {
+    if !check.counting().bound_where_counted(local) || check.is_constant(local) {
         return Ok(false);
     }
     let type_ = check.local_type(local);

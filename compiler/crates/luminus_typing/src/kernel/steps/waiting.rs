@@ -7,6 +7,7 @@
 //! rule held.
 
 use crate::kernel::layer::Typing;
+use luminus_conversion::layer::ConversionReads;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::UndecidedForRules;
@@ -69,7 +70,7 @@ impl<S> Waiting<S> {
         match check.pairs_again(self.blocked)? {
             Conversion::Equal => Ok((self.rule.go_on(check)?, None)),
             Conversion::Blocked(left) => {
-                let waits_on = check.converting().first_waits_on(left);
+                let waits_on = check.first_waits_on(left);
                 let owed = check.owe(self.comparison, waits_on);
                 Ok((self.rule.go_on(check)?, Some(owed)))
             }
@@ -169,7 +170,7 @@ impl<T> Fitted<T> {
         let owed = waiting
             .iter()
             .map(|&(blocked, comparison)| {
-                let waits_on = check.converting().first_waits_on(blocked);
+                let waits_on = check.first_waits_on(blocked);
                 Some(check.owe(comparison, waits_on).index())
             })
             .collect();
@@ -228,7 +229,7 @@ impl<T> Fitted<T> {
                     owed.push(None);
                 }
                 Conversion::Blocked(left) => {
-                    let waits_on = check.converting().first_waits_on(left);
+                    let waits_on = check.first_waits_on(left);
                     let handle = match row.and_then(|row| check.kept.owed_handle(row, waits_on)) {
                         Some(handle) => handle,
                         None => check.owe(comparison, waits_on),

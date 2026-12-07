@@ -4,9 +4,9 @@
 //! writes nothing.
 //!
 //! The third layer of the rules (`compiler/architecture.md`, Who runs
-//! the rules): it holds the layer of conversion beneath (`layer.rs`,
-//! `Counting`), and knows nothing of typing, of a `Typed` or of a
-//! statement.
+//! the rules): what it keeps is a part of the check, its operations are
+//! methods of its view (`layer.rs`, `Counting`), and it knows nothing of
+//! typing, of a `Typed` or of a statement.
 //!
 //! tidy(costless): the modules of the crate
 //! tidy(scope ends): the count, whose every walk ends
@@ -26,6 +26,7 @@ pub mod paths;
 pub mod records;
 pub mod replay;
 
+pub use constant::CountReads;
 pub(crate) use luminus_values::{evaluate, value};
 
 /// What of the count the layers of the rules above it run, and whoever

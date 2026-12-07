@@ -2,6 +2,7 @@
 //! has unknowns.
 
 use luminus_levels::LeastRanks;
+use luminus_rules::ConversionReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -222,7 +223,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let Ok(Conversion::Blocked(blocked)) = converted(&mut check, &terms, sum, zero) else {
         panic!("the sum does not wait");
     };
-    assert_eq!(check.converting().first_waits_on(blocked), Some(unknown));
+    assert_eq!(check.first_waits_on(blocked), Some(unknown));
 
     // Conversion alone solves nothing: the unknown against `0` is a pair
     // it gives back.

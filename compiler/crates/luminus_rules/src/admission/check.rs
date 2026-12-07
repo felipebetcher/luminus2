@@ -202,6 +202,16 @@ impl<'s> HoldsWork<'s> for Check<'s> {
     }
 }
 
+/// The check reads what conversion reads through a shared borrow.
+impl<'s> luminus_conversion::layer::ConversionReads<'s> for Check<'s> {
+    fn conversion_kept(&self) -> &ConversionKept<'s> {
+        &self.conversion
+    }
+}
+
+/// The check reads what the count reads of the region.
+impl<'s> luminus_count::CountReads<'s> for Check<'s> {}
+
 /// The check reads what typing reads of the parts of work.
 impl<'s> luminus_typing::reads::TypingReads<'s> for Check<'s> {}
 

@@ -19,8 +19,8 @@ use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, st
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::unknown_type;
 use luminus_reduced::Node;
+use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
-use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
@@ -448,7 +448,8 @@ pub(super) fn signature<'s>(
                 // point, which the rules refuse as written on a path it
                 // does not decide (LUS2034).
                 let name = written[at];
-                let constant = matches!(local_of(check, name), Some((local, _)) if check.counting().is_constant(local));
+                let constant =
+                    matches!(local_of(check, name), Some((local, _)) if check.is_constant(local));
                 Ok::<_, Stop>(BinderPart {
                     name: Some(check.rules.name(name)),
                     mark,

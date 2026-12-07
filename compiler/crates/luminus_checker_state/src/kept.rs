@@ -40,6 +40,7 @@
 //! Cost: a stamp is one word; whether it holds is O(the refinements in
 //! force). A filling set aside costs one truncation of the record.
 
+use luminus_rules::ConversionReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::{ReadUnder, ReadingStart};
 
@@ -55,8 +56,8 @@ impl Stamp {
     pub const NOTHING: Self = Self(ReadUnder::Nothing);
 
     /// What the reading that began at `start` read.
-    pub fn read_since(check: &mut Checker<'_>, start: ReadingStart) -> Self {
-        Self(check.converting().read_under(start))
+    pub fn read_since(check: &Checker<'_>, start: ReadingStart) -> Self {
+        Self(check.read_under(start))
     }
 
     /// Whether it read what a refinement gave.
@@ -66,10 +67,10 @@ impl Stamp {
 
     /// Whether what was read still holds where the walk stands: the
     /// refinement it read is in force. O(the refinements in force).
-    pub fn holds(self, check: &mut Checker<'_>) -> bool {
+    pub fn holds(self, check: &Checker<'_>) -> bool {
         match self.0 {
             ReadUnder::Nothing => true,
-            ReadUnder::Refinement(refinement) => check.converting().in_force(Some(refinement)),
+            ReadUnder::Refinement(refinement) => check.in_force(Some(refinement)),
             ReadUnder::Ended => false,
         }
     }

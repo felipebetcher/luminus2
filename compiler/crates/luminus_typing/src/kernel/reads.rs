@@ -210,6 +210,16 @@ pub trait TypingReads<'s>: ReadsWork<'s> {
 
 impl<'s> TypingReads<'s> for Typing<'_, 's> {}
 
+/// The view reads what the count reads of the region.
+impl<'s> luminus_count::CountReads<'s> for Typing<'_, 's> {}
+
+/// The view reads what conversion reads through a shared borrow.
+impl<'s> luminus_conversion::layer::ConversionReads<'s> for Typing<'_, 's> {
+    fn conversion_kept(&self) -> &luminus_conversion::kept::ConversionKept<'s> {
+        self.conversion
+    }
+}
+
 /// Whether `inner` holds every value of `outer`, which it holds where it
 /// holds the innermost at its level. O(the frames walked).
 pub(crate) fn environment_within(

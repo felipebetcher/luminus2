@@ -9,6 +9,7 @@
 //! and what an `external`'s attributes write, O(the binders of its type
 //! and the names written). Space: what is stated, once.
 
+use crate::ConversionReads;
 use crate::value::Environment;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::RefiningForRules;
@@ -231,7 +232,7 @@ impl<'s> crate::admission::check::Check<'s> {
         }
         self.work.alive(type_.attempt()).map_err(Refusal::from)?;
         // A type made under a refinement is a type there alone.
-        if !self.converting().in_force(type_.refined()) {
+        if !self.in_force(type_.refined()) {
             return Err(Wrong::Misplaced.into());
         }
         match self.converting().settled_head(type_.type_())?.sort_parts() {

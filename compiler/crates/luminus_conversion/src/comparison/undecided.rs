@@ -302,18 +302,6 @@ impl<'s> Converting<'_, 's> {
         self.node(BlockedNode::Both(first.node, second.node))
     }
 
-    /// The unknown the first pair of a blocked answer waits on. O(the
-    /// nodes above that pair).
-    pub fn first_waits_on(&self, blocked: Blocked) -> Option<Unknown> {
-        let mut at = blocked.node;
-        loop {
-            match self.kept.memos.blocked.get(at)? {
-                BlockedNode::Pair(pair) => return Some(pair.on),
-                BlockedNode::Both(first, _) => at = *first,
-            }
-        }
-    }
-
     /// The answer for two comparisons that must both hold: one that is
     /// apart decides, and the pairs of both that are blocked are kept,
     /// beside the difference where the comparison goes on past it
@@ -499,16 +487,31 @@ impl<'s> UndecidedForRules<'s> for Converting<'_, 's> {
 
     fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
         self.work.alive(comparison.attempt)?;
-        match self.in_force(comparison.refined) {
+        match self.machine.region().in_force(comparison.refined) {
             true => Ok(()),
             false => Err(Wrong::Misplaced),
         }
     }
 
     fn refusal_of(&self, blocked: Blocked) -> luminus_work::run::Refusal {
-        match self.first_waits_on(blocked) {
+        match self.kept.first_waits_on(blocked) {
             Some(unknown) => luminus_work::run::Refusal::Stuck(unknown),
             None => Wrong::malformed().into(),
+        }
+    }
+}
+
+impl crate::kept::ConversionKept<'_> {
+    /// The unknown the first pair of a blocked answer waits on. O(the
+    /// nodes above that pair).
+    #[must_use]
+    pub fn first_waits_on(&self, blocked: Blocked) -> Option<Unknown> {
+        let mut at = blocked.node;
+        loop {
+            match self.memos.blocked.get(at)? {
+                BlockedNode::Pair(pair) => return Some(pair.on),
+                BlockedNode::Both(first, _) => at = *first,
+            }
         }
     }
 }

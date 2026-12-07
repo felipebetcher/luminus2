@@ -46,6 +46,7 @@
 //! discharge while an attempt is open.
 
 use crate::kernel::layer::TypingKept;
+use luminus_conversion::layer::ConversionReads;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::UndecidedForRules;
@@ -263,7 +264,7 @@ impl<'s> Typing<'_, 's> {
     pub fn owed_asked(&mut self, owed: Owed) -> Result<Fitted<()>, Refusal> {
         let row = self.owed_row(&owed)?;
         let comparison = owed.comparison;
-        if !self.converting().in_force(comparison.refined()) {
+        if !self.in_force(comparison.refined()) {
             return Err(Wrong::Misplaced.into());
         }
         let (found, expected) = (comparison.found(), comparison.expected());

@@ -1643,7 +1643,7 @@ impl<'s> EqualityForRules<'s> for Converting<'_, 's> {
             }
             match answer {
                 Conversion::Equal => return Ok(()),
-                Conversion::Blocked(blocked) => first = first.or(self.first_waits_on(blocked)),
+                Conversion::Blocked(blocked) => first = first.or(self.kept.first_waits_on(blocked)),
                 Conversion::Apart(_) => {}
             }
         }

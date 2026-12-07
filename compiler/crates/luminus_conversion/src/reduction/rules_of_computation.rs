@@ -615,7 +615,7 @@ impl<'s> Converting<'_, 's> {
             Conversion::Equal => {}
             Conversion::Apart(_) => return Ok(Reading::None),
             Conversion::Blocked(blocked) => {
-                let Some(unknown) = self.first_waits_on(blocked) else {
+                let Some(unknown) = self.kept.first_waits_on(blocked) else {
                     return Err(Wrong::malformed());
                 };
                 return Ok(Reading::Waits(unknown));

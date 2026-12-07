@@ -16,6 +16,7 @@ use crate::kernel::layer::Typing;
 use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::typed::TypedPartsForRules;
 use crate::kernel::types::TypesForRules;
+use luminus_conversion::layer::ConversionReads;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::ClassForRules;
 use luminus_conversion::rules_only::LevelForRules;
@@ -322,7 +323,7 @@ impl<'s> Typing<'_, 's> {
         match self.fit_or_waits(body.type_(), declared)? {
             crate::kernel::steps::waiting::Compared::Holds => Ok(()),
             crate::kernel::steps::waiting::Compared::Waits(blocked, comparison) => {
-                let waits_on = self.converting().first_waits_on(blocked);
+                let waits_on = self.first_waits_on(blocked);
                 self.owe(comparison, waits_on);
                 Ok(())
             }

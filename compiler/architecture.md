@@ -147,11 +147,12 @@ Each concept is a part and a view of the parts, and forwards nothing:
   through its lender (`HoldsWork::work_kept`, `HoldsCountKept`,
   `HoldsTypingKept`), lent by a shared reference where it only reads.
   A read of one part of another concept is a method of that part
-  (`Entries::leaned_decided`), so it is made through `&`; a read typing
-  makes of the parts of work alone, which a driver makes through `&`,
-  is a method of a trait over the reads of those parts (`TypingReads`,
-  over `ReadsWork`), which the check, the views and a check that ended
-  (`Judged`) have. A write a driver makes of a part (`take_owed`,
+  (`Entries::leaned_decided`), so it is made through `&`; a read a
+  concept makes of the parts of work and of its own part alone, which a
+  driver makes through `&`, is a method of a trait over the reads of
+  those parts (`TypingReads`, `ConversionReads`, `CountReads`, over
+  `ReadsWork`), which the check and the views that hold those parts
+  have, and a check that ended (`Judged`) has typing's. A write a driver makes of a part (`take_owed`,
   `field_stands_at`) is a method of the view, since the driver holds no
   lender of the part.
 - Where whoever drives the rules reads a part, the part lends itself to

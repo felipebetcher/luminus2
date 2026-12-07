@@ -527,7 +527,12 @@ impl<'s> Counting<'_, 's> {
                         && !matches!(self.machine.region()[local].origin(), Origin::Allocated))
             }))
     }
+}
 
+/// What the count reads of the region alone, through a shared borrow:
+/// whoever holds the parts reads it so, the check and the view, and a
+/// driver through the check, writing nothing. Written once, here.
+pub trait CountReads<'s>: luminus_work::layer::ReadsWork<'s> {
     /// Whether a local is a constant of the definition in work, which each
     /// copy is given: a key, a binder chosen at compile time, a constant
     /// of a sequence, a field a pattern took out of one, or a name bound
@@ -535,10 +540,10 @@ impl<'s> Counting<'_, 's> {
     /// names it is inside).
     #[must_use]
     // tidy(decides origin_constant): the one answer
-    pub fn is_constant(&self, local: crate::value::Local) -> bool {
+    fn is_constant(&self, local: crate::value::Local) -> bool {
         let mut at = local;
         loop {
-            let node = self.machine.region()[at];
+            let node = self.state().region()[at];
             match (node.origin(), node.value()) {
                 (Origin::Constant, _) => return true,
                 (
