@@ -77,13 +77,13 @@
 //! once (`held.rs`), the search, then for each round over what was used
 //! the goal written, read and searched again. Space: the problem.
 
-use crate::answer::{Answer, Failure, Proof, Said};
-use crate::goal::Goal;
 use crate::held::{Asked, Held, Solved};
-use crate::said::Counterexample;
-use crate::said::Template;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::answer::{Answer, Failure, Proof, Said};
+use luminus_checker_goals::goal::Goal;
+use luminus_checker_goals::said::Counterexample;
+use luminus_checker_goals::said::Template;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_decide::{Answer as Searched, decide};
@@ -95,8 +95,8 @@ use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
 use luminus_rules::{StandsFor, Value};
 
-use crate::view::Searching;
 use luminus_checker_asking::views::view_of;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Reading as _, Stop, Stopping, Where};
 use luminus_names::role_table::Role;
 
@@ -104,7 +104,7 @@ use luminus_names::role_table::Role;
 /// it (`driver.rs`): the goal and its hypotheses read, the problem
 /// searched, and the `decided` term of the hypotheses its certificate
 /// names.
-pub(crate) fn arithmetic(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub fn arithmetic(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let hypotheses = goal.hypotheses(check)?;
     let answer = from_hypotheses(check, goal, hypotheses)?;
     // An equation of a type with a view the reading does not read is
@@ -300,7 +300,7 @@ fn from_hypotheses(
                 read,
                 undecided
                     .into_iter()
-                    .map(crate::goal::Split::Condition)
+                    .map(luminus_checker_goals::goal::Split::Condition)
                     .chain(splits)
                     .collect(),
             )))
@@ -368,7 +368,7 @@ fn searched(
 ) -> Stopping<Searched> {
     Ok(decide(
         problem,
-        &mut crate::goal::budget(check, goal)?.operations,
+        luminus_checker_goals::goal::budget(check, goal)?.operations(),
     ))
 }
 
@@ -443,9 +443,11 @@ pub(crate) fn in_hand_bounds(
         }
         bounded.push(local);
         let type_ = check.checker.rules.local_type(local);
-        if let Some(fact) =
-            crate::lemmas::lemma(&mut check.asking(), Role::HeldBounded, &[type_, at])?
-        {
+        if let Some(fact) = luminus_checker_goals::lemmas::lemma(
+            &mut check.asking(),
+            Role::HeldBounded,
+            &[type_, at],
+        )? {
             made.push(fact);
         }
     }
@@ -639,7 +641,7 @@ fn read_locals(
 // tidy(waits escape_waits): the goal of a decided term is written before it is searched: where
 // writing it waits on another unknown, the hole waits on it, as a proof that waits does in
 // `written`
-pub(crate) fn closed_goal(
+pub fn closed_goal(
     check: &mut luminus_checker_state::checker::Checker<'_>,
     goal: &Goal<'_>,
     types: &[Value],
@@ -675,8 +677,8 @@ pub(crate) fn fault(check: &mut Checker<'_>, at: impl Where) -> Stop {
 /// None where the goal is no such `Equal`, or the part is not proved.
 fn through_goal(
     check: &mut Searching<'_, '_>,
-    goal: &crate::goal::Goal<'_>,
-) -> Stopping<Option<crate::answer::Answer>> {
+    goal: &luminus_checker_goals::goal::Goal<'_>,
+) -> Stopping<Option<luminus_checker_goals::answer::Answer>> {
     let Some(found) = check.checker.rules.converting().relation(goal.type_())? else {
         return Ok(None);
     };
@@ -716,8 +718,10 @@ fn through_goal(
     else {
         return Ok(None);
     };
-    Ok(Some(crate::answer::Answer::Proved(crate::answer::Proof {
-        steps,
-        result: luminus_rules::ProofPart::Value(value),
-    })))
+    Ok(Some(luminus_checker_goals::answer::Answer::Proved(
+        luminus_checker_goals::answer::Proof {
+            steps,
+            result: luminus_rules::ProofPart::Value(value),
+        },
+    )))
 }

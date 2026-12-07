@@ -19,7 +19,7 @@ use crate::operators::comparisons::comparison;
 use crate::operators::operation::{Read, arithmetic};
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_search::view::Searching;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::operations::{Domain, Spelling};
 use luminus_names::operations::Held;
@@ -141,11 +141,11 @@ pub(crate) fn read_number_operations(check: &mut Searching<'_, '_>) {
             // None held yet is read again by the next block, which may
             // stand on the instance.
             let Ok(Some((block, member))) =
-                luminus_checker_search::decisions::domain_held(check, domain, what)
+                luminus_checker_goals::decisions::domain_held(check, domain, what)
             else {
                 continue;
             };
-            let held = match luminus_checker_search::decisions::gives_tuple(check, block, member) {
+            let held = match luminus_checker_goals::decisions::gives_tuple(check, block, member) {
                 Ok(false) => Some((std::sync::Arc::clone(block), member)),
                 _ => None,
             };

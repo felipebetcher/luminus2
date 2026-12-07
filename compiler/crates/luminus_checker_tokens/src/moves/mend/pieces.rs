@@ -38,7 +38,7 @@
 
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;

@@ -50,7 +50,7 @@ use luminus_names::names::Place;
 /// A split a decider names for a proof by cases (`cases.rs`), which may
 /// prove where the decider did not.
 #[derive(Clone, Copy)]
-pub(crate) enum Split {
+pub enum Split {
     /// A variable a call waits on by a `match` whose every case computes
     /// to another constructor head, the call being equal to a value of
     /// one of those heads (`language/proofs.md`, Decided equality,
@@ -75,12 +75,12 @@ pub(crate) enum Split {
 
 /// The hypotheses of a scope a hole that waited kept, each its proof and
 /// its type.
-pub(crate) type Given = Rc<[(Value, Value)]>;
+pub type Given = Rc<[(Value, Value)]>;
 
 /// Which hypotheses a goal sets aside: none, those whose proof holds the
 /// hole, or those too whose proof may come to hold it.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Aside {
+pub enum Aside {
     None,
     Holds,
     HoldsOrMay,
@@ -88,7 +88,7 @@ pub(crate) enum Aside {
 
 /// A goal as a decider sees it: the result where it was a function type,
 /// its binders opened as hypotheses.
-pub(crate) struct Goal<'g> {
+pub struct Goal<'g> {
     own: &'g Own,
     /// A type a rule asked of a value (`Check::as_type`): a goal no rule
     /// typed is no goal.
@@ -107,7 +107,7 @@ pub(crate) struct Goal<'g> {
 /// What a part of a goal is asked of: the whole driver, or the
 /// procedures alone (`Goal::part_of_procedures`).
 #[derive(Clone, Copy)]
-pub(crate) enum Whole {
+pub enum Whole {
     Driver,
     Procedures,
 }
@@ -124,10 +124,10 @@ pub(crate) enum Whole {
     clippy::type_complexity,
     reason = "the two signatures of the driver a decider calls, each written once, here"
 )]
-pub(crate) struct DriverAbove {
+pub struct DriverAbove {
     /// A part of a goal, `type_`, under what `within` holds: the goal
     /// its head reaches asked of what `whole` says.
-    pub(crate) part: fn(
+    pub part: fn(
         check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
         type_: Value,
@@ -136,7 +136,7 @@ pub(crate) struct DriverAbove {
     ) -> Stopping<Answer>,
     /// A goal decided quietly from the hypotheses given alone, which
     /// reads no scope: its proof, or none.
-    pub(crate) from_hypotheses: fn(
+    pub from_hypotheses: fn(
         check: &mut Searching<'_, '_>,
         goal: Value,
         hypotheses: &[(Value, Value)],
@@ -174,23 +174,23 @@ type Ancestry = Rc<[(usize, u32)]>;
 /// variables the splits made, each with the formers of the splits it
 /// comes from, and the values taken over by a variable on the way.
 #[derive(Clone)]
-pub(crate) struct Within {
-    pub(crate) hypotheses: Vec<(Value, Value)>,
-    pub(crate) made: Vec<(Local, Ancestry)>,
-    pub(crate) taken: Vec<Value>,
+pub struct Within {
+    pub hypotheses: Vec<(Value, Value)>,
+    pub made: Vec<(Local, Ancestry)>,
+    pub taken: Vec<Value>,
     /// Whether the facts of the atoms read are found by cases on this
     /// path already (`cases.rs`, `bounded`).
-    pub(crate) bounded: bool,
+    pub bounded: bool,
     /// The propositions split on by their decision, on this path
     /// (`Split::Equality`, `Split::Condition`).
-    pub(crate) decided: Vec<Value>,
+    pub decided: Vec<Value>,
 }
 
 impl<'g> Goal<'g> {
     /// A goal the driver opened where its hole stands: `type_`, under the
     /// binders opened, of the hypotheses `given` or of the scope, none in
     /// a branch of cases.
-    pub(crate) fn opened(
+    pub fn opened(
         own: &'g Own,
         type_: Expected,
         parameters: Vec<Vec<luminus_rules::ProofBinder>>,
@@ -214,7 +214,7 @@ impl Goal<'_> {
     /// A part of the goal, `type_`, decided under its hypotheses and
     /// `more`: a part of its proof, asked of the driver (`proved`), with
     /// no hole of its own.
-    pub(crate) fn part(
+    pub fn part(
         &self,
         check: &mut Searching<'_, '_>,
         type_: Value,
@@ -227,7 +227,7 @@ impl Goal<'_> {
     /// A part of the goal, as `part`, its proof a step of `steps` that
     /// names it: the local that names it, which a value the decider
     /// builds may hold, or what was answered where it is not proved.
-    pub(crate) fn named_part(
+    pub fn named_part(
         &self,
         check: &mut Searching<'_, '_>,
         type_: Value,
@@ -244,7 +244,7 @@ impl Goal<'_> {
     /// has a decision is asked so (`conditional.rs`): where the
     /// procedures neither prove nor refute it, the goal is split on its
     /// decision, which every case the part would split on lies under.
-    pub(crate) fn part_of_procedures(
+    pub fn part_of_procedures(
         &self,
         check: &mut Searching<'_, '_>,
         type_: Value,
@@ -255,7 +255,7 @@ impl Goal<'_> {
 
     /// `part_of_procedures`, its proof a step of `steps` that names it,
     /// as `named_part`.
-    pub(crate) fn named_part_of_procedures(
+    pub fn named_part_of_procedures(
         &self,
         check: &mut Searching<'_, '_>,
         type_: Value,
@@ -267,7 +267,7 @@ impl Goal<'_> {
 
     /// A part of the goal, as `part`, where `bounded` says the facts of
     /// its atoms are found by cases already.
-    pub(crate) fn part_bounded(
+    pub fn part_bounded(
         &self,
         check: &mut Searching<'_, '_>,
         type_: Value,
@@ -376,29 +376,29 @@ impl Goal<'_> {
     }
 
     /// What is to be proved.
-    pub(crate) fn type_(&self) -> Value {
+    pub fn type_(&self) -> Value {
         self.type_.type_()
     }
 
     /// Where the hole stands in the source.
-    pub(crate) fn at(&self) -> Place {
+    pub fn at(&self) -> Place {
         self.at
     }
 
     /// The hole the proof stands in.
-    pub(crate) fn hole(&self) -> Unknown {
+    pub fn hole(&self) -> Unknown {
         self.own.unknown()
     }
 
     /// What the branch the goal stands in holds, where it is a branch of
     /// a proof by cases.
-    pub(crate) fn within(&self) -> Option<&Within> {
+    pub fn within(&self) -> Option<&Within> {
         self.within.as_deref()
     }
 
     /// The goal of a branch of a proof by cases: `type_` under what
     /// `within` holds, a part of this goal's proof.
-    pub(crate) fn branch(&self, type_: Expected, within: Within) -> Goal<'_> {
+    pub fn branch(&self, type_: Expected, within: Within) -> Goal<'_> {
         Goal {
             own: self.own,
             type_,
@@ -412,13 +412,13 @@ impl Goal<'_> {
 
     /// The binders opened, one run for each function type in turn, as
     /// the proof is written under them (`Check::solve_proof`).
-    pub(crate) fn binders_opened(&self) -> &[Vec<luminus_rules::ProofBinder>] {
+    pub fn binders_opened(&self) -> &[Vec<luminus_rules::ProofBinder>] {
         &self.parameters
     }
 
     /// The same goal at another type: what is to be proved, with the
     /// hypotheses, the binders and the branch it stands in.
-    pub(crate) fn at_type(&self, type_: Expected) -> Goal<'_> {
+    pub fn at_type(&self, type_: Expected) -> Goal<'_> {
         Goal {
             own: self.own,
             type_,
@@ -432,9 +432,7 @@ impl Goal<'_> {
 
     /// The binders of a goal of function type, opened, each its variable,
     /// its type and its mark, outermost first.
-    pub(crate) fn parameters(
-        &self,
-    ) -> impl DoubleEndedIterator<Item = &luminus_rules::ProofBinder> {
+    pub fn parameters(&self) -> impl DoubleEndedIterator<Item = &luminus_rules::ProofBinder> {
         self.parameters.iter().flatten()
     }
 
@@ -445,7 +443,7 @@ impl Goal<'_> {
     /// the splits made. Each once, in that order. O(them, squared).
     // tidy(as_it_stands): the proof of each hypothesis of a branch, as made: a variable, or a path
     // of one, which reads none
-    pub(crate) fn opened_variables(&self) -> Vec<luminus_rules::Local> {
+    pub fn opened_variables(&self) -> Vec<luminus_rules::Local> {
         let mut opened: Vec<luminus_rules::Local> =
             self.parameters().map(|&(local, _, _)| local).collect();
         if let Some(within) = self.within() {
@@ -467,7 +465,7 @@ impl Goal<'_> {
     /// with none set aside: what a hole that waits keeps.
     // tidy(decides hypotheses_in_scope): the one answer: the hypotheses of a goal asked where its
     // hole stands
-    pub(crate) fn scope(&self, check: &mut Searching<'_, '_>) -> Stopping<Vec<(Value, Value)>> {
+    pub fn scope(&self, check: &mut Searching<'_, '_>) -> Stopping<Vec<(Value, Value)>> {
         if let Some(within) = &self.within {
             return Ok(within.hypotheses.clone());
         }
@@ -497,10 +495,7 @@ impl Goal<'_> {
 
     /// Every hypothesis of the goal, each its proof and its type: those
     /// of the scope, outermost first, then the binders opened.
-    pub(crate) fn hypotheses(
-        &self,
-        check: &mut Searching<'_, '_>,
-    ) -> Stopping<Vec<(Value, Value)>> {
+    pub fn hypotheses(&self, check: &mut Searching<'_, '_>) -> Stopping<Vec<(Value, Value)>> {
         let mut found = self.scope(check)?;
         found.extend(
             self.parameters()
@@ -514,7 +509,7 @@ impl Goal<'_> {
     /// one may compute to `asked` under another head, as `Filled(a)` of
     /// an array to the `FilledCells` of its cells. O(the hypotheses of the
     /// goal), each one comparison as it stands.
-    pub(crate) fn hypothesis_of(
+    pub fn hypothesis_of(
         &self,
         check: &mut Searching<'_, '_>,
         asked: Value,
@@ -530,7 +525,7 @@ impl Goal<'_> {
     /// The facts whose type has the head `head`, or is a function type
     /// whose result has it, innermost first (`luminus_checker_asking`, `unify.rs`, `facts_of_head`):
     /// the binders opened, then those of the scope.
-    pub(crate) fn facts_of_head(
+    pub fn facts_of_head(
         &self,
         check: &mut Searching<'_, '_>,
         head: (usize, u32),
@@ -571,7 +566,7 @@ impl Goal<'_> {
 /// asked the outermost goal (`run`) and no one else makes: every goal is
 /// asked inside it, so whoever holds a goal spends them.
 // tidy(decides question_budget): the budget, through the goal asked
-pub(crate) fn budget<'c>(
+pub fn budget<'c>(
     check: &'c mut Searching<'_, '_>,
     _: &Goal<'_>,
 ) -> Stopping<&'c mut crate::view::QuestionBudget> {
@@ -583,7 +578,7 @@ pub(crate) fn budget<'c>(
 }
 
 /// What a proof is to the hole it would stand in.
-pub(crate) enum Danger {
+pub enum Danger {
     /// It holds the hole: the term would hold itself.
     Holds,
     /// It holds an unknown not solved yet whose scope goes on from the
@@ -595,7 +590,7 @@ pub(crate) enum Danger {
 }
 
 /// What a proof is to a hole. O(the proof).
-pub(crate) fn danger(
+pub fn danger(
     check: &mut luminus_rules::Check<'_>,
     proof: Value,
     hole: Unknown,

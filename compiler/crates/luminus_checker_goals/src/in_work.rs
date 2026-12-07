@@ -20,7 +20,7 @@ use luminus_rules::Value;
 
 /// The question `value` in work while `walk` runs, as `in_work` says;
 /// taken out on every path after.
-pub(crate) fn working<'c, 's, R>(
+pub fn working<'c, 's, R>(
     check: &mut Searching<'c, 's>,
     value: Value,
     in_work: InWork,
@@ -35,7 +35,7 @@ pub(crate) fn working<'c, 's, R>(
 /// What is being decided of a goal or a call in work on the path of the
 /// search (`Searching::in_work`).
 #[derive(Clone)]
-pub(crate) enum InWork {
+pub enum InWork {
     /// The conditions of the rules at a call the closure read.
     Read,
     /// The conditions of the rules of a goal, in its scope.
@@ -47,14 +47,14 @@ pub(crate) enum InWork {
 
 /// The scope a goal is asked in: its hypotheses, and the refinement in
 /// force. Two questions of one goal in one scope are one question.
-pub(crate) struct Scope {
+pub struct Scope {
     hypotheses: Vec<(Value, Value)>,
     refinement: Option<luminus_rules::Refinement>,
 }
 
 impl Scope {
     /// The scope of a goal. O(its hypotheses).
-    pub(crate) fn of(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Rc<Scope>> {
+    pub fn of(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Rc<Scope>> {
         Ok(Rc::new(Scope {
             hypotheses: goal.hypotheses(check)?,
             refinement: check.checker.rules.converting().refinement(),

@@ -137,6 +137,7 @@ name = "luminus_checker"
 version = "0.0.0"
 dependencies = [
  "luminus_checker_asking",
+ "luminus_checker_goals",
  "luminus_checker_report",
  "luminus_checker_search",
  "luminus_checker_state",
@@ -163,6 +164,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminus_checker_goals"
+version = "0.0.0"
+dependencies = [
+ "luminus_checker_asking",
+ "luminus_checker_report",
+ "luminus_checker_state",
+ "luminus_diagnostics",
+ "luminus_names",
+ "luminus_rules",
+ "luminus_structures",
+]
+
+[[package]]
+name = "luminus_checker_propositions"
+version = "0.0.0"
+dependencies = [
+ "luminus_checker_asking",
+ "luminus_checker_goals",
+ "luminus_checker_report",
+ "luminus_checker_state",
+ "luminus_checker_theories",
+ "luminus_diagnostics",
+ "luminus_names",
+ "luminus_rules",
+ "luminus_structures",
+]
+
+[[package]]
 name = "luminus_checker_report"
 version = "0.0.0"
 dependencies = [
@@ -179,9 +208,11 @@ name = "luminus_checker_search"
 version = "0.0.0"
 dependencies = [
  "luminus_checker_asking",
+ "luminus_checker_goals",
+ "luminus_checker_propositions",
  "luminus_checker_report",
  "luminus_checker_state",
- "luminus_decide",
+ "luminus_checker_theories",
  "luminus_diagnostics",
  "luminus_names",
  "luminus_reduced",
@@ -201,10 +232,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminus_checker_theories"
+version = "0.0.0"
+dependencies = [
+ "luminus_checker_asking",
+ "luminus_checker_goals",
+ "luminus_checker_report",
+ "luminus_checker_state",
+ "luminus_decide",
+ "luminus_diagnostics",
+ "luminus_names",
+ "luminus_rules",
+ "luminus_structures",
+]
+
+[[package]]
 name = "luminus_checker_tokens"
 version = "0.0.0"
 dependencies = [
  "luminus_checker_asking",
+ "luminus_checker_goals",
+ "luminus_checker_propositions",
  "luminus_checker_report",
  "luminus_checker_search",
  "luminus_checker_state",

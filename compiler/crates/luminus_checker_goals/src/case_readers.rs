@@ -64,7 +64,7 @@ pub struct CaseBound {
 /// clauses of a definition (`Agda.TypeChecking.Injectivity`); the probe
 /// reads the cases as the rules compute them. O(the constructors, a
 /// probe and a weak head each).
-pub(crate) fn inverse(
+pub fn inverse(
     check: &mut Searching<'_, '_>,
     call: Value,
 ) -> Stopping<Option<(Local, Vec<ConstructorHead>)>> {
@@ -92,7 +92,7 @@ pub(crate) fn inverse(
 /// The variable with no value a value waits on by a `match` at its weak
 /// head, its type, and how many constructors that type splits into;
 /// none for any other value. What `bounds` and `inverse` probe.
-pub(crate) fn waited_variable(
+pub fn waited_variable(
     check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     value: Value,
 ) -> Stopping<Option<(Local, Value, usize)>> {

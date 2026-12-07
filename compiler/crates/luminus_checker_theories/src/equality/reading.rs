@@ -204,7 +204,8 @@ pub(super) fn written_calls(
             continue;
         }
         let of = reader.nodes[computed.0 as usize].type_;
-        let Some((proof, stated)) = crate::lemmas::reflexive(&mut check.asking(), of, value, read)?
+        let Some((proof, stated)) =
+            luminus_checker_goals::lemmas::reflexive(&mut check.asking(), of, value, read)?
         else {
             continue;
         };

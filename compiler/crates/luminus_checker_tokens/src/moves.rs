@@ -41,7 +41,7 @@ use luminus_checker_asking::token_requests::is_open;
 use luminus_checker_asking::token_requests::{Asked, Held, read};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -943,7 +943,7 @@ pub(crate) fn moved_through<'s>(
             Some(bound) => check.typing().variable(Fresh::NEW, bound)?,
             None => instance_mentioned(check, instance)?,
         };
-        let Some(index) = luminus_checker_search::decisions::field_index(
+        let Some(index) = luminus_checker_goals::decisions::field_index(
             check.searching().checker,
             applied.type_(),
             field,
@@ -999,7 +999,7 @@ pub(crate) fn move_binder<'s>(
                 )?;
                 applied = check.checker.rules.writing().written_typed(value)?;
             }
-            let Some(index) = luminus_checker_search::decisions::field_index(
+            let Some(index) = luminus_checker_goals::decisions::field_index(
                 check.searching().checker,
                 applied.type_(),
                 field,

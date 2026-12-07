@@ -24,8 +24,8 @@ use crate::termination::measure::Recursion;
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::answer::Quietly;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::answer::Quietly;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_tokens::call::fuel::{Call, Fuel, Measured, measure_of, type_argument};
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -621,7 +621,7 @@ fn steps_at(
 // tidy(decides quietly_stopped): a measure not shown smaller in one order is asked in another; a
 // measure found is proved
 fn step_at(
-    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    check: &mut luminus_checker_goals::view::Searching<'_, '_>,
     binder: Local,
     call: &Call,
     measure: Value,
@@ -750,7 +750,7 @@ type NestedFuel = (Value, Value, Value);
 // definition is measured otherwise, or refused for that
 // tidy(decides quietly): that the measure of an order is objective
 fn nested_fuel(
-    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    check: &mut luminus_checker_goals::view::Searching<'_, '_>,
     (every, every_type): (Value, Value),
     last: Value,
     before: &[Value],

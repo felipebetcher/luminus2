@@ -428,11 +428,11 @@ pub struct Limits {
     pub operations: u64,
     /// The merges the closure of decided equality makes for one goal
     /// (`luminus_decide`, `closure.rs`), and the instances of the rules
-    /// with a condition one search of it tries (`luminus_checker_search`,
+    /// with a condition one search of it tries (`luminus_checker_theories`,
     /// `conditional.rs`).
     pub merges: u64,
     /// The branches a proof by cases of decided equality makes for one
-    /// goal, at every depth (`luminus_checker_search`, `equality/`).
+    /// goal, at every depth (`luminus_checker_theories`, `equality/`).
     pub splits: u32,
     /// How the check runs. It is no bound: no answer depends on it.
     pub tuning: Tuning,

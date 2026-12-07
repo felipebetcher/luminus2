@@ -693,7 +693,7 @@ request, and fixes what it can reach. Each is a cause of its own.
   }) }; meeting };
   ```
 - J. `array_list.lus` 160, in `get`, LUS4005: the decider of
-  `Full(content)` (`luminus_checker_search`, `contents.rs`, `full`) is
+  `Full(content)` (`luminus_checker_propositions`, `contents.rs`, `full`) is
   asked of the cell at `index` of the block, opened by
   `luminus_checker_tokens`, `address.rs`, `opened`, and its content is
   the element at `index` of `append(contents(held.items),
@@ -1415,7 +1415,7 @@ one check, and read by `blame` for a refusal said at that place
 (`luminus_checker_report`, `blame.rs`, `mismatch_section`, `mismatch`),
 so a mismatch inside the part names its own. A comparison owed keeps it
 and is asked again under it (`unknowns.rs`, `Waits::Owed`), and so does
-the proof of a cast it wrote (`luminus_checker_search`, `deciders.rs`,
+the proof of a cast it wrote (`luminus_checker_goals`, `view.rs`,
 `Failing::Cast`). Put by Definitions (`definition.rs`,
 `declaration_converts`; `expression.rs`, `against_declared`), by Blocks
 at a write (`statements.rs`, `bind_written`), by a kind mark where the
@@ -1473,7 +1473,7 @@ value.
 A rule of a goal with no binders is proved by its lemma's call: the
 writer gives a call of no value beside the callee itself
 (`luminus_writer`, `applied.rs`, `called_on`), and the search applies a
-lemma that is a function through it (`luminus_checker_search`,
+lemma that is a function through it (`luminus_checker_theories`,
 `conditional.rs`, `applied`; `Rule::lemma_is_a_function`).
 `computation/rule_of_no_binders.lus` passes.
 
@@ -1586,7 +1586,7 @@ compares computes of a declared call is kept in the cell of the node
 that holds the call, for as long as what it read holds
 (`luminus_conversion`, `equation.rs`, `kept_value`). `examples/lanes.lus`
 passes: a goal asked again under its own rules in its scope is not asked
-(`luminus_checker_search`, `conditional.rs`, `asked_further_out`), a
+(`luminus_checker_theories`, `conditional.rs`, `asked_further_out`), a
 condition of a rule is asked of the procedures and the goal is split on
 what it waits on (`cases.rs`), and a step that read a refinement is kept
 in its cell until the refinement ends (`luminus_values`,

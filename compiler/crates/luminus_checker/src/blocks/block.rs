@@ -29,7 +29,7 @@ use crate::statement_end::ends::ended;
 use crate::walk::entries::{check_against, infer};
 use crate::walk::root::Walking;
 use luminus_checker_asking::unify::unknown_at;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Refused, Stop, Stopping, node as at_node,

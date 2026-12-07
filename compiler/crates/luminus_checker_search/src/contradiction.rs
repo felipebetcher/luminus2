@@ -11,9 +11,9 @@
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_rules::HoldsTyping;
 
-use crate::answer::{Answer, Proof, first_failure};
-use crate::goal::Goal;
-use crate::view::Searching;
+use luminus_checker_goals::answer::{Answer, Proof, first_failure};
+use luminus_checker_goals::goal::Goal;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::Stopping;
 
 /// The decider of `Empty`, and of a contradiction in scope at any goal
@@ -28,22 +28,22 @@ pub(crate) fn contradiction(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> S
 /// A proof of `Empty` from the hypotheses of a goal, as `contradiction`
 /// says.
 pub(crate) fn refuted(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(empty) = crate::equality::empty_type(&mut check.asking())? else {
+    let Some(empty) = luminus_checker_theories::equality::empty_type(&mut check.asking())? else {
         return Ok(Answer::NotMine);
     };
-    if let Some(refutation) = crate::equality::refuted_by_scope(check, empty)? {
+    if let Some(refutation) = luminus_checker_theories::equality::refuted_by_scope(check, empty)? {
         return Ok(Answer::Proved(Proof {
             steps: Vec::new(),
             result: refutation,
         }));
     }
     let at_empty = goal.at_type(check.typing().as_type(empty)?);
-    let arithmetic = crate::decided::arithmetic(check, &at_empty)?;
+    let arithmetic = luminus_checker_theories::decided::arithmetic(check, &at_empty)?;
     if matches!(arithmetic, Answer::Proved(_)) || check.searching.is_closing() {
         return Ok(arithmetic);
     }
     Ok(first_failure(
         arithmetic,
-        crate::equality::closure(check, &at_empty)?,
+        luminus_checker_theories::equality::closure(check, &at_empty)?,
     ))
 }

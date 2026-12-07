@@ -17,7 +17,7 @@ use luminus_rules::{StandsFor, Value};
 /// sort that convert one (`luminus_conversion`, `reader.rs`, An atom
 /// found), so each is stepped once and none is compared here. A `length`
 /// is of the `Natural`, so an atom of another sort is none.
-pub(crate) fn length_steps(
+pub fn length_steps(
     check: &mut Asking<'_, '_>,
     unknowns: &[StandsFor],
 ) -> Stopping<Vec<(Value, Value)>> {
@@ -71,7 +71,7 @@ fn length_step(check: &mut Asking<'_, '_>, atom: Value) -> Stopping<Option<(Valu
 /// A lemma of the library at its arguments, as a hypothesis: the call
 /// and its type. Only a lemma declared before the statement in work: a
 /// lemma's own proof never steps by itself.
-pub(crate) fn lemma(
+pub fn lemma(
     check: &mut Asking<'_, '_>,
     name: Role,
     arguments: &[Value],
@@ -86,7 +86,7 @@ pub(crate) fn lemma(
 
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that
 /// convert, as a hypothesis.
-pub(crate) fn reflexive(
+pub fn reflexive(
     check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     of: Value,
     one: Value,

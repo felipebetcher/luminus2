@@ -18,7 +18,7 @@ use luminus_structures::{Integer, Rational};
 /// unknown of the problem stands for and its value in the solution, and
 /// the types of the hypotheses the problem read. Nothing of it is
 /// printed until the message is made.
-pub(crate) struct Counterexample {
+pub struct Counterexample {
     template: Template,
     hole: Unknown,
     goal: Value,
@@ -31,7 +31,7 @@ impl Counterexample {
     /// The counterexample a decider found: its template, the hole that
     /// asked, the goal, what each unknown of the problem stands for and
     /// its value, and the types of the hypotheses the problem read.
-    pub(crate) fn new(
+    pub fn new(
         template: Template,
         hole: Unknown,
         goal: Value,
@@ -159,14 +159,14 @@ impl Counterexample {
 /// (LUS3006), a product of unknowns is broken by the values (LUS3008),
 /// or the goal fails (LUS3001).
 #[derive(Clone, Copy)]
-pub(crate) enum Template {
+pub enum Template {
     Depth,
     Product,
     Fails,
 }
 
 impl Template {
-    pub(crate) fn code(self) -> Code {
+    pub fn code(self) -> Code {
         match self {
             Template::Depth => Code::DepthNotBelowLevel,
             Template::Product => Code::ArithmeticHoleNotDecided,
@@ -174,7 +174,7 @@ impl Template {
         }
     }
 
-    pub(crate) fn section(self) -> &'static str {
+    pub fn section(self) -> &'static str {
         match self {
             Template::Depth => "proofs.md#depth",
             Template::Product | Template::Fails => "proofs.md#decided-arithmetic",
@@ -253,7 +253,7 @@ fn asked_by(check: &mut Checker<'_>, unknown: Unknown) -> String {
 /// What the message of two terms not proved equal is made from
 /// (`answer::Said`): the two, printed only when the message is made,
 /// and where they differ (`differ_at`).
-pub(crate) struct NotEqual {
+pub struct NotEqual {
     left: Value,
     right: Value,
     place: Place,
@@ -261,7 +261,7 @@ pub(crate) struct NotEqual {
 
 impl NotEqual {
     /// Two terms not proved equal, and where they differ.
-    pub(crate) fn new(left: Value, right: Value, place: Place) -> Self {
+    pub fn new(left: Value, right: Value, place: Place) -> Self {
         Self { left, right, place }
     }
 
@@ -281,17 +281,17 @@ impl NotEqual {
 /// Where the two sides of a goal not proved differ: the argument taken
 /// at each head, outermost first, empty where they differ at their
 /// heads; or nothing said of where.
-pub(crate) struct Place(Option<Vec<usize>>);
+pub struct Place(Option<Vec<usize>>);
 
 impl Place {
     /// Nothing said of where the two sides differ.
-    pub(crate) fn unsaid() -> Self {
+    pub fn unsaid() -> Self {
         Self(None)
     }
 
     /// The two sides differ at the argument taken at each head of
     /// `path`, outermost first; at their heads where it is empty.
-    pub(crate) fn along(path: Vec<usize>) -> Self {
+    pub fn along(path: Vec<usize>) -> Self {
         Self(Some(path))
     }
 
@@ -315,7 +315,7 @@ impl Place {
 /// What the message of a judgment that does not hold is made from
 /// (`answer::Said`): its template, the type judged and the part that
 /// fails, printed only when the message is made.
-pub(crate) struct Judged {
+pub struct Judged {
     template: &'static str,
     judged: Value,
     failing: Value,
@@ -324,7 +324,7 @@ pub(crate) struct Judged {
 impl Judged {
     /// A judgment that does not hold: its template, the type judged and
     /// the part that fails.
-    pub(crate) fn new(template: &'static str, judged: Value, failing: Value) -> Self {
+    pub fn new(template: &'static str, judged: Value, failing: Value) -> Self {
         Self {
             template,
             judged,

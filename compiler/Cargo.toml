@@ -48,6 +48,9 @@ luminus_names = { path = "crates/luminus_names" }
 luminus_checker_state = { path = "crates/luminus_checker_state" }
 luminus_checker_report = { path = "crates/luminus_checker_report" }
 luminus_checker_asking = { path = "crates/luminus_checker_asking" }
+luminus_checker_goals = { path = "crates/luminus_checker_goals" }
+luminus_checker_theories = { path = "crates/luminus_checker_theories" }
+luminus_checker_propositions = { path = "crates/luminus_checker_propositions" }
 luminus_checker_search = { path = "crates/luminus_checker_search" }
 luminus_checker_tokens = { path = "crates/luminus_checker_tokens" }
 luminus_checker = { path = "crates/luminus_checker" }

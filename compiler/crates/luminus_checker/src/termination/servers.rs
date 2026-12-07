@@ -67,9 +67,9 @@ use luminus_checker_asking::heads::Answered;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::answer::Quietly;
-use luminus_checker_search::view::HoldsSearching;
-use luminus_checker_search::view::Searching;
+use luminus_checker_goals::answer::Quietly;
+use luminus_checker_goals::view::HoldsSearching;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
@@ -107,7 +107,7 @@ pub(crate) struct Progressed {
 /// the head found on the call's path, with what each turn did
 /// (`Turned`).
 pub(crate) fn progressed_at(
-    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    check: &mut luminus_checker_goals::view::Searching<'_, '_>,
     node: Node,
     join: luminus_rules::Local,
     answered: &[Answered],
@@ -211,7 +211,7 @@ impl luminus_checker_state::checker::Leaves for Decided {}
 /// `progressed` at its traces, decided quietly, and nothing of them
 /// kept. A search that spends its budget says so, as a limit does.
 fn made_progress(
-    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    check: &mut luminus_checker_goals::view::Searching<'_, '_>,
     node: Node,
     turn: &Progressed,
 ) -> Stopping<bool> {

@@ -56,7 +56,7 @@
 //!   atoms of one key;
 //! - rules with a condition and the equations of the scope are no part
 //!   of conversion: the two procedures read them as equations
-//!   (`luminus_checker_search`, `conditional.rs`), never as one atom;
+//!   (`luminus_checker_theories`, `conditional.rs`), never as one atom;
 //! - an unknown not solved yet: a key that meets one says so
 //!   (`AtomKey::MetAnUnknown`), and the atom is compared with every atom of
 //!   its sort, as each new atom is compared with it, so what its

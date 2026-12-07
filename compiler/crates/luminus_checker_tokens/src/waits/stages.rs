@@ -24,9 +24,9 @@ use luminus_checker_asking::unify::{
     owed_at_last,
 };
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_report::blame::blame;
 use luminus_checker_search::driver::{Decision, When};
-use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried};

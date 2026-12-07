@@ -31,8 +31,8 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::unify::is_fact;
 use luminus_checker_asking::unify::unknown_at;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_report::blame::text;
-use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::Stop;
@@ -531,7 +531,7 @@ pub fn one_token(check: &mut luminus_rules::Check<'_>, parameter: &Parameter) ->
 /// argument the request leaves open is decided by it too
 /// (`language/tokens.md`, Where the hypotheses contradict).
 pub(crate) fn contradiction_answers(
-    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    check: &mut luminus_checker_goals::view::Searching<'_, '_>,
     node: Node,
     asked: Expected,
 ) -> Stopping<Typed> {

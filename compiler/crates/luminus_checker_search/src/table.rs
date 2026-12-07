@@ -12,10 +12,10 @@ use luminus_checker_state::checker::Checker;
 
 use luminus_rules::Value;
 
-use crate::answer::Answer;
 use crate::contradiction::contradiction;
-use crate::goal::Goal;
-use crate::view::Searching;
+use luminus_checker_goals::answer::Answer;
+use luminus_checker_goals::goal::Goal;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
 
@@ -24,21 +24,36 @@ pub(crate) type Decider = fn(&mut Searching<'_, '_>, &Goal<'_>) -> Stopping<Answ
 
 /// The deciders by the role of the head of their goal.
 const TABLE: &[(Role, Decider)] = &[
-    (Role::Equal, crate::equality::equal),
+    (Role::Equal, luminus_checker_theories::equality::equal),
     (Role::Empty, contradiction),
-    (Role::Objective, crate::judgment::judged),
-    (Role::Splits, crate::judgment::judged),
-    (Role::Capturable, crate::judgment::judged),
-    (Role::NoSize, crate::judgment::judged),
-    (Role::Plain, crate::judgment::judged),
-    (Role::NoMask, crate::judgment::judged),
-    (Role::OneValue, crate::judgment::judged),
-    (Role::Full, crate::contents::full),
-    (Role::Filled, crate::contents::filled_goal),
-    (Role::FilledCells, crate::contents::filled_cells),
-    (Role::Valid, crate::valid::valid),
-    (Role::Kept, crate::valid::kept),
-    (Role::Bounded, crate::valid::bounded),
+    (
+        Role::Objective,
+        luminus_checker_propositions::judgment::judged,
+    ),
+    (Role::Splits, luminus_checker_propositions::judgment::judged),
+    (
+        Role::Capturable,
+        luminus_checker_propositions::judgment::judged,
+    ),
+    (Role::NoSize, luminus_checker_propositions::judgment::judged),
+    (Role::Plain, luminus_checker_propositions::judgment::judged),
+    (Role::NoMask, luminus_checker_propositions::judgment::judged),
+    (
+        Role::OneValue,
+        luminus_checker_propositions::judgment::judged,
+    ),
+    (Role::Full, luminus_checker_propositions::contents::full),
+    (
+        Role::Filled,
+        luminus_checker_propositions::contents::filled_goal,
+    ),
+    (
+        Role::FilledCells,
+        luminus_checker_propositions::contents::filled_cells,
+    ),
+    (Role::Valid, luminus_checker_propositions::valid::valid),
+    (Role::Kept, luminus_checker_propositions::valid::kept),
+    (Role::Bounded, luminus_checker_propositions::valid::bounded),
 ];
 
 /// The decider of a head, with the role it plays.

@@ -64,9 +64,9 @@ use luminus_rules::{Callee, Value};
 use luminus_structures::Set;
 
 use crate::equality::Reader;
-use crate::view::Searching;
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::unify::Spoken;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 

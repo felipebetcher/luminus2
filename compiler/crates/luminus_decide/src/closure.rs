@@ -2,7 +2,7 @@
 //! Decided equality), with constructors injective and disjoint, and the
 //! explanation of what it found as steps a term is written from.
 //!
-//! It reads no term. The reader (`luminus_checker_search`, `equality/`)
+//! It reads no term. The reader (`luminus_checker_theories`, `equality/`)
 //! interns each side of each equation as nodes: a leaf, or a head applied
 //! to nodes. A head says, for each of its arguments, whether congruence
 //! is taken there (`Compared`), whether the argument is a proposition and

@@ -12,7 +12,7 @@
 //! explanation) for a contradiction the closure finds. Space: the steps.
 
 use super::*;
-use crate::said::Place;
+use luminus_checker_goals::said::Place;
 
 /// The refutation of the innermost value in scope whose type no
 /// constructor of which can be built (rule 5 of `language/theory.md`,
@@ -22,10 +22,7 @@ use crate::said::Place;
 /// which no `match` takes apart, the refutation of its field of such a
 /// type. None where no value in scope is of such a type. O(the depth of
 /// the tuples around the value refuted, each field's type asked once).
-pub(crate) fn refuted_by_scope(
-    check: &mut Searching<'_, '_>,
-    motive: Value,
-) -> Stopping<Option<Part>> {
+pub fn refuted_by_scope(check: &mut Searching<'_, '_>, motive: Value) -> Stopping<Option<Part>> {
     let Some((value, type_)) =
         luminus_checker_asking::unify::never_built_here(&mut check.asking())?
     else {

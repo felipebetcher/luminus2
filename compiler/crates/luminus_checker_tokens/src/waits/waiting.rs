@@ -149,7 +149,7 @@ use crate::view::Tokens;
 use luminus_checker_asking::token_requests::is_open;
 use luminus_checker_asking::token_requests::{Asked, Held, read};
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::node as at_node;

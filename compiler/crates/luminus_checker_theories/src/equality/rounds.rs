@@ -19,7 +19,7 @@
 //! once, to the round that gives nothing new. Space: the calls reduced.
 
 use super::*;
-use crate::said::Place;
+use luminus_checker_goals::said::Place;
 
 /// A node of the class of a node that is a closed value: a number, or a
 /// constructor whose fields are closed. O(the class and what its
@@ -561,7 +561,7 @@ pub(super) fn read_scope(
 /// What the closure finds a value to be built by
 /// (`language/proofs.md`, Contents: each cell read off a list of
 /// contents brought to a constructor where it can).
-pub(crate) enum Constructed {
+pub enum Constructed {
     /// A value headed by a constructor that the closure, with the rules
     /// in scope, holds equal to the value asked of, and the proofs of the
     /// conditions of the instances it was read off, which it names: the
@@ -581,7 +581,7 @@ pub(crate) enum Constructed {
 ///
 /// Time: the closure's (`search`), with no goal, to the round that gives
 /// nothing new; a lookup of the class of the value.
-pub(crate) fn constructed(
+pub fn constructed(
     check: &mut Searching<'_, '_>,
     goal: &goal::Goal<'_>,
     of: Value,

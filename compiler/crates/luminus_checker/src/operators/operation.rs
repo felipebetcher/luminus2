@@ -56,7 +56,7 @@
 //!
 //! `!=` deciding where the type has no `differ` that runs is `decide_not`
 //! of the decision of `==`, whose `Objective` of the proposition is a
-//! hole the checker decides (`luminus_checker_search`, `judgment.rs`).
+//! hole the checker decides (`luminus_checker_propositions`, `judgment.rs`).
 //!
 //! **Floats.** Two floats of one type (`Numeric::Float`) are a number
 //! whose instances' `+`, `-`, `*` and `/` are externals of `floats.lus` that
@@ -67,7 +67,7 @@
 //! trait.
 //!
 //! An operation is the field of the instance of its trait
-//! (`luminus_checker_search`, `decisions.rs`), found in the table of instances (`luminus_checker_asking`, `instances.rs`).
+//! (`luminus_checker_goals`, `decisions.rs`), found in the table of instances (`luminus_checker_asking`, `instances.rs`).
 //!
 //! Time: O(1) beside the walk of the operands and the rule of the call:
 //! an operation is three lookups of the table and, the first time in a
@@ -85,9 +85,9 @@ use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::decisions::{Decides, Field, Written, decision_at, held, operation_at};
-use luminus_checker_search::view::HoldsSearching;
-use luminus_checker_search::view::Searching;
+use luminus_checker_goals::decisions::{Decides, Field, Written, decision_at, held, operation_at};
+use luminus_checker_goals::view::HoldsSearching;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::operations::{Domain, Spelling};

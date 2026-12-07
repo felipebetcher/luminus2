@@ -12,8 +12,8 @@ use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_report::blame::text;
-use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,

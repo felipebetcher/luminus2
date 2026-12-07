@@ -30,7 +30,7 @@ use crate::statement_end::members_owed::StatementOwed;
 use crate::walk::statement::StatementWalk;
 use crate::walk::steps::WalksKept;
 use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
-use luminus_checker_search::view::{HoldsSearching, SearchKept, Searching};
+use luminus_checker_goals::view::{HoldsSearching, SearchKept, Searching};
 use luminus_checker_state::checker::{Checker, Parts};
 use luminus_checker_state::context::Context;
 use luminus_checker_state::holder::HoldsChecker;
@@ -102,7 +102,7 @@ pub(crate) fn framed<'s, K: luminus_checker_state::context::Framed<'s, WalkFrame
 pub(crate) struct Mark<'s> {
     checker: <Checker<'s> as luminus_rules::Driver<'s>>::Mark,
     asking: luminus_checker_asking::view::Mark,
-    searching: luminus_checker_search::view::Mark,
+    searching: luminus_checker_goals::view::Mark,
     tokens: luminus_checker_tokens::view::Mark,
     constructors_written: <ConstructorsWritten as Part>::Mark,
     shapes: <ShapesApart as Part>::Mark,
@@ -288,7 +288,7 @@ macro_rules! lend {
         }
     };
     ($check:expr, Searching) => {
-        luminus_checker_search::view::Searching {
+        luminus_checker_goals::view::Searching {
             checker: &mut $check.checker,
             asking: &mut $check.asking,
             searching: &mut $check.searching,

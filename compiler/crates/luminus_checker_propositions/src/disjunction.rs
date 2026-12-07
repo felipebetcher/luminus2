@@ -43,9 +43,9 @@ use luminus_rules::enumerations::DecisionForm;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Local, ProofCase, ProofPart, ProofStep, Value};
 
-use crate::answer::{Answer, Failure, Proof};
-use crate::goal::Goal;
-use crate::view::Searching;
+use luminus_checker_goals::answer::{Answer, Failure, Proof};
+use luminus_checker_goals::goal::Goal;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::Stopping;
 
 /// A case of the disjunction: its number, and its fields, each a new
@@ -59,7 +59,7 @@ struct Case {
 type Decision = (Value, Value);
 
 /// The decider of a disjunction.
-pub(crate) fn disjunction(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub fn disjunction(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let Some(cases) = cases(check, type_)? else {
         return Ok(Answer::NotMine);
@@ -81,7 +81,9 @@ pub(crate) fn disjunction(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Sto
     let mut last = None;
     for case in &cases {
         let decision = match &case.fields[..] {
-            [(_, field)] => crate::decisions::decision_value(check, goal.at(), *field)?,
+            [(_, field)] => {
+                luminus_checker_goals::decisions::decision_value(check, goal.at(), *field)?
+            }
             _ => None,
         };
         match decision {
@@ -304,7 +306,7 @@ struct Level {
     variable: Local,
     decision: Decision,
     branches: Vec<ProofCase>,
-    no: Option<crate::case_readers::CaseBound>,
+    no: Option<luminus_checker_goals::case_readers::CaseBound>,
     ended: bool,
 }
 
@@ -486,7 +488,9 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'_, 's>> for Chain<'_, '_> {
 fn single_field(
     check: &mut Asking<'_, '_>,
     probe: &luminus_rules::Probe,
-) -> Stopping<Option<crate::case_readers::CaseBound>> {
-    Ok(crate::case_readers::case_bound(check, probe)?
-        .filter(|bound| bound.fields.len() == 1 && bound.hypotheses.is_empty()))
+) -> Stopping<Option<luminus_checker_goals::case_readers::CaseBound>> {
+    Ok(
+        luminus_checker_goals::case_readers::case_bound(check, probe)?
+            .filter(|bound| bound.fields.len() == 1 && bound.hypotheses.is_empty()),
+    )
 }

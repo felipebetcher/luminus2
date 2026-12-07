@@ -81,7 +81,7 @@ use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::token_requests::read;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;

@@ -146,16 +146,16 @@
 //! instance each, among C(n + 1, 3) matches; the arithmetic is told that
 //! its two atoms are one. Space: the nodes, and the matches tried.
 
-use crate::in_work::{InWork, Scope, working};
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::in_work::{InWork, Scope, working};
 use luminus_decide::closure::{Closed, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
 use luminus_rules::{Budget, ProofPart, ProofStep, Value};
 
-use crate::answer::{Answer, Proof};
-use crate::goal::Goal;
-use crate::view::Searching;
+use luminus_checker_goals::answer::{Answer, Proof};
+use luminus_checker_goals::goal::Goal;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
@@ -183,12 +183,12 @@ impl Steps {
     /// the steps of a proof: each mention of one moved by where they now
     /// begin (`answer::steps_placed`).
     pub(crate) fn proof_placed(&mut self, steps: &mut Vec<ProofStep>) {
-        crate::answer::steps_placed(std::mem::take(&mut self.proof), steps);
+        luminus_checker_goals::answer::steps_placed(std::mem::take(&mut self.proof), steps);
     }
 
     /// Steps written apart, placed after those of the proof.
     pub(crate) fn place(&mut self, written: Vec<ProofStep>) {
-        crate::answer::steps_placed(written, &mut self.proof);
+        luminus_checker_goals::answer::steps_placed(written, &mut self.proof);
     }
 }
 
@@ -579,7 +579,7 @@ fn right_side<'s>(
 /// what the lemma states at those values. The proof, or the conditions
 /// neither proved nor refuted, which cases splits on. A goal asked again
 /// while the conditions of a rule on it are asked is not read again.
-pub(crate) fn by_rules(
+pub fn by_rules(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
 ) -> Stopping<Result<Proof, Vec<Value>>> {
@@ -674,5 +674,5 @@ fn asked_under(check: &mut Searching<'_, '_>, call: Value) -> Stopping<bool> {
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`goal::budget`).
 fn spent(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<bool> {
-    Ok(crate::goal::budget(check, goal)?.split())
+    Ok(luminus_checker_goals::goal::budget(check, goal)?.split())
 }

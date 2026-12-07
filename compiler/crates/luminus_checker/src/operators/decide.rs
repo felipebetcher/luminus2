@@ -6,12 +6,12 @@
 //! step of computing it: `Not(Q)` is `decide_not` of the decision of `Q`,
 //! but `Not(Equal(a, b))` at an integer type, the decision of its `!=`;
 //! the order of a number and `Equal` at a number are the decision the
-//! table gives there (`luminus_checker_search`, `decisions.rs`, `decision_by_head`); any other head
+//! table gives there (`luminus_checker_goals`, `decisions.rs`, `decision_by_head`); any other head
 //! is computed one step and read again. The decision found is applied to
 //! the arguments of the head read, its keys and its operands, as the
 //! expected type of each decision's role fixes, so no unknown is made and
 //! a decider that writes a proof of values reads it as well
-//! (`decision_value`; `luminus_checker_search`, `disjunction.rs`). The value is of type
+//! (`decision_value`; `luminus_checker_propositions`, `disjunction.rs`). The value is of type
 //! `Decision(P)` with `P` as written, which converts with the one found,
 //! since each step of computing it does. A head that reaches no decision
 //! is LUS2001.
@@ -22,8 +22,8 @@
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::decisions::{Head, decision_value, head};
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::decisions::{Head, decision_value, head};
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};

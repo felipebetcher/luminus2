@@ -43,7 +43,7 @@
 //! O(2^k) readings of the order for the k open members a rule compares.
 //!
 //! **A rule with a condition** is read by the decided procedures alone,
-//! as an equation (`luminus_checker_search`, `conditional.rs`): of it only
+//! as an equation (`luminus_checker_theories`, `conditional.rs`): of it only
 //! that each condition is a proposition is asked. A rule of a goal
 //! (`Gives`) is read by the driver of goals alone, never by conversion:
 //! of it, that each condition is erased, a proposition or of class

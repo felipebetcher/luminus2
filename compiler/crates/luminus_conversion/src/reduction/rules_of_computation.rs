@@ -521,7 +521,7 @@ impl<'s> Converting<'_, 's> {
 
     /// Whether the call at the head of a value has a rule with a
     /// condition on its head: where a reader of the decided procedures
-    /// keeps the call as it stands (`luminus_checker_search`, `equality/reading.rs`,
+    /// keeps the call as it stands (`luminus_checker_theories`, `equality/reading.rs`,
     /// `written_calls`). O(1).
     pub fn has_conditional_rule(&mut self, value: Value) -> bool {
         self.head_call(value, true).is_some()

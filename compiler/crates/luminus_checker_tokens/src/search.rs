@@ -23,8 +23,8 @@ use luminus_checker_asking::token_requests::is_open;
 use luminus_checker_asking::token_requests::{Asked, Bound, Headed, Held, Matched, read};
 use luminus_checker_asking::unify::is_fact;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
-use luminus_checker_search::view::Searching;
+use luminus_checker_goals::view::HoldsSearching;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
@@ -680,7 +680,7 @@ pub(crate) fn owed_proof(
     )?;
     check.searching.fails_saying(
         hole,
-        luminus_checker_search::view::Failing::Said(code, section, message),
+        luminus_checker_goals::view::Failing::Said(code, section, message),
     );
     Ok(check.typing().value(&typed)?)
 }

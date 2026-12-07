@@ -11,7 +11,7 @@
 use crate::walk::root::Walking;
 use luminus_checker_asking::token_requests::{Asked, Head, Roles};
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::moves::{Applied, instance_mentioned, instance_of, value_operand};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -45,7 +45,7 @@ pub(crate) fn frozen_again(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let freezes = instance_mentioned(&mut check.tokens(), &instance)?;
-    let Some(index) = luminus_checker_search::decisions::field_index(
+    let Some(index) = luminus_checker_goals::decisions::field_index(
         check.searching().checker,
         freezes.type_(),
         "freeze",

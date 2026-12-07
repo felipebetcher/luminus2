@@ -145,7 +145,7 @@ pub(super) fn read_back(
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (of, Value::Local(variable), number, environment);
         let Some(bound) = luminus_rules::Typing::probing(check, asked, |check, probe| {
-            luminus_checker_search::case_readers::case_bound(&mut check.asking(), probe)
+            luminus_checker_goals::case_readers::case_bound(&mut check.asking(), probe)
         })?
         else {
             continue;

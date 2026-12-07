@@ -54,8 +54,8 @@
 //! and cases only where the goal is not proved. Space: the hypotheses and
 //! the proof.
 
-use crate::view::Failing;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::view::Failing;
 use luminus_checker_state::checker::Checker;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -64,14 +64,16 @@ use luminus_rules::HoldsWriting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Budget, Escape, Expected, GoalHead, ProofPart, Value};
 
-use crate::answer::{Answer, Failure, Proof, Quietly, Refutation};
 use crate::contradiction::refuted;
-use crate::goal::{Aside, Danger, DriverAbove, Given, Goal, Split, Whole, Within, danger};
 use crate::one_constructor::one_constructor;
 use crate::report::reported;
 use crate::table::{Decider, Played, played_at};
-use crate::view::{SearchKept, Searching};
 use luminus_checker_asking::unify::{Own, in_own_scope};
+use luminus_checker_goals::answer::{Answer, Failure, Proof, Quietly, Refutation};
+use luminus_checker_goals::goal::{
+    Aside, Danger, DriverAbove, Given, Goal, Split, Whole, Within, danger,
+};
+use luminus_checker_goals::view::{SearchKept, Searching};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Where;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping};
@@ -188,7 +190,7 @@ pub fn hole_quietly(
     at: impl Where,
     left: Option<Failing>,
 ) -> Stopping<(Quietly<(), Refutation>, Unknown, luminus_rules::Typed)> {
-    if check.searching.question_budget.is_some() {
+    if check.searching.question_budget().is_some() {
         return Err(luminus_rules::Wrong::malformed().into());
     }
     let at = at.place(&check.checker.here);
@@ -247,7 +249,7 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
     // A goal with no hypotheses given reads those where the walk stands,
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
-    if given.is_none() && check.searching.question_budget.is_some() {
+    if given.is_none() && check.searching.question_budget().is_some() {
         return Err(luminus_rules::Wrong::malformed().into());
     }
     // An unknown the attempt makes is gone once it is given up: what
@@ -362,17 +364,16 @@ fn run(
 /// outermost goal and every goal asked while it is. The one maker of
 /// the budget (`budget`).
 // tidy(decides question_budget): the one maker of the budget of the question in work
-fn searching<'s, L: crate::view::HoldsSearching<'s>, T>(
+fn searching<'s, L: luminus_checker_goals::view::HoldsSearching<'s>, T>(
     check: &mut L,
     ask: impl FnOnce(&mut L) -> T,
 ) -> T {
     let searching = check.searching();
-    let budget = searching.searching.question_budget.is_none().then(|| {
+    let budget = searching.searching.question_budget().is_none().then(|| {
         let limits = searching.checker.rules.limits();
-        crate::view::BudgetOfTheQuestion(Some(crate::view::QuestionBudget {
-            splits: limits.splits,
-            operations: limits.operations,
-        }))
+        luminus_checker_goals::view::BudgetOfTheQuestion(Some(
+            luminus_checker_goals::view::QuestionBudget::new(limits.splits, limits.operations),
+        ))
     });
     luminus_structures::setting::with(check, budget, ask)
 }
@@ -531,8 +532,9 @@ fn proved_from(
         });
     }
     let (read, splits) = match &answer {
-        Answer::Fails(Failure::Refuted(Refutation { read, splits, .. })) => {
-            (read.clone(), splits.clone())
+        Answer::Fails(Failure::Refuted(refutation)) => {
+            let (read, splits) = refutation.read_and_splits();
+            (read.to_vec(), splits.to_vec())
         }
         Answer::Proved(_) | Answer::Fails(_) | Answer::NotMine | Answer::Waits(_) => {
             (Vec::new(), Vec::new())
@@ -704,9 +706,11 @@ fn asked(
 ) -> Stopping<Answer> {
     let answer = match decider {
         Some((_, decider)) => decider(check, goal)?,
-        None => match crate::decided::arithmetic(check, goal)? {
+        None => match luminus_checker_theories::decided::arithmetic(check, goal)? {
             Answer::NotMine => match one_constructor(check, goal)? {
-                Answer::NotMine => crate::disjunction::disjunction(check, goal)?,
+                Answer::NotMine => {
+                    luminus_checker_propositions::disjunction::disjunction(check, goal)?
+                }
                 answer @ (Answer::Proved(_) | Answer::Fails(_) | Answer::Waits(_)) => answer,
             },
             answer @ (Answer::Proved(_) | Answer::Fails(_) | Answer::Waits(_)) => answer,
@@ -736,23 +740,25 @@ fn asked(
     }
     // Where the head does not prove the goal, the rules the library
     // states of it.
-    Ok(match crate::conditional::by_rules(check, goal)? {
-        Ok(proof) => Answer::Proved(proof),
-        Err(undecided) if undecided.is_empty() => answer,
-        Err(undecided) => {
-            let splits = undecided.into_iter().map(Split::Condition);
-            match answer {
-                Answer::Fails(Failure::Refuted(mut refutation)) => {
-                    refutation.splits.extend(splits);
-                    Answer::Fails(Failure::Refuted(refutation))
+    Ok(
+        match luminus_checker_theories::conditional::by_rules(check, goal)? {
+            Ok(proof) => Answer::Proved(proof),
+            Err(undecided) if undecided.is_empty() => answer,
+            Err(undecided) => {
+                let splits = undecided.into_iter().map(Split::Condition);
+                match answer {
+                    Answer::Fails(Failure::Refuted(mut refutation)) => {
+                        refutation.add_splits(splits);
+                        Answer::Fails(Failure::Refuted(refutation))
+                    }
+                    other @ (Answer::Proved(_)
+                    | Answer::Fails(_)
+                    | Answer::NotMine
+                    | Answer::Waits(_)) => other,
                 }
-                other @ (Answer::Proved(_)
-                | Answer::Fails(_)
-                | Answer::NotMine
-                | Answer::Waits(_)) => other,
             }
-        }
-    })
+        },
+    )
 }
 
 /// What writing a proof did. Its wait, a proof that may come to hold
@@ -899,7 +905,7 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
 /// hypotheses of its scope where it waited first; the driver of stages
 /// keeps the wait (`luminus_checker_tokens`, `stages.rs`, `stages`).
 fn waits(
-    searching: &mut crate::view::SearchKept,
+    searching: &mut luminus_checker_goals::view::SearchKept,
     own: &Own,
     when: When,
     scope: Option<&[(Value, Value)]>,

@@ -15,9 +15,9 @@ use luminus_rules::terms::ConstructorNumber;
 
 use luminus_rules::{ProofPart, Value};
 
-use crate::answer::{Answer, Proof};
-use crate::goal::Goal;
-use crate::view::Searching;
+use luminus_checker_goals::answer::{Answer, Proof};
+use luminus_checker_goals::goal::Goal;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
 
@@ -73,11 +73,11 @@ pub(crate) fn one_constructor(check: &mut Searching<'_, '_>, goal: &Goal<'_>) ->
     // it again in its scope is that question (`in_work.rs`,
     // `asked_further_out`), so a `type` met again inside its own fields
     // is not built again.
-    let scope = crate::in_work::Scope::of(check, goal)?;
-    let built = crate::in_work::working(
+    let scope = luminus_checker_goals::in_work::Scope::of(check, goal)?;
+    let built = luminus_checker_goals::in_work::working(
         check,
         type_,
-        crate::in_work::InWork::Fields(scope),
+        luminus_checker_goals::in_work::InWork::Fields(scope),
         |check| {
             luminus_checker_state::checker::attempt(check, |check| {
                 Ok(match one_constructor_built(check, goal, type_, former)? {

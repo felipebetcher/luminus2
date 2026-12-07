@@ -12,12 +12,14 @@ group = "checker"
 workspace = true
 
 [dependencies]
+luminus_checker_goals = { workspace = true }
+luminus_checker_theories = { workspace = true }
+luminus_checker_propositions = { workspace = true }
 luminus_checker_state = { workspace = true }
 luminus_checker_report = { workspace = true }
 luminus_checker_asking = { workspace = true }
 luminus_names = { workspace = true }
 luminus_reduced = { workspace = true }
 luminus_rules = { workspace = true }
-luminus_decide = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_structures = { workspace = true }

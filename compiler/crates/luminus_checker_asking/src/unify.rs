@@ -1288,7 +1288,7 @@ pub(crate) struct Hypotheses {
     by_root: Map<crate::addresses::Root, Vec<Token>>,
     /// The accesses, by the head of their part and of their content, as a
     /// side of an equation is kept (`side_of`): what the facts of tokens
-    /// find at a term a decided procedure reads (`luminus_checker_search`, `token_facts.rs`).
+    /// find at a term a decided procedure reads (`luminus_checker_theories`, `token_facts.rs`).
     // tidy(table): an answer read again, as `by_head`
     by_term: Map<Side, Vec<(Token, Spoken)>>,
     /// The links the equations of addresses in scope make, by the local

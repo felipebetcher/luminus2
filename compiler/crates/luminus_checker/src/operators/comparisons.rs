@@ -4,7 +4,7 @@
 //!
 //! `!=` deciding where the type has no `differ` that runs is `decide_not`
 //! of the decision of `==`, whose `Objective` of the proposition is a
-//! hole the checker decides (`luminus_checker_search`, `judgment.rs`).
+//! hole the checker decides (`luminus_checker_propositions`, `judgment.rs`).
 //!
 //! **Addresses.** `==` and `!=` on two `Pointer(T)` compare their
 //! numbers: `Equal(address(at = a), address(at = b))` where a sort is

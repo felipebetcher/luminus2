@@ -7,7 +7,7 @@
 use crate::search::{Proved, prove, read};
 use crate::view::Tokens;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
@@ -144,7 +144,7 @@ pub fn contradicts_where_paths_meet(check: &mut Tokens<'_, '_>, node: Node) -> S
 /// of the request), and one decided goal for each unknown they hold.
 // tidy(decides shape): an argument of a request that is an unknown, refuted by the contradiction
 pub(crate) fn refuted_arguments(
-    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    check: &mut luminus_checker_goals::view::Searching<'_, '_>,
     node: Node,
     type_: Value,
 ) -> Stopping<()> {

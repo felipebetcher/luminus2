@@ -8,7 +8,7 @@
 
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::search::motives::equal_of;
 use luminus_diagnostics::{Code, Message};
@@ -123,7 +123,7 @@ pub(super) fn respected(
     // What it read waits on an unknown: the hole is left to the stages,
     // which decide it once the unknown is solved, and say what this says
     // where it fails.
-    let left = luminus_checker_search::view::Failing::Said(
+    let left = luminus_checker_goals::view::Failing::Said(
         Code::CannotInfer,
         "syntax.md#application",
         owed(),
@@ -135,9 +135,9 @@ pub(super) fn respected(
         Some(left),
     )?;
     match answer {
-        luminus_checker_search::answer::Quietly::Proved(()) => return Ok(typed),
+        luminus_checker_goals::answer::Quietly::Proved(()) => return Ok(typed),
         // A budget passed is no answer: the limit refuses.
-        luminus_checker_search::answer::Quietly::Stopped(budget) => {
+        luminus_checker_goals::answer::Quietly::Stopped(budget) => {
             return Err(check.checker.error_found_by(
                 Code::BudgetPassed,
                 "errors.md#limits",
@@ -145,8 +145,8 @@ pub(super) fn respected(
                 luminus_checker_state::checker::passed("the decision of a hole", budget),
             ));
         }
-        luminus_checker_search::answer::Quietly::Refuted(_)
-        | luminus_checker_search::answer::Quietly::NoAnswer => {}
+        luminus_checker_goals::answer::Quietly::Refuted(_)
+        | luminus_checker_goals::answer::Quietly::NoAnswer => {}
     }
     Err(check.checker.error_found_by(
         Code::CannotInfer,

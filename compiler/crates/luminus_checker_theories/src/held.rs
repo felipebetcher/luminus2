@@ -72,8 +72,8 @@ use luminus_rules::terms::arithmetic::Form;
 use luminus_rules::{Budget, HeldGoal, HeldReading, Local, ProofStep, Reading, StandsFor, Value};
 use luminus_structures::{Integer, Map, Rational, Set};
 
-use crate::goal::Goal;
-use crate::view::Searching;
+use luminus_checker_goals::goal::Goal;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Stopping};
 
 /// The problem one question holds.
@@ -233,7 +233,10 @@ impl Held {
             )?);
             let facts = self.facts.get_or_insert_default();
             made.extend(crate::token_facts::of_atoms(check, &new, facts)?);
-            made.extend(crate::lemmas::length_steps(&mut check.asking(), &new)?);
+            made.extend(luminus_checker_goals::lemmas::length_steps(
+                &mut check.asking(),
+                &new,
+            )?);
             if let Some(stepping) = rules.as_deref_mut() {
                 let roots = crate::decided::typed_atoms(&mut check.asking(), &new)?;
                 if !roots.is_empty() {
@@ -294,7 +297,7 @@ impl Held {
             let reading = held.reading();
             let searched = decide(
                 &reading.problem,
-                &mut crate::goal::budget(check, goal)?.operations,
+                luminus_checker_goals::goal::budget(check, goal)?.operations(),
             );
             let asked = match searched {
                 Searched::Refuted(certificate) => {
@@ -378,7 +381,7 @@ impl Held {
         (left, right): (Value, Value),
     ) -> Stopping<Option<bool>> {
         // With no operation left no solution is found: nothing is read.
-        if crate::goal::budget(check, goal)?.operations == 0 {
+        if *luminus_checker_goals::goal::budget(check, goal)?.operations() == 0 {
             return Ok(None);
         }
         let (Some(one), Some(other)) = (
@@ -407,7 +410,7 @@ impl Held {
         type_: Value,
     ) -> Stopping<bool> {
         let passed = || luminus_rules::Wrong::Bound(Budget::Operations).into();
-        if crate::goal::budget(check, goal)?.operations == 0 {
+        if *luminus_checker_goals::goal::budget(check, goal)?.operations() == 0 {
             return Err(passed());
         }
         let Some(opened) = self.terms(check, goal, type_, None)? else {
@@ -437,13 +440,13 @@ impl Held {
             problem.guarded.len(),
         );
         if self.solution.as_ref().is_none_or(|(at, _)| *at != size) {
-            if crate::goal::budget(check, goal)?.operations == 0 {
+            if *luminus_checker_goals::goal::budget(check, goal)?.operations() == 0 {
                 return Ok(None);
             }
             let reading = self.reading.reading();
             let found = match decide(
                 &reading.problem,
-                &mut crate::goal::budget(check, goal)?.operations,
+                luminus_checker_goals::goal::budget(check, goal)?.operations(),
             ) {
                 Searched::Holds(values) if !products_broken(reading, &values) => Some(values),
                 Searched::Refuted(_) | Searched::Holds(_) | Searched::Stopped => None,

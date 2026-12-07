@@ -50,7 +50,7 @@ use crate::moves::{
 };
 use crate::view::Tokens;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::{Stop, node as at_node};
@@ -122,7 +122,7 @@ pub(crate) fn cut_by(
     let count =
         luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, bytes.of)?
             .ok_or(luminus_rules::Wrong::malformed())?;
-    let size = luminus_checker_search::valid::size(&mut check.asking(), to)?;
+    let size = luminus_checker_propositions::valid::size(&mut check.asking(), to)?;
     if !check.asking().converts_where_it_stands(count, size)? {
         let zero = luminus_checker_asking::library::natural_value(&mut check.asking(), node, &[])?;
         let first = luminus_checker_asking::addresses::Step::Range {
@@ -226,8 +226,8 @@ pub(crate) fn mended(
     };
     let mut held = held;
     if !is_bytes_of(&mut check.asking(), to, of)? {
-        let size = luminus_checker_search::valid::size(&mut check.asking(), to)?;
-        let whole = luminus_checker_search::valid::size(&mut check.asking(), of)?;
+        let size = luminus_checker_propositions::valid::size(&mut check.asking(), to)?;
+        let whole = luminus_checker_propositions::valid::size(&mut check.asking(), of)?;
         if luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, to)?
             .is_none()
         {
@@ -442,13 +442,13 @@ fn from_bytes<'s>(
 }
 
 /// The proof that `bytes` are a value of `of`, by the decider of `Valid`
-/// (`luminus_checker_search`, `valid/`), where the move is written:
+/// (`luminus_checker_propositions`, `valid/`), where the move is written:
 /// LUS3005 where they are none, with what it found. Where what it reads
 /// waits on an unknown, the request waits for it (`Stop::Waits`, which
 /// the search takes back to where the request began: `lib.rs`,
 /// `find_among`), since the value is what the rest of the request reads.
 fn valid_proof(check: &mut Tokens<'_, '_>, node: Node, of: Value, bytes: Value) -> Stopping<Value> {
-    let goal = luminus_checker_search::valid::goal(&mut check.asking(), of, bytes)?;
+    let goal = luminus_checker_propositions::valid::goal(&mut check.asking(), of, bytes)?;
     let proved = luminus_rules::Typing::aside(check, |check| prove(check, node, goal))?;
     let why = match proved {
         Proved::Yes(proof) => return Ok(proof),
@@ -539,7 +539,7 @@ fn is_bytes_of(
     else {
         return Ok(false);
     };
-    let size = luminus_checker_search::valid::size(&mut check.asking(), of)?;
+    let size = luminus_checker_propositions::valid::size(&mut check.asking(), of)?;
     check.asking().converts_where_it_stands(count, size)
 }
 

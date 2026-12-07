@@ -99,9 +99,9 @@
 //! read); then a probe and the driver's question at each node, the nodes
 //! at most the budget. Space: the proof, one branch for each node.
 
-use crate::case_readers::{case_bound, waited_variable};
 use luminus_checker_asking::shapes::Former;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::case_readers::{case_bound, waited_variable};
 use luminus_checker_state::checker::Checker;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -116,12 +116,14 @@ use luminus_rules::{
     Budget, EliminationShape, HeadShape, Local, ProofCase, ProofPart, ProofStep, Shape, Value,
 };
 
-use crate::answer::{Answer, Failure, Proof};
+use crate::driver;
 use crate::driver::When;
-use crate::goal::{Goal, Within};
-use crate::view::Searching;
-use crate::{answer, driver, goal};
 use luminus_checker_asking::shapes::former_of;
+use luminus_checker_goals::answer;
+use luminus_checker_goals::answer::{Answer, Failure, Proof};
+use luminus_checker_goals::goal;
+use luminus_checker_goals::goal::{Goal, Within};
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
@@ -211,7 +213,9 @@ pub(crate) fn split(
                     bounded,
                     decided: decided.clone(),
                 };
-                if crate::decisions::decision_value(check, goal.at(), condition)?.is_none() {
+                if luminus_checker_goals::decisions::decision_value(check, goal.at(), condition)?
+                    .is_none()
+                {
                     conditions.push(condition);
                     continue;
                 }
@@ -515,7 +519,7 @@ fn below(left: &[u32], right: &[u32]) -> bool {
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`goal::budget`).
 fn spent(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<bool> {
-    Ok(crate::goal::budget(check, goal)?.split())
+    Ok(luminus_checker_goals::goal::budget(check, goal)?.split())
 }
 
 /// The scrutinees of the `match`es the values wait on, in the order the
@@ -874,7 +878,7 @@ fn split_decision(
         }
     }
     let Some((decision, decision_type)) =
-        crate::decisions::decision_value(check, goal.at(), proposition)?
+        luminus_checker_goals::decisions::decision_value(check, goal.at(), proposition)?
     else {
         return Ok(None);
     };

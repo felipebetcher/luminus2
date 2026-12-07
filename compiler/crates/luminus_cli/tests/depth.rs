@@ -444,7 +444,7 @@ fn accesses_and(count: usize, whole: bool, fact: &str) -> String {
 #[test]
 fn a_fact_of_tokens_costs_the_tokens_its_hole_reads() {
     // The facts are found by the terms a hole reads, one lookup each in
-    // the index of the scope (`luminus_checker_search`, `token_facts.rs`):
+    // the index of the scope (`luminus_checker_theories`, `token_facts.rs`):
     // `apart` of the two whole accesses whose addresses the closure holds
     // equal, `bounded` of the one whose part the arithmetic reads. Each
     // fact tried counts as a merge of the closure, so a budget of merges
@@ -473,7 +473,7 @@ fn a_fact_of_tokens_costs_the_tokens_its_hole_reads() {
 fn the_pairs_the_closure_asks_are_asked_of_one_problem() {
     // `g(a_i)` and `g(a_j)` would be one where `a_i` and `a_j` are, so
     // the closure asks the arithmetic of each pair of the `a`s, and of
-    // each again where they are not one (`luminus_checker_search`,
+    // each again where they are not one (`luminus_checker_theories`,
     // `equality/exchange.rs`, `exchanged`). Each is asked of the one problem the
     // question holds, read once (`held.rs`): a solution of it tells the
     // pairs apart, and a pair it does not is searched over that problem.

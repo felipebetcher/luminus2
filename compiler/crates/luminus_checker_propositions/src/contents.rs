@@ -59,9 +59,9 @@
 //! heads of the goal and of `rep` at each link; a step of a length, O(1)
 //! beside the reading of `array_length`.
 
-use crate::lemmas::lemma;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::lemmas::lemma;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -70,10 +70,10 @@ use luminus_rules::{ProofPart, ProofStep, Value};
 
 use luminus_diagnostics::{Code, Message};
 
-use crate::answer::{Answer, Failure, Proof};
-use crate::goal::Goal;
-use crate::view::Searching;
 use luminus_checker_asking::library::offered_applied;
+use luminus_checker_goals::answer::{Answer, Failure, Proof};
+use luminus_checker_goals::goal::Goal;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 
@@ -81,7 +81,7 @@ use luminus_names::role_table::Role;
 /// `.Initialized(v)`, as it stands or as the closure brings it to one, is
 /// the constructor of `Full` at `v` with `Filled(v)` a part. Any other
 /// content is the rules' (`Gives`).
-pub(crate) fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(full) = check.checker.members.offered(Role::Full) else {
         return Ok(Answer::NotMine);
     };
@@ -112,15 +112,15 @@ pub(crate) fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<A
             // `Full`'s row names `Content`.
             let of = check.checker.members.proved(Role::Content, Role::Full)?;
             let of = luminus_checker_asking::library::applied(&mut check.asking(), of, &[held])?;
-            match crate::equality::constructed(check, goal, of, content)? {
-                crate::equality::Constructed::Found(found, conditions) => {
+            match luminus_checker_theories::equality::constructed(check, goal, of, content)? {
+                luminus_checker_theories::equality::Constructed::Found(found, conditions) => {
                     match initialized_value(&mut check.asking(), found)? {
                         Some(value) => (value, Some((found, conditions))),
                         None => return Ok(not_full()),
                     }
                 }
-                crate::equality::Constructed::None => return Ok(not_full()),
-                crate::equality::Constructed::Stopped(budget) => {
+                luminus_checker_theories::equality::Constructed::None => return Ok(not_full()),
+                luminus_checker_theories::equality::Constructed::Stopped(budget) => {
                     return Ok(Answer::Fails(Failure::Stopped(budget)));
                 }
             }
@@ -190,7 +190,7 @@ pub(crate) fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<A
 /// The decider of `Filled(value)` (`table.rs`): a fact, `Solid` of the
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand, a record field by field.
-pub(crate) fn filled_goal(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub fn filled_goal(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(read) = luminus_checker_asking::library::library_call(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -432,7 +432,7 @@ fn side_of_choice(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<V
 /// The decider of `FilledCells(cells)` (`table.rs`): a fact, the cells
 /// of an array in hand, a list written out.
 // tidy(decides type_of_waiting): the array type of cells in hand, which `held` is at
-pub(crate) fn filled_cells(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub fn filled_cells(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(read) = luminus_checker_asking::library::library_call(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,

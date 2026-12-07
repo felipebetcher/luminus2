@@ -44,8 +44,8 @@
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::answer::Quietly;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::answer::Quietly;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;

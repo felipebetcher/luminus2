@@ -404,7 +404,7 @@ roles! {
     AddressOf = "address": "function (T: Type = _, at: Pointer(T)) -> FixedInteger(.Unsigned, .Bits64)",
     DecideAddressEqual = "decide_address_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) == address(at = b))",
     DecideAddressNotEqual = "decide_address_not_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) != address(at = b))",
-    // What the checker knows of the tokens it holds (`luminus_checker_search`, `token_facts.rs`),
+    // What the checker knows of the tokens it holds (`luminus_checker_theories`, `token_facts.rs`),
     // each a look at the tokens it takes (`luminus_rules`, `looks.rs`).
     TokenBounded = "bounded": "tracked function (T: Type, at: Pointer(T), content: ghost Content(T), part: Part, sized: _, access: Access(at, content, part = part)) -> (access, fact: _)",
     TokensApart = "apart": "tracked function (T: Type = _, a: Pointer(T), b: Pointer(T), x: ghost Content(T) = _, y: ghost Content(T) = _, p: Part = _, q: Part = _, above: _ = _, sized: _ = _, left: Access(a, x, part = p), right: Access(b, y, part = q)) -> (left, right, fact: Not(Equal(a, b)))",
@@ -606,7 +606,7 @@ roles! {
     FixedIntegerBytes = "fixed_integer_bytes"
         known(rep = Rep => Known::RepWord { word: RepWord::Integer, rep }),
     AddressRep = "address_rep" known(rep = Rep => Known::RepWord { word: RepWord::Address, rep }),
-    // What the hole of `Valid` reads and writes (`luminus_checker_search`, `valid/`).
+    // What the hole of `Valid` reads and writes (`luminus_checker_propositions`, `valid/`).
     Valid = "Valid": "ghost function (T: Type, bytes: List(Content(Byte))) -> ghost Type",
     Kept = "Kept": "ghost function (T: Type, bytes: List(Content(Byte)), part: Part) -> ghost Type"
         constructors(enumerations::KeptForm::NAMES),

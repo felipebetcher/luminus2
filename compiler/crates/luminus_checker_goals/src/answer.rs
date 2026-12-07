@@ -38,7 +38,7 @@ use luminus_checker_state::checker::Answered as _;
 /// (`decide`, `quietly`, `hole_quietly`).
 // tidy(keeps_wait): a decider's answer, one of several the one driver weighs: a decider that waits
 // does not stop another from proving the goal
-pub(crate) enum Answer {
+pub enum Answer {
     /// The proof of the goal, which the driver writes.
     Proved(Proof),
     /// The goal does not hold, or nothing is known of it.
@@ -51,14 +51,14 @@ pub(crate) enum Answer {
 
 /// A proof: steps, each a statement of one sequence, and the value of
 /// the sequence (`luminus_rules`, `writer/proof.rs`).
-pub(crate) struct Proof {
-    pub(crate) steps: Vec<ProofStep>,
-    pub(crate) result: ProofPart,
+pub struct Proof {
+    pub steps: Vec<ProofStep>,
+    pub result: ProofPart,
 }
 
 impl Proof {
     /// A value the rules typed, as the proof.
-    pub(crate) fn value(value: Value) -> Self {
+    pub fn value(value: Value) -> Self {
         Self {
             steps: Vec::new(),
             result: ProofPart::Value(value),
@@ -68,7 +68,7 @@ impl Proof {
     /// A decided term: its goal, closed (`Check::closed_goal`), the
     /// hypotheses it names, at the types the goal holds, and the words of
     /// its certificate.
-    pub(crate) fn decided(
+    pub fn decided(
         goal: luminus_rules::ClosedGoal,
         hypotheses: Vec<Value>,
         certificate: Vec<u32>,
@@ -88,7 +88,7 @@ impl Proof {
     /// The proof placed among the steps of another: its steps after
     /// those there, each mention of a step moved by as many, and its
     /// value.
-    pub(crate) fn placed(self, steps: &mut Vec<ProofStep>) -> ProofPart {
+    pub fn placed(self, steps: &mut Vec<ProofStep>) -> ProofPart {
         let offset = steps.len();
         steps_placed(self.steps, steps);
         let mut result = self.result;
@@ -99,7 +99,7 @@ impl Proof {
 
 /// Steps written apart placed after those of a proof: each mention of
 /// one of them moved by where they now begin. O(the steps).
-pub(crate) fn steps_placed(written: Vec<ProofStep>, steps: &mut Vec<ProofStep>) {
+pub fn steps_placed(written: Vec<ProofStep>, steps: &mut Vec<ProofStep>) {
     let offset = steps.len();
     for mut step in written {
         moved(&mut step.type_, offset);
@@ -162,7 +162,7 @@ fn moved(part: &mut ProofPart, offset: usize) {
 }
 
 /// Why a goal is not proved.
-pub(crate) enum Failure {
+pub enum Failure {
     /// It does not hold, as far as the decider read.
     Refuted(Refutation),
     /// The search spent this budget: nothing is known of the goal.
@@ -184,10 +184,10 @@ pub struct Refutation {
     /// The values the decider read that wait on what it cannot see
     /// into, as the atoms of a reading: where a proof by cases looks
     /// first (`cases.rs`). Empty where it reports none.
-    pub(crate) read: Vec<Value>,
+    read: Vec<Value>,
     /// The splits the decider names, which cases takes before any
     /// other (`cases.rs`).
-    pub(crate) splits: Vec<Split>,
+    splits: Vec<Split>,
 }
 
 /// What the message of a refutation is made from. A question asked
@@ -199,7 +199,7 @@ pub struct Refutation {
 /// decider saw them: an attempt given up (`Failure::given_up`), a probe
 /// taken back (`Answer::said_here`). O(1) to keep; making it prints the
 /// values it names.
-pub(crate) enum Said {
+pub enum Said {
     /// The message made, and the values it fails under as a clause of a
     /// message shows them, where it has some.
     Made(Message, String),
@@ -226,9 +226,20 @@ impl Said {
 }
 
 impl Refutation {
+    /// The values read that wait on what the decider cannot see into,
+    /// and the splits it names: where cases looks first (`cases.rs`).
+    pub fn read_and_splits(&self) -> (&[Value], &[Split]) {
+        (&self.read, &self.splits)
+    }
+
+    /// Names more splits for cases to take first (`cases.rs`).
+    pub fn add_splits(&mut self, splits: impl IntoIterator<Item = Split>) {
+        self.splits.extend(splits);
+    }
+
     /// What the error of the hole says: its code, the section of its rule
     /// and its message, made here (`Said`).
-    pub(crate) fn reported(self, check: &mut Checker<'_>) -> (Code, &'static str, Message) {
+    pub fn reported(self, check: &mut Checker<'_>) -> (Code, &'static str, Message) {
         (
             self.code,
             self.code.rules()[usize::from(self.section)],
@@ -238,7 +249,7 @@ impl Refutation {
 
     /// The types of the hypotheses the decider read, where it says which:
     /// those of a counterexample of arithmetic. None where it does not.
-    pub(crate) fn hypotheses_read(&self) -> Option<&[Value]> {
+    pub fn hypotheses_read(&self) -> Option<&[Value]> {
         match &self.said {
             Said::Counterexample(counterexample) => Some(counterexample.hypotheses()),
             Said::Made(..) | Said::NotEqual(_) | Said::Judged(_) => None,
@@ -247,13 +258,13 @@ impl Refutation {
 
     /// Whether it read values that wait on what the decider cannot see
     /// into (`read`): a reading that a split may read again otherwise.
-    pub(crate) fn at_atoms(&self) -> bool {
+    pub fn at_atoms(&self) -> bool {
         !self.read.is_empty()
     }
 
     /// Whether its message names no values it fails under: two terms
     /// not proved equal, a part of a type, a message made with none.
-    pub(crate) fn names_no_values(&self) -> bool {
+    pub fn names_no_values(&self) -> bool {
         match &self.said {
             Said::Made(_, values) => values.is_empty(),
             Said::Counterexample(_) => false,
@@ -283,7 +294,7 @@ impl Refutation {
     /// This refutation with its message and the values it fails under
     /// as `said` gives them from its own, made where the walk stands:
     /// what it read and the splits it named stay.
-    pub(crate) fn said(
+    pub fn said(
         self,
         check: &mut Checker<'_>,
         said: impl FnOnce(Message, String) -> (Message, String),
@@ -298,7 +309,7 @@ impl Refutation {
 
     /// The failure `as_` says, with what this one read and the splits it
     /// named: a goal that fails where a part of it did, said as its own.
-    pub(crate) fn restated(self, as_: Failure) -> Failure {
+    pub fn restated(self, as_: Failure) -> Failure {
         match as_ {
             Failure::Refuted(said) => Failure::Refuted(Self {
                 read: self.read,
@@ -313,7 +324,7 @@ impl Refutation {
 /// A failure out of an attempt given up: what it says, made before the
 /// attempt is given up, and nothing it read or named, which may be values
 /// the attempt made.
-pub(crate) enum GivenUp {
+pub enum GivenUp {
     Refuted {
         code: Code,
         section: &'static str,
@@ -352,7 +363,7 @@ impl From<GivenUp> for Failure {
 /// it, and a failure keeps what it says (`GivenUp`). Its wait is an
 /// `Answer`'s, weighed by the driver as that one is.
 // tidy(keeps_wait): an `Answer` out of an attempt given up, weighed as that one is
-pub(crate) enum Unproved {
+pub enum Unproved {
     NotMine,
     Waits(Unknown),
     Fails(GivenUp),
@@ -365,7 +376,7 @@ impl luminus_checker_state::checker::Leaves for Unproved {}
 
 impl Answer {
     /// What of the answer leaves an attempt given up (`Unproved`).
-    pub(crate) fn unproved(self, check: &mut Checker<'_>) -> Unproved {
+    pub fn unproved(self, check: &mut Checker<'_>) -> Unproved {
         match self {
             Answer::Proved(_) | Answer::NotMine => Unproved::NotMine,
             Answer::Waits(on) => Unproved::Waits(on),
@@ -376,7 +387,7 @@ impl Answer {
     /// The answer with the message of a refutation made where the walk
     /// stands: before a probe it was found under is taken back, where
     /// the values it names print otherwise (`Said`).
-    pub(crate) fn said_here(self, check: &mut Checker<'_>) -> Self {
+    pub fn said_here(self, check: &mut Checker<'_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -396,7 +407,7 @@ impl Answer {
     /// again, which how a term unfolds may change: the driver says the
     /// head's failure, and the split answers nothing of its own, so
     /// nothing of what the branch says is made.
-    pub(crate) fn of_branch(self, check: &mut Checker<'_>) -> Self {
+    pub fn of_branch(self, check: &mut Checker<'_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) if refutation.read.is_empty() => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -443,7 +454,7 @@ impl Failure {
     }
 
     /// A refutation whose message is made already.
-    pub(crate) fn refuted(code: Code, section: &'static str, message: Message) -> Self {
+    pub fn refuted(code: Code, section: &'static str, message: Message) -> Self {
         Self::refuted_by(
             code,
             section,
@@ -455,7 +466,7 @@ impl Failure {
 
     /// A refutation with what its message is made from, the values it
     /// read that wait, and the splits it names.
-    pub(crate) fn refuted_by(
+    pub fn refuted_by(
         code: Code,
         section: &'static str,
         said: Said,
@@ -506,7 +517,7 @@ pub enum Quietly<P = Value, R = ()> {
 /// the first did not prove it: a proof, then a budget spent, then the
 /// failure of the first, which read the goal, then the second's answer.
 /// The splits the second names are kept with the first's failure.
-pub(crate) fn first_failure(first: Answer, second: Answer) -> Answer {
+pub fn first_failure(first: Answer, second: Answer) -> Answer {
     match (first, second) {
         (_, proved @ Answer::Proved(_)) => proved,
         (_, stopped @ Answer::Fails(Failure::Stopped(_))) => stopped,

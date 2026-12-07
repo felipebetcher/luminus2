@@ -80,7 +80,7 @@ pub struct Members<'s> {
     /// `read_number_operations`), for the table of the run.
     numbers: Vec<luminus_names::NumberOperation>,
     /// What the field of the instance at a former holds, once read
-    /// (`luminus_checker_search`, `decisions.rs`, `held`): a memo of the run, which
+    /// (`luminus_checker_goals`, `decisions.rs`, `held`): a memo of the run, which
     /// changes no answer.
     // tidy(table): an answer read again, off with `Shortcuts::kept`: the member a field of an
     // instance holds, read off the table of instances, which no refinement gives
@@ -328,7 +328,7 @@ impl<'s> Members<'s> {
     }
 
     /// What the field of the instance at a former holds, kept
-    /// (`luminus_checker_search`, `decisions.rs`, `held`).
+    /// (`luminus_checker_goals`, `decisions.rs`, `held`).
     pub fn hold(
         &mut self,
         key: (luminus_names::names::Key, luminus_names::operations::Held),

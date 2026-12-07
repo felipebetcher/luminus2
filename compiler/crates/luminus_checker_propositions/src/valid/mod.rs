@@ -33,8 +33,8 @@ mod bounded;
 mod kept;
 mod reading;
 
-pub(crate) use bounded::bounded;
-pub(crate) use kept::kept;
+pub use bounded::bounded;
+pub use kept::kept;
 pub use reading::{goal, size};
 
 use reading::*;
@@ -55,16 +55,16 @@ use luminus_rules::{LayoutNode, LiteralShape, ProofStep, ScalarKind, Shape, Valu
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 
-use crate::answer::{Answer, Failure, Proof, Said};
 use crate::contents;
-use crate::goal::{Goal, Split};
-use crate::view::Searching;
+use luminus_checker_goals::answer::{Answer, Failure, Proof, Said};
+use luminus_checker_goals::goal::{Goal, Split};
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Reading as _, Stopping};
 use luminus_checker_state::roles::{NotPlayed, Played};
 use luminus_names::role_table::Role;
 
 /// The decider of `Valid(T, bytes)` (`table.rs`).
-pub(crate) fn valid(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub fn valid(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some((constructor, held, bytes)) = asked(&mut check.asking(), goal.type_())? else {
         return Ok(Answer::NotMine);
     };

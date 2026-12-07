@@ -213,7 +213,7 @@ enumeration! {
 enumeration! {
     /// `Decision` of the prelude: the proof of a proposition, and its
     /// refutation, each of one field, which the search for a disjunction
-    /// takes apart (`luminus_checker_search`, `disjunction.rs`).
+    /// takes apart (`luminus_checker_propositions`, `disjunction.rs`).
     DecisionForm {
         0 Yes,
         1 No,
@@ -234,7 +234,7 @@ enumeration! {
 
 enumeration! {
     /// `Kept` of `bytes.lus`, why a value read off bytes is kept: alone,
-    /// and exact at a value (`luminus_checker_search`, `valid/`).
+    /// and exact at a value (`luminus_checker_propositions`, `valid/`).
     KeptForm {
         0 Alone,
         1 Exact,

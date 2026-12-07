@@ -27,10 +27,10 @@
 //! judgment's head in scope, and a search for each premise owed. Space:
 //! the instances used.
 
-use crate::said::Judged;
-use crate::view::Searching;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::said::Judged;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
@@ -49,8 +49,8 @@ const JUDGED: [Judgment; 7] = [
     Judgment::OneValue,
 ];
 
-use crate::answer::{Answer, Failure, Proof, Said};
-use crate::goal::Goal;
+use luminus_checker_goals::answer::{Answer, Failure, Proof, Said};
+use luminus_checker_goals::goal::Goal;
 use luminus_checker_state::checker::{Stop, Stopping};
 
 use luminus_checker_asking::unify::Fact;
@@ -63,7 +63,7 @@ type Held = (Value, Value);
 /// certificate.
 // tidy(decides fact_read_owed): a premise the walk owes, searched as a part of the goal
 // (`Goal::named_part`)
-pub(crate) fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let Some((judgment, part)) = check.checker.rules.converting().judgment_goal(type_)? else {
         return Ok(Answer::NotMine);
@@ -123,7 +123,12 @@ pub(crate) fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stop
             let types: Vec<Value> = used.iter().map(|(_, type_)| *type_).collect();
             let named: Vec<luminus_rules::Local> =
                 steps.iter().filter_map(|step| step.names).collect();
-            let closed = match crate::decided::closed_goal(check.checker(), goal, &types, &named)? {
+            let closed = match luminus_checker_theories::decided::closed_goal(
+                check.checker(),
+                goal,
+                &types,
+                &named,
+            )? {
                 Ok(closed) => closed,
                 Err(answer) => return Ok(answer),
             };

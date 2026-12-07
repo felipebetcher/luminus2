@@ -34,9 +34,12 @@ its count. The tidy reads this table against the manifests.
 | `luminus_checker_state` | checker | the checker over a block, below its other crates: the rules' check and the state's parts side by side, the unknowns, the logs, the parts in work, the lookups, the holder that code of a crate above runs over | names, reduced, rules, diagnostics, structures |
 | `luminus_checker_report` | checker | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, reduced, rules, diagnostics, structures |
 | `luminus_checker_asking` | checker | the readers and askers of the rules, what they keep and their view | checker_report, checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker_search` | checker | the search for proofs, what it keeps and its view | checker_asking, checker_report, checker_state, names, reduced, rules, decide, diagnostics, structures |
-| `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, diagnostics, structures |
+| `luminus_checker_goals` | checker | what a decider of the search for proofs is given and answers: the goal and its door up to the driver, the answer, what the search keeps and its view | checker_asking, checker_report, checker_state, names, rules, diagnostics, structures |
+| `luminus_checker_theories` | checker | the decided theories of the search for proofs: arithmetic, equality, the rules with a condition, the facts of tokens | checker_goals, checker_asking, checker_report, checker_state, names, rules, decide, diagnostics, structures |
+| `luminus_checker_propositions` | checker | the deciders of the propositions about values and memory: contents, `Valid`, the judgments, the disjunctions | checker_theories, checker_goals, checker_asking, checker_report, checker_state, names, rules, diagnostics, structures |
+| `luminus_checker_search` | checker | the search for proofs: the driver of the deciders, its table, cases and the report | checker_propositions, checker_theories, checker_goals, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_propositions, checker_goals, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_goals, checker_asking, checker_report, checker_state, names, reduced, levels, rules, diagnostics, structures |
 | `luminus_cache` | base | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | base | erasure and code | nothing |
 | `luminus_cli` | run | the program `luminus` | checker, names, rules, reduced, syntax, diagnostics, structures |
@@ -414,11 +417,14 @@ The checker reads the source as its reduced form (`luminus_reduced`,
 The source) and what a block is read from in `luminus_names` (the
 blocks and names of a file, what a block asks of what is outside it,
 the marks, the roles and their table, the operations of numbers). It is
-six crates, lowest first, each depending on those below it alone:
+nine crates, lowest first, each depending on those below it alone:
 `luminus_checker_state` (the `Checker`, its scope, the unknowns, the
 logs, the parts in work and the lookups), `luminus_checker_report`
 (what it says), `luminus_checker_asking` (the readers and askers of the
-rules), `luminus_checker_search` (the search for proofs),
+rules), the search for proofs in four (`luminus_checker_goals`, what a
+decider is given and answers; `luminus_checker_theories`, the decided
+theories; `luminus_checker_propositions`, the propositions about values
+and memory; `luminus_checker_search`, the driver),
 `luminus_checker_tokens` (the search for tokens and the stages that
 fill what a statement left open) and `luminus_checker` (the walk over
 the source, the top). What it says is a crate of its own though it
@@ -994,7 +1000,7 @@ not end reaches the bound of a check, which refuses.
 
 A rule with a condition is in a tree of its own on its head, which
 conversion never reads, and no block states one. The two decided
-procedures read it (`luminus_checker_search`, `conditional.rs`) over the
+procedures read it (`luminus_checker_theories`, `conditional.rs`) over the
 nodes of a congruence closure: the tree proposes the values of the
 parameters its left side names, reading at each position it names a
 call every member of the class there (`Check::conditional_matches`
@@ -1102,7 +1108,7 @@ atoms that convert are one unknown: a reading finds a new atom by its
 shape, then compares it by conversion with the atoms of its key alone
 (`luminus_conversion`, `atom_keys.rs`), a number two atoms that convert
 share, so the problem is the one a comparison with every atom gives. To
-search, a question holds one reading open (`luminus_checker_search`,
+search, a question holds one reading open (`luminus_checker_theories`,
 `held.rs`): each hypothesis read once, what the checker states of each
 atom read once, and each goal, and each pair of numbers the closure asks
 of, stated after a mark and taken back, as an incremental solver pushes
@@ -1146,7 +1152,7 @@ run of constructors of its operands, or by the body of a fraction type
 
 A hole of `Equal` at any type, or one the arithmetic does not refute,
 is decided by the congruence closure of the equations in scope
-(`luminus_checker_search`, `equality/`). The checker reads the goal and
+(`luminus_checker_theories`, `equality/`). The checker reads the goal and
 the hypotheses into nodes, `luminus_decide` closes them and explains
 what it found (`closure.rs`), and the explanation is written as a term
 of the lemmas of the prelude, one statement for each step, which the

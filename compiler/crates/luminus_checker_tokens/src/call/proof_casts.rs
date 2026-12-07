@@ -52,7 +52,7 @@ use luminus_checker_asking::parts::asked;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_asking::woken::fits;
-use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_reduced::Node;
@@ -343,7 +343,7 @@ fn goal_at_the_lists(
 /// that the deciders could not decide yet, as `waiting_proof` writes one
 /// for a pair of a cast.
 pub(crate) fn waiting_at_the_lists(
-    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    check: &mut luminus_checker_goals::view::Searching<'_, '_>,
     node: Node,
     of: Value,
     sides: (Value, Value),
@@ -370,7 +370,7 @@ fn decided_goal(
 ) -> Stopping<Option<Proof>> {
     let decided = luminus_rules::Typing::aside(check, |check| {
         let Some(goal) = stated(check)? else {
-            return Ok(luminus_checker_search::answer::Quietly::NoAnswer);
+            return Ok(luminus_checker_goals::answer::Quietly::NoAnswer);
         };
         luminus_checker_search::driver::quietly(
             &mut check.searching(),
@@ -387,9 +387,9 @@ fn decided_goal(
         decided => decided?,
     };
     Ok(match decided {
-        luminus_checker_search::answer::Quietly::Proved(proof) => Some(Proof::Found(proof)),
+        luminus_checker_goals::answer::Quietly::Proved(proof) => Some(Proof::Found(proof)),
         // A budget passed is no answer: the limit refuses.
-        luminus_checker_search::answer::Quietly::Stopped(budget) => {
+        luminus_checker_goals::answer::Quietly::Stopped(budget) => {
             return Err(check.checker.error_found_by(
                 luminus_diagnostics::Code::BudgetPassed,
                 "errors.md#limits",
@@ -400,8 +400,8 @@ fn decided_goal(
                 ),
             ));
         }
-        luminus_checker_search::answer::Quietly::Refuted(())
-        | luminus_checker_search::answer::Quietly::NoAnswer => None,
+        luminus_checker_goals::answer::Quietly::Refuted(())
+        | luminus_checker_goals::answer::Quietly::NoAnswer => None,
     })
 }
 
@@ -900,7 +900,7 @@ fn beside(
 /// (`stages.rs`, `stages`). Where it fails, the error is the mismatch the
 /// cast stood for, of the two types whole (`report::Failing`).
 fn waiting_proof(
-    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    check: &mut luminus_checker_goals::view::Searching<'_, '_>,
     node: Node,
     of: Value,
     (one, other): (Value, Value),
@@ -915,7 +915,7 @@ fn waiting_proof(
 /// A hole at the equation `goal` where the walk stands, decided by the
 /// stages, whose failure is the mismatch of `types` a cast stood for.
 fn waiting_hole(
-    check: &mut luminus_checker_search::view::Searching<'_, '_>,
+    check: &mut luminus_checker_goals::view::Searching<'_, '_>,
     node: Node,
     goal: Value,
     types: (Value, Value),
@@ -935,7 +935,7 @@ fn waiting_hole(
         .unwrap_or("proofs.md#equal-types");
     check.searching.fails_saying(
         hole,
-        luminus_checker_search::view::Failing::Cast(types.0, types.1, section),
+        luminus_checker_goals::view::Failing::Cast(types.0, types.1, section),
     );
     Ok(check.typing().value(&typed)?)
 }

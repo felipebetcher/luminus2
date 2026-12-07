@@ -157,7 +157,7 @@ pub struct UnknownEntry {
     pub(crate) in_statement: crate::scope::InStatement,
     pub place: Place,
     /// It stands in what the checker computes: where it fails, the part
-    /// is stuck there, which is the one error (`luminus_checker_search`, `decided.rs`, `fails`).
+    /// is stuck there, which is the one error (`luminus_checker_theories`, `decided.rs`, `fails`).
     pub computed: bool,
     /// The refinement in force where it was made: a branch entered since
     /// does not solve it with what only that branch knows.

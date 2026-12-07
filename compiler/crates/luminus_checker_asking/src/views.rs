@@ -8,10 +8,10 @@
 //! Every place that reads a value as a number through its type asks here:
 //! the arithmetic states, of an equation or a difference of two values of
 //! the type, the one of their numbers, and of each number of a view it
-//! meets, its range (`luminus_checker_search`, `decided.rs`); decided
+//! meets, its range (`luminus_checker_theories`, `decided.rs`); decided
 //! equality asks the arithmetic of the numbers of two values that would
 //! make two calls one, and an equation of the numbers it proves makes the
-//! values one (`luminus_checker_search`, `equality/`). Each is a call of
+//! values one (`luminus_checker_theories`, `equality/`). Each is a call of
 //! a lemma of the prelude over the view (`Role::ViewEqual`, `ViewDiffer`,
 //! `ViewNotDiffer`, `ViewInRange`, `ViewInjective`), so nothing here names
 //! a type of the library. This is Lean's `ToInt` as `grind` reads it: the

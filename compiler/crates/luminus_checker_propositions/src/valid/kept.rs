@@ -14,7 +14,7 @@ use super::*;
 /// `.Alone` where the type is whole and the part is 1, and otherwise
 /// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
 /// field a part. LUS3005 where none holds.
-pub(crate) fn kept(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub fn kept(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(call) = luminus_checker_asking::library::library_call(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -160,7 +160,9 @@ fn alone_proved(
     if !check.asking().converts_where_it_stands(left, right)? {
         return Ok(None);
     }
-    let Some((alone, _)) = crate::lemmas::reflexive(&mut check.asking(), of, left, right)? else {
+    let Some((alone, _)) =
+        luminus_checker_goals::lemmas::reflexive(&mut check.asking(), of, left, right)?
+    else {
         return Ok(None);
     };
     let mut given = first.to_vec();

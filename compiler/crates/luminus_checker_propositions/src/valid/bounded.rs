@@ -14,7 +14,7 @@ use super::*;
 /// The decider of `Bounded(value)` (`table.rs`): a fact; a value in
 /// hand by `held_bounded`; otherwise the goal it computes to, with the
 /// bound of each value in hand it reads a hypothesis.
-pub(crate) fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(call) = luminus_checker_asking::library::library_call(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -53,7 +53,7 @@ pub(crate) fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stoppin
     }
     let mut hypotheses = Vec::new();
     for (local, type_) in in_hand_read(&mut check.asking(), value)? {
-        if let Some((proof, bound)) = crate::lemmas::lemma(
+        if let Some((proof, bound)) = luminus_checker_goals::lemmas::lemma(
             &mut check.asking(),
             Role::HeldBounded,
             &[type_, Value::Local(local)],
@@ -115,8 +115,11 @@ fn held_bounded(
     {
         return Ok(None);
     }
-    let Some((proof, bounded)) =
-        crate::lemmas::lemma(&mut check.asking(), Role::HeldBounded, &[type_, value])?
+    let Some((proof, bounded)) = luminus_checker_goals::lemmas::lemma(
+        &mut check.asking(),
+        Role::HeldBounded,
+        &[type_, value],
+    )?
     else {
         return Ok(None);
     };

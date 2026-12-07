@@ -56,7 +56,7 @@ pub fn bound_at(check: &mut luminus_rules::Check<'_>, local: Local) -> Option<Or
 
 /// As `spent`, of a use that stands before `before`
 /// (`Counting::path_spent_before`), as the rules' look asks
-/// (`luminus_checker_search`, `token_facts.rs`).
+/// (`luminus_checker_theories`, `token_facts.rs`).
 pub fn spent_before(
     check: &mut Checker<'_>,
     local: Local,

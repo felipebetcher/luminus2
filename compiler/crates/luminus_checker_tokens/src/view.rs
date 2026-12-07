@@ -19,7 +19,7 @@ use luminus_structures::{TrailMark, TrailedMap};
 
 use crate::waits::waiting::{Claim, Postponed, TokensStep};
 use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
-use luminus_checker_search::view::{HoldsSearching, SearchKept, Searching};
+use luminus_checker_goals::view::{HoldsSearching, SearchKept, Searching};
 use luminus_checker_state::checker::{Checker, Parts};
 use luminus_checker_state::context::{Context, Framed, PushedFrame};
 use luminus_checker_state::holder::HoldsChecker;
@@ -421,7 +421,7 @@ impl<'s> HoldsAsking<'s> for Tokens<'_, 's> {
 impl<'s> luminus_rules::Driver<'s> for Tokens<'_, 's> {
     type Mark = (
         Mark,
-        luminus_checker_search::view::Mark,
+        luminus_checker_goals::view::Mark,
         luminus_checker_asking::view::Mark,
         <Checker<'s> as luminus_rules::Driver<'s>>::Mark,
     );

@@ -50,7 +50,7 @@
 //! round. Space: the equations stated and their steps.
 
 use super::*;
-use crate::said::Place;
+use luminus_checker_goals::said::Place;
 
 /// The closure of the hypotheses and the goal, and the proof it finds.
 // tidy(decides converts_with_parts_open): decided equality reads a goal: two sides that convert
@@ -644,7 +644,7 @@ pub(super) fn splits_named(
             continue;
         }
         let call = reader.nodes[at].value;
-        if let Some((variable, _)) = crate::case_readers::inverse(check, call)?
+        if let Some((variable, _)) = luminus_checker_goals::case_readers::inverse(check, call)?
             && !inverted.contains(&variable)
         {
             inverted.push(variable);
@@ -774,23 +774,27 @@ fn numbers_equal(
     )?
     .0;
     // The arithmetic alone: the closure in work asks it.
-    let decided = luminus_structures::setting::with(check, crate::view::Closing(true), |check| {
-        let Pair {
-            held,
-            asked,
-            hypotheses,
-            shared,
-        } = pair;
-        held.given(check, asked, hypotheses, shared)?;
-        if held.pair(check, asked, of, (one, other))? == Some(false)
-            || !held.refutes(check, asked, goal)?
-        {
-            return Ok(None);
-        }
-        let known: Vec<(Value, Value)> = hypotheses.iter().chain(shared).copied().collect();
-        let driver_above = check.searching.driver_above();
-        (driver_above.from_hypotheses)(check, goal, &known).map(Some)
-    });
+    let decided = luminus_structures::setting::with(
+        check,
+        luminus_checker_goals::view::Closing(true),
+        |check| {
+            let Pair {
+                held,
+                asked,
+                hypotheses,
+                shared,
+            } = pair;
+            held.given(check, asked, hypotheses, shared)?;
+            if held.pair(check, asked, of, (one, other))? == Some(false)
+                || !held.refutes(check, asked, goal)?
+            {
+                return Ok(None);
+            }
+            let known: Vec<(Value, Value)> = hypotheses.iter().chain(shared).copied().collect();
+            let driver_above = check.searching.driver_above();
+            (driver_above.from_hypotheses)(check, goal, &known).map(Some)
+        },
+    );
     let Some(answer::Quietly::Proved(proof)) = decided? else {
         return Ok(None);
     };
@@ -846,7 +850,7 @@ fn numbers_apart(
     else {
         return Ok(false);
     };
-    luminus_structures::setting::with(check, crate::view::Closing(true), |check| {
+    luminus_structures::setting::with(check, luminus_checker_goals::view::Closing(true), |check| {
         let Pair {
             held,
             asked,

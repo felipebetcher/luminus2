@@ -34,8 +34,8 @@ mod reading;
 mod refutation;
 mod rounds;
 
-use crate::said::NotEqual;
 use exchange::*;
+use luminus_checker_goals::said::NotEqual;
 use proof::*;
 use reading::*;
 use refutation::*;
@@ -44,8 +44,8 @@ use rounds::*;
 pub(crate) use exchange::Exchange;
 pub(crate) use given::{given, holds_equal, instance_given};
 pub(crate) use reading::intern;
-pub(crate) use refutation::refuted_by_scope;
-pub(crate) use rounds::{Constructed, constructed};
+pub use refutation::refuted_by_scope;
+pub use rounds::{Constructed, constructed};
 
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
@@ -67,10 +67,11 @@ use luminus_rules::{
     Budget, EliminationShape, HeadShape, Local, Numeric, ProofPart as Part, ProofStep, Shape, Value,
 };
 
-use crate::answer::{Answer, Failure, Proof};
-use crate::goal::Split;
-use crate::view::Searching;
-use crate::{answer, goal};
+use luminus_checker_goals::answer;
+use luminus_checker_goals::answer::{Answer, Failure, Proof};
+use luminus_checker_goals::goal;
+use luminus_checker_goals::goal::Split;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_checker_state::roles::Call;
 use luminus_checker_state::roles::called;
@@ -231,7 +232,7 @@ pub(crate) struct Reader {
 
 /// The decider of `Equal` (`table.rs`): the arithmetic where it reads
 /// the goal, then the closure of the equations in scope.
-pub(crate) fn equal(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> Stopping<Answer> {
+pub fn equal(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> Stopping<Answer> {
     let arithmetic = crate::decided::arithmetic(check, goal)?;
     if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.searching.is_closing() {
         return Ok(arithmetic);
@@ -240,7 +241,7 @@ pub(crate) fn equal(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> Sto
 }
 
 /// The type `Empty`, where the run has its role.
-pub(crate) fn empty_type(check: &mut Asking<'_, '_>) -> Stopping<Option<Value>> {
+pub fn empty_type(check: &mut Asking<'_, '_>) -> Stopping<Option<Value>> {
     let Some(empty) = check.checker.members.offered(Role::Empty) else {
         return Ok(None);
     };
@@ -254,7 +255,7 @@ pub(crate) fn empty_type(check: &mut Asking<'_, '_>) -> Stopping<Option<Value>> 
 /// A goal `Equal(a, b)` or `Empty` decided by the closure of the
 /// equations, the differences and the exclusions of the hypotheses
 /// (LUS3002 where it is not proved); not mine for any other goal.
-pub(crate) fn closure(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> Stopping<Answer> {
+pub fn closure(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     if let Some(on) = check.checker.rules.converting().unknown_read(type_, &[])? {
         return Ok(match on == goal.hole() {

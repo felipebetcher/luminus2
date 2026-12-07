@@ -7,7 +7,7 @@
 //! Time: O(1) beside the message, which prints the values it names; the
 //! range of a literal's type O(its bits). Space: the message.
 
-use crate::view::Failing;
+use luminus_checker_goals::view::Failing;
 use luminus_checker_state::checker::Checker;
 use luminus_rules::HoldsConverting;
 
@@ -15,8 +15,8 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Numeric, Value};
 
-use crate::answer::Failure;
-use crate::view::Searching;
+use luminus_checker_goals::answer::Failure;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Stop, node as at_node};
 use luminus_names::names::{At, Place};
 use luminus_reduced::{Literal, Node};
@@ -59,7 +59,7 @@ pub(crate) fn reported(
             | Code::EqualityHoleFails
     );
     // A hole a part left to the stages says the part's error.
-    match check.searching.logs.hole_fails.get(&hole).cloned() {
+    match check.searching.failing(hole) {
         Some(Failing::Cast(found, expected, section)) => {
             return luminus_checker_report::printer::mismatch(
                 check.checker,

@@ -79,9 +79,9 @@ use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_asking::woken::fits;
+use luminus_checker_goals::view::HoldsSearching;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_search::report::{fits_a_word, read};
-use luminus_checker_search::view::HoldsSearching;
-use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
@@ -183,7 +183,7 @@ fn fit_holes(check: &mut Searching<'_, '_>, first: usize, names: &[&str], expect
             let unknown = entry.unknown;
             check.searching.fails_saying(
                 unknown,
-                luminus_checker_search::view::Failing::Literal(expected.type_()),
+                luminus_checker_goals::view::Failing::Literal(expected.type_()),
             );
         }
     }

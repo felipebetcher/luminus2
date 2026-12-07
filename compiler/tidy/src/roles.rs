@@ -78,7 +78,7 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     ("Not", "the negation of a hypothesis the search reads"),
 ];
 /// The roles the deciders of `Valid`, `Kept` and `Bounded` name
-/// (`luminus_checker_search`), each with why: the formers and the
+/// (`luminus_checker_propositions`), each with why: the formers and the
 /// definitions a value is made of, which the walk reads by shape or
 /// builds, and the lemmas it still reads by role. A lemma is no shape: a
 /// fact the hole needs is a rule of the library the decided procedures

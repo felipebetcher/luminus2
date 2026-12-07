@@ -40,7 +40,7 @@ pub struct SearchKept {
     /// that question.
     in_work: Vec<(Value, crate::in_work::InWork)>,
     /// What this part appends over the block.
-    pub(crate) logs: Logs,
+    logs: Logs,
     /// The way from a decider back up to the driver (`goal.rs`,
     /// `DriverAbove`): set where the part is made, and never changed.
     driver_above: crate::goal::DriverAbove,
@@ -76,7 +76,7 @@ luminus_checker_state::logs! {
 luminus_structures::field_setting!(
     /// The closure of decided equality asks the arithmetic, for the
     /// extent of a walk (`luminus_structures`, `setting.rs`).
-    pub(crate) Closing(bool) for ['c, 's] Searching<'c, 's>,
+    pub Closing(bool) for ['c, 's] Searching<'c, 's>,
     |check| &mut check.searching.closing
 );
 
@@ -87,7 +87,7 @@ luminus_structures::field_setting!(
     /// makes for the extent of its asking (`luminus_structures`,
     /// `setting.rs`; `driver.rs`, `searching`): a goal asked while it
     /// is spends from it, and none stands after.
-    pub(crate) BudgetOfTheQuestion(Option<QuestionBudget>) for ['s, L: HoldsSearching<'s>] L,
+    pub BudgetOfTheQuestion(Option<QuestionBudget>) for ['s, L: HoldsSearching<'s>] L,
     |check| &mut check.searching().searching.question_budget
 );
 
@@ -96,14 +96,25 @@ luminus_structures::field_setting!(
 /// by cases asks (`Limits::splits`, `cases.rs`) and the operations of
 /// every search of the arithmetic (`Limits::operations`, `decided.rs`).
 #[derive(Clone, Copy)]
-pub(crate) struct QuestionBudget {
-    pub(crate) splits: u32,
-    pub(crate) operations: u64,
+pub struct QuestionBudget {
+    splits: u32,
+    operations: u64,
 }
 
 impl QuestionBudget {
+    /// The budget of a question as the limits of the run give it.
+    pub fn new(splits: u32, operations: u64) -> Self {
+        Self { splits, operations }
+    }
+
+    /// The operations left to the searches of the arithmetic, which each
+    /// spends from in place.
+    pub fn operations(&mut self) -> &mut u64 {
+        &mut self.operations
+    }
+
     /// One question of cases spent: whether one was left.
-    pub(crate) fn split(&mut self) -> bool {
+    pub fn split(&mut self) -> bool {
         let left = self.splits > 0;
         self.splits = self.splits.saturating_sub(1);
         left
@@ -122,13 +133,13 @@ pub struct Mark {
 impl SearchKept {
     /// Whether the closure of decided equality is asking the arithmetic
     /// (`Closing`).
-    pub(crate) fn is_closing(&self) -> bool {
+    pub fn is_closing(&self) -> bool {
         self.closing
     }
 
     /// The part, empty, with the way back up to the driver
     /// (`driver.rs`, `search_kept`).
-    pub(crate) fn with_driver_above(driver_above: crate::goal::DriverAbove) -> Self {
+    pub fn with_driver_above(driver_above: crate::goal::DriverAbove) -> Self {
         Self {
             closing: false,
             question_budget: None,
@@ -140,14 +151,27 @@ impl SearchKept {
 
     /// The way from a decider back up to the driver (`goal.rs`,
     /// `DriverAbove`).
-    pub(crate) fn driver_above(&self) -> crate::goal::DriverAbove {
+    pub fn driver_above(&self) -> crate::goal::DriverAbove {
         self.driver_above
     }
 
     /// A hole a part left to the stages says the part's own error where
+    /// The budget of the question in work, none where no goal is asked
+    /// (`BudgetOfTheQuestion`).
+    // tidy(decides question_budget): the one reader of the budget, for the driver's refusals
+    pub fn question_budget(&self) -> Option<&QuestionBudget> {
+        self.question_budget.as_ref()
+    }
+
+    /// What a hole a part left to the stages says where it fails, where
+    /// the part said one (`Failing`).
+    pub fn failing(&self, hole: Unknown) -> Option<Failing> {
+        self.logs.hole_fails.get(&hole).cloned()
+    }
+
     /// The questions in work on the path of the search, the outermost
     /// first (`in_work.rs`).
-    pub(crate) fn in_work(&self) -> &[(Value, crate::in_work::InWork)] {
+    pub fn in_work(&self) -> &[(Value, crate::in_work::InWork)] {
         &self.in_work
     }
 
@@ -165,7 +189,7 @@ impl SearchKept {
 
     /// The hypotheses of the scope a hole that waits kept where it waited
     /// first, to be decided again from them (`Kept`).
-    pub(crate) fn kept_hypotheses(&self, hole: Unknown) -> Option<Given> {
+    pub fn kept_hypotheses(&self, hole: Unknown) -> Option<Given> {
         self.logs
             .kept_decisions
             .get(&hole)
@@ -174,7 +198,7 @@ impl SearchKept {
 
     /// A hole that waits keeps the hypotheses of its scope, where it
     /// waits first (`Kept`).
-    pub(crate) fn keep_hypotheses(&mut self, hole: Unknown, scope: &[(Value, Value)]) {
+    pub fn keep_hypotheses(&mut self, hole: Unknown, scope: &[(Value, Value)]) {
         self.logs.kept_decisions.insert_absent(hole, || Kept {
             hypotheses: scope.into(),
         });

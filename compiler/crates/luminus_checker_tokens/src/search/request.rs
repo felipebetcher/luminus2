@@ -28,8 +28,8 @@ use luminus_checker_asking::token_requests::Head;
 use luminus_checker_asking::token_requests::{computed, headed, is_open, matching};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
-use luminus_checker_search::view::Searching;
+use luminus_checker_goals::view::HoldsSearching;
+use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
@@ -606,9 +606,9 @@ pub(crate) enum Proved {
 /// an unknown not solved yet, it waits on it (`Stop::Waits`).
 // tidy(decides quietly): what the search for tokens asks where it stands
 pub(crate) fn prove(check: &mut Tokens<'_, '_>, node: Node, goal: Value) -> Stopping<Proved> {
-    use luminus_checker_search::answer::Quietly;
+    use luminus_checker_goals::answer::Quietly;
     let values = |check: &mut Searching<'_, '_>,
-                  refutation: luminus_checker_search::answer::Refutation| {
+                  refutation: luminus_checker_goals::answer::Refutation| {
         refutation.values(check.checker)
     };
     Ok(
