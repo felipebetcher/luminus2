@@ -192,9 +192,10 @@ pub(crate) fn cut_by(
             held = left;
         }
     }
-    Ok(Some(match step {
-        Step::Cell(_) => as_cell(check, node, &instance, &held)?,
-        Step::Field(_) | Step::Range { .. } | Step::View(_) | Step::Retype(_) => held,
+    Ok(Some(if matches!(step, Step::Cell(_)) {
+        as_cell(check, node, &instance, &held)?
+    } else {
+        held
     }))
 }
 

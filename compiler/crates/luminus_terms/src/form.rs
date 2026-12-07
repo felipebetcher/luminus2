@@ -7,7 +7,7 @@ use crate::declaration::{Class, Default, Kinded};
 use crate::handles::{Branch, Offsets, Site, Target, Term};
 use crate::inferable::Inferable;
 use crate::known::Primitive;
-use crate::statements::{Binders, BranchNames, Case, CaseAt, SequenceStatement, Statements};
+use crate::statements::{Binders, BranchNames, Case, CaseAt, Statements};
 
 /// A term, one level deep. `U` is what an unknown is to the reader.
 #[derive(Clone, Copy, Debug)]
@@ -211,15 +211,10 @@ impl<'t, U> Form<'t, U> {
     #[must_use]
     pub fn case_at(self, cursor: u32) -> Option<CaseAt<'t>> {
         match self {
-            Self::Sequence { statements, .. } => match statements.read(statements.at(cursor))? {
-                (SequenceStatement::Case(take), _) => Some(CaseAt::Statement(take)),
-                (
-                    SequenceStatement::Bind { .. }
-                    | SequenceStatement::Open { .. }
-                    | SequenceStatement::Join { .. },
-                    _,
-                ) => None,
-            },
+            Self::Sequence { statements, .. } => {
+                let (statement, _) = statements.read(statements.at(cursor))?;
+                statement.case().map(CaseAt::Statement)
+            }
             Self::Match(case) => (cursor == 0).then_some(CaseAt::Match(case)),
             Self::Variable(..)
             | Self::Mention(..)
