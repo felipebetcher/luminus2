@@ -2,9 +2,11 @@
 //! not found yet, how each entry was made, and the statements decided
 //! late that a verdict leaned on.
 //!
-//! Time: O(1) for each entry. Space: one row for each.
+//! Time: O(1) for each entry, and a question of what a verdict leaned on
+//! the statements and members it reaches. Space: one row for each.
 
 use crate::layer::Counting;
+use luminus_structures::Set;
 use luminus_terms::Kind;
 use luminus_terms::Unknown;
 use luminus_work::entries::Entry;
@@ -75,7 +77,11 @@ impl<'s> Counting<'s> {
     /// Whether what a verdict leaned on makes the call a new value, where
     /// each member is as `acts` says: none where something is not decided
     /// yet. A statement reserved in front is what its part gave, which may
-    /// lean on others in turn: a walk of those, O(what it reaches).
+    /// lean on others in turn, the same one by several ways, and on itself
+    /// through a function its part holds: each is read once. A value runs
+    /// a call that is no term at a depth where a chain of these ends in one
+    /// (`language/syntax.md`, Blocks), so a statement met again adds
+    /// nothing. O(the statements and members it reaches).
     pub(crate) fn leaned_decided(
         &self,
         leaned: Leaned,
@@ -83,6 +89,7 @@ impl<'s> Counting<'s> {
     ) -> Option<bool> {
         let mut open = false;
         let mut next = vec![leaned];
+        let mut met: Set<Unknown> = Set::default();
         while let Some(leaned) = next.pop() {
             match leaned {
                 Leaned::Member(member) => match acts(member) {
@@ -90,12 +97,17 @@ impl<'s> Counting<'s> {
                     Some(false) => {}
                     None => open = true,
                 },
-                Leaned::Reserved(unknown) => match self.entries().verdicts.get(&unknown) {
-                    Some((Verdict::NoTerm, _)) => return Some(true),
-                    Some((Verdict::Term, _)) => {}
-                    Some((Verdict::Undecided, members)) => next.extend_from_slice(members),
-                    None => open = true,
-                },
+                Leaned::Reserved(unknown) => {
+                    if !met.insert(unknown) {
+                        continue;
+                    }
+                    match self.entries().verdicts.get(&unknown) {
+                        Some((Verdict::NoTerm, _)) => return Some(true),
+                        Some((Verdict::Term, _)) => {}
+                        Some((Verdict::Undecided, members)) => next.extend_from_slice(members),
+                        None => open = true,
+                    }
+                }
             }
         }
         (!open).then_some(false)
