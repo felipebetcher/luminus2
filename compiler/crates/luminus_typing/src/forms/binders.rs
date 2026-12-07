@@ -458,7 +458,7 @@ impl Closing for OfFunctionType {
 
     fn bound<'s>(&self, check: &mut Typing<'_, 's>, local: Local) {
         if self.of_signature {
-            check.kept.parameter_of_caller(local);
+            check.kept.bodies_mut().parameter_of_caller(local);
         }
     }
 }
@@ -592,7 +592,7 @@ impl<'s> InAttempt<AskingResult> {
         // The type of a constructor a rule writes: the rule of the
         // constructor reads the levels of its fields where it is declared.
         if of.builds.is_some() {
-            check.kept.field_levels.insert(typed.term, levels.clone());
+            check.kept.keep_field_levels(typed.term, levels.clone());
         }
         Ok((typed, kind, levels))
     }
@@ -659,7 +659,7 @@ impl<'s> Typing<'_, 's> {
     ) -> Rule<FunctionTypeStep<'s>> {
         let of_signature = match signature {
             Some(signature) => {
-                self.kept.signature_of_caller(signature)?;
+                self.kept.bodies_mut().signature_of_caller(signature)?;
                 true
             }
             None => false,
@@ -872,7 +872,7 @@ impl<'s> Function {
             check.counting().bound(local, mark, None, 0);
         }
         if self.of_caller.is_some() {
-            check.kept.parameter_of_caller(local);
+            check.kept.bodies_mut().parameter_of_caller(local);
         }
         if self.called.contains(&(position as u32)) {
             check.count_kept_mut().call_through(local);
@@ -1256,7 +1256,7 @@ impl<'s> Typing<'_, 's> {
         let whole_value = self.count_kept().at_value_of_definition();
         let called = self.called_through(telescope.closure())?;
         let of_caller = match body {
-            Some(body) => Some(self.kept.function_of_caller(body)?),
+            Some(body) => Some(self.kept.bodies_mut().function_of_caller(body)?),
             None => None,
         };
         let framed = match of_caller {

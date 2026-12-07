@@ -247,7 +247,7 @@ impl InAttempt<DeclaringJoin> {
         };
         let name = check.named_in(sequence, declaring.name);
         let written = written.map(|written| (written, name));
-        let body = check.kept.join_body_begins(local);
+        let body = check.kept.bodies_mut().join_body_begins(local);
         check.counting().enter_held(type_, None, Given::name())?;
         let binding = JoinBinding {
             local,
@@ -521,7 +521,7 @@ impl InAttempt<LabelTyped> {
             .machine
             .values()
             .set_origin(local, Origin::Join { function: None });
-        check.kept.label_entry_begins(local);
+        check.kept.bodies_mut().label_entry_begins(local);
         let at = sequence.next_at();
         let written = match sequence.writes {
             true => Some(check.statement_part(at, 0, &written)?),
@@ -633,8 +633,8 @@ impl InAttempt<LabelEntry> {
             None => None,
         };
         // The rest of the sequence is the body of the label.
-        let body = check.kept.join_body_begins(binding.local);
-        check.kept.function_of_caller(body)?;
+        let body = check.kept.bodies_mut().join_body_begins(binding.local);
+        check.kept.bodies_mut().function_of_caller(body)?;
         // What the rest runs is what the sequence runs: the mark of its
         // beginning is not read at its end (`Check::rest_ends`).
         let _ = check.counting().function_begins(
@@ -655,7 +655,7 @@ impl InAttempt<LabelEntry> {
             check.converting().give(&mut telescope, parameter)?;
             check.give_value(&mut sequence.names, parameter)?;
             check.counting().bound(parameter, mark, None, 0);
-            check.kept.parameter_of_caller(parameter);
+            check.kept.bodies_mut().parameter_of_caller(parameter);
             parameters.push(check.named_in(sequence, name));
         }
         if let Some((type_, name, value)) = written {
@@ -666,7 +666,7 @@ impl InAttempt<LabelEntry> {
                 ends: JoinEnds::Rest(parameters),
             });
         }
-        check.kept.label_entered(&bound);
+        check.kept.bodies_mut().label_entered(&bound);
         check.count_kept_mut().enter_result(binding.result.type_());
         sequence.opened.push(Opened::Label(LabelFrame { kind }));
         // What the entry raised gives the value of the sequence from here,

@@ -129,9 +129,9 @@ impl<'s> Typing<'_, 's> {
         let source = self.machine.region()[node.instance()].source();
         let key = (source, node.term());
         if self.work.limits().tuning.shortcuts.kept
-            && let Some(&(start, end)) = self.kept.memos.called.get(&key)
+            && let Some(called) = self.kept.memos().called_through(key)
         {
-            return Ok(self.kept.memos.called_positions[start as usize..end as usize].to_vec());
+            return Ok(called);
         }
         let mut called = Vec::new();
         match self.machine.block_at(source) {
@@ -140,11 +140,7 @@ impl<'s> Typing<'_, 's> {
         }
         called.sort_unstable();
         called.dedup();
-        let positions = &mut self.kept.memos.called_positions;
-        let start = positions.len() as u32;
-        positions.extend_from_slice(&called);
-        let end = positions.len() as u32;
-        self.kept.memos.called.insert(key, (start, end));
+        self.kept.memos_mut().keep_called_through(key, &called);
         Ok(called)
     }
 }

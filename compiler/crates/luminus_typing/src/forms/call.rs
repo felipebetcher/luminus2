@@ -989,7 +989,7 @@ impl<'s> Function {
             }
         }
         let instruction = check.instruction(callee, telescope)?;
-        let runs = kind == Kind::Runs && !check.kept.jumps_to(callee);
+        let runs = kind == Kind::Runs && !check.kept.bodies().jumps_to(callee);
         check.count_kept_mut().called(
             place,
             kind,
@@ -1049,7 +1049,11 @@ impl<'s> Function {
                 .chooses_at_compile_time(telescope.closure())?
         {
             let arguments = check.converting().given(telescope);
-            let member = check.kept.member_in_work().map(|(member, _)| member);
+            let member = check
+                .kept
+                .bodies()
+                .member_in_work()
+                .map(|(member, _)| member);
             check
                 .count_kept_mut()
                 .copy_called(function, arguments, member);
@@ -1489,7 +1493,7 @@ impl<'s> Typing<'_, 's> {
         let callee = match callee {
             Callee::Known(callee) => callee,
             Callee::ErasedUnknown => {
-                self.kept.recursion.held_owed.push(function);
+                self.kept.recursion_mut().held_owed(function);
                 return Ok(());
             }
         };

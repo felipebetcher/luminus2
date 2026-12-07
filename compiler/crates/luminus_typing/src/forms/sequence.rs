@@ -741,7 +741,7 @@ impl<'s> SequenceForRules<'s> for Typing<'_, 's> {
             Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
         };
         if verdict == Verdict::Undecided {
-            self.kept.memos.lean(name, members);
+            self.kept.memos_mut().lean(name, members);
         }
         if constant {
             self.counting().bound_constant(name);

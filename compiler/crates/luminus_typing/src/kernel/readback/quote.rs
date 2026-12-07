@@ -1471,7 +1471,7 @@ impl Quote {
         let site = Self::written_site(check, mentioned.reading);
         let target = match mentioned.block {
             None => {
-                check.kept.recursion.own_written += 1;
+                check.kept.wrote_own();
                 Mention::Own(mentioned.member)
             }
             Some(block) => check.writer.import(block, mentioned.member),

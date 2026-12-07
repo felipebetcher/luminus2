@@ -23,7 +23,7 @@ impl ReadsBack for Typing<'_, '_> {
         read: ReadAs,
         written_back: bool,
     ) -> Result<Typed, Refusal> {
-        let around = std::mem::replace(&mut self.kept.reading_back, written_back);
+        let around = self.kept.reads_back(written_back);
         self.count_kept_mut().enter_erased();
         self.count_kept_mut().reading_back(true);
         let typed = match read {
@@ -37,7 +37,7 @@ impl ReadsBack for Typing<'_, '_> {
         }
         self.count_kept_mut().reading_back(false);
         self.count_kept_mut().leave();
-        self.kept.reading_back = around;
+        self.kept.reads_back(around);
         typed
     }
 }
@@ -69,13 +69,13 @@ impl<'s> GivenForRules<'s> for Typing<'_, 's> {
         environment: Environment,
         expected: Option<Value>,
     ) -> Result<Typed, Refusal> {
-        let around = std::mem::replace(&mut self.kept.reading_back, true);
+        let around = self.kept.reads_back(true);
         let typed = match (self.writer.inferable(term), expected) {
             (Ok(inferable), _) => self.infer(inferable, environment).map(Typed::from),
             (Err(term), Some(expected)) => self.check_term(term, environment, expected),
             (Err(term), None) => self.infer_written(term, environment),
         };
-        self.kept.reading_back = around;
+        self.kept.reads_back(around);
         typed
     }
 }

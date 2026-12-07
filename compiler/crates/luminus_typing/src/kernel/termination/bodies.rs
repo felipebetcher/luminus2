@@ -8,15 +8,15 @@
 
 use crate::forms::call::Callee;
 use crate::kernel::layer::Typing;
-use crate::kernel::layer::TypingKept;
 use crate::kernel::termination::arguments::Passed;
 use crate::kernel::termination::recursion::Argument;
 use crate::kernel::termination::recursion::CycleMention;
 use crate::kernel::termination::recursion::Instances;
 use crate::kernel::termination::recursion::LabelCall;
-use crate::value::{Arguments, Global, Local};
+use crate::value::{Arguments, Global, Local, Value};
 use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
 use luminus_count::rules_only::LogReadsForRules;
+use luminus_structures::Part;
 use luminus_terms::{Declaration, Giving, Member, Read};
 use luminus_work::run::Wrong;
 
@@ -34,7 +34,7 @@ pub(in crate::kernel) enum Body {
 #[derive(Clone)]
 pub(in crate::kernel) struct Caller {
     body: Body,
-    /// Where its parameters are, in `Recursion::parameters`.
+    /// Where its parameters are, in `Bodies::parameters`.
     parameters: usize,
     /// Its number among the bodies begun, which the function it awaits
     /// is given (`AwaitedBody`).
@@ -48,7 +48,7 @@ pub(in crate::kernel) struct Caller {
     ended: bool,
 }
 
-/// A body begun, by its serial (`Recursion::begun_bodies`): what it is
+/// A body begun, by its serial (`Bodies::begun_bodies`): what it is
 /// the body of, where its parameters were last, and the body it was
 /// begun inside.
 #[derive(Clone, Copy)]
@@ -134,11 +134,11 @@ impl<'s> Typing<'_, 's> {
         Stood {
             body: self
                 .kept
-                .recursion
+                .bodies()
                 .callers
                 .last()
                 .map(|caller| caller.serial),
-            label: self.kept.recursion.labels.last().map(|entry| entry.serial),
+            label: self.kept.bodies().labels.last().map(|entry| entry.serial),
         }
     }
 
@@ -146,12 +146,12 @@ impl<'s> Typing<'_, 's> {
     /// function is, of its binders; `ends` says its function is walked,
     /// and it is in work no more.
     pub(crate) fn join_body_calls(&mut self, ends: bool) -> Result<Vec<Box<[Passed]>>, Wrong> {
-        let caller = match self.kept.recursion.callers.last() {
+        let caller = match self.kept.bodies().callers.last() {
             Some(caller) if matches!(caller.body, Body::Join(_)) && !caller.ended => caller,
             _ => return Err(Wrong::malformed()),
         };
         let (parameters, calls) = (
-            self.kept.recursion.parameters[caller.parameters].clone(),
+            self.kept.bodies().parameters[caller.parameters].clone(),
             caller.calls.clone(),
         );
         if ends {
@@ -162,11 +162,11 @@ impl<'s> Typing<'_, 's> {
             if let Some(Caller {
                 body: Body::Join(local),
                 ..
-            }) = self.kept.body_ends()
+            }) = self.kept.bodies_mut().body_ends()
                 && calls.is_empty()
             {
                 self.kept
-                    .recursion
+                    .bodies_mut()
                     .joins_walked
                     .push((local, parameters.clone()));
             }
@@ -196,14 +196,14 @@ impl<'s> Typing<'_, 's> {
     /// holds no field of a value: its definition may not end, and it is
     /// refused where nothing runs.
     pub(crate) fn may_not_end(&mut self) {
-        if let Some((member, _)) = self.kept.member_in_work() {
-            self.kept.recursion.not_ending.push((
+        if let Some((member, _)) = self.kept.bodies().member_in_work() {
+            self.kept.recursion_mut().may_not_end(
                 member,
                 luminus_terms::Holds {
                     at: Box::default(),
                     through: None,
                 },
-            ));
+            );
         }
         self.count_kept_mut().may_not_end_here();
     }
@@ -214,7 +214,7 @@ impl<'s> Typing<'_, 's> {
     /// mentioned in a body: where its cycle is not whole, the mention is
     /// logged.
     pub(in crate::kernel) fn mention_in_cycle(&mut self, global: Global) {
-        let Some((caller, _)) = self.kept.member_in_work() else {
+        let Some((caller, _)) = self.kept.bodies().member_in_work() else {
             return;
         };
         if self.machine.block_of(global).is_some()
@@ -239,14 +239,15 @@ impl<'s> Typing<'_, 's> {
         {
             return;
         }
-        self.kept.recursion.callee = Some(self.kept.recursion.mentions.len());
-        self.kept.recursion.mentions.push(CycleMention {
+        let mention = CycleMention {
             caller,
             callee: global.member(),
             place: self.count_kept().count_place(),
             call: None,
             handed: Box::default(),
-        });
+        };
+        let at = self.kept.recursion_mut().log_mention(mention);
+        self.kept.bodies_mut().callee = Some(at);
     }
 
     /// The mention the function of a call is, where it was logged: the
@@ -257,7 +258,7 @@ impl<'s> Typing<'_, 's> {
     /// a mention there is no call, and the cycle refuses it, so no call
     /// of the cycle goes unseen.
     pub(crate) fn callee_in_cycle(&mut self, callee: Callee) -> Result<Option<usize>, Wrong> {
-        let Some(mention) = self.kept.recursion.callee.take() else {
+        let Some(mention) = self.kept.bodies_mut().callee.take() else {
             return Ok(None);
         };
         let callee = match callee {
@@ -275,7 +276,7 @@ impl<'s> Typing<'_, 's> {
         };
         let global = definition.global();
         let of_mention = self.machine.block_of(global).is_none()
-            && self.kept.recursion.mentions[mention].callee == global.member();
+            && self.kept.recursion().mentioned(mention) == global.member();
         Ok(of_mention.then_some(mention))
     }
 
@@ -287,7 +288,11 @@ impl<'s> Typing<'_, 's> {
         arguments: Arguments,
         instances: Instances,
     ) -> Result<(), Wrong> {
-        let (_, parameters) = self.kept.member_in_work().ok_or(Wrong::malformed())?;
+        let (_, parameters) = self
+            .kept
+            .bodies()
+            .member_in_work()
+            .ok_or(Wrong::malformed())?;
         let mut read = self.arguments_of(arguments, parameters)?;
         // Inside the function of a join point, an argument read as no
         // piece may be one of a binder of the join point, which the calls
@@ -295,7 +300,7 @@ impl<'s> Typing<'_, 's> {
         // again when the mentions are taken.
         let in_join = self
             .kept
-            .recursion
+            .bodies()
             .callers
             .iter()
             .any(|caller| matches!(caller.body, Body::Join(_)));
@@ -313,9 +318,8 @@ impl<'s> Typing<'_, 's> {
         }
         let arguments = read;
         self.kept
-            .recursion
-            .calls
-            .push((mention, parameters, arguments, instances));
+            .recursion_mut()
+            .log_call((mention, parameters, arguments, instances));
         Ok(())
     }
 
@@ -332,12 +336,12 @@ impl<'s> Typing<'_, 's> {
         };
         if let Some(at) = self
             .kept
-            .recursion
+            .bodies()
             .labels
             .iter()
             .rposition(|entry| entry.label == local)
         {
-            if self.kept.recursion.labels[at].ended {
+            if self.kept.bodies().labels[at].ended {
                 return Err(Wrong::Recursion);
             }
             let given = (0..arguments.count())
@@ -348,12 +352,12 @@ impl<'s> Typing<'_, 's> {
                         .ok_or(Wrong::malformed())
                 })
                 .collect::<Result<Box<[_]>, _>>()?;
-            self.kept.recursion.labels[at].calls.push(given);
+            self.kept.bodies_mut().labels[at].calls.push(given);
             return Ok(());
         }
         let Some(at) = self
             .kept
-            .recursion
+            .bodies()
             .callers
             .iter()
             .rposition(|caller| caller.body == Body::Join(local))
@@ -362,12 +366,12 @@ impl<'s> Typing<'_, 's> {
             // for what the call gives it, among what the others gave.
             if let Some(walked) = self
                 .kept
-                .recursion
+                .bodies()
                 .joins_walked
                 .iter()
                 .rposition(|(join, _)| *join == local)
             {
-                let binders = self.kept.recursion.joins_walked[walked].1.clone();
+                let binders = self.kept.bodies().joins_walked[walked].1.clone();
                 for (position, binder) in binders.into_iter().enumerate() {
                     let given = self
                         .machine
@@ -376,24 +380,28 @@ impl<'s> Typing<'_, 's> {
                         .ok_or(Wrong::malformed())?;
                     match self
                         .kept
-                        .recursion
+                        .bodies_mut()
                         .stands_for
                         .iter_mut()
                         .rfind(|(parameter, _)| *parameter == binder)
                     {
                         Some((_, values)) => values.push(given),
-                        None => self.kept.recursion.stands_for.push((binder, vec![given])),
+                        None => self
+                            .kept
+                            .bodies_mut()
+                            .stands_for
+                            .push((binder, vec![given])),
                     }
                 }
             }
             return Ok(());
         };
-        if self.kept.recursion.callers[at].ended {
+        if self.kept.bodies().callers[at].ended {
             return Err(Wrong::Recursion);
         }
-        let parameters = self.kept.recursion.callers[at].parameters;
+        let parameters = self.kept.bodies().callers[at].parameters;
         let arguments = self.arguments_of(arguments, parameters)?;
-        self.kept.recursion.callers[at].calls.push(arguments);
+        self.kept.bodies_mut().callers[at].calls.push(arguments);
         Ok(())
     }
 
@@ -405,7 +413,7 @@ impl<'s> Typing<'_, 's> {
         arguments: Arguments,
         parameters: usize,
     ) -> Result<Box<[Argument]>, Wrong> {
-        let parameters = self.kept.recursion.parameters[parameters].clone();
+        let parameters = self.kept.bodies().parameters[parameters].clone();
         (0..arguments.count())
             .map(|position| {
                 let value = self
@@ -424,16 +432,186 @@ impl<'s> Typing<'_, 's> {
     }
 }
 
-impl TypingKept {
+/// Where the walk stands among the bodies in work: a part of what typing
+/// keeps, written by the methods of this module alone. The bodies and
+/// the entries of labels in work, the bodies and entries begun since the
+/// mentions were last taken, the parameters each is read against, what
+/// the parameters of labels and join points stand for, and the mention
+/// typed last, which the call typed next may be of.
+pub(crate) struct Bodies {
+    callers: Vec<Caller>,
+    /// How many bodies were begun: the serial of the next.
+    begun: u64,
+    /// Each body begun since the mentions were last taken, by its serial
+    /// less `bodies_from`, for a walk taken up to stand in again.
+    begun_bodies: Vec<BodyBegun>,
+    bodies_from: u64,
+    /// Each entry of a label begun since the mentions were last taken,
+    /// by its serial: the label, and the entry it was begun inside.
+    begun_labels: Vec<(Local, Option<u32>)>,
+    /// The binders of each body begun since the mentions were last
+    /// taken, which what an argument is is read against.
+    parameters: Vec<Vec<Local>>,
+    /// The mention typed last (`recursion.rs`), which the call typed next
+    /// may be of.
+    callee: Option<usize>,
+    /// Each label whose entry is walked, innermost last.
+    labels: Vec<LabelEntry>,
+    /// Each parameter of a label or of a join point, with what each call
+    /// of it gave it: what it is of the binders of a body is the least of
+    /// those.
+    stands_for: Vec<(Local, Vec<Value>)>,
+    /// Each join point whose function was walked, with its binders: a
+    /// call of it after gives each binder a value it stands for.
+    joins_walked: Vec<(Local, Vec<Local>)>,
+    /// The member whose body the rules began first in the statement in
+    /// work (`body_begins`): the end of the statement reads it, and no
+    /// attempt takes it back.
+    first_body: Option<Member>,
+}
+
+/// What `Bodies::mark` keeps, to come back to.
+pub(crate) struct BodiesMark {
+    callers: Vec<Caller>,
+    parameters: Vec<Vec<Local>>,
+    callee: Option<usize>,
+    labels: Vec<LabelEntry>,
+    stands_for: Vec<(Local, Vec<Value>)>,
+    joins_walked: Vec<(Local, Vec<Local>)>,
+}
+
+impl Default for Bodies {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What is in work comes back by a copy.
+impl Part for Bodies {
+    type Mark = BodiesMark;
+
+    fn mark(&mut self) -> BodiesMark {
+        let Self {
+            callers,
+            // A body or an entry begun is told by its serial, which an
+            // attempt given up does not take back.
+            begun: _,
+            begun_bodies: _,
+            bodies_from: _,
+            begun_labels: _,
+            parameters,
+            callee,
+            labels,
+            stands_for,
+            joins_walked,
+            // Read where the statement ends, which no attempt cuts.
+            first_body: _,
+        } = self;
+        BodiesMark {
+            callers: callers.clone(),
+            parameters: parameters.clone(),
+            callee: *callee,
+            labels: labels.clone(),
+            stands_for: stands_for.clone(),
+            joins_walked: joins_walked.clone(),
+        }
+    }
+
+    fn keep(&mut self, _: BodiesMark) {}
+
+    fn back(&mut self, mark: BodiesMark) {
+        let BodiesMark {
+            callers,
+            parameters,
+            callee,
+            labels,
+            stands_for,
+            joins_walked,
+        } = mark;
+        self.callers = callers;
+        self.parameters = parameters;
+        self.callee = callee;
+        self.labels = labels;
+        self.stands_for = stands_for;
+        self.joins_walked = joins_walked;
+    }
+}
+
+impl Bodies {
+    pub(in crate::kernel) fn new() -> Self {
+        Self {
+            callers: Vec::new(),
+            begun: 0,
+            begun_bodies: Vec::new(),
+            bodies_from: 0,
+            begun_labels: Vec::new(),
+            parameters: Vec::new(),
+            callee: None,
+            labels: Vec::new(),
+            stands_for: Vec::new(),
+            joins_walked: Vec::new(),
+            first_body: None,
+        }
+    }
+
+    /// The parameters at a place among those of the bodies begun.
+    pub(super) fn parameters(&self, at: usize) -> &[Local] {
+        &self.parameters[at]
+    }
+
+    /// The mentions are taken: no body is in work, and no call is of the
+    /// mention typed last.
+    pub(super) fn leave_all(&mut self) {
+        self.callers.clear();
+        self.callee = None;
+    }
+
+    /// The mentions were taken: what the bodies begun were read against
+    /// goes, and the next body begun is the first of its own count.
+    pub(super) fn statement_ends(&mut self) {
+        self.parameters.clear();
+        self.stands_for.clear();
+        self.joins_walked.clear();
+        self.begun_bodies.clear();
+        self.bodies_from = self.begun;
+        self.begun_labels.clear();
+    }
+
+    /// The mentions moved, as `moved` says of each: the one typed last
+    /// is where it moved, or none where it was taken.
+    pub(super) fn callee_moved(&mut self, moved: impl Fn(usize) -> Option<usize>) {
+        self.callee = self.callee.and_then(moved);
+    }
+
+    /// The member whose body the rules began first in the statement in
+    /// work.
+    pub(in crate::kernel) fn first_body(&self) -> Option<Member> {
+        self.first_body
+    }
+
+    /// The member whose body the rules began first, taken: the statement
+    /// in work ended.
+    pub(in crate::kernel) fn take_first_body(&mut self) -> Option<Member> {
+        self.first_body.take()
+    }
+
+    /// What the calls of a parameter of a label or of a join point gave
+    /// it, where it is one. O(those parameters).
+    pub(super) fn stands_for(&self, local: Local) -> Option<&[Value]> {
+        self.stands_for
+            .iter()
+            .rfind(|(parameter, _)| *parameter == local)
+            .map(|(_, given)| given.as_slice())
+    }
+
     /// The body in work ends: it is in work no more, and where its
     /// parameters were last stays for a walk taken up that stood in it.
     pub(in crate::kernel) fn body_ends(&mut self) -> Option<Caller> {
-        let recursion = &mut self.recursion;
-        let caller = recursion.callers.pop()?;
+        let caller = self.callers.pop()?;
         if let Some(begun) = caller
             .serial
-            .checked_sub(recursion.bodies_from)
-            .and_then(|at| recursion.begun_bodies.get_mut(at as usize))
+            .checked_sub(self.bodies_from)
+            .and_then(|at| self.begun_bodies.get_mut(at as usize))
         {
             begun.parameters = caller.parameters;
         }
@@ -443,20 +621,19 @@ impl TypingKept {
     pub(in crate::kernel) fn body_begins(&mut self, body: Body) -> AwaitedBody {
         // The member whose body the rules begin first in a statement is
         // the one its logs are kept under (`ends.rs`).
-        if let (true, Body::Member(member)) = (self.recursion.callers.is_empty(), body) {
-            self.recursion.first_body.get_or_insert(member);
+        if let (true, Body::Member(member)) = (self.callers.is_empty(), body) {
+            self.first_body.get_or_insert(member);
         }
-        let recursion = &mut self.recursion;
-        recursion.parameters.push(Vec::new());
-        let serial = recursion.begun;
-        recursion.begun += 1;
-        let parameters = recursion.parameters.len() - 1;
-        recursion.begun_bodies.push(BodyBegun {
+        self.parameters.push(Vec::new());
+        let serial = self.begun;
+        self.begun += 1;
+        let parameters = self.parameters.len() - 1;
+        self.begun_bodies.push(BodyBegun {
             body,
             parameters,
-            around: recursion.callers.last().map(|caller| caller.serial),
+            around: self.callers.last().map(|caller| caller.serial),
         });
-        recursion.callers.push(Caller {
+        self.callers.push(Caller {
             body,
             parameters,
             serial,
@@ -479,13 +656,12 @@ impl TypingKept {
     ///
     /// `Malformed` where it stood in a body of a statement that ended.
     pub(in crate::kernel) fn stand_where(&mut self, stood: Stood) -> Result<SetAside, Wrong> {
-        let recursion = &mut self.recursion;
         let mut bodies = Vec::new();
         let mut at = stood.body;
         while let Some(serial) = at {
             let begun = serial
-                .checked_sub(recursion.bodies_from)
-                .and_then(|index| recursion.begun_bodies.get(index as usize))
+                .checked_sub(self.bodies_from)
+                .and_then(|index| self.begun_bodies.get(index as usize))
                 .ok_or(Wrong::malformed())?;
             bodies.push((serial, *begun));
             at = begun.around;
@@ -494,7 +670,7 @@ impl TypingKept {
         let mut entries = Vec::new();
         let mut at = stood.label;
         while let Some(serial) = at {
-            let (label, around) = *recursion
+            let (label, around) = *self
                 .begun_labels
                 .get(serial as usize)
                 .ok_or(Wrong::malformed())?;
@@ -502,15 +678,15 @@ impl TypingKept {
             at = around;
         }
         entries.reverse();
-        let live = recursion
+        let live = self
             .callers
             .iter()
             .zip(&bodies)
             .take_while(|(caller, (serial, _))| caller.serial == *serial)
             .count();
-        let above = recursion.callers.split_off(live);
+        let above = self.callers.split_off(live);
         for &(serial, begun) in &bodies[live..] {
-            recursion.callers.push(Caller {
+            self.callers.push(Caller {
                 body: begun.body,
                 parameters: begun.parameters,
                 serial,
@@ -518,15 +694,15 @@ impl TypingKept {
                 ended: true,
             });
         }
-        let labels = recursion
+        let labels = self
             .labels
             .iter()
             .zip(&entries)
             .take_while(|(entry, (serial, _))| entry.serial == *serial)
             .count();
-        let labels_above = recursion.labels.split_off(labels);
+        let labels_above = self.labels.split_off(labels);
         for &(serial, label) in &entries[labels..] {
-            recursion.labels.push(LabelEntry {
+            self.labels.push(LabelEntry {
                 label,
                 calls: Vec::new(),
                 serial,
@@ -538,7 +714,7 @@ impl TypingKept {
             above,
             labels,
             labels_above,
-            callee: recursion.callee.take(),
+            callee: self.callee.take(),
         })
     }
 
@@ -552,12 +728,11 @@ impl TypingKept {
             labels_above,
             callee,
         } = aside;
-        let recursion = &mut self.recursion;
-        recursion.callers.truncate(bodies);
-        recursion.callers.extend(above);
-        recursion.labels.truncate(labels);
-        recursion.labels.extend(labels_above);
-        recursion.callee = callee;
+        self.callers.truncate(bodies);
+        self.callers.extend(above);
+        self.labels.truncate(labels);
+        self.labels.extend(labels_above);
+        self.callee = callee;
     }
 
     /// Says that what is walked until `join_body_calls` ends it is the
@@ -571,7 +746,7 @@ impl TypingKept {
     /// definition, or of a join point, whose function is counted as one
     /// (`log.rs`).
     pub(crate) fn function_of_caller(&mut self, awaited: AwaitedBody) -> Result<bool, Wrong> {
-        let caller = match self.recursion.callers.last_mut() {
+        let caller = match self.callers.last_mut() {
             Some(caller) if caller.serial == awaited.serial => caller,
             _ => return Err(Wrong::malformed()),
         };
@@ -584,7 +759,7 @@ impl TypingKept {
     /// `awaited`, of the member in work, whose binders are then its
     /// parameters.
     pub(crate) fn signature_of_caller(&mut self, awaited: AwaitedSignature) -> Result<(), Wrong> {
-        match self.recursion.callers.last() {
+        match self.callers.last() {
             Some(caller) if caller.serial == awaited.serial => {}
             _ => return Err(Wrong::malformed()),
         }
@@ -595,8 +770,8 @@ impl TypingKept {
     /// Gives the body in work a new list of parameters, which the binders
     /// of the function or the function type whose rule starts fill.
     fn fresh_parameters(&mut self) {
-        let parameters = &mut self.recursion.parameters;
-        if let Some(caller) = self.recursion.callers.last_mut()
+        let parameters = &mut self.parameters;
+        if let Some(caller) = self.callers.last_mut()
             && !parameters[caller.parameters].is_empty()
         {
             parameters.push(Vec::new());
@@ -606,15 +781,14 @@ impl TypingKept {
 
     /// A binder of the function that is the body in work.
     pub(crate) fn parameter_of_caller(&mut self, local: Local) {
-        if let Some(caller) = self.recursion.callers.last() {
-            self.recursion.parameters[caller.parameters].push(local);
+        if let Some(caller) = self.callers.last() {
+            self.parameters[caller.parameters].push(local);
         }
     }
 
     /// The innermost body in work of a definition.
     pub(crate) fn member_in_work(&self) -> Option<(Member, usize)> {
-        self.recursion
-            .callers
+        self.callers
             .iter()
             .rev()
             .find_map(|caller| match caller.body {
@@ -631,7 +805,7 @@ impl TypingKept {
     pub(crate) fn jumps_to(&self, callee: Callee) -> bool {
         match callee {
             Callee::Known(callee) => {
-                matches!(callee.local(), Some(local) if self.recursion.labels.iter().any(|entry| entry.label == local))
+                matches!(callee.local(), Some(local) if self.labels.iter().any(|entry| entry.label == local))
             }
             // A label is a local, never an unknown.
             Callee::ErasedUnknown => false,
@@ -639,11 +813,10 @@ impl TypingKept {
     }
 
     pub(crate) fn label_entry_begins(&mut self, label: Local) {
-        let recursion = &mut self.recursion;
-        let serial = recursion.begun_labels.len() as u32;
-        let around = recursion.labels.last().map(|entry| entry.serial);
-        recursion.begun_labels.push((label, around));
-        recursion.labels.push(LabelEntry {
+        let serial = self.begun_labels.len() as u32;
+        let around = self.labels.last().map(|entry| entry.serial);
+        self.begun_labels.push((label, around));
+        self.labels.push(LabelEntry {
             label,
             calls: Vec::new(),
             serial,
@@ -655,7 +828,7 @@ impl TypingKept {
     /// in order, stands for what the calls of the entry gave it. A label
     /// is called nowhere else, so that is every value it takes.
     pub(crate) fn label_entered(&mut self, parameters: &[Local]) {
-        let Some(LabelEntry { calls, .. }) = self.recursion.labels.pop() else {
+        let Some(LabelEntry { calls, .. }) = self.labels.pop() else {
             return;
         };
         for (position, &local) in parameters.iter().enumerate() {
@@ -663,7 +836,7 @@ impl TypingKept {
                 .iter()
                 .filter_map(|arguments| arguments.get(position).copied())
                 .collect();
-            self.recursion.stands_for.push((local, given));
+            self.stands_for.push((local, given));
         }
     }
 }

@@ -1,8 +1,9 @@
-//! What termination keeps while a block is typed (`Recursion`): the
+//! What termination logs while a block is typed (`Recursion`): the
 //! mentions of a definition of a cycle not whole yet, each with what its
-//! arguments are of the parameters, the bodies in work, and what a
-//! member's check takes of them when it ends (`take_mentions`,
-//! `take_logged_of`).
+//! arguments are of the parameters, and what a member's check takes of
+//! them when it ends (`take_mentions`, `take_logged_of`). The bodies in
+//! work are `bodies.rs`'s part, and what the parts in work hold is
+//! `holds.rs`'s.
 //!
 //! Time: O(1) to log a mention; O(the mentions logged) to take them.
 //! Space: one entry for each mention logged and one word for each
@@ -10,9 +11,6 @@
 
 use crate::kernel::layer::Typing;
 use crate::kernel::termination::arguments::Passed;
-use crate::kernel::termination::bodies::BodyBegun;
-use crate::kernel::termination::bodies::Caller;
-use crate::kernel::termination::bodies::LabelEntry;
 use crate::value::{Local, Value};
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::KnownForRules;
@@ -65,10 +63,10 @@ pub(super) enum Argument {
 }
 
 /// A mention that is the function of a call: the mention, where the
-/// parameters it is read against are in `Recursion::parameters`, the
+/// parameters it is read against are in `Bodies::parameters`, the
 /// arguments, and where the call is compiled each argument of an
 /// instance binder of the callee, by its position.
-type MentionCall = (usize, usize, Box<[Argument]>, Instances);
+pub(super) type MentionCall = (usize, usize, Box<[Argument]>, Instances);
 
 /// The argument of each instance binder of a callee, by its position.
 pub(crate) type Instances = Box<[(u32, Value)]>;
@@ -76,89 +74,35 @@ pub(crate) type Instances = Box<[(u32, Value)]>;
 /// The arguments of a call of a label, in the order of its parameters.
 pub(super) type LabelCall = Box<[Value]>;
 
+/// What termination logs while a block is typed, for the check of each
+/// member to take when its cycle closes (`take_mentions`,
+/// `take_logged_of`): the mentions of a definition of a cycle not whole
+/// yet and the calls they are the function of, the places a body holds
+/// what may not end, what it held of a definition whose places were not
+/// stated yet, and the erased callees not known where their call ended.
+/// Written by the methods of this module alone.
 pub(crate) struct Recursion {
-    pub(super) callers: Vec<Caller>,
-    /// How many bodies were begun: the serial of the next.
-    pub(super) begun: u64,
-    /// Each body begun since the mentions were last taken, by its serial
-    /// less `bodies_from`, for a walk taken up to stand in again.
-    pub(super) begun_bodies: Vec<BodyBegun>,
-    pub(super) bodies_from: u64,
-    /// Each entry of a label begun since the mentions were last taken,
-    /// by its serial: the label, and the entry it was begun inside.
-    pub(super) begun_labels: Vec<(Local, Option<u32>)>,
-    /// The binders of each body begun since the mentions were last
-    /// taken, which what an argument is is read against.
-    pub(super) parameters: Vec<Vec<Local>>,
-    pub(super) mentions: Vec<CycleMention>,
-    pub(super) calls: Vec<MentionCall>,
-    /// The mention typed last, which the call typed next may be of.
-    pub(super) callee: Option<usize>,
+    mentions: Vec<CycleMention>,
+    calls: Vec<MentionCall>,
     /// Each place a body holds what may not end, with its definition
     /// (`holds.rs`), once for each such part.
-    pub(super) not_ending: Vec<(Member, luminus_terms::Holds)>,
+    not_ending: Vec<(Member, luminus_terms::Holds)>,
     /// What a body held of a definition whose places were not stated
     /// yet, for the run that writes the block to answer (`holds.rs`).
-    pub(super) asked: Vec<crate::kernel::termination::holds::HoldsQuestion>,
-    /// What the branches of the `match`es in work hold that may not end,
-    /// innermost last: the value of a `match` holds what each holds.
-    pub(crate) branch_held: Vec<crate::kernel::termination::holds::Holding>,
-    /// What parts walked later will hold, taken before the walks gave
-    /// them (`holds.rs`, `Pending`).
-    pub(super) pending_taken: Vec<crate::kernel::termination::holds::PendingTaken>,
-    /// What each part a walk taken up later gave holds, by the unknown
-    /// that stood for it: a holding of that unknown taken later is taken
-    /// at once.
-    pub(super) walks_gave: Vec<(
-        luminus_terms::Unknown,
-        Option<Box<crate::kernel::termination::holds::Holding>>,
-    )>,
-    /// Each unknown that stands for a part whose walk waits
-    /// (`Check::walk_waits`), in the order made: its walk gives the part
-    /// before the block ends (`walks_gave`), or the block is refused,
-    /// since what the part holds was taken as pending.
-    pub(in crate::kernel) walks_waiting: Vec<luminus_terms::Unknown>,
-    /// Each label whose entry is walked, innermost last.
-    pub(super) labels: Vec<LabelEntry>,
-    /// How many mentions of members of the block in work a value
-    /// written back wrote (`quote.rs`): no rule wrote those, so whoever
-    /// hands such a value to a rule has it read (`Check::written_back`).
-    pub(in crate::kernel) own_written: u64,
-    /// Each parameter of a label or of a join point, with what each call
-    /// of it gave it: what it is of the binders of a body is the least of
-    /// those.
-    pub(super) stands_for: Vec<(Local, Vec<Value>)>,
-    /// Each join point whose function was walked, with its binders: a
-    /// call of it after gives each binder a value it stands for.
-    pub(super) joins_walked: Vec<(Local, Vec<Local>)>,
-    /// The member whose body the rules began first in the statement in
-    /// work (`body_begins`): the end of the statement reads it, and no
-    /// attempt takes it back.
-    pub(in crate::kernel) first_body: Option<Member>,
+    asked: Vec<crate::kernel::termination::holds::HoldsQuestion>,
     /// The callee of each erased call that was an unknown where the call
     /// ended (`call.rs`, `Callee::ErasedUnknown`), which `held` may fill:
     /// asked where the open entries of the statement are filled
     /// (`take_mentions`).
-    pub(crate) held_owed: Vec<Value>,
+    held_owed: Vec<Value>,
 }
 
 /// What `Recursion::mark` keeps, to come back to.
 pub(crate) struct RecursionMark {
-    callers: Vec<Caller>,
-    parameters: Vec<Vec<Local>>,
     mentions: usize,
     calls: usize,
-    callee: Option<usize>,
     not_ending: usize,
     asked: usize,
-    branch_held: Vec<crate::kernel::termination::holds::Holding>,
-    pending_taken: Vec<crate::kernel::termination::holds::PendingTaken>,
-    walks_gave: usize,
-    walks_waiting: usize,
-    labels: Vec<LabelEntry>,
-    own_written: u64,
-    stands_for: Vec<(Local, Vec<Value>)>,
-    joins_walked: Vec<(Local, Vec<Local>)>,
     held_owed: usize,
 }
 
@@ -171,78 +115,65 @@ impl Default for Recursion {
 impl Recursion {
     pub(in crate::kernel) fn new() -> Self {
         Self {
-            callers: Vec::new(),
-            begun: 0,
-            begun_bodies: Vec::new(),
-            bodies_from: 0,
-            begun_labels: Vec::new(),
-            parameters: Vec::new(),
             mentions: Vec::new(),
             calls: Vec::new(),
-            callee: None,
             not_ending: Vec::new(),
             asked: Vec::new(),
-            branch_held: Vec::new(),
-            pending_taken: Vec::new(),
-            walks_gave: Vec::new(),
-            walks_waiting: Vec::new(),
-            labels: Vec::new(),
-            own_written: 0,
-            stands_for: Vec::new(),
-            joins_walked: Vec::new(),
-            first_body: None,
             held_owed: Vec::new(),
         }
     }
+
+    /// Logs a mention, and gives its number. O(1).
+    pub(super) fn log_mention(&mut self, mention: CycleMention) -> usize {
+        self.mentions.push(mention);
+        self.mentions.len() - 1
+    }
+
+    /// The member a mention logged mentions. O(1).
+    pub(super) fn mentioned(&self, mention: usize) -> Member {
+        self.mentions[mention].callee
+    }
+
+    /// Logs that a mention is the function of a call. O(1).
+    pub(super) fn log_call(&mut self, call: MentionCall) {
+        self.calls.push(call);
+    }
+
+    /// Logs a place a body of `member` holds what may not end. O(1).
+    pub(super) fn may_not_end(&mut self, member: Member, holds: luminus_terms::Holds) {
+        self.not_ending.push((member, holds));
+    }
+
+    /// Logs what a body held of a definition whose places were not
+    /// stated yet. O(1).
+    pub(super) fn ask(&mut self, question: crate::kernel::termination::holds::HoldsQuestion) {
+        self.asked.push(question);
+    }
+
+    /// Logs the callee of an erased call that was an unknown where the
+    /// call ended. O(1).
+    pub(crate) fn held_owed(&mut self, function: Value) {
+        self.held_owed.push(function);
+    }
 }
 
-/// What is logged comes back by its length, and the rest by a copy.
+/// What is logged comes back by its length.
 impl Part for Recursion {
     type Mark = RecursionMark;
 
     fn mark(&mut self) -> RecursionMark {
         let Self {
-            callers,
-            // A body or an entry begun is told by its serial, which an
-            // attempt given up does not take back.
-            begun: _,
-            begun_bodies: _,
-            bodies_from: _,
-            begun_labels: _,
-            parameters,
             mentions,
             calls,
-            callee,
             not_ending,
             asked,
-            branch_held,
-            pending_taken,
-            walks_gave,
-            walks_waiting,
-            labels,
-            own_written,
-            stands_for,
-            joins_walked,
-            // Read where the statement ends, which no attempt cuts.
-            first_body: _,
             held_owed,
         } = self;
         RecursionMark {
-            callers: callers.clone(),
-            parameters: parameters.clone(),
             mentions: mentions.len(),
             calls: calls.len(),
-            callee: *callee,
             not_ending: not_ending.len(),
             asked: asked.len(),
-            branch_held: branch_held.clone(),
-            pending_taken: pending_taken.clone(),
-            walks_gave: walks_gave.len(),
-            walks_waiting: walks_waiting.len(),
-            labels: labels.clone(),
-            own_written: *own_written,
-            stands_for: stands_for.clone(),
-            joins_walked: joins_walked.clone(),
             held_owed: held_owed.len(),
         }
     }
@@ -251,43 +182,40 @@ impl Part for Recursion {
 
     fn back(&mut self, mark: RecursionMark) {
         let RecursionMark {
-            callers,
-            parameters,
             mentions,
             calls,
-            callee,
             not_ending,
             asked,
-            branch_held,
-            pending_taken,
-            walks_gave,
-            walks_waiting,
-            labels,
-            own_written,
-            stands_for,
-            joins_walked,
             held_owed,
         } = mark;
-        self.callers = callers;
-        self.parameters = parameters;
         self.mentions.truncate(mentions);
         self.calls.truncate(calls);
-        self.callee = callee;
         self.not_ending.truncate(not_ending);
         self.asked.truncate(asked);
-        self.branch_held = branch_held;
-        self.pending_taken = pending_taken;
-        self.walks_gave.truncate(walks_gave);
-        self.walks_waiting.truncate(walks_waiting);
-        self.labels = labels;
-        self.own_written = own_written;
-        self.stands_for = stands_for;
-        self.joins_walked = joins_walked;
         self.held_owed.truncate(held_owed);
     }
 }
 
 impl<'s> Typing<'_, 's> {
+    /// Reads what each argument of a call logged is of the parameters
+    /// of its body, and what it hands each instance binder, now that what
+    /// the statement left open is filled. O(its arguments).
+    fn read_call(
+        &mut self,
+        mention: usize,
+        parameters: usize,
+        arguments: &[Argument],
+        instances: &[(u32, Value)],
+    ) -> Result<(), Wrong> {
+        let parameters = self.kept.bodies().parameters(parameters).to_vec();
+        let passed = self.read_later(arguments, &parameters)?;
+        let handed = self.handed(instances, &parameters)?;
+        let logged = &mut self.kept.recursion_mut().mentions[mention];
+        logged.call = Some(passed);
+        logged.handed = handed;
+        Ok(())
+    }
+
     /// Each instance binder among `parameters` that the argument of an
     /// instance binder names, read when the mentions are taken: the
     /// argument is that binder itself, a binding opening to its value, or
@@ -375,24 +303,20 @@ pub trait RecursionForRules<'s> {
 
 impl<'s> RecursionForRules<'s> for Typing<'_, 's> {
     fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
-        self.kept.recursion.callers.clear();
-        self.kept.recursion.callee = None;
+        self.kept.bodies_mut().leave_all();
         // What an argument is of the parameters is read now, when what
         // the statement left open is filled: an argument a call leaves
         // out is an unknown where the call is typed.
         for (mention, parameters, arguments, instances) in
-            std::mem::take(&mut self.kept.recursion.calls)
+            std::mem::take(&mut self.kept.recursion_mut().calls)
         {
-            let parameters = self.kept.recursion.parameters[parameters].clone();
-            let passed = self.read_later(&arguments, &parameters)?;
-            self.kept.recursion.mentions[mention].call = Some(passed);
-            self.kept.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
+            self.read_call(mention, parameters, &arguments, &instances)?;
         }
         // An erased callee that was not known where its call ended is read
         // now: `held` stands only on a value in hand, which the call did
         // not ask of its argument, and no program names `held` (it is not
         // public, LUS1004), so one filled with it is a fault of the rules.
-        for function in std::mem::take(&mut self.kept.recursion.held_owed) {
+        for function in std::mem::take(&mut self.kept.recursion_mut().held_owed) {
             let callee = match self.converting().settled_forced(function) {
                 Ok(callee) => callee,
                 // Still open: the statement says what nothing filled.
@@ -405,31 +329,23 @@ impl<'s> RecursionForRules<'s> for Typing<'_, 's> {
                 return Err(Wrong::HeldThroughUnknown);
             }
         }
-        self.kept.recursion.parameters.clear();
-        self.kept.recursion.stands_for.clear();
-        self.kept.recursion.joins_walked.clear();
-        self.kept.recursion.begun_bodies.clear();
-        self.kept.recursion.bodies_from = self.kept.recursion.begun;
-        self.kept.recursion.begun_labels.clear();
-        Ok(std::mem::take(&mut self.kept.recursion.mentions))
+        self.kept.bodies_mut().statement_ends();
+        Ok(std::mem::take(&mut self.kept.recursion_mut().mentions))
     }
 
     fn take_logged_of(&mut self, member: Member) -> Result<Logged, Wrong> {
-        let recursion = &mut self.kept.recursion;
+        let recursion = self.kept.recursion_mut();
         let calls = std::mem::take(&mut recursion.calls);
         let (own, others): (Vec<MentionCall>, Vec<MentionCall>) = calls
             .into_iter()
             .partition(|call| recursion.mentions[call.0].caller == member);
         recursion.calls = others;
         for (mention, parameters, arguments, instances) in own {
-            let parameters = self.kept.recursion.parameters[parameters].clone();
-            let passed = self.read_later(&arguments, &parameters)?;
-            self.kept.recursion.mentions[mention].call = Some(passed);
-            self.kept.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
+            self.read_call(mention, parameters, &arguments, &instances)?;
         }
         // The mentions left keep their order, and each call left the
         // index of its mention among them.
-        let recursion = &mut self.kept.recursion;
+        let recursion = self.kept.recursion_mut();
         let mut moved = Vec::with_capacity(recursion.mentions.len());
         let mut mentions = Vec::new();
         let mut kept = Vec::new();
@@ -446,7 +362,6 @@ impl<'s> RecursionForRules<'s> for Typing<'_, 's> {
         for call in &mut recursion.calls {
             call.0 = moved[call.0].ok_or(Wrong::malformed())?;
         }
-        recursion.callee = recursion.callee.and_then(|mention| moved[mention]);
         let (not_ending, left) = std::mem::take(&mut recursion.not_ending)
             .into_iter()
             .partition(|(of, _)| *of == member);
@@ -455,6 +370,9 @@ impl<'s> RecursionForRules<'s> for Typing<'_, 's> {
             |ask: &crate::kernel::termination::holds::HoldsQuestion| ask.member == member,
         );
         recursion.asked = left;
+        self.kept
+            .bodies_mut()
+            .callee_moved(|mention| moved[mention]);
         Ok(Logged {
             mentions,
             not_ending,
@@ -463,10 +381,10 @@ impl<'s> RecursionForRules<'s> for Typing<'_, 's> {
     }
 
     fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
-        std::mem::take(&mut self.kept.recursion.not_ending)
+        std::mem::take(&mut self.kept.recursion_mut().not_ending)
     }
 
     fn take_asked(&mut self) -> Vec<crate::kernel::termination::holds::HoldsQuestion> {
-        std::mem::take(&mut self.kept.recursion.asked)
+        std::mem::take(&mut self.kept.recursion_mut().asked)
     }
 }

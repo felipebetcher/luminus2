@@ -314,7 +314,7 @@ impl<'s> Typing<'_, 's> {
 
     fn resume_begins(&mut self, later: &Later) -> Result<Resuming, Wrong> {
         self.work.alive(later.attempt)?;
-        let aside = self.kept.stand_where(later.stood)?;
+        let aside = self.kept.bodies_mut().stand_where(later.stood)?;
         let refined = self.converting().refinement();
         self.converting().refine_to(later.refined);
         let count = self.count_kept_mut().count_resumes(&later.count);
@@ -351,7 +351,7 @@ impl<'s> Typing<'_, 's> {
         // driver does again.
         let new_value_stands = self.count_kept().position_here().new_value_stands();
         self.counting().count_resumed(count);
-        self.kept.stand_back(aside);
+        self.kept.bodies_mut().stand_back(aside);
         self.converting().refine_to(refined);
         let members = self.count_kept().undecided_since(around).to_vec();
         let verdict = self.count_kept().verdict_since(around);
@@ -543,7 +543,7 @@ impl<'s> Typing<'_, 's> {
         walk: impl FnOnce(&mut D, AwaitedBody, AwaitedSignature) -> T,
     ) -> T {
         let mut check = driver.typing();
-        let body = check.kept.body_begins(Body::Member(member));
+        let body = check.kept.bodies_mut().body_begins(Body::Member(member));
         let signature = AwaitedSignature {
             serial: body.serial,
         };
@@ -551,7 +551,7 @@ impl<'s> Typing<'_, 's> {
         let answer = walk(driver, body, signature);
         let mut check = driver.typing();
         if check.counting().bracket_closes(opened) {
-            check.kept.body_ends();
+            check.kept.bodies_mut().body_ends();
         }
         answer
     }

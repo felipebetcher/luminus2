@@ -194,6 +194,126 @@ pub struct HoldsQuestion {
     pub place: Spot,
 }
 
+/// What the parts walked in work hold that may not end, until a statement
+/// takes it: a part of what typing keeps, written by the methods of this
+/// module alone.
+pub(crate) struct HeldInWork {
+    /// What the branches of the `match`es in work hold that may not end,
+    /// innermost last: the value of a `match` holds what each holds.
+    branch_held: Vec<Holding>,
+    /// What parts walked later will hold, taken before the walks gave
+    /// them (`Pending`).
+    pending_taken: Vec<PendingTaken>,
+    /// What each part a walk taken up later gave holds, by the unknown
+    /// that stood for it: a holding of that unknown taken later is taken
+    /// at once.
+    walks_gave: Vec<(Unknown, Option<Box<Holding>>)>,
+    /// Each unknown that stands for a part whose walk waits
+    /// (`Check::walk_waits`), in the order made: its walk gives the part
+    /// before the block ends (`walks_gave`), or the block is refused,
+    /// since what the part holds was taken as pending.
+    walks_waiting: Vec<Unknown>,
+}
+
+/// What `HeldInWork::mark` keeps, to come back to.
+pub(crate) struct HeldInWorkMark {
+    branch_held: Vec<Holding>,
+    pending_taken: Vec<PendingTaken>,
+    walks_gave: usize,
+    walks_waiting: usize,
+}
+
+impl Default for HeldInWork {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What is logged comes back by its length, and the rest by a copy.
+impl luminus_structures::Part for HeldInWork {
+    type Mark = HeldInWorkMark;
+
+    fn mark(&mut self) -> HeldInWorkMark {
+        let Self {
+            branch_held,
+            pending_taken,
+            walks_gave,
+            walks_waiting,
+        } = self;
+        HeldInWorkMark {
+            branch_held: branch_held.clone(),
+            pending_taken: pending_taken.clone(),
+            walks_gave: walks_gave.len(),
+            walks_waiting: walks_waiting.len(),
+        }
+    }
+
+    fn keep(&mut self, _: HeldInWorkMark) {}
+
+    fn back(&mut self, mark: HeldInWorkMark) {
+        let HeldInWorkMark {
+            branch_held,
+            pending_taken,
+            walks_gave,
+            walks_waiting,
+        } = mark;
+        self.branch_held = branch_held;
+        self.pending_taken = pending_taken;
+        self.walks_gave.truncate(walks_gave);
+        self.walks_waiting.truncate(walks_waiting);
+    }
+}
+
+impl HeldInWork {
+    pub(in crate::kernel) fn new() -> Self {
+        Self {
+            branch_held: Vec::new(),
+            pending_taken: Vec::new(),
+            walks_gave: Vec::new(),
+            walks_waiting: Vec::new(),
+        }
+    }
+
+    /// How many branches in work hold what may not end, where a `match`
+    /// begins its branches. O(1).
+    pub(crate) fn branches_held(&self) -> usize {
+        self.branch_held.len()
+    }
+
+    /// What a branch that ends holds that may not end. O(it).
+    pub(crate) fn branch_holds(&mut self, held: impl IntoIterator<Item = Holding>) {
+        self.branch_held.extend(held);
+    }
+
+    /// What the branches of a `match` held since `from`, taken: its
+    /// value holds each. O(those).
+    pub(crate) fn branches_end(&mut self, from: usize) -> Vec<Holding> {
+        self.branch_held.split_off(from)
+    }
+
+    /// An unknown that stands for a part whose walk waits. O(1).
+    pub(in crate::kernel) fn walk_waits(&mut self, unknown: Unknown) {
+        self.walks_waiting.push(unknown);
+    }
+}
+
+impl crate::kernel::termination::recursion::Recursion {
+    /// Asks what a place holds of the run that writes the block, when the
+    /// cycle of its definition closes.
+    fn ask_of_run(&mut self, place: Place, at: HeldWhere, taken: &TakenAt) {
+        if let Some(member) = taken.member {
+            self.ask(HoldsQuestion {
+                member,
+                of: place.global.member(),
+                path: place.path,
+                applied: place.applied,
+                at,
+                place: taken.place,
+            });
+        }
+    }
+}
+
 /// The type and the value of a part that is taken.
 type PartRead = (Value, Value);
 
@@ -273,7 +393,11 @@ impl<'s> Typing<'_, 's> {
             None
         };
         TakenAt {
-            member: self.kept.member_in_work().map(|(member, _)| member),
+            member: self
+                .kept
+                .bodies()
+                .member_in_work()
+                .map(|(member, _)| member),
             held: self.count_kept().held_here(),
             ends,
             place: self.count_kept().count_place(),
@@ -313,8 +437,11 @@ impl<'s> Typing<'_, 's> {
             if place.applied {
                 ends = false;
             } else if self.places_unknown(place.global) {
-                self.kept
-                    .ask(place.clone(), HeldWhere::Called { ends: taken.ends }, taken);
+                self.kept.recursion_mut().ask_of_run(
+                    place.clone(),
+                    HeldWhere::Called { ends: taken.ends },
+                    taken,
+                );
             } else {
                 ends &= self.machine.below(
                     self.writer,
@@ -495,7 +622,7 @@ impl<'s> Typing<'_, 's> {
                     () if ends => HeldWhere::Ends,
                     () => HeldWhere::Runs,
                 };
-                self.kept.ask(place, at, taken);
+                self.kept.recursion_mut().ask_of_run(place, at, taken);
                 continue;
             }
             let counts = match (held, place.at.is_empty(), &never) {
@@ -529,7 +656,7 @@ impl<'s> Typing<'_, 's> {
         let unknown = kept.pending.unknown;
         match self
             .kept
-            .recursion
+            .held()
             .walks_gave
             .iter()
             .rev()
@@ -540,7 +667,7 @@ impl<'s> Typing<'_, 's> {
                 self.pending_resolved(kept, holding)
             }
             None => {
-                self.kept.recursion.pending_taken.push(kept);
+                self.kept.held_mut().pending_taken.push(kept);
                 Ok(())
             }
         }
@@ -695,13 +822,13 @@ impl<'s> Typing<'_, 's> {
         taken: &TakenAt,
     ) {
         if let Some(member) = member {
-            self.kept.recursion.not_ending.push((
+            self.kept.recursion_mut().may_not_end(
                 member,
                 Holds {
                     at: at.into_boxed_slice(),
                     through,
                 },
-            ));
+            );
         }
         match taken.later {
             None => self.count_kept_mut().may_not_end_here(),
@@ -843,14 +970,14 @@ impl<'s> HoldsForRules<'s> for Typing<'_, 's> {
             holding.boxed()
         });
         self.kept
-            .recursion
+            .held_mut()
             .walks_gave
             .push((unknown, holding.clone()));
         let (taken, waiting): (Vec<PendingTaken>, Vec<PendingTaken>) =
-            std::mem::take(&mut self.kept.recursion.pending_taken)
+            std::mem::take(&mut self.kept.held_mut().pending_taken)
                 .into_iter()
                 .partition(|kept| kept.pending.unknown == unknown);
-        self.kept.recursion.pending_taken = waiting;
+        self.kept.held_mut().pending_taken = waiting;
         for kept in taken {
             self.pending_resolved(kept, holding.clone())?;
         }
@@ -859,22 +986,22 @@ impl<'s> HoldsForRules<'s> for Typing<'_, 's> {
 
     fn local_holds(&mut self, local: Local, holding: Option<Box<Holding>>) {
         if let Some(holding) = holding {
-            self.kept.memos.hold(local, *holding);
+            self.kept.memos_mut().hold(local, *holding);
         }
     }
 
     fn walk_not_given(&self) -> Option<Unknown> {
         let gave: luminus_structures::Set<Unknown> = self
             .kept
-            .recursion
+            .held()
             .walks_gave
             .iter()
             .map(|(unknown, _)| *unknown)
             .collect();
-        let waiting = self.kept.recursion.walks_waiting.iter().copied();
+        let waiting = self.kept.held().walks_waiting.iter().copied();
         let pending = self
             .kept
-            .recursion
+            .held()
             .pending_taken
             .iter()
             .map(|kept| kept.pending.unknown);
@@ -916,23 +1043,8 @@ impl<'s> HoldsForRules<'s> for Typing<'_, 's> {
 }
 
 impl TypingKept {
-    /// Asks what a place holds of the run that writes the block, when the
-    /// cycle of its definition closes.
-    fn ask(&mut self, place: Place, at: HeldWhere, taken: &TakenAt) {
-        if let Some(member) = taken.member {
-            self.recursion.asked.push(HoldsQuestion {
-                member,
-                of: place.global.member(),
-                path: place.path,
-                applied: place.applied,
-                at,
-                place: taken.place,
-            });
-        }
-    }
-
     /// What a mention of a local holds: what its value held.
     pub(crate) fn local_holding(&self, local: crate::value::Local) -> Option<Box<Holding>> {
-        Some(Box::new(self.memos.holding(local)?.clone()))
+        Some(Box::new(self.memos().holding(local)?.clone()))
     }
 }

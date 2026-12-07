@@ -59,6 +59,8 @@ use luminus_work::layer::{HoldsWork, Layer, ReadsWork, Steps, WorkMark, Working}
 use crate::evaluate::State;
 use crate::kernel::memos::{TypingMemos, TypingMemosMark};
 use crate::kernel::steps::owed::{Owing, OwingMark};
+use crate::kernel::termination::bodies::{Bodies, BodiesMark};
+use crate::kernel::termination::holds::{HeldInWork, HeldInWorkMark};
 use crate::kernel::termination::recursion::{Recursion, RecursionMark};
 use luminus_conversion::kept::ConversionKept;
 use luminus_conversion::level::Found;
@@ -68,13 +70,18 @@ use luminus_work::run::{Refusal, Wrong};
 /// where an attempt takes it back.
 pub struct TypingKept {
     /// What the rules of typing keep beside the values (`memos.rs`).
-    pub(crate) memos: TypingMemos,
-    /// The bodies in work and the mentions, in them, of definitions whose
-    /// cycle of calls is not whole (`termination.rs`).
-    pub(crate) recursion: Recursion,
+    memos: TypingMemos,
+    /// Where the walk stands among the bodies in work (`bodies.rs`).
+    bodies: Bodies,
+    /// The mentions, in the bodies in work, of definitions whose cycle
+    /// of calls is not whole, and what else termination logs for the
+    /// check of a member (`recursion.rs`).
+    recursion: Recursion,
+    /// What the parts walked in work hold that may not end (`holds.rs`).
+    held: HeldInWork,
     /// The comparisons the walk went on past while conversion left them
     /// blocked (`owed.rs`).
-    pub(in crate::kernel) owing: Owing,
+    owing: Owing,
     /// The level of the sort of each binder of each type of a constructor
     /// a rule typed for a block being written, by its term: the rule of
     /// the constructor reads it where the constructor is declared
@@ -82,21 +89,21 @@ pub struct TypingKept {
     // tidy(table): no answer: the levels a rule typed for the binders of each type of a
     // constructor, by its term, handed to the rule that declares the constructor; each typing
     // writes them anew
-    pub(crate) field_levels: Map<Term, Vec<Found>>,
+    field_levels: Map<Term, Vec<Found>>,
     /// Whether the driver of a finished term reads a term written back
     /// from values, whose parts the rules that made the values compared
     /// already: a comparison it leaves blocked is owed, and told to
     /// whoever runs the rules (`Waiting::handed_back`). Set by `read_at`
     /// and `operand_read` alone, for the walk they run.
-    pub(crate) reading_back: bool,
+    reading_back: bool,
     /// The `type` of the statement in work that has its last constructor
     /// and whose stated class is not asked yet (`Forming::ends`): the end
     /// of the statement reads it, and no attempt takes it back.
-    pub(crate) judging: Option<luminus_terms::Member>,
+    judging: Option<luminus_terms::Member>,
     /// Each `type` whose class and proposition were not final when it
     /// had its last constructor: they are asked where the block ends
     /// (`former_ends`), which no attempt takes back.
-    pub(crate) formers_owed: Vec<luminus_terms::Member>,
+    formers_owed: Vec<luminus_terms::Member>,
     /// The first refusal of what a declaration's class asks
     /// (`declared_class`) or of what a `type`'s stated class and
     /// proposition ask (`Formed::judged`), with the former where it is
@@ -104,6 +111,10 @@ pub struct TypingKept {
     /// block refuses by it whatever the driver did with it. Asked where
     /// a statement is declared, which no attempt cuts.
     declaration_refused: Option<(Option<luminus_terms::Member>, Wrong)>,
+    /// How many mentions of members of the block in work a value
+    /// written back wrote (`quote.rs`): no rule wrote those, so whoever
+    /// hands such a value to a rule has it read (`Check::written_back`).
+    own_written: u64,
 }
 
 /// Typing at work: every part of the check, since a rule of typing reads
@@ -160,8 +171,11 @@ pub struct Stood<'s> {
 /// Where what typing keeps stood at a mark.
 pub struct TypingKeptMark {
     memos: TypingMemosMark,
+    bodies: BodiesMark,
     recursion: RecursionMark,
+    held: HeldInWorkMark,
     owing: OwingMark,
+    own_written: u64,
 }
 
 impl TypingKept {
@@ -170,13 +184,16 @@ impl TypingKept {
     pub fn new() -> Self {
         Self {
             memos: TypingMemos::new(),
+            bodies: Bodies::new(),
             recursion: Recursion::new(),
+            held: HeldInWork::new(),
             owing: Owing::default(),
             field_levels: Map::default(),
             reading_back: false,
             judging: None,
             formers_owed: Vec::new(),
             declaration_refused: None,
+            own_written: 0,
         }
     }
 }
@@ -196,7 +213,9 @@ impl Part for TypingKept {
     fn mark(&mut self) -> TypingKeptMark {
         let Self {
             memos,
+            bodies,
             recursion,
+            held,
             owing,
             // Read by the term of a type a rule typed: a term of an
             // attempt given up is declared nowhere.
@@ -207,34 +226,49 @@ impl Part for TypingKept {
             judging: _,
             formers_owed: _,
             declaration_refused: _,
+            own_written,
         } = self;
         TypingKeptMark {
             memos: memos.mark(),
+            bodies: bodies.mark(),
             recursion: recursion.mark(),
+            held: held.mark(),
             owing: owing.mark(),
+            own_written: *own_written,
         }
     }
 
     fn keep(&mut self, mark: TypingKeptMark) {
         let TypingKeptMark {
             memos,
+            bodies,
             recursion,
+            held,
             owing,
+            own_written: _,
         } = mark;
         self.memos.keep(memos);
+        self.bodies.keep(bodies);
         self.recursion.keep(recursion);
+        self.held.keep(held);
         self.owing.keep(owing);
     }
 
     fn back(&mut self, mark: TypingKeptMark) {
         let TypingKeptMark {
             memos,
+            bodies,
             recursion,
+            held,
             owing,
+            own_written,
         } = mark;
         self.memos.back(memos);
+        self.bodies.back(bodies);
         self.recursion.back(recursion);
+        self.held.back(held);
         self.owing.back(owing);
+        self.own_written = own_written;
     }
 }
 
@@ -326,7 +360,94 @@ impl<'s> WholeMarkForRules<'s> for Typing<'_, 's> {
     }
 }
 
+/// The parts of what typing keeps, each written by the methods of its
+/// own module, lent here.
 impl TypingKept {
+    /// What the rules of typing keep beside the values.
+    pub(crate) fn memos(&self) -> &TypingMemos {
+        &self.memos
+    }
+
+    /// What the rules of typing keep beside the values, to keep more.
+    pub(crate) fn memos_mut(&mut self) -> &mut TypingMemos {
+        &mut self.memos
+    }
+
+    /// Where the walk stands among the bodies in work.
+    pub(crate) fn bodies(&self) -> &Bodies {
+        &self.bodies
+    }
+
+    /// Where the walk stands among the bodies in work, to move it.
+    pub(crate) fn bodies_mut(&mut self) -> &mut Bodies {
+        &mut self.bodies
+    }
+
+    /// What termination logs for the check of a member.
+    pub(crate) fn recursion(&self) -> &Recursion {
+        &self.recursion
+    }
+
+    /// What termination logs for the check of a member, to log more.
+    pub(crate) fn recursion_mut(&mut self) -> &mut Recursion {
+        &mut self.recursion
+    }
+
+    /// What the parts walked in work hold that may not end.
+    pub(crate) fn held(&self) -> &HeldInWork {
+        &self.held
+    }
+
+    /// What the parts walked in work hold that may not end, to change it.
+    pub(crate) fn held_mut(&mut self) -> &mut HeldInWork {
+        &mut self.held
+    }
+
+    /// The comparisons the walk went on past.
+    pub(in crate::kernel) fn owing(&self) -> &Owing {
+        &self.owing
+    }
+
+    /// The comparisons the walk went on past, to owe more or discharge.
+    pub(in crate::kernel) fn owing_mut(&mut self) -> &mut Owing {
+        &mut self.owing
+    }
+
+    /// Keeps the level of the sort of each binder of a type of a
+    /// constructor a rule typed, by its term. O(1) expected.
+    pub(crate) fn keep_field_levels(&mut self, term: Term, levels: Vec<Found>) {
+        self.field_levels.insert(term, levels);
+    }
+
+    /// Whether the driver of a finished term reads a term written back.
+    pub(crate) fn reading_back(&self) -> bool {
+        self.reading_back
+    }
+
+    /// Says whether the driver of a finished term reads a term written
+    /// back, and gives what was said before.
+    pub(crate) fn reads_back(&mut self, reading_back: bool) -> bool {
+        std::mem::replace(&mut self.reading_back, reading_back)
+    }
+
+    /// The `type` of the statement in work has its last constructor, and
+    /// its stated class is asked where the statement ends. O(1).
+    pub(crate) fn judging_begins(&mut self, former: luminus_terms::Member) {
+        self.judging = Some(former);
+    }
+
+    /// The class and proposition of a `type` are asked where the block
+    /// ends. O(1).
+    pub(crate) fn former_owed(&mut self, former: luminus_terms::Member) {
+        self.formers_owed.push(former);
+    }
+
+    /// A value written back wrote a mention of a member of the block in
+    /// work. O(1).
+    pub(in crate::kernel) fn wrote_own(&mut self) {
+        self.own_written += 1;
+    }
+
     /// Each `type` whose class and proposition are asked where the block
     /// ends, taken.
     pub fn take_formers_owed(&mut self) -> Vec<luminus_terms::Member> {
@@ -357,7 +478,7 @@ impl TypingKept {
 
     /// The statement in work ended: no body was begun in the next yet.
     pub fn take_first_body(&mut self) -> Option<luminus_terms::Member> {
-        self.recursion.first_body.take()
+        self.bodies.take_first_body()
     }
 
     /// The level of the sort of each binder of a type of a constructor a
@@ -369,7 +490,7 @@ impl TypingKept {
     /// An unknown that stands for a part whose walk waits: its walk gives
     /// the part before the block ends, or the block is refused. O(1).
     pub fn walk_waits_for(&mut self, unknown: luminus_terms::Unknown) {
-        self.recursion.walks_waiting.push(unknown);
+        self.held.walk_waits(unknown);
     }
 
     /// Keeps the members a provisional binding leans on (`memos.rs`).
@@ -745,7 +866,7 @@ pub trait LayerReadsForRules {
 
 impl LayerReadsForRules for TypingKept {
     fn own_written(&self) -> u64 {
-        self.recursion.own_written
+        self.own_written
     }
 
     fn judging(&self) -> Option<luminus_terms::Member> {
@@ -753,6 +874,6 @@ impl LayerReadsForRules for TypingKept {
     }
 
     fn first_body(&self) -> Option<luminus_terms::Member> {
-        self.recursion.first_body
+        self.bodies.first_body()
     }
 }

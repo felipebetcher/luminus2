@@ -224,16 +224,17 @@ impl<T> Fitted<T> {
             match check.pairs_again(blocked)? {
                 Conversion::Equal => {
                     if let Some(row) = row {
-                        check.kept.discharge(row);
+                        check.kept.owing_mut().discharge(row);
                     }
                     owed.push(None);
                 }
                 Conversion::Blocked(left) => {
                     let waits_on = check.first_waits_on(left);
-                    let handle = match row.and_then(|row| check.kept.owed_handle(row, waits_on)) {
-                        Some(handle) => handle,
-                        None => check.owe(comparison, waits_on),
-                    };
+                    let handle =
+                        match row.and_then(|row| check.kept.owing().owed_handle(row, waits_on)) {
+                            Some(handle) => handle,
+                            None => check.owe(comparison, waits_on),
+                        };
                     owed.push(Some(handle));
                 }
                 apart @ Conversion::Apart(_) => {
@@ -260,7 +261,7 @@ impl<T> Fitted<T> {
             match check.pairs_again(blocked)? {
                 Conversion::Equal => {
                     if let Some(row) = row {
-                        check.kept.discharge(row);
+                        check.kept.owing_mut().discharge(row);
                     }
                 }
                 Conversion::Blocked(left) => return Err(check.converting().refusal_of(left)),

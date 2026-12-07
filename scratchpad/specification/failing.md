@@ -1894,11 +1894,6 @@ side, each concept is a part and a view, and nothing forwards
   `scratchpad/structure/plan.md`). The narrowing taken so far: the open
   entries' rules over the view of work, the reads of the reading back
   over `ReadsWork`, and the check of a rule over the parts it reads.
-- `TypingKept` keeps its fields with the visibility the ring gave
-  them: six are visible to the crate (`memos`, `recursion`,
-  `field_levels`, `reading_back`, `judging`, `formers_owed`), and
-  `recursion` is written from 4 files. Its writes become methods of the
-  part as each module of termination owns its share.
 - `CountKept` is one part of 50 fields, 30 of them visible to the crate
   and 14 written from more than one file (`scratchpad/structure/state.py`).
   They are three owners: the log the walk writes, the walk's position

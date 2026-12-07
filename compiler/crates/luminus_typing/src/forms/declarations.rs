@@ -728,7 +728,7 @@ impl InAttempt<Forming> {
     pub fn ends<'s>(self, check: &mut Typing<'_, 's>) -> Result<InAttempt<Formed>, Refusal> {
         let former = self.taken(&*check.work)?.former;
         check.machine.forming(None);
-        check.kept.judging = Some(former);
+        check.kept.judging_begins(former);
         check.counting().kinds_owed()?;
         Ok(InAttempt::made(&*check.work, Formed { former }))
     }
@@ -753,7 +753,7 @@ impl InAttempt<Formed> {
     /// `MarkDoesNotFit`, `FieldNotObjective`, and what the classes refuse.
     pub fn judged<'s>(self, check: &mut Typing<'_, 's>) -> Result<(), Refusal> {
         let former = self.taken(&*check.work)?.former;
-        check.kept.judging = None;
+        check.kept.judging_ended();
         let judged = check.former_ends(former);
         if let Err(refusal) = &judged {
             check.kept.declaration_refuses(Some(former), refusal);
@@ -881,7 +881,7 @@ impl<'s> Typing<'_, 's> {
         });
         match asked {
             luminus_conversion::class::Answered::NotFinal(_) => {
-                self.kept.formers_owed.push(former);
+                self.kept.former_owed(former);
                 Ok(())
             }
             luminus_conversion::class::Answered::Final(asked) => asked,

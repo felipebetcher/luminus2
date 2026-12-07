@@ -70,17 +70,12 @@ impl<'s> Typing<'_, 's> {
                         value = from;
                     } else if let Some(bound) = self.machine.opened_local(local) {
                         value = bound;
-                    } else if let Some(at) = self
-                        .kept
-                        .recursion
-                        .stands_for
-                        .iter()
-                        .rposition(|(parameter, _)| *parameter == local)
+                    } else if let Some(given) =
+                        self.kept.bodies().stands_for(local).map(<[Value]>::to_vec)
                     {
                         // A parameter of a label, or of a join point its
                         // function does not call, is the least of what the
                         // calls of it gave it.
-                        let given = self.kept.recursion.stands_for[at].1.clone();
                         let mut least = None;
                         for value in given {
                             let passed = self.nested(|check| check.passed(value, parameters))?;

@@ -1294,11 +1294,7 @@ impl<'s> Typing<'_, 's> {
         self.converting().refine_to(taking.before);
         self.count_kept_mut().branch_ends();
         self.count_kept_mut().branches_end();
-        let held = self
-            .kept
-            .recursion
-            .branch_held
-            .split_off(taking.held_before);
+        let held = self.kept.held_mut().branches_end(taking.held_before);
         crate::kernel::termination::holds::Holding::joined(held)
     }
 }
@@ -1613,7 +1609,7 @@ impl<'s> InAttempt<AskingMotive> {
         // What the branches hold that may not end is the value's.
         let kind = OfMatch {
             owes,
-            held_before: check.kept.recursion.branch_held.len(),
+            held_before: check.kept.held().branches_held(),
             ..kind
         };
         (*split).with_kind(kind).next_branch(check)
@@ -1726,7 +1722,7 @@ impl<'s> Split<Stating> {
             constructor: self.kind.constructor,
             motive: motive.motive,
             motive_branch: motive.written,
-            held_before: check.kept.recursion.branch_held.len(),
+            held_before: check.kept.held().branches_held(),
         };
         let mut split = self.with_kind(kind);
         split.taken = taken;
@@ -2131,11 +2127,7 @@ impl<'s, K: SplitKind> AskingBranch<K> {
         // rule's whatever its run writes.
         let held = answered.body.holding_taken();
         check.take(&answered.body)?;
-        check
-            .kept
-            .recursion
-            .branch_held
-            .extend(held.map(|held| *held));
+        check.kept.held_mut().branch_holds(held.map(|held| *held));
         check.counting().value_ends_path(expected.type_());
         let written = match node {
             Some(node) => {
@@ -2203,11 +2195,7 @@ impl<'s> Split<OfMatch> {
         let type_ = self
             .kind
             .branch_type(check, self.environment, self.scrutinee)?;
-        let held = check
-            .kept
-            .recursion
-            .branch_held
-            .split_off(self.kind.held_before);
+        let held = check.kept.held_mut().branches_end(self.kind.held_before);
         let holding = crate::kernel::termination::holds::Holding::joined(held);
         let node = self.node.ok_or(Wrong::malformed())?;
         let Split {

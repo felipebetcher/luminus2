@@ -36,8 +36,8 @@ pub(crate) struct TypingMemos {
     // tidy(table): an answer read again: the binders a function type calls through, read off its
     // term as written; a term is one id for its shape and is never taken back, so its key holds all
     // it read
-    pub(crate) called: Map<(Source, Term), (u32, u32)>,
-    pub(crate) called_positions: Vec<u32>,
+    called: Map<(Source, Term), (u32, u32)>,
+    called_positions: Vec<u32>,
 }
 
 /// What was kept at a checkpoint (`TypingMemos::mark`).
@@ -53,6 +53,21 @@ impl Default for TypingMemos {
 }
 
 impl TypingMemos {
+    /// The binders the type of a function calls through, where they were
+    /// read. O(them).
+    pub(crate) fn called_through(&self, key: (Source, Term)) -> Option<Vec<u32>> {
+        let &(start, end) = self.called.get(&key)?;
+        Some(self.called_positions[start as usize..end as usize].to_vec())
+    }
+
+    /// Keeps the binders the type of a function calls through. O(them).
+    pub(crate) fn keep_called_through(&mut self, key: (Source, Term), called: &[u32]) {
+        let start = self.called_positions.len() as u32;
+        self.called_positions.extend_from_slice(called);
+        let end = self.called_positions.len() as u32;
+        self.called.insert(key, (start, end));
+    }
+
     pub(super) fn new() -> Self {
         Self {
             holdings: TrailedMap::new(),

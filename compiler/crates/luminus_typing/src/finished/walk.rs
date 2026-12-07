@@ -1536,7 +1536,7 @@ impl<'s> Typing<'_, 's> {
         // a term written back, a comparison left blocked is handed back
         // to whoever runs the rules, owed, and the part is at its type.
         let checked = match self.checked(found, self.expected(expected))? {
-            Next::Waits(waiting) if self.kept.reading_back => waiting.handed_back(self)?,
+            Next::Waits(waiting) if self.kept.reading_back() => waiting.handed_back(self)?,
             next @ (Next::Step(_) | Next::Waits(_)) => self.went_on(next)?,
         };
         // A part of another type says both, as every refusal of a fit.
