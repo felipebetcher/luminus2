@@ -217,9 +217,10 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // An attempt is a closure (`luminus_checker_state`, `checker.rs`, `attempt`): given up, only
     // what is `Leaves` leaves it, so no value it made is read after (unit
     // 28: three deciders answered a failure that held such values). The
-    // raw attempt is private to its module; a search that holds several
-    // open across a loop takes a stack that a closure ends (`attempts`).
-    Question { rule: "decides", name: "begin_attempt", texts: &["begin_attempt("], scope: &[Group::Checker] },
+    // checker opens one through the rules' brackets in that module alone;
+    // a search that holds several open across a loop takes a stack that a
+    // closure ends (`attempts`).
+    Question { rule: "decides", name: "begin_attempt", texts: &["luminus_rules::attempt(", "luminus_rules::attempts("], scope: &[Group::Checker] },
     // A decider reads the hypotheses of its goal through the goal
     // (`Goal::facts_of_head`, `function_facts`, `hypotheses`), which reads
     // what a branch or a part holds before the scope: the lookups of the

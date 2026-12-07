@@ -469,18 +469,6 @@ impl<'s> Check<'s> {
         })
     }
 
-    /// The innermost attempt open walks a part whose failure is said: its
-    /// driver gives it up only where the walk said an error, which the
-    /// note of the errors says (`ErrorsSaid`), so the block is refused
-    /// (`luminus_checker_state`, `failing`). A member written inside it
-    /// may end inside it (`member_ends`). A driver that gives such an
-    /// attempt up with no error said leaves a member that ended inside it
-    /// reading entries given up, which the freeze refuses: the block is
-    /// refused either way. O(1).
-    pub fn attempt_is_a_part(&mut self) {
-        self.innermost_attempt_is_a_part();
-    }
-
     /// A member the statement in work wrote as a definition of its own
     /// inside the value of another, a function a block binds by name or
     /// one given as a field at the top level, ends before the statement
@@ -492,7 +480,7 @@ impl<'s> Check<'s> {
     /// It ends where nothing can take it back but the failure of a part
     /// that refuses the block, which takes the member back with it: every
     /// attempt open walks a part whose failure is said, and the member
-    /// was reserved inside the innermost (`attempt_is_a_part`). A
+    /// was reserved inside the innermost (`Kind::Part`). A
     /// statement of a block that is a part of another statement ends
     /// inside the attempts of that statement's parts, and such a member
     /// ends there as at the top. What it logged was logged after every

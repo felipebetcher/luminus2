@@ -704,6 +704,10 @@ pub trait Driver<'s> {
     /// Marks the driver's own state as an attempt opens, after the check.
     fn attempt_marks(&mut self) -> Self::Mark;
 
+    /// The attempt ends, before anything it did is kept or taken back:
+    /// what the rules made inside it is the driver's inside it.
+    fn attempt_ends(&mut self) {}
+
     /// Keeps what the attempt did of the driver's own state, before the
     /// check keeps its own.
     fn attempt_kept(&mut self, mark: Self::Mark);

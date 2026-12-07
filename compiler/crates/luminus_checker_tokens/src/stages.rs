@@ -641,7 +641,7 @@ fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping
         next: usize,
         tried: bool,
     }
-    let answered = luminus_checker_state::checker::attempts(check, |check, attempts| {
+    let answered = luminus_checker_state::checker::attempts(check, |check| {
         let mut choices: Vec<Choice> = Vec::with_capacity(open.len());
         loop {
             let at = choices.len();
@@ -657,7 +657,9 @@ fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping
                 });
                 continue;
             }
-            let found = in_own_scope(check, unknown, |check, own| candidates(check, own, type_))??;
+            let found = in_own_scope(&mut **check, unknown, |check, own| {
+                candidates(check, own, type_)
+            })??;
             choices.push(Choice {
                 found,
                 next: 0,
@@ -670,7 +672,7 @@ fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping
                     return Ok(Tried::GivenUp(()));
                 };
                 if std::mem::take(&mut top.tried) {
-                    attempts.give_up_last(check);
+                    check.give_up_last();
                 }
                 let (unknown, type_) = open[choices.len() - 1];
                 let below = choices.len() - 1;
@@ -690,12 +692,12 @@ fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping
                     continue;
                 };
                 top.next += 1;
-                attempts.begin(check);
+                check.begin();
                 // A choice a rule refuses, or whose wakes refuse, is given
                 // up, and so is one that waits where the statement ends:
                 // the next is tried, and what stays open is said where the
                 // definition ends.
-                let fits = in_own_scope(check, unknown, |check, _| {
+                let fits = in_own_scope(&mut **check, unknown, |check, _| {
                     Ok::<_, Stop>(
                         luminus_checker_asking::unify::fit(check, held, type_)
                             .refused_as_none()?
@@ -717,9 +719,9 @@ fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping
                         choices.last_mut().ok_or(Wrong::malformed())?.tried = true;
                         break;
                     }
-                    Ok(false) | Err(Stop::Waits(_)) => attempts.give_up_last(check),
+                    Ok(false) | Err(Stop::Waits(_)) => check.give_up_last(),
                     Err(stop) => {
-                        attempts.give_up_last(check);
+                        check.give_up_last();
                         return Err(stop);
                     }
                 }

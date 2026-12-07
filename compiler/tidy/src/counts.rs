@@ -160,7 +160,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("forces_wait paths_meet", Group::Checker, 6),
     ("forces_wait statement_ends", Group::Checker, 2),
     ("handed_code", Group::Base, 1),
-    ("handed_code", Group::Rules, 4),
+    ("handed_code", Group::Rules, 5),
     ("keeps_wait", Group::Checker, 13),
     ("layer", Group::Rules, 6),
     ("layer", Group::Checker, 5),

@@ -47,9 +47,6 @@ impl<L> Reaches<L> for L {
 /// It is a layer of the rules' too (`luminus_rules::Layer`), so a walk
 /// that nests runs on the one stack of the check (`Nesting::nested`).
 pub trait CheckerLayer<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s> + Sized {
-    /// Where the layer and those below stood as an attempt began.
-    type Mark;
-
     /// The bottom layer.
     fn checker(&mut self) -> &mut Checker<'s>;
 
@@ -60,14 +57,6 @@ pub trait CheckerLayer<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s>
     /// layers below first, then what lives for one statement in this
     /// one (`OwnFields::statement_starts_own`).
     fn start_statement(&mut self, statement: luminus_reduced::Statement<'s>, index: u32);
-
-    fn mark(&mut self) -> <Self as CheckerLayer<'s>>::Mark;
-
-    /// Keeps what was changed since the mark.
-    fn keep(&mut self, mark: <Self as CheckerLayer<'s>>::Mark);
-
-    /// Takes back what was changed since the mark. O(what was changed).
-    fn back(&mut self, mark: <Self as CheckerLayer<'s>>::Mark);
 
     /// What the layer and those below hold of where the walk stands
     /// that a walk elsewhere does not stand in: the parts in work
@@ -189,18 +178,44 @@ macro_rules! layer {
             }
         })*
 
+        /// An attempt marks this layer's own fields with those of the
+        /// layers below, and ends them in the same order.
         impl<'s> luminus_rules::Driver<'s> for $upper<'s> {
-            type Mark = ();
+            type Mark = (
+                <$upper<'s> as $crate::layer::OwnFields<'s>>::OwnMark,
+                <$lower<'s> as luminus_rules::Driver<'s>>::Mark,
+            );
 
             fn check(&mut self) -> &mut luminus_rules::Typing<'s> {
                 luminus_rules::Driver::check(&mut self.$below)
             }
 
-            fn attempt_marks(&mut self) {}
+            fn before_attempt(&mut self) {
+                luminus_rules::Driver::before_attempt(&mut self.$below);
+            }
 
-            fn attempt_kept(&mut self, (): ()) {}
+            fn attempt_marks(&mut self) -> Self::Mark {
+                let own = $crate::layer::OwnFields::mark_own(self);
+                (own, luminus_rules::Driver::attempt_marks(&mut self.$below))
+            }
 
-            fn attempt_given_up(&mut self, (): ()) {}
+            fn attempt_ends(&mut self) {
+                luminus_rules::Driver::attempt_ends(&mut self.$below);
+            }
+
+            fn attempt_kept(&mut self, (own, below): Self::Mark) {
+                $crate::layer::OwnFields::keep_own(self, own);
+                luminus_rules::Driver::attempt_kept(&mut self.$below, below);
+            }
+
+            fn attempt_given_up(&mut self, (own, below): Self::Mark) {
+                $crate::layer::OwnFields::back_own(self, own);
+                luminus_rules::Driver::attempt_given_up(&mut self.$below, below);
+            }
+
+            fn after_given_up(&mut self) {
+                luminus_rules::Driver::after_given_up(&mut self.$below);
+            }
         }
 
         impl<'s> luminus_rules::Layer<'s> for $upper<'s> {
@@ -214,11 +229,6 @@ macro_rules! layer {
         }
 
         impl<'s> $crate::layer::CheckerLayer<'s> for $upper<'s> {
-            type Mark = (
-                <$upper<'s> as $crate::layer::OwnFields<'s>>::OwnMark,
-                <$lower<'s> as $crate::layer::CheckerLayer<'s>>::Mark,
-            );
-
             fn checker(&mut self) -> &mut $crate::checker::Checker<'s> {
                 self.$below.checker()
             }
@@ -230,21 +240,6 @@ macro_rules! layer {
             fn start_statement(&mut self, statement: luminus_reduced::Statement<'s>, index: u32) {
                 self.$below.start_statement(statement, index);
                 $crate::layer::OwnFields::statement_starts_own(self);
-            }
-
-            fn mark(&mut self) -> <Self as $crate::layer::CheckerLayer<'s>>::Mark {
-                let own = $crate::layer::OwnFields::mark_own(self);
-                (own, self.$below.mark())
-            }
-
-            fn keep(&mut self, (own, below): <Self as $crate::layer::CheckerLayer<'s>>::Mark) {
-                $crate::layer::OwnFields::keep_own(self, own);
-                self.$below.keep(below);
-            }
-
-            fn back(&mut self, (own, below): <Self as $crate::layer::CheckerLayer<'s>>::Mark) {
-                $crate::layer::OwnFields::back_own(self, own);
-                self.$below.back(below);
             }
 
             type Aside = (

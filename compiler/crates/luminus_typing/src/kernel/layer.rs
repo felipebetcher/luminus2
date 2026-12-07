@@ -395,7 +395,13 @@ pub enum Kind {
     /// Something tried, kept or given up as it answers.
     Trial,
     /// A part whose failure is said: its driver gives it up only where
-    /// the walk said an error, which refuses the block (`Check::member_ends`).
+    /// the walk said an error, which the note of the errors says
+    /// (`ErrorsSaid`), so the block is refused (`luminus_checker_state`,
+    /// `failing`). A member written inside it may end inside it
+    /// (`Check::member_ends`). A driver that gives such an attempt up with
+    /// no error said leaves a member that ended inside it reading entries
+    /// given up, which the freeze refuses: the block is refused either
+    /// way.
     Part,
 }
 
@@ -439,6 +445,7 @@ impl<'s, M> Open<'s, M> {
             rules,
             driver: own,
         } = self;
+        driver.attempt_ends();
         match end {
             End::Keep => {
                 driver.attempt_kept(own);
@@ -489,7 +496,7 @@ pub fn commit_if_ok<'s, D: Driver<'s>, T, E>(
 
 /// Runs `body` as an attempt given up whatever it answers: a question
 /// asked aside, which leaves nothing in the check.
-pub fn probe<'s, D: Driver<'s>, T>(driver: &mut D, body: impl FnOnce(&mut D) -> T) -> T {
+pub(crate) fn probe<'s, D: Driver<'s>, T>(driver: &mut D, body: impl FnOnce(&mut D) -> T) -> T {
     attempt(driver, Kind::Trial, |driver| {
         (End::GiveUp(Levels::Back), body(driver))
     })
@@ -500,6 +507,8 @@ pub fn probe<'s, D: Driver<'s>, T>(driver: &mut D, body: impl FnOnce(&mut D) -> 
 /// `body` answers, every attempt still open is ended as it says,
 /// innermost first. The stack holds the driver and is lent to `body`
 /// alone: nothing else makes one, and none outlives `body`.
+// tidy(handed_code): a bracket whose code is given the stack that holds the driver, so no bracket
+// opened inside the code reaches the stack, and every attempt of the stack is ended on every path
 pub fn attempts<'s, D: Driver<'s>, T>(
     driver: &mut D,
     body: impl FnOnce(&mut Stack<'_, 's, D>) -> (End, T),
