@@ -1912,7 +1912,3 @@ side, each concept is a part and a view, and nothing forwards
   (`each_checked!`) and to each fault as an argument, the replay writes
   no field of the walk's position, and the log, the position and the
   replay can be parts apart.
-- Four fields of `ConversionKept` (`memos`, `comparisons`, `comparing`,
-  `walking`) are still visible to the crate and written from 10, 3, 4
-  and 2 files. Each is the state of one module; private, its writes
-  become methods of that module's part.

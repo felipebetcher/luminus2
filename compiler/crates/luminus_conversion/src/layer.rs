@@ -24,16 +24,12 @@ use crate::rules_only::TelescopeForRules;
 use luminus_work::builder::Writer;
 use luminus_work::entries::Entries;
 use luminus_work::kept::WorkKept;
-use luminus_work::layer::{Layer, Levels, ReadsWork, Steps, Working};
+use luminus_work::layer::{Layer, ReadsWork, Steps, Working};
 use luminus_work::run::Wrong;
 
-use crate::comparison::machine::Comparisons;
-use crate::comparison::readings::Comparing;
 use crate::evaluate::State;
-use crate::kept::{ConversionKept, LevelsMark};
-use crate::memos::{ValuesBeside, ValuesBesideMark};
+use crate::kept::ConversionKept;
 use crate::types::class::Answered;
-use crate::types::walk::Walking;
 use crate::value::{Local, Value};
 use luminus_structures::Part;
 
@@ -140,16 +136,6 @@ pub fn converting_of<'c, 's>(
     }
 }
 
-/// Where what conversion keeps stood at a mark, with the region beside
-/// it (`ConversionKept::mark`).
-pub struct ConversionMark {
-    values: ValuesBesideMark,
-    comparisons: Comparisons,
-    comparing: Option<Comparing>,
-    walking: Walking,
-    levels: LevelsMark,
-}
-
 /// A view lends itself again, for code generic over what holds the parts
 /// (`Aside`).
 impl<'s> HoldsConverting<'s> for Converting<'_, 's> {
@@ -197,7 +183,7 @@ impl<'s> Converting<'_, 's> {
     fn put_in_force(&mut self, rule: crate::value::RuleInForce) -> crate::value::Refinement {
         self.machine
             .values()
-            .put_in_force(rule, &mut self.kept.memos)
+            .put_in_force(rule, self.kept.memos_mut())
     }
 
     /// Whether a rule of computation is in force, read as a refinement is
@@ -220,7 +206,7 @@ impl<'s> Converting<'_, 's> {
     ) -> Result<u32, Wrong> {
         Ok(self.machine.call_shape_number(
             self.writer,
-            &mut self.kept.memos.shapes,
+            self.kept.memos_mut().shapes(),
             mention,
             arguments,
         )?)
@@ -391,70 +377,6 @@ pub enum Gives<T> {
 
 impl<'s, L: HoldsConverting<'s>> Aside<'s> for L {}
 
-/// What conversion keeps marks itself with the region beside it, the
-/// answers kept beside the values being marked with the values
-/// (`ValuesBeside`): one piece of the mark of the whole check
-/// (`luminus_typing`, `Typing::mark_whole`), which names every part.
-/// Whoever drives the rules cannot name this crate. Every field is named
-/// here. O(the depth of the comparisons and walks in work) to mark.
-impl<'s> ConversionKept<'s> {
-    /// Marks what conversion keeps and the region, to come back to with
-    /// `back`.
-    pub fn mark(&mut self, machine: &mut State<'s>) -> ConversionMark {
-        let values = ValuesBeside {
-            region: machine.values(),
-            memos: &mut self.memos,
-        }
-        .mark();
-        ConversionMark {
-            values,
-            comparisons: self.comparisons.clone(),
-            comparing: self.comparing,
-            walking: self.walking.clone(),
-            levels: self.levels_mark_whole(),
-        }
-    }
-
-    /// Gives up what conversion and the region did since a mark; the
-    /// facts about levels kept since stay where `levels` says.
-    pub fn back(&mut self, machine: &mut State<'s>, mark: ConversionMark, levels: Levels) {
-        let ConversionMark {
-            values,
-            comparisons,
-            comparing,
-            walking,
-            levels: facts,
-        } = mark;
-        ValuesBeside {
-            region: machine.values(),
-            memos: &mut self.memos,
-        }
-        .back(values);
-        self.comparisons = comparisons;
-        self.comparing = comparing;
-        self.walking = walking;
-        self.levels_back(facts, levels);
-    }
-
-    /// Keeps what conversion and the region did since a mark.
-    pub fn keep(&mut self, machine: &mut State<'s>, mark: ConversionMark) {
-        let ConversionMark {
-            values,
-            // What nests is as the walk left it.
-            comparisons: _,
-            comparing: _,
-            walking: _,
-            levels,
-        } = mark;
-        ValuesBeside {
-            region: machine.values(),
-            memos: &mut self.memos,
-        }
-        .keep(values);
-        self.levels_kept(levels);
-    }
-}
-
 /// What of `layer.rs` the layers of the rules above conversion run, and
 /// whoever drives the rules cannot: `luminus_rules` does not re-export
 /// it. Each method is written once, in the `impl` below.
@@ -478,7 +400,7 @@ pub trait RefiningForRules<'s> {
 
 impl<'s> RefiningForRules<'s> for Converting<'_, 's> {
     fn refine_to(&mut self, to: Option<crate::value::Refinement>) {
-        self.machine.values().restore(to, &mut self.kept.memos);
+        self.machine.values().restore(to, self.kept.memos_mut());
     }
 
     fn refine_local(
@@ -488,10 +410,10 @@ impl<'s> RefiningForRules<'s> for Converting<'_, 's> {
     ) -> crate::value::Refinement {
         self.machine
             .values()
-            .refine(local, value, &mut self.kept.memos)
+            .refine(local, value, self.kept.memos_mut())
     }
 
     fn position_moved_here(&mut self) {
-        self.machine.values().position_moved(&mut self.kept.memos);
+        self.machine.values().position_moved(self.kept.memos_mut());
     }
 }

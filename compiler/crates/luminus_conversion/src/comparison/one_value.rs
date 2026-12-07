@@ -39,7 +39,6 @@ use crate::rules_only::ReadingsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::types::walk::Shape;
 use crate::value::{Global, Head, Value};
-use luminus_terms::Read as _;
 use luminus_work::run::{Refusal, Wrong};
 
 impl<'s> Converting<'_, 's> {
@@ -129,12 +128,7 @@ impl<'s> Converting<'_, 's> {
     pub(super) fn skipped_positions(&mut self, global: Global, count: u32) -> Answer<Option<u32>> {
         let key = (global.source(), global.member());
         if self.work.limits().tuning.shortcuts.kept
-            && let Some(kept) = {
-                let (memos, work) = (&mut self.kept.memos, &*self.writer);
-                memos
-                    .skipped
-                    .get(key, |unknown| work.solution(unknown).is_none())
-            }
+            && let Some(kept) = self.kept_answer::<crate::memos::Skipped>(key)
         {
             let (start, length, any) = self.machine.values().answer(kept);
             return Ok((any && length == count).then_some(start));
@@ -158,14 +152,14 @@ impl<'s> Converting<'_, 's> {
                 self.bind(&mut telescope)?;
             }
         }
-        let start = self.kept.memos.skipped_positions.len() as u32;
         let (length, any) = (positions.len() as u32, positions.contains(&true));
-        self.kept.memos.skipped_positions.extend(positions);
+        let start = self.kept.memos_mut().skip_positions(positions);
         let reads = self.reads_since(reading);
-        self.kept
-            .memos
-            .skipped
-            .keep(key, (start, length, any), reads);
+        self.kept.memos_mut().keep_answer::<crate::memos::Skipped>(
+            key,
+            (start, length, any),
+            reads,
+        );
         Ok((any && length == count).then_some(start))
     }
 
@@ -174,7 +168,7 @@ impl<'s> Converting<'_, 's> {
     /// that the comparison could solve.
     pub(super) fn skips(&self, skipped: Option<u32>, position: u32, pair: [Value; 2]) -> bool {
         skipped.is_some_and(|start| {
-            self.kept.memos.skipped_positions[(start + position) as usize]
+            self.kept.memos().skipped_at(start + position)
                 && !pair
                     .iter()
                     .any(|value| value.as_it_stands().unknown().is_some())

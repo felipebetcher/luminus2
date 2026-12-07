@@ -47,7 +47,6 @@ use crate::comparison::machine::Mode;
 use crate::layer::Converting;
 use crate::rules_only::ReadingsForRules;
 use crate::value::{Closure, Elimination, Head, Neutral, Value};
-use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
@@ -343,12 +342,7 @@ impl<'s> Converting<'_, 's> {
         };
         let neutral = value.as_it_stands().neutral().ok_or(Wrong::malformed())?;
         if self.work.limits().tuning.shortcuts.compared_heads
-            && let Some(kept) = {
-                let (memos, work) = (&mut self.kept.memos, &*self.writer);
-                memos
-                    .compared_heads
-                    .get(neutral, |unknown| work.solution(unknown).is_none())
-            }
+            && let Some(kept) = self.kept_answer::<crate::memos::ComparedHeads>(neutral)
         {
             return Ok(self.machine.values().answer(kept));
         }
@@ -359,9 +353,8 @@ impl<'s> Converting<'_, 's> {
         let head = if waits { value } else { weak };
         let reads = self.reads_since(start);
         self.kept
-            .memos
-            .compared_heads
-            .keep(neutral, (head, waits), reads);
+            .memos_mut()
+            .keep_answer::<crate::memos::ComparedHeads>(neutral, (head, waits), reads);
         Ok((head, waits))
     }
 

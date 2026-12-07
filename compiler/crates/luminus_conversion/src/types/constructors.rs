@@ -26,7 +26,6 @@ use crate::value::Refinement;
 use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Class;
-use luminus_terms::Read as _;
 use luminus_terms::{ConstructorNumber, Declaration};
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
@@ -321,12 +320,7 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
         }
         let key = (former.source(), former.member());
         if self.work.limits().tuning.shortcuts.kept
-            && let Some(kept) = {
-                let (memos, work) = (&mut self.kept.memos, &*self.writer);
-                memos
-                    .tags
-                    .get(key, |unknown| work.solution(unknown).is_none())
-            }
+            && let Some(kept) = self.kept_answer::<crate::memos::Tags>(key)
         {
             return Ok(self.machine.values().answer(kept));
         }
@@ -347,7 +341,9 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
         };
         let Some(arguments) = indexed else {
             let reads = self.reads_since(start);
-            self.kept.memos.tags.keep(key, true, reads);
+            self.kept
+                .memos_mut()
+                .keep_answer::<crate::memos::Tags>(key, true, reads);
             return Ok(true);
         };
         let node = RigidNode::new(mention, Some(arguments));
@@ -377,7 +373,9 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
             }
         }
         let reads = self.reads_since(start);
-        self.kept.memos.tags.keep(key, meet, reads);
+        self.kept
+            .memos_mut()
+            .keep_answer::<crate::memos::Tags>(key, meet, reads);
         Ok(meet)
     }
 

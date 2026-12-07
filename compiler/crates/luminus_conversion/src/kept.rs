@@ -6,9 +6,12 @@
 //! alone; the facts about levels and their count of refusals are named
 //! by no other module.
 //!
-//! What an attempt takes back of it is said with the region
-//! (`layer.rs`, `ConversionKept::mark`), since the answers beside the
-//! region are marked with the region.
+//! Each of its parts but the facts about levels is closed, written by the
+//! methods of its own module: the answers by `memos.rs`, the
+//! comparisons in work by `machine.rs`, the walks by `walk.rs`. This
+//! part lends them, and marks them all with the region
+//! (`ConversionKept::mark`), since the answers beside the region are
+//! marked with the region.
 //!
 //! Time: O(1) for each method but those that say their own. Space: the
 //! answers kept.
@@ -16,23 +19,23 @@
 use luminus_levels::{Keeping, LevelsKept};
 use luminus_work::layer::Levels;
 
+use luminus_structures::Part;
+
 use crate::comparison::machine::Comparisons;
-use crate::comparison::readings::Comparing;
-use crate::memos::ConversionMemos;
+use crate::evaluate::State;
+use crate::memos::{ConversionMemos, ValuesBeside, ValuesBesideMark};
 use crate::types::walk::Walking;
 
 /// What conversion, the walk of a type and the facts about levels keep.
 pub struct ConversionKept<'s> {
     /// The answers conversion and the walk keep beside the values
     /// (`memos.rs`).
-    pub(crate) memos: ConversionMemos,
-    /// What the comparisons in work stand inside of (`machine.rs`).
-    pub(crate) comparisons: Comparisons,
-    /// The reading of the turn of conversion in work, which a difference
-    /// found in it rests on (`readings.rs`, `different`).
-    pub(crate) comparing: Option<Comparing>,
+    memos: ConversionMemos,
+    /// What the comparisons in work stand inside of, and the reading of
+    /// the turn in work (`machine.rs`).
+    comparisons: Comparisons,
     /// What the walks of a type are reading (`walk.rs`).
-    pub(crate) walking: Walking,
+    walking: Walking,
     /// The facts about levels the rules ask, which a check that writes a
     /// block keeps (`Check::new`, `luminus_levels`); none for a check that
     /// asks (`Check::asking`).
@@ -50,7 +53,7 @@ pub struct ConversionKept<'s> {
 }
 
 /// Where the facts about levels and their count of refusals stood at a
-/// mark (`layer.rs`, `ConversionMark`).
+/// mark (`ConversionMark`).
 pub(crate) struct LevelsMark {
     facts: Option<luminus_levels::Mark>,
     refused: u32,
@@ -64,11 +67,43 @@ impl<'s> ConversionKept<'s> {
         Self {
             memos: ConversionMemos::new(),
             comparisons: Comparisons::default(),
-            comparing: None,
             walking: Walking::new(),
             keeping,
             levels_refused: 0,
         }
+    }
+
+    /// The answers conversion and the walk keep beside the values, each
+    /// table written by its own methods (`memos.rs`).
+    pub(crate) fn memos(&self) -> &ConversionMemos {
+        &self.memos
+    }
+
+    /// The answers kept beside the values, to keep one.
+    pub(crate) fn memos_mut(&mut self) -> &mut ConversionMemos {
+        &mut self.memos
+    }
+
+    /// What the comparisons in work stand inside of (`machine.rs`).
+    pub(crate) fn comparisons(&self) -> &Comparisons {
+        &self.comparisons
+    }
+
+    /// What the comparisons in work stand inside of, to change it by
+    /// its methods.
+    pub(crate) fn comparisons_mut(&mut self) -> &mut Comparisons {
+        &mut self.comparisons
+    }
+
+    /// What the walks of a type are reading (`walk.rs`).
+    pub(crate) fn walking(&self) -> &Walking {
+        &self.walking
+    }
+
+    /// What the walks of a type are reading, to change it by its
+    /// methods.
+    pub(crate) fn walking_mut(&mut self) -> &mut Walking {
+        &mut self.walking
     }
 
     /// What was kept of the levels, once the walk ended; none where the
@@ -142,24 +177,22 @@ impl<'s> ConversionKept<'s> {
         type_: crate::value::Value,
         reads: Option<luminus_values::answers::Reads>,
     ) {
-        self.memos.types.keep(key, type_, reads);
+        self.memos
+            .keep_answer::<crate::memos::Types>(key, type_, reads);
     }
 
     /// Says whether two calls of one definition that wait are compared
     /// by their arguments (`Check::at_last`), and gives what was said
     /// before.
     pub fn comparing_at_last(&mut self, at_last: bool) -> bool {
-        std::mem::replace(&mut self.comparisons.at_last, at_last)
+        self.comparisons.compare_at_last(at_last)
     }
 
     /// A comparison that reads shapes and no level begins or ends: the
     /// one the driver asks again of a pair blocked under such a
     /// comparison (`Check::as_asked`).
     pub fn comparisons_levels_aside(&mut self, begins: bool) {
-        match begins {
-            true => self.comparisons.levels_aside += 1,
-            false => self.comparisons.levels_aside -= 1,
-        }
+        self.comparisons.levels_aside(begins);
     }
 
     /// Marks the facts about levels and their count of refusals.
@@ -187,5 +220,74 @@ impl<'s> ConversionKept<'s> {
     /// refusals is as the attempt left it. O(1).
     pub(crate) fn levels_kept(&mut self, mark: LevelsMark) {
         luminus_structures::Part::keep(&mut self.keeping, mark.facts);
+    }
+}
+
+/// Where what conversion keeps stood at a mark, with the region beside
+/// it (`ConversionKept::mark`).
+pub struct ConversionMark {
+    values: ValuesBesideMark,
+    comparisons: Comparisons,
+    walking: Walking,
+    levels: LevelsMark,
+}
+
+/// What conversion keeps marks itself with the region beside it, the
+/// answers kept beside the values being marked with the values
+/// (`ValuesBeside`): one piece of the mark of the whole check
+/// (`luminus_typing`, `Typing::mark_whole`), which names every part.
+/// Whoever drives the rules cannot name this crate. Every field is named
+/// here. O(the depth of the comparisons and walks in work) to mark.
+impl<'s> ConversionKept<'s> {
+    /// Marks what conversion keeps and the region, to come back to with
+    /// `back`.
+    pub fn mark(&mut self, machine: &mut State<'s>) -> ConversionMark {
+        let values = ValuesBeside {
+            region: machine.values(),
+            memos: &mut self.memos,
+        }
+        .mark();
+        ConversionMark {
+            values,
+            comparisons: self.comparisons.clone(),
+            walking: self.walking.clone(),
+            levels: self.levels_mark_whole(),
+        }
+    }
+
+    /// Gives up what conversion and the region did since a mark; the
+    /// facts about levels kept since stay where `levels` says.
+    pub fn back(&mut self, machine: &mut State<'s>, mark: ConversionMark, levels: Levels) {
+        let ConversionMark {
+            values,
+            comparisons,
+            walking,
+            levels: facts,
+        } = mark;
+        ValuesBeside {
+            region: machine.values(),
+            memos: &mut self.memos,
+        }
+        .back(values);
+        self.comparisons = comparisons;
+        self.walking = walking;
+        self.levels_back(facts, levels);
+    }
+
+    /// Keeps what conversion and the region did since a mark.
+    pub fn keep(&mut self, machine: &mut State<'s>, mark: ConversionMark) {
+        let ConversionMark {
+            values,
+            // What nests is as the walk left it.
+            comparisons: _,
+            walking: _,
+            levels,
+        } = mark;
+        ValuesBeside {
+            region: machine.values(),
+            memos: &mut self.memos,
+        }
+        .keep(values);
+        self.levels_kept(levels);
     }
 }

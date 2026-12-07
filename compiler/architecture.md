@@ -141,7 +141,10 @@ Each concept is a part and a view of the parts, and forwards nothing:
   `CountKept`, `TypingKept`; the writer keeps none) whose fields are
   private to its module, so every write of them is a method of the
   part. A read or a write of that part alone is a method of it, which
-  takes the part alone. A rule of `luminus_rules` is a method of the
+  takes the part alone. A part that holds the state of several modules
+  holds each as a part of that module, closed, and lends it
+  (`ConversionKept::memos_mut`): the module's methods are its only
+  writes. A rule of `luminus_rules` is a method of the
   check and names the part it takes by its field (`self.conversion`,
   `self.machine.force(&self.writer, ..)`); a view reaches a part
   through its lender (`HoldsWork::work_kept`, `HoldsCountKept`,

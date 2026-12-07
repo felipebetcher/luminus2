@@ -289,10 +289,8 @@ impl<'s> Converting<'_, 's> {
     }
 
     fn node(&mut self, node: BlockedNode) -> Blocked {
-        let blocked = &mut self.kept.memos.blocked;
-        blocked.push(node);
         Blocked {
-            node: blocked.len() - 1,
+            node: self.kept.memos_mut().block(node),
             of: std::marker::PhantomData,
         }
     }
@@ -346,14 +344,14 @@ impl<'s> Converting<'_, 's> {
     /// O(its nodes).
     // tidy(ends): nodes each made after the two it joins: no cycle
     pub fn blocked_pairs(&self, blocked: Blocked) -> Vec<Undecided> {
-        let nodes = &self.kept.memos.blocked;
-        if let Some(BlockedNode::Pair(pair)) = nodes.get(blocked.node) {
+        let nodes = self.kept.memos();
+        if let Some(BlockedNode::Pair(pair)) = nodes.blocked(blocked.node) {
             return vec![*pair];
         }
         let mut pairs = Vec::new();
         let mut work = vec![blocked.node];
         while let Some(at) = work.pop() {
-            match nodes.get(at) {
+            match nodes.blocked(at) {
                 Some(BlockedNode::Pair(pair)) => pairs.push(*pair),
                 Some(BlockedNode::Both(first, second)) => work.extend([*second, *first]),
                 None => {}
@@ -508,7 +506,7 @@ impl crate::kept::ConversionKept<'_> {
     pub(crate) fn first_waits_on(&self, blocked: Blocked) -> Option<Unknown> {
         let mut at = blocked.node;
         loop {
-            match self.memos.blocked.get(at)? {
+            match self.memos().blocked(at)? {
                 BlockedNode::Pair(pair) => return Some(pair.on),
                 BlockedNode::Both(first, _) => at = *first,
             }

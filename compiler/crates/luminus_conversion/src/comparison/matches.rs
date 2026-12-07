@@ -222,16 +222,12 @@ impl<'s> Converting<'_, 's> {
             (left.instance(), left.term()),
             (right.instance(), right.term()),
         ];
-        if self.kept.comparisons.matches_in_work.contains(&pair) {
-            return false;
-        }
-        self.kept.comparisons.matches_in_work.push(pair);
-        true
+        self.kept.comparisons_mut().match_begins(pair)
     }
 
     /// The answer of the arms of two cases, their terms out of work.
     pub(super) fn matches_end<A>(&mut self, answer: Conversion<A>) -> Answer<Step<A>> {
-        self.kept.comparisons.matches_in_work.pop();
+        self.kept.comparisons_mut().match_ends();
         Ok(Step::Answer(answer))
     }
 

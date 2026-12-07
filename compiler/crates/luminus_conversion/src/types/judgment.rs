@@ -410,10 +410,7 @@ impl<'s> Converting<'_, 's> {
             keeps: false,
             comparing,
         };
-        let made = self.kept.walking.made.len();
-        let found = self.walk(&mut judging, type_);
-        self.kept.walking.made.truncate(made);
-        found
+        self.forgetting_made(|check| check.walk(&mut judging, type_))
     }
 
     /// Whether every value of a type is one value (`language/theory.md`,
@@ -454,9 +451,7 @@ impl<'s> Converting<'_, 's> {
             keeps: true,
             comparing: false,
         };
-        let made = self.kept.walking.made.len();
-        let found = self.walk(&mut judging, type_);
-        self.kept.walking.made.truncate(made);
+        let found = self.forgetting_made(|check| check.walk(&mut judging, type_));
         Ok(found?.is_none())
     }
 
@@ -483,16 +478,7 @@ impl<'s> Converting<'_, 's> {
             keeps: false,
             comparing: false,
         };
-        let made = self.kept.walking.made.len();
-        let found = self.walk(&mut judging, type_);
-        let inside: Vec<Local> = self
-            .kept
-            .walking
-            .made
-            .split_off(made)
-            .into_iter()
-            .map(|(local, _)| local)
-            .collect();
+        let (found, inside) = self.taking_made(|check| check.walk(&mut judging, type_));
         found?;
         for bound in &judging.bounds {
             let (Bound::Number(value) | Bound::Part(value)) = *bound else {
@@ -947,10 +933,7 @@ impl<'s> Converting<'_, 's> {
             keeps: false,
             comparing: false,
         };
-        let made = self.kept.walking.made.len();
-        let found = self.walk(&mut judging, type_);
-        self.kept.walking.made.truncate(made);
-        found
+        self.forgetting_made(|check| check.walk(&mut judging, type_))
     }
 
     /// Whether a type that waits is of sort `proposition`.

@@ -126,7 +126,6 @@ use crate::rules_only::KnownForRules;
 use crate::rules_only::QuestionsForRules;
 use crate::rules_only::ReadingsForRules;
 use crate::rules_only::TelescopeForRules;
-use luminus_terms::Read as _;
 use luminus_terms::{ConstructorNumber, Declaration, Known, NumberOf, Operation};
 
 use crate::arithmetic::numbers::Numeric;
@@ -349,12 +348,7 @@ impl<'s> Converting<'_, 's> {
         }
         let shape = self.call_shape_number(member.mention(), &arguments)?;
         if self.work.limits().tuning.shortcuts.called
-            && let Some(kept) = {
-                let (memos, work) = (&mut self.kept.memos, &*self.writer);
-                memos
-                    .called
-                    .get(shape, |unknown| work.solution(unknown).is_none())
-            }
+            && let Some(kept) = self.kept_answer::<crate::memos::Called>(shape)
         {
             return Ok(Some(self.machine.values().answer(kept)));
         }
@@ -364,7 +358,9 @@ impl<'s> Converting<'_, 's> {
         };
         let computed = Computed { value, call };
         let reads = self.reads_since(start);
-        self.kept.memos.called.keep(shape, computed, reads);
+        self.kept
+            .memos_mut()
+            .keep_answer::<crate::memos::Called>(shape, computed, reads);
         Ok(Some(computed))
     }
 

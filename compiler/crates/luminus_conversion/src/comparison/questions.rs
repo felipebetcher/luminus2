@@ -62,14 +62,15 @@ impl<'s, L: crate::layer::HoldsConverting<'s>> luminus_structures::setting::Sett
     type Before = u32;
 
     fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> u32 {
-        let comparisons = &mut check.converting().kept.comparisons;
-        let before = comparisons.levels_aside;
-        comparisons.levels_aside = before + 1;
-        before
+        check.converting().kept.comparisons_mut().levels_aside_put()
     }
 
     fn put_back(before: u32, check: &mut L, _: luminus_structures::setting::Bracket) {
-        check.converting().kept.comparisons.levels_aside = before;
+        check
+            .converting()
+            .kept
+            .comparisons_mut()
+            .levels_aside_back(before);
     }
 }
 

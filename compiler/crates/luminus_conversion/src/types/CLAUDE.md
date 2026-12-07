@@ -9,5 +9,6 @@ type of a call or of a value that waits.
   never a walk of its own: two walks part on a shape one of them
   forgets. Whether a type has one value is the walk of `OneValue`
   alone, which conversion, the cut and the mend all ask.
-- Whoever reads the variables a walk made (`walking.made`) takes them
-  back when it is done: what is left there is read by the next walk.
+- A walk whose made variables are read runs through `taking_made` or
+  `forgetting_made`, which take them back: what is left in
+  `Walking::made` is read by the next walk as its own.

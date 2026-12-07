@@ -42,7 +42,8 @@
 //! marks of each attempt open.
 
 use crate::kernel::steps::brackets::Driver;
-use luminus_conversion::layer::{ConversionMark, Converting};
+use luminus_conversion::kept::ConversionMark;
+use luminus_conversion::layer::Converting;
 use luminus_count::layer::{Counting, HoldsCounting};
 use luminus_count::log::{CountKept, CountKeptMark, Opened};
 use luminus_count::rules_only::LogForRules;

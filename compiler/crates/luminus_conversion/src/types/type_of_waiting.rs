@@ -17,7 +17,6 @@ use crate::rules_only::ReadingsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::value::{Elimination, Environment, Head, Local, Value};
 use luminus_terms::Known;
-use luminus_terms::Read as _;
 use luminus_work::run::{Refusal, Wrong};
 
 impl<'s> Converting<'_, 's> {
@@ -183,12 +182,7 @@ impl<'s> Converting<'_, 's> {
         let mut type_ = None;
         while let Some(neutral) = at {
             if self.work.limits().tuning.shortcuts.neutral_types
-                && let Some(kept) = {
-                    let (memos, work) = (&mut self.kept.memos, &*self.writer);
-                    memos
-                        .neutral_types
-                        .get(neutral, |unknown| work.solution(unknown).is_none())
-                }
+                && let Some(kept) = self.kept_answer::<crate::memos::NeutralTypes>(neutral)
             {
                 type_ = Some(self.machine.values().answer(kept));
                 break;
@@ -376,7 +370,9 @@ impl<'s> Converting<'_, 's> {
                 }
             };
             let reads = self.reads_since(start);
-            self.kept.memos.neutral_types.keep(neutral, after, reads);
+            self.kept
+                .memos_mut()
+                .keep_answer::<crate::memos::NeutralTypes>(neutral, after, reads);
             type_ = Some(after);
         }
         Ok(type_)

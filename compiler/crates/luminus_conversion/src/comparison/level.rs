@@ -238,7 +238,7 @@ impl<'s> Converting<'_, 's> {
         let (left, right) = (left.reading(), right.reading());
         if left == right
             || !self.machine.has_levels(global)
-            || self.kept.comparisons.levels_aside > 0
+            || self.kept.comparisons().sets_levels_aside()
         {
             return Ok(true);
         }
@@ -356,7 +356,7 @@ impl<'s> LevelForRules<'s> for Converting<'_, 's> {
     }
 
     fn levels_at_most(&mut self, found: Found, steps: u32, expected: Found) -> Result<bool, Wrong> {
-        if (found == expected && steps == 0) || self.kept.comparisons.levels_aside > 0 {
+        if (found == expected && steps == 0) || self.kept.comparisons().sets_levels_aside() {
             return Ok(true);
         }
         let named = self.machine.region().parts(expected);

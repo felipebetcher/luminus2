@@ -128,7 +128,6 @@ use crate::rules_only::LevelForRules;
 use crate::rules_only::ReadingsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::value::{Blocking, Head, Value};
-use luminus_terms::Read as _;
 use luminus_work::run::Wrong;
 
 /// What the comparisons in work stand inside of, which a checkpoint
@@ -137,10 +136,10 @@ use luminus_work::run::Wrong;
 pub(crate) struct Comparisons {
     /// Whether two calls of one definition that wait are compared by their
     /// arguments (`Check::at_last`).
-    pub(crate) at_last: bool,
+    at_last: bool,
     /// How many comparisons that set levels aside are in work
     /// (`Check::levels_aside`).
-    pub(crate) levels_aside: u32,
+    levels_aside: u32,
     /// The pairs of equalities of types whose rows a comparison is
     /// inside of, the outermost first (`compare_equalities`).
     rows_in_work: Vec<[Value; 2]>,
@@ -148,7 +147,69 @@ pub(crate) struct Comparisons {
     rows_depth: u32,
     /// The pairs of the terms of two cases whose arms a comparison is
     /// inside of (`cases_begin`).
-    pub(super) matches_in_work: Vec<[(crate::value::Instance, luminus_terms::Term); 2]>,
+    matches_in_work: Vec<Matches>,
+    /// The reading of the turn of conversion in work, which a difference
+    /// found in it rests on (`readings.rs`, `different`).
+    comparing: Option<Comparing>,
+}
+
+/// The pair of the terms of two cases whose arms are compared.
+type Matches = [(crate::value::Instance, luminus_terms::Term); 2];
+
+/// What the other modules of conversion change of the comparisons in
+/// work. O(1) each, but `match_begins`, O(the pairs of cases in work).
+impl Comparisons {
+    /// Says whether two calls of one definition that wait are compared by
+    /// their arguments, and gives what was said before.
+    pub(crate) fn compare_at_last(&mut self, at_last: bool) -> bool {
+        std::mem::replace(&mut self.at_last, at_last)
+    }
+
+    /// A comparison that sets levels aside begins or ends.
+    pub(crate) fn levels_aside(&mut self, begins: bool) {
+        match begins {
+            true => self.levels_aside += 1,
+            false => self.levels_aside -= 1,
+        }
+    }
+
+    /// A comparison that sets levels aside begins, giving the count that
+    /// stood, to put back (`levels_aside_back`).
+    pub(crate) fn levels_aside_put(&mut self) -> u32 {
+        let before = self.levels_aside;
+        self.levels_aside = before + 1;
+        before
+    }
+
+    /// Puts back the count of comparisons that set levels aside.
+    pub(crate) fn levels_aside_back(&mut self, before: u32) {
+        self.levels_aside = before;
+    }
+
+    /// Whether a comparison that sets levels aside is in work.
+    pub(crate) fn sets_levels_aside(&self) -> bool {
+        self.levels_aside > 0
+    }
+
+    /// The reading of the turn of conversion in work.
+    pub(crate) fn comparing(&self) -> Option<Comparing> {
+        self.comparing
+    }
+
+    /// The arms of two cases begin to be compared, where they are not
+    /// already: a comparison inside them that meets them again stops.
+    pub(crate) fn match_begins(&mut self, pair: Matches) -> bool {
+        if self.matches_in_work.contains(&pair) {
+            return false;
+        }
+        self.matches_in_work.push(pair);
+        true
+    }
+
+    /// The arms of the two cases compared last end.
+    pub(crate) fn match_ends(&mut self) {
+        self.matches_in_work.pop();
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -380,23 +441,26 @@ impl<'s> Converting<'_, 's> {
         &mut self,
         begins: impl FnOnce(&mut Self, &mut Vec<Rest<A>>) -> Answer<Step<A>>,
     ) -> Answer<Conversion<A>> {
-        let outer = self.kept.comparing;
-        let levels_aside = self.kept.comparisons.levels_aside;
-        let rows_depth = self.kept.comparisons.rows_depth;
-        let rows_in_work = self.kept.comparisons.rows_in_work.len();
-        let matches_in_work = self.kept.comparisons.matches_in_work.len();
+        let outer = self.kept.comparisons().comparing;
+        let levels_aside = self.kept.comparisons().levels_aside;
+        let rows_depth = self.kept.comparisons().rows_depth;
+        let rows_in_work = self.kept.comparisons().rows_in_work.len();
+        let matches_in_work = self.kept.comparisons().matches_in_work.len();
         let mut rests = Vec::new();
         let answer = match begins(self, &mut rests) {
             Ok(step) => self.machine(&mut rests, step),
             Err(wrong) => Err(wrong),
         };
-        self.kept.comparing = outer;
+        self.kept.comparisons_mut().comparing = outer;
         if answer.is_err() {
-            self.kept.comparisons.levels_aside = levels_aside;
-            self.kept.comparisons.rows_depth = rows_depth;
-            self.kept.comparisons.rows_in_work.truncate(rows_in_work);
+            self.kept.comparisons_mut().levels_aside = levels_aside;
+            self.kept.comparisons_mut().rows_depth = rows_depth;
             self.kept
-                .comparisons
+                .comparisons_mut()
+                .rows_in_work
+                .truncate(rows_in_work);
+            self.kept
+                .comparisons_mut()
                 .matches_in_work
                 .truncate(matches_in_work);
         }
@@ -473,9 +537,9 @@ impl<'s> Converting<'_, 's> {
             first: None,
             start: self.machine.values().reading_starts(),
             steps: self.machine.steps_left(),
-            keeps_pairs: self.kept.comparisons.levels_aside == 0,
+            keeps_pairs: self.kept.comparisons().levels_aside == 0,
             linear_asked: false,
-            outer: self.kept.comparing,
+            outer: self.kept.comparisons().comparing,
         }
     }
 
@@ -507,7 +571,7 @@ impl<'s> Converting<'_, 's> {
             let (mut left, mut right, mode, fit) = (turn.left, turn.right, turn.mode, turn.fit);
             // Each turn is a reading of its own: a difference found in
             // it rests on what it read (`different`).
-            self.kept.comparing = Some(Comparing {
+            self.kept.comparisons_mut().comparing = Some(Comparing {
                 start: self.machine.values().reading_starts(),
                 as_written: mode == Mode::AsWritten,
                 left,
@@ -557,12 +621,7 @@ impl<'s> Converting<'_, 's> {
             let kept = left.has_node() && right.has_node();
             if kept
                 && self.work.limits().tuning.shortcuts.pairs
-                && let Some(kept) = {
-                    let (memos, work) = (&mut self.kept.memos, &*self.writer);
-                    memos
-                        .pairs
-                        .get(pair, |unknown| work.solution(unknown).is_none())
-                }
+                && let Some(kept) = self.kept_answer::<crate::memos::Pairs>(pair)
             {
                 self.machine.values().answer(kept);
                 return Ok(Step::Answer(Conversion::Equal));
@@ -607,9 +666,11 @@ impl<'s> Converting<'_, 's> {
             && went_past_its_turn
         {
             let reads = self.reads_since(turn.start);
-            self.kept.memos.pairs.keep(pair, (), reads);
+            self.kept
+                .memos_mut()
+                .keep_answer::<crate::memos::Pairs>(pair, (), reads);
         }
-        self.kept.comparing = turn.outer;
+        self.kept.comparisons_mut().comparing = turn.outer;
         answer
     }
 
@@ -684,14 +745,14 @@ impl<'s> Converting<'_, 's> {
                 self.sides_next(rests, *rest)
             }
             Rest::Rows { of_types } => {
-                self.kept.comparisons.rows_depth -= 1;
+                self.kept.comparisons_mut().rows_depth -= 1;
                 if of_types {
-                    self.kept.comparisons.rows_in_work.pop();
+                    self.kept.comparisons_mut().rows_in_work.pop();
                 }
                 Ok(Step::Answer(answer))
             }
             Rest::LevelsAside => {
-                self.kept.comparisons.levels_aside -= 1;
+                self.kept.comparisons_mut().levels_aside -= 1;
                 Ok(Step::Answer(answer))
             }
             Rest::Written { left, right } => self.written_ends(left, right, answer),
@@ -703,7 +764,7 @@ impl<'s> Converting<'_, 's> {
                 // At last, the two are one where their arguments are:
                 // what the arguments leave blocked is solved from, as
                 // their pairs make the two one.
-                Conversion::Blocked(_) if self.kept.comparisons.at_last => {
+                Conversion::Blocked(_) if self.kept.comparisons().at_last => {
                     rests.push(Rest::AtLast { opened: answer });
                     self.written_begins(rests, left, right, Mode::Lazy)
                 }
@@ -801,7 +862,7 @@ impl<'s> Converting<'_, 's> {
             return Ok(None);
         }
         if let (Some(one), Some(other)) = (one, other)
-            && self.kept.comparisons.rows_depth == 0
+            && self.kept.comparisons().rows_depth == 0
         {
             let then = SidesThen::Outer { left, right };
             return self.sides_begin(rests, one, other, mode, then).map(Some);
@@ -912,7 +973,7 @@ impl<'s> Converting<'_, 's> {
         };
         let rows = (row(self, one, left)?, row(self, other, right)?);
         if let (Some(one), Some(other)) = (one, other)
-            && self.kept.comparisons.rows_depth > 0
+            && self.kept.comparisons().rows_depth > 0
             && !matches!(rows, (Some(_), Some(_)))
         {
             let then = SidesThen::Inner {
@@ -978,8 +1039,8 @@ impl<'s> Converting<'_, 's> {
             None => false,
         };
         if of_types {
-            for at in 0..self.kept.comparisons.rows_in_work.len() {
-                let [earlier_left, earlier_right] = self.kept.comparisons.rows_in_work[at];
+            for at in 0..self.kept.comparisons().rows_in_work.len() {
+                let [earlier_left, earlier_right] = self.kept.comparisons().rows_in_work[at];
                 let trial = self.trial();
                 let one: Conversion = self.compare(left, earlier_left, Mode::AsWritten)?;
                 let mut same = one.is_equal();
@@ -992,9 +1053,9 @@ impl<'s> Converting<'_, 's> {
                 }
                 self.passed_over(trial);
             }
-            self.kept.comparisons.rows_in_work.push([left, right]);
+            self.kept.comparisons_mut().rows_in_work.push([left, right]);
         }
-        self.kept.comparisons.rows_depth += 1;
+        self.kept.comparisons_mut().rows_depth += 1;
         rests.push(Rest::Rows { of_types });
         self.rows_one(rests, one_row, other_row, mode)
     }
@@ -1012,7 +1073,7 @@ impl<'s> Converting<'_, 's> {
             // A type a row gives is mentioned at no level of its own: an
             // equality is at every level.
             (Row::Type(one), Row::Type(other)) => {
-                self.kept.comparisons.levels_aside += 1;
+                self.kept.comparisons_mut().levels_aside += 1;
                 rests.push(Rest::LevelsAside);
                 return Ok(Step::Ask {
                     left: one,
@@ -1303,7 +1364,7 @@ impl<'s> Converting<'_, 's> {
                 unknown,
                 Some(side),
                 fit,
-                self.kept.comparisons.levels_aside > 0,
+                self.kept.comparisons().levels_aside > 0,
             ))));
         }
         // A held call whose arguments wait on an unknown, against a number,

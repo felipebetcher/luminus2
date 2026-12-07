@@ -152,7 +152,12 @@ impl<'s> Converting<'_, 's> {
     /// turn that compares as written, which only says that the two are
     /// not shown one, different.
     pub(super) fn different<A: Difference>(&mut self) -> Conversion<A> {
-        self.different_after(self.kept.comparing.filter(|turn| !turn.as_written))
+        self.different_after(
+            self.kept
+                .comparisons()
+                .comparing()
+                .filter(|turn| !turn.as_written),
+        )
     }
 
     /// That two values differ, as a reading that began at `start` found:
@@ -185,7 +190,7 @@ impl<'s> Converting<'_, 's> {
                 unknown,
                 None,
                 read.fit,
-                self.kept.comparisons.levels_aside > 0,
+                self.kept.comparisons().sets_levels_aside(),
             )),
             None => Conversion::Apart(A::made(No { made: () })),
         }
@@ -194,7 +199,7 @@ impl<'s> Converting<'_, 's> {
     /// The pair of the turn in work, blocked on `unknown`, which a part of
     /// its comparison waits on.
     pub(super) fn blocked_on<A: Difference>(&mut self, unknown: Unknown) -> Answer<Conversion<A>> {
-        let Some(turn) = self.kept.comparing else {
+        let Some(turn) = self.kept.comparisons().comparing() else {
             return Err(Wrong::malformed());
         };
         Ok(self.blocked(Undecided::new(
@@ -203,7 +208,7 @@ impl<'s> Converting<'_, 's> {
             unknown,
             None,
             turn.fit,
-            self.kept.comparisons.levels_aside > 0,
+            self.kept.comparisons().sets_levels_aside(),
         )))
     }
 
@@ -212,7 +217,7 @@ impl<'s> Converting<'_, 's> {
     pub(super) fn trial(&mut self) -> Trial {
         Trial {
             facts: self.kept.facts().map(|kept| kept.mark()),
-            pairs: self.kept.memos.pairs.mark(),
+            pairs: self.kept.memos().pairs_mark(),
             met: self.machine.region().met_mark(),
         }
     }
@@ -236,7 +241,7 @@ impl<'s> Converting<'_, 's> {
         if let (Some(kept), Some(facts)) = (self.kept.facts(), facts) {
             kept.back(facts);
         }
-        self.kept.memos.pairs.truncate(pairs);
+        self.kept.memos_mut().pairs_back(pairs);
     }
 
     /// Gives up a comparison tried first, whose answer is not the one
