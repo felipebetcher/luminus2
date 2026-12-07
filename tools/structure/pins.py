@@ -80,7 +80,7 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_tokens", 0,
      "the modules are in folders by concept, and `lib.rs` holds none"),
-    ("files_over_1500_lines", "luminus_conversion", 3,
+    ("files_over_1500_lines", "luminus_conversion", 2,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_count", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
@@ -110,6 +110,10 @@ PINS = [
     ("item_knot", "luminus_conversion", None,
      "the theory's own recursion (`luminus_conversion/CLAUDE.md`): a rule added grows it, so it is "
      "measured and not held"),
+    ("item_knot", "luminus_layout", 6,
+     "the theory's own recursion over a type: a record and a choice of constructors lay out each "
+     "field's type (`layout.rs`, `laid`; `records.rs`). Conversion reaches the layout through "
+     "`Externals` and names nothing of it"),
     ("item_knot", "luminus_count", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_names", 6, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_rules", 10, "a cycle of items not cut yet; the organising steps cut the knots"),
@@ -117,8 +121,8 @@ PINS = [
     ("item_knot", "luminus_typing", 39, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_values", 21, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("items_nobody_names", "luminus_conversion", 1,
-     "what the constructors! macro writes for each call, which another call reads"),
+    ("items_nobody_names", "luminus_layout", 1,
+     "what the layout_nodes! macro writes for each call, which another call reads"),
     ("items_nobody_names", "luminus_structures", 2,
      "`is_empty` beside a public `len`, which clippy asks for"),
     ("items_nobody_names", "luminus_terms", 4, "`is_empty` beside a public `len`, which clippy asks for"),
@@ -145,12 +149,15 @@ PINS = [
      "crates would cut it (`verify-search.md`, part 7)"),
     ("modules_in_cycles", "luminus_cli", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_conversion", 58,
+    ("modules_in_cycles", "luminus_conversion", 55,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. "
      "The part conversion keeps (`kept.rs`) is a module of its own, so that its fields are "
      "private to it, and it holds the state of the modules that read it through the view. "
      "The stack of the machine (`comparison/stack.rs`) left `machine.rs`, and stands in the "
      "cycle the machine was in: a rest holds the machine's turn"),
+    ("modules_in_cycles", "luminus_layout", 2,
+     "the theory's own recursion over a type: a record lays out each field's type (`records.rs`) "
+     "by the walk of `layout.rs`, which lays out a record by `records.rs`"),
     ("modules_in_cycles", "luminus_count", 26,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. The search's "
      "index is held in the count beside the log it reads (`CountKept::paths`), and `paths` is the "

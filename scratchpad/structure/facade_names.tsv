@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on 30a6688a9. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on b06b4bddb+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
@@ -85,7 +85,7 @@ luminus_rules	Fields	luminus_typing::kernel::types::Fields	struct	luminus_typing
 luminus_rules	HeadShape	luminus_typing::kernel::readback::shape::HeadShape	enum	luminus_typing	2	luminus_checker_asking,luminus_checker_search	
 luminus_rules	InAttempt	luminus_typing::kernel::steps::in_attempt::InAttempt	struct	luminus_typing	2	luminus_checker,luminus_checker_tokens	
 luminus_rules	Later	luminus_typing::kernel::steps::brackets::Later	struct	luminus_typing	2	luminus_checker_state,luminus_checker_tokens	
-luminus_rules	LayoutNode	luminus_conversion::layout_node::LayoutNode	enum	luminus_conversion	2	luminus_checker_search,luminus_names	
+luminus_rules	LayoutNode	luminus_layout::layout_node::LayoutNode	enum	luminus_layout	2	luminus_checker_search,luminus_names	
 luminus_rules	Limits	luminus_work::run::Limits	struct	luminus_work	2	luminus_checker,luminus_cli	luminus_checker,luminus_cli
 luminus_rules	MatchEnds	luminus_typing::forms::matching::MatchEnds	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
 luminus_rules	Mismatched	luminus_typing::kernel::typed::Mismatched	struct	luminus_typing	2	luminus_checker_state,luminus_checker_tokens	
@@ -104,7 +104,7 @@ luminus_rules	Reason	luminus_count::action::Reason	enum	luminus_count	2	luminus_
 luminus_rules	Region	luminus_values::region::Region	struct	luminus_values	2	luminus_checker,luminus_cli	luminus_checker
 luminus_rules	RestStep	luminus_typing::forms::matching::RestStep	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
 luminus_rules	RowsInForce	luminus_work::stated::RowsInForce	struct	luminus_work	2	luminus_checker_state,luminus_names	
-luminus_rules	ScalarKind	luminus_conversion::layout_node::ScalarKind	enum	luminus_conversion	2	luminus_checker_search,luminus_names	
+luminus_rules	ScalarKind	luminus_layout::layout_node::ScalarKind	enum	luminus_layout	2	luminus_checker_search,luminus_names	
 luminus_rules	Sequence	luminus_typing::kernel::scope::Sequence	struct	luminus_typing	2	luminus_checker,luminus_checker_tokens	
 luminus_rules	SplitStep	luminus_typing::forms::matching::SplitStep	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
 luminus_rules	StatedRow	luminus_work::stated::StatedRow	enum	luminus_work	2	luminus_checker_state,luminus_names	
@@ -216,7 +216,7 @@ luminus_rules	StatedRows	luminus_work::stated::StatedRows	type_alias	luminus_wor
 luminus_rules	Stood	luminus_writer::rule_stands::Stood	struct	luminus_writer	1	luminus_names	
 luminus_rules	Stops	luminus_conversion::types::goals::Stops	type_alias	luminus_conversion	1	luminus_checker_state	
 luminus_rules	StuckAt	luminus_count::faults::StuckAt	enum	luminus_count	1	luminus_checker_report	
-luminus_rules	TagBytes	luminus_conversion::layout::TagBytes	enum	luminus_conversion	1	luminus_checker	
+luminus_rules	TagBytes	luminus_layout::layout::TagBytes	enum	luminus_layout	1	luminus_checker	
 luminus_rules	TagPart	luminus_typing::cells::tags::TagPart	enum	luminus_typing	1	luminus_checker	
 luminus_rules	TakenOver	luminus_writer::proof::TakenOver	struct	luminus_writer	1	luminus_checker_search	
 luminus_rules	Through	luminus_typing::cells::cut_and_mend::Through	enum	luminus_typing	1	luminus_checker_tokens	
@@ -235,12 +235,18 @@ luminus_rules	Woken	luminus_work::run::Woken	enum	luminus_work	1	luminus_checker
 luminus_rules	attempt	luminus_typing::kernel::layer::attempt	function	luminus_typing	1	luminus_checker_state	
 luminus_rules	attempts	luminus_typing::kernel::layer::attempts	function	luminus_typing	1	luminus_checker_state	
 luminus_rules	integer_spelling	luminus_values::numbers::integer_spelling	function	luminus_values	1	luminus_checker	
+luminus_rules	lanes_counted	luminus_layout::layout::lanes_counted	function	luminus_layout	1	luminus_checker	
+luminus_rules	lanes_of_count	luminus_layout::layout::lanes_of_count	function	luminus_layout	1	luminus_checker	
+luminus_rules	layout_node	luminus_layout::layout_node::layout_node	function	luminus_layout	1	luminus_checker_search	
+luminus_rules	lays_out	luminus_layout::layout::lays_out	function	luminus_layout	1	luminus_checker	
 luminus_rules	paths	luminus_count::paths	module	luminus_count	1	luminus_checker_state	
 luminus_rules	progresses	luminus_typing::kernel::termination::arguments::progresses	function	luminus_typing	1	luminus_checker_state	
 luminus_rules	quote_abstracting	luminus_typing::kernel::readback::quote::quote_abstracting	function	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	quote_naming	luminus_typing::kernel::readback::quote::quote_naming	function	luminus_typing	1	luminus_checker	
 luminus_rules	reach	luminus_work::certificate::reach	function	luminus_work	1	luminus_decide	
 luminus_rules	refutes	luminus_work::certificate::refutes	function	luminus_work	1	luminus_checker_search	luminus_decide
+luminus_rules	scalar_kind	luminus_layout::layout_node::scalar_kind	function	luminus_layout	1	luminus_checker_search	
+luminus_rules	tag_bytes	luminus_layout::layout::tag_bytes	function	luminus_layout	1	luminus_checker	
 luminus_rules	terms::AskedBy	luminus_terms::known::AskedBy	enum	luminus_terms	1	luminus_names	
 luminus_rules	terms::Binder	luminus_terms::declaration::Binder	struct	luminus_terms	1	luminus_checker_report	
 luminus_rules	terms::BranchNames	luminus_terms::statements::BranchNames	struct	luminus_terms	1	luminus_checker_report	

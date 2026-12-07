@@ -1,4 +1,4 @@
-# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on 30a6688a9. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
+# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on b06b4bddb+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
 package	struct	field	visibility	functions	set	lend	files	modules	crates	within_only	same_name	writing_modules
 luminus_checker_state	checker::Checker	rules	pub	655	0	655	145	146	6	0	12	luminus_checker::blocks::binding,luminus_checker::blocks::block,luminus_checker::calls::call,luminus_checker::calls::entries,luminus_checker::calls::written,luminus_checker::construction::constructors,luminus_checker::construction::some,luminus_checker::construction::tuples,…
 luminus_checker_state	checker::Checker	members	pub	110	0	110	59	59	6	0	20	luminus_checker::blocks::block,luminus_checker::definitions::block,luminus_checker::definitions::expected_types,luminus_checker::definitions::local,luminus_checker::definitions::roles,luminus_checker::definitions::statement,luminus_checker::definitions::types,luminus_checker::loops::entry,…
@@ -563,7 +563,6 @@ luminus_conversion	comparison::machine::Turn	mode	private	2	2	0	1	1	1	0	19	lumin
 luminus_conversion	comparison::machine::Turn	right	private	2	2	0	1	1	1	0	33	luminus_conversion::comparison::machine
 luminus_conversion	kept::ConversionKept	levels_refused	private	2	2	0	1	1	1	0	0	luminus_conversion::kept
 luminus_conversion	kept::ConversionKept	walking	private	2	1	1	1	1	1	0	1	luminus_conversion::kept
-luminus_conversion	layout::Values	out	private	2	0	2	1	1	1	0	1	luminus_conversion::layout
 luminus_conversion	types::goals::GoalReading	value	private	2	2	0	1	1	1	0	75	luminus_conversion::types::goals
 luminus_conversion	types::judgment::Judging	bounds	private	2	0	2	1	1	1	0	3	luminus_conversion::types::judgment
 luminus_conversion	types::mentions::Walk	types_after	private	2	2	0	1	1	1	0	0	luminus_conversion::types::mentions
@@ -634,6 +633,7 @@ luminus_decide	simplex::Tableau	row_of	private	2	0	2	1	1	1	0	0	luminus_decide::s
 luminus_decide	simplex::Tableau	rows	private	2	0	2	1	1	1	0	14	luminus_decide::simplex
 luminus_decide	simplex::Tableau	trail	private	2	0	2	1	1	1	0	16	luminus_decide::simplex
 luminus_diagnostics	diagnostic::Message	data	private	2	0	2	1	1	1	0	0	luminus_diagnostics::diagnostic
+luminus_layout	records::Values	out	private	2	0	2	1	1	1	0	1	luminus_layout::records
 luminus_levels	facts::Facts	above	private	2	0	2	1	1	1	0	2	luminus_levels::facts
 luminus_levels	facts::Facts	facts	private	2	0	2	1	1	1	0	12	luminus_levels::facts
 luminus_levels	facts::Facts	pairs	private	2	0	2	1	1	1	0	5	luminus_levels::facts
@@ -978,13 +978,6 @@ luminus_conversion	comparison::stack::Cursor	taken	private	1	1	0	1	1	1	0	10	lumi
 luminus_conversion	comparison::stack::Rest::Turn	0	pub(in comparison)	1	0	1	1	1	1	0	938	luminus_conversion::comparison::machine
 luminus_conversion	comparison::waiting::EtaRest	answer	pub(in comparison)	1	1	0	1	1	1	0	11	luminus_conversion::comparison::machine
 luminus_conversion	comparison::waiting::EtaRest	cursor	private	1	0	1	1	1	1	0	10	luminus_conversion::comparison::waiting
-luminus_conversion	layout::Laid	niche	private	1	1	0	1	1	1	0	0	luminus_conversion::layout
-luminus_conversion	layout::Laying	in_work	pub	1	0	1	1	1	1	0	2	luminus_conversion::layout
-luminus_conversion	layout::Laying	stuck	pub	1	0	1	1	1	1	0	6	luminus_conversion::layout
-luminus_conversion	layout::Stuck	at	pub	1	0	1	1	1	1	0	42	luminus_conversion::layout
-luminus_conversion	layout::Values	highest	private	1	1	0	1	1	1	0	0	luminus_conversion::layout
-luminus_conversion	layout::Values	lowest	private	1	1	0	1	1	1	0	6	luminus_conversion::layout
-luminus_conversion	layout::Words	crossing	pub	1	1	0	1	1	1	0	1	luminus_rules::crossing
 luminus_conversion	reduction::rules_of_computation::Classes	class	private	1	0	1	1	1	1	0	7	luminus_conversion::reduction::rules_of_computation
 luminus_conversion	reduction::rules_of_computation::Classes	members	private	1	0	1	1	1	1	0	20	luminus_conversion::reduction::rules_of_computation
 luminus_conversion	reduction::rules_of_computation::Matched	values	pub	1	0	1	1	1	1	0	20	luminus_checker_search::conditional
@@ -1054,7 +1047,7 @@ luminus_count	replay::closed::Closed	closed_parts	private	1	0	1	1	1	1	0	0	luminu
 luminus_count	replay::closed::Closed	new_values	private	1	1	0	1	1	1	0	3	luminus_count::replay::closed
 luminus_count	replay::closed::Closed	opens_at	private	1	0	1	1	1	1	0	0	luminus_count::replay::closed
 luminus_count	replay::closed::Closed	refused_uses	private	1	1	0	1	1	1	0	1	luminus_count::replay::closed
-luminus_count	replay::compiled::Compiled	layout	private	1	1	0	1	1	1	0	3	luminus_count::replay::compiled
+luminus_count	replay::compiled::Compiled	layout	private	1	1	0	1	1	1	0	4	luminus_count::replay::compiled
 luminus_count	replay::region::Branches	after	private	1	1	1	1	1	1	0	7	luminus_count::replay::region
 luminus_count	replay::runs::Runs	decided	private	1	0	1	1	1	1	0	6	luminus_count::replay::runs
 luminus_count	replay::runs::Runs	members	private	1	0	1	1	1	1	0	20	luminus_count::replay::runs
@@ -1093,6 +1086,13 @@ luminus_diagnostics	diagnostic::Diagnostic	edits	pub	1	0	1	1	1	1	0	0	luminus_dia
 luminus_diagnostics	diagnostic::Diagnostic	notes	pub(crate)	1	0	1	1	1	1	0	0	luminus_diagnostics::diagnostic
 luminus_diagnostics	diagnostic::Diagnostic	section	private	1	1	0	1	1	1	0	3	luminus_diagnostics::diagnostic
 luminus_diagnostics	diagnostic::Message	template	private	1	1	0	1	1	1	0	2	luminus_diagnostics::diagnostic
+luminus_layout	layout::Laid	niche	pub(crate)	1	1	0	1	1	1	0	0	luminus_layout::records
+luminus_layout	layout::Laying	in_work	pub	1	0	1	1	1	1	0	2	luminus_layout::layout
+luminus_layout	layout::Laying	stuck	pub	1	0	1	1	1	1	0	6	luminus_layout::layout
+luminus_layout	layout::Stuck	at	pub	1	0	1	1	1	1	0	42	luminus_layout::layout
+luminus_layout	layout::Words	crossing	pub	1	1	0	1	1	1	0	1	luminus_rules::crossing
+luminus_layout	records::Values	highest	private	1	1	0	1	1	1	0	0	luminus_layout::records
+luminus_layout	records::Values	lowest	private	1	1	0	1	1	1	0	6	luminus_layout::records
 luminus_levels	facts::Facts	budget	private	1	1	0	1	1	1	0	5	luminus_levels::facts
 luminus_levels	facts::Facts	mentioned	private	1	0	1	1	1	1	0	3	luminus_levels::facts
 luminus_levels	facts::Facts	named	private	1	0	1	1	1	1	0	7	luminus_levels::facts
@@ -2855,6 +2855,7 @@ luminus_conversion	comparison::waiting::EtaRest	fields	private	0	0	0	0	0	0	0	30
 luminus_conversion	comparison::waiting::EtaRest	mode	private	0	0	0	0	0	0	0	19	
 luminus_conversion	comparison::waiting::EtaRest	waiting	pub(in comparison)	0	0	0	0	0	0	0	4	
 luminus_conversion	comparison::waiting::Opened::To	0	pub(in comparison)	0	0	0	0	0	0	0	938	
+luminus_conversion	kept::ConversionKept	externals	private	0	0	0	0	0	0	0	0	
 luminus_conversion	kept::ConversionMark	comparisons	private	0	0	0	0	0	0	0	2	
 luminus_conversion	kept::ConversionMark	levels	private	0	0	0	0	0	0	0	10	
 luminus_conversion	kept::ConversionMark	values	private	0	0	0	0	0	0	0	20	
@@ -2871,69 +2872,6 @@ luminus_conversion	layer::Gives::Value	0	pub	0	0	0	0	0	0	0	938
 luminus_conversion	layer::Refined::As	0	pub	0	0	0	0	0	0	0	938	
 luminus_conversion	layer::Refined::Defining	0	pub	0	0	0	0	0	0	0	938	
 luminus_conversion	layer::Refined::Rule	0	pub	0	0	0	0	0	0	0	938	
-luminus_conversion	layout::CType::Array	0	pub	0	0	0	0	0	0	0	938	
-luminus_conversion	layout::CType::Array	1	pub	0	0	0	0	0	0	0	134	
-luminus_conversion	layout::CType::Float	bytes	pub	0	0	0	0	0	0	0	4	
-luminus_conversion	layout::CType::Number	bytes	pub	0	0	0	0	0	0	0	4	
-luminus_conversion	layout::CType::Number	signed	pub	0	0	0	0	0	0	0	6	
-luminus_conversion	layout::CType::Record	0	pub	0	0	0	0	0	0	0	938	
-luminus_conversion	layout::CType::Unaligned	0	pub	0	0	0	0	0	0	0	938	
-luminus_conversion	layout::CType::Variant	align	pub	0	0	0	0	0	0	0	6	
-luminus_conversion	layout::CType::Variant	records	pub	0	0	0	0	0	0	0	4	
-luminus_conversion	layout::CType::Variant	size	pub	0	0	0	0	0	0	0	8	
-luminus_conversion	layout::CType::Variant	tag	pub	0	0	0	0	0	0	0	4	
-luminus_conversion	layout::CType::Vector	count	pub	0	0	0	0	0	0	0	42	
-luminus_conversion	layout::CType::Vector	lane_bytes	pub	0	0	0	0	0	0	0	1	
-luminus_conversion	layout::CType::Vector	signed	pub	0	0	0	0	0	0	0	6	
-luminus_conversion	layout::Laid	align	private	0	0	0	0	0	0	0	6	
-luminus_conversion	layout::Laid	c	pub	0	0	0	0	0	0	0	0	
-luminus_conversion	layout::Laid	size	pub	0	0	0	0	0	0	0	8	
-luminus_conversion	layout::Laid	value	private	0	0	0	0	0	0	0	75	
-luminus_conversion	layout::Niche	high	private	0	0	0	0	0	0	0	0	
-luminus_conversion	layout::Niche	low	private	0	0	0	0	0	0	0	1	
-luminus_conversion	layout::Niche	offset	private	0	0	0	0	0	0	0	3	
-luminus_conversion	layout::Niche	width	private	0	0	0	0	0	0	0	3	
-luminus_conversion	layout::Values	width	private	0	0	0	0	0	0	0	3	
-luminus_conversion	layout::VectorShape	count	private	0	0	0	0	0	0	0	42	
-luminus_conversion	layout::VectorShape	lane_bytes	private	0	0	0	0	0	0	0	1	
-luminus_conversion	layout::VectorShape	signed	private	0	0	0	0	0	0	0	6	
-luminus_conversion	layout::Words	call	private	0	0	0	0	0	0	0	10	
-luminus_conversion	layout::Words	flag	private	0	0	0	0	0	0	0	0	
-luminus_conversion	layout::Words	kind	private	0	0	0	0	0	0	0	30	
-luminus_conversion	layout::Words	layout	private	0	0	0	0	0	0	0	3	
-luminus_conversion	layout::Words	natural	private	0	0	0	0	0	0	0	4	
-luminus_conversion	layout_node::LayoutNode::Array	count	pub	0	0	0	0	0	0	0	42	
-luminus_conversion	layout_node::LayoutNode::Array	element	pub	0	0	0	0	0	0	0	3	
-luminus_conversion	layout_node::LayoutNode::Choice	record	pub	0	0	0	0	0	0	0	11	
-luminus_conversion	layout_node::LayoutNode::Choice	rest	pub	0	0	0	0	0	0	0	18	
-luminus_conversion	layout_node::LayoutNode::Erased	rest	pub	0	0	0	0	0	0	0	18	
-luminus_conversion	layout_node::LayoutNode::Field	layout	pub	0	0	0	0	0	0	0	3	
-luminus_conversion	layout_node::LayoutNode::Field	offset	pub	0	0	0	0	0	0	0	3	
-luminus_conversion	layout_node::LayoutNode::Field	rest	pub	0	0	0	0	0	0	0	18	
-luminus_conversion	layout_node::LayoutNode::Last	record	pub	0	0	0	0	0	0	0	11	
-luminus_conversion	layout_node::LayoutNode::Niche	align	pub	0	0	0	0	0	0	0	6	
-luminus_conversion	layout_node::LayoutNode::Niche	at	pub	0	0	0	0	0	0	0	42	
-luminus_conversion	layout_node::LayoutNode::Niche	constructors	pub	0	0	0	0	0	0	0	11	
-luminus_conversion	layout_node::LayoutNode::Niche	held	pub	0	0	0	0	0	0	0	24	
-luminus_conversion	layout_node::LayoutNode::Niche	low	pub	0	0	0	0	0	0	0	1	
-luminus_conversion	layout_node::LayoutNode::Niche	size	pub	0	0	0	0	0	0	0	8	
-luminus_conversion	layout_node::LayoutNode::Niche	width	pub	0	0	0	0	0	0	0	3	
-luminus_conversion	layout_node::LayoutNode::Record	align	pub	0	0	0	0	0	0	0	6	
-luminus_conversion	layout_node::LayoutNode::Record	fields	pub	0	0	0	0	0	0	0	30	
-luminus_conversion	layout_node::LayoutNode::Record	size	pub	0	0	0	0	0	0	0	8	
-luminus_conversion	layout_node::LayoutNode::Scalar	align	pub	0	0	0	0	0	0	0	6	
-luminus_conversion	layout_node::LayoutNode::Scalar	kind	pub	0	0	0	0	0	0	0	30	
-luminus_conversion	layout_node::LayoutNode::Scalar	size	pub	0	0	0	0	0	0	0	8	
-luminus_conversion	layout_node::LayoutNode::Tagged	align	pub	0	0	0	0	0	0	0	6	
-luminus_conversion	layout_node::LayoutNode::Tagged	constructors	pub	0	0	0	0	0	0	0	11	
-luminus_conversion	layout_node::LayoutNode::Tagged	size	pub	0	0	0	0	0	0	0	8	
-luminus_conversion	layout_node::LayoutNode::Tagged	start	pub	0	0	0	0	0	0	0	24	
-luminus_conversion	layout_node::LayoutNode::Tagged	tag	pub	0	0	0	0	0	0	0	4	
-luminus_conversion	layout_node::LayoutNode::Unaligned	inner	pub	0	0	0	0	0	0	0	3	
-luminus_conversion	layout_node::LayoutNode::Untagged	align	pub	0	0	0	0	0	0	0	6	
-luminus_conversion	layout_node::LayoutNode::Untagged	constructors	pub	0	0	0	0	0	0	0	11	
-luminus_conversion	layout_node::LayoutNode::Untagged	size	pub	0	0	0	0	0	0	0	8	
-luminus_conversion	layout_node::ScalarKind::Number	signed	pub	0	0	0	0	0	0	0	6	
 luminus_conversion	memos::Computed	call	pub(crate)	0	0	0	0	0	0	0	10	
 luminus_conversion	memos::Computed	value	pub(crate)	0	0	0	0	0	0	0	75	
 luminus_conversion	memos::ConversionMemosMark	blocked	private	0	0	0	0	0	0	0	3	
@@ -2961,6 +2899,8 @@ luminus_conversion	reduction::addresses::Allocation::Frame	0	pub	0	0	0	0	0	0	0	9
 luminus_conversion	reduction::addresses::Allocation::Static	0	pub	0	0	0	0	0	0	0	938	
 luminus_conversion	reduction::cast::Constructed::AtAnotherIndex	0	private	0	0	0	0	0	0	0	938	
 luminus_conversion	reduction::cast::Constructed::Whole	0	private	0	0	0	0	0	0	0	938	
+luminus_conversion	reduction::equation::Externals	layout	pub	0	0	0	0	0	0	0	4	
+luminus_conversion	reduction::equation::Externals	rep	pub	0	0	0	0	0	0	0	1	
 luminus_conversion	reduction::rules_of_computation::Call	arguments	private	0	0	0	0	0	0	0	20	
 luminus_conversion	reduction::rules_of_computation::Call	call	private	0	0	0	0	0	0	0	10	
 luminus_conversion	reduction::rules_of_computation::Call	eliminations	private	0	0	0	0	0	0	0	0	
@@ -2997,9 +2937,6 @@ luminus_conversion	reduction::weak_head::SettledHead::Sort	0	pub	0	0	0	0	0	0	0	9
 luminus_conversion	reduction::weak_head::SettledHead::Sort	1	pub	0	0	0	0	0	0	0	134	
 luminus_conversion	reduction::weak_head::SettledHead::Tuple	0	pub	0	0	0	0	0	0	0	938	
 luminus_conversion	reduction::weak_head::SettledHead::TupleType	0	pub	0	0	0	0	0	0	0	938	
-luminus_conversion	rep::Fields::Given	constructor	private	0	0	0	0	0	0	0	18	
-luminus_conversion	rep::Fields::Given	fields	private	0	0	0	0	0	0	0	30	
-luminus_conversion	rep::Fields::Projected	0	private	0	0	0	0	0	0	0	938	
 luminus_conversion	types::class::Answered::Final	0	pub	0	0	0	0	0	0	0	938	
 luminus_conversion	types::class::Answered::NotFinal	0	pub	0	0	0	0	0	0	0	938	
 luminus_conversion	types::class::ClassOf	least	private	0	0	0	0	0	0	0	0	
@@ -3009,8 +2946,8 @@ luminus_conversion	types::constructors::Constructed	fields	pub	0	0	0	0	0	0	0	30
 luminus_conversion	types::constructors::Constructed	inside	pub	0	0	0	0	0	0	0	21	
 luminus_conversion	types::constructors::Constructed	type_	pub	0	0	0	0	0	0	0	100	
 luminus_conversion	types::constructors::Constructed	value	pub	0	0	0	0	0	0	0	75	
-luminus_conversion	types::constructors::ConstructorsLaid::Alone	0	pub(crate)	0	0	0	0	0	0	0	938	
-luminus_conversion	types::constructors::ConstructorsLaid::Untagged	0	pub(crate)	0	0	0	0	0	0	0	938	
+luminus_conversion	types::constructors::ConstructorsLaid::Alone	0	pub	0	0	0	0	0	0	0	938	
+luminus_conversion	types::constructors::ConstructorsLaid::Untagged	0	pub	0	0	0	0	0	0	0	938	
 luminus_conversion	types::constructors::Fitted	constructed	pub	0	0	0	0	0	0	0	0	
 luminus_conversion	types::constructors::Fitted	defined	pub	0	0	0	0	0	0	0	6	
 luminus_conversion	types::constructors::Fitted	left	pub	0	0	0	0	0	0	0	37	
@@ -3608,6 +3545,72 @@ luminus_diagnostics	fix::Taken	start	private	0	0	0	0	0	0	0	24
 luminus_diagnostics	source::Source	lines	pub	0	0	0	0	0	0	0	1	
 luminus_diagnostics	source::Source	path	pub	0	0	0	0	0	0	0	18	
 luminus_diagnostics	source::Source	text	pub	0	0	0	0	0	0	0	8	
+luminus_layout	layout::CType::Array	0	pub	0	0	0	0	0	0	0	938	
+luminus_layout	layout::CType::Array	1	pub	0	0	0	0	0	0	0	134	
+luminus_layout	layout::CType::Float	bytes	pub	0	0	0	0	0	0	0	4	
+luminus_layout	layout::CType::Number	bytes	pub	0	0	0	0	0	0	0	4	
+luminus_layout	layout::CType::Number	signed	pub	0	0	0	0	0	0	0	6	
+luminus_layout	layout::CType::Record	0	pub	0	0	0	0	0	0	0	938	
+luminus_layout	layout::CType::Unaligned	0	pub	0	0	0	0	0	0	0	938	
+luminus_layout	layout::CType::Variant	align	pub	0	0	0	0	0	0	0	6	
+luminus_layout	layout::CType::Variant	records	pub	0	0	0	0	0	0	0	4	
+luminus_layout	layout::CType::Variant	size	pub	0	0	0	0	0	0	0	8	
+luminus_layout	layout::CType::Variant	tag	pub	0	0	0	0	0	0	0	4	
+luminus_layout	layout::CType::Vector	count	pub	0	0	0	0	0	0	0	42	
+luminus_layout	layout::CType::Vector	lane_bytes	pub	0	0	0	0	0	0	0	1	
+luminus_layout	layout::CType::Vector	signed	pub	0	0	0	0	0	0	0	6	
+luminus_layout	layout::Laid	align	pub(crate)	0	0	0	0	0	0	0	6	
+luminus_layout	layout::Laid	c	pub	0	0	0	0	0	0	0	0	
+luminus_layout	layout::Laid	size	pub	0	0	0	0	0	0	0	8	
+luminus_layout	layout::Laid	value	pub(crate)	0	0	0	0	0	0	0	75	
+luminus_layout	layout::VectorShape	count	private	0	0	0	0	0	0	0	42	
+luminus_layout	layout::VectorShape	lane_bytes	private	0	0	0	0	0	0	0	1	
+luminus_layout	layout::VectorShape	signed	private	0	0	0	0	0	0	0	6	
+luminus_layout	layout::Words	call	private	0	0	0	0	0	0	0	10	
+luminus_layout	layout::Words	flag	private	0	0	0	0	0	0	0	0	
+luminus_layout	layout::Words	kind	private	0	0	0	0	0	0	0	30	
+luminus_layout	layout::Words	layout	private	0	0	0	0	0	0	0	4	
+luminus_layout	layout::Words	natural	private	0	0	0	0	0	0	0	4	
+luminus_layout	layout_node::LayoutNode::Array	count	pub	0	0	0	0	0	0	0	42	
+luminus_layout	layout_node::LayoutNode::Array	element	pub	0	0	0	0	0	0	0	3	
+luminus_layout	layout_node::LayoutNode::Choice	record	pub	0	0	0	0	0	0	0	11	
+luminus_layout	layout_node::LayoutNode::Choice	rest	pub	0	0	0	0	0	0	0	18	
+luminus_layout	layout_node::LayoutNode::Erased	rest	pub	0	0	0	0	0	0	0	18	
+luminus_layout	layout_node::LayoutNode::Field	layout	pub	0	0	0	0	0	0	0	4	
+luminus_layout	layout_node::LayoutNode::Field	offset	pub	0	0	0	0	0	0	0	3	
+luminus_layout	layout_node::LayoutNode::Field	rest	pub	0	0	0	0	0	0	0	18	
+luminus_layout	layout_node::LayoutNode::Last	record	pub	0	0	0	0	0	0	0	11	
+luminus_layout	layout_node::LayoutNode::Niche	align	pub	0	0	0	0	0	0	0	6	
+luminus_layout	layout_node::LayoutNode::Niche	at	pub	0	0	0	0	0	0	0	42	
+luminus_layout	layout_node::LayoutNode::Niche	constructors	pub	0	0	0	0	0	0	0	11	
+luminus_layout	layout_node::LayoutNode::Niche	held	pub	0	0	0	0	0	0	0	24	
+luminus_layout	layout_node::LayoutNode::Niche	low	pub	0	0	0	0	0	0	0	1	
+luminus_layout	layout_node::LayoutNode::Niche	size	pub	0	0	0	0	0	0	0	8	
+luminus_layout	layout_node::LayoutNode::Niche	width	pub	0	0	0	0	0	0	0	3	
+luminus_layout	layout_node::LayoutNode::Record	align	pub	0	0	0	0	0	0	0	6	
+luminus_layout	layout_node::LayoutNode::Record	fields	pub	0	0	0	0	0	0	0	30	
+luminus_layout	layout_node::LayoutNode::Record	size	pub	0	0	0	0	0	0	0	8	
+luminus_layout	layout_node::LayoutNode::Scalar	align	pub	0	0	0	0	0	0	0	6	
+luminus_layout	layout_node::LayoutNode::Scalar	kind	pub	0	0	0	0	0	0	0	30	
+luminus_layout	layout_node::LayoutNode::Scalar	size	pub	0	0	0	0	0	0	0	8	
+luminus_layout	layout_node::LayoutNode::Tagged	align	pub	0	0	0	0	0	0	0	6	
+luminus_layout	layout_node::LayoutNode::Tagged	constructors	pub	0	0	0	0	0	0	0	11	
+luminus_layout	layout_node::LayoutNode::Tagged	size	pub	0	0	0	0	0	0	0	8	
+luminus_layout	layout_node::LayoutNode::Tagged	start	pub	0	0	0	0	0	0	0	24	
+luminus_layout	layout_node::LayoutNode::Tagged	tag	pub	0	0	0	0	0	0	0	4	
+luminus_layout	layout_node::LayoutNode::Unaligned	inner	pub	0	0	0	0	0	0	0	3	
+luminus_layout	layout_node::LayoutNode::Untagged	align	pub	0	0	0	0	0	0	0	6	
+luminus_layout	layout_node::LayoutNode::Untagged	constructors	pub	0	0	0	0	0	0	0	11	
+luminus_layout	layout_node::LayoutNode::Untagged	size	pub	0	0	0	0	0	0	0	8	
+luminus_layout	layout_node::ScalarKind::Number	signed	pub	0	0	0	0	0	0	0	6	
+luminus_layout	records::Niche	high	pub(crate)	0	0	0	0	0	0	0	0	
+luminus_layout	records::Niche	low	pub(crate)	0	0	0	0	0	0	0	1	
+luminus_layout	records::Niche	offset	pub(crate)	0	0	0	0	0	0	0	3	
+luminus_layout	records::Niche	width	pub(crate)	0	0	0	0	0	0	0	3	
+luminus_layout	records::Values	width	private	0	0	0	0	0	0	0	3	
+luminus_layout	rep::Fields::Given	constructor	private	0	0	0	0	0	0	0	18	
+luminus_layout	rep::Fields::Given	fields	private	0	0	0	0	0	0	0	30	
+luminus_layout	rep::Fields::Projected	0	private	0	0	0	0	0	0	0	938	
 luminus_levels	Malformed	at	private	0	0	0	0	0	0	0	42	
 luminus_levels	Wrong::Malformed	0	pub	0	0	0	0	0	0	0	938	
 luminus_levels	facts::FactsMark	0	private	0	0	0	0	0	0	0	938	
@@ -4427,8 +4430,8 @@ luminus_terms	known::Known::Operation	operation	pub	0	0	0	0	0	0	0	1
 luminus_terms	known::Known::Packing	packs	pub	0	0	0	0	0	0	0	1	
 luminus_terms	known::Known::Packing	unaligned	pub	0	0	0	0	0	0	0	0	
 luminus_terms	known::Known::Quotient	equivalent	pub	0	0	0	0	0	0	0	1	
-luminus_terms	known::Known::Rep	layout	pub	0	0	0	0	0	0	0	3	
-luminus_terms	known::Known::RepWord	rep	pub	0	0	0	0	0	0	0	0	
+luminus_terms	known::Known::Rep	layout	pub	0	0	0	0	0	0	0	4	
+luminus_terms	known::Known::RepWord	rep	pub	0	0	0	0	0	0	0	1	
 luminus_terms	known::Known::RepWord	word	pub	0	0	0	0	0	0	0	1	
 luminus_terms	known::Known::ViewOf	former	pub	0	0	0	0	0	0	0	16	
 luminus_terms	known::Known::ViewOf	view	pub	0	0	0	0	0	0	0	1	

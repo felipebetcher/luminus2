@@ -1,4 +1,4 @@
-# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on 30a6688a9. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on b06b4bddb+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 upper	lower	view	item	kind	through	owners	sites
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::view::HoldsAsking::asking	trait_method	luminus_checker_asking	186	1128
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::operands::Operand	enum	luminus_checker_asking	91	576
@@ -918,7 +918,6 @@ luminus_checker	luminus_conversion	source	luminus_conversion::arithmetic::number
 luminus_checker	luminus_conversion	source	luminus_conversion::comparison::undecided::Conversion::Apart	variant	luminus_rules	2	6
 luminus_checker	luminus_conversion	source	luminus_conversion::comparison::undecided::Conversion::Blocked	variant	luminus_rules	2	6
 luminus_checker	luminus_conversion	source	luminus_conversion::comparison::unify::Equation	struct	luminus_rules	2	6
-luminus_checker	luminus_conversion	source	luminus_conversion::layout::TagBytes	enum	luminus_rules	2	12
 luminus_checker	luminus_conversion	source	luminus_conversion::reduction::checked::<impl layer::Converting<'_, 's>>::names_any	method	-	2	5
 luminus_checker	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::settled_forced	method	-	2	6
 luminus_checker	luminus_conversion	source	luminus_conversion::reduction::weak_head::Settled::<O>::local	method	-	2	6
@@ -931,13 +930,6 @@ luminus_checker	luminus_conversion	source	luminus_conversion::comparison::readin
 luminus_checker	luminus_conversion	source	luminus_conversion::comparison::readings::<impl layer::Converting<'_, 's>>::reading_starts	method	-	1	3
 luminus_checker	luminus_conversion	source	luminus_conversion::comparison::undecided::<impl layer::Converting<'_, 's>>::and	method	-	1	6
 luminus_checker	luminus_conversion	source	luminus_conversion::comparison::undecided::Conversion::<A>::differs	method	luminus_rules	1	3
-luminus_checker	luminus_conversion	source	luminus_conversion::layout::<impl layer::Converting<'_, 's>>::lanes_counted	method	-	1	3
-luminus_checker	luminus_conversion	source	luminus_conversion::layout::<impl layer::Converting<'_, 's>>::lanes_of_count	method	-	1	3
-luminus_checker	luminus_conversion	source	luminus_conversion::layout::<impl layer::Converting<'_, 's>>::lays_out	method	-	1	3
-luminus_checker	luminus_conversion	source	luminus_conversion::layout::<impl layer::Converting<'_, 's>>::tag_bytes	method	-	1	3
-luminus_checker	luminus_conversion	source	luminus_conversion::layout::TagBytes::Niche	variant	luminus_rules	1	3
-luminus_checker	luminus_conversion	source	luminus_conversion::layout::TagBytes::Outside	variant	luminus_rules	1	3
-luminus_checker	luminus_conversion	source	luminus_conversion::layout::TagBytes::Unknown	variant	luminus_rules	1	3
 luminus_checker	luminus_conversion	source	luminus_conversion::reduction::addresses::<impl layer::Converting<'_, 's>>::cell_of_static_memory	method	-	1	3
 luminus_checker	luminus_conversion	source	luminus_conversion::reduction::weak_head::Settled::<O>::tuple_type	method	-	1	3
 luminus_checker	luminus_conversion	source	luminus_conversion::types::class::<impl layer::Converting<'_, 's>>::declared_erased	method	-	1	3
@@ -1079,6 +1071,14 @@ luminus_checker	luminus_diagnostics	source	luminus_diagnostics::code::Code::Wron
 luminus_checker	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Value::Count	variant	luminus_diagnostics	1	3
 luminus_checker	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Value::List	variant	luminus_diagnostics	1	2
 luminus_checker	luminus_diagnostics	test	luminus_diagnostics::diagnostic::Diagnostic::code	field	luminus_diagnostics	1	1
+luminus_checker	luminus_layout	source	luminus_layout::layout::TagBytes	enum	luminus_rules	2	12
+luminus_checker	luminus_layout	source	luminus_layout::layout::TagBytes::Niche	variant	luminus_rules	1	3
+luminus_checker	luminus_layout	source	luminus_layout::layout::TagBytes::Outside	variant	luminus_rules	1	3
+luminus_checker	luminus_layout	source	luminus_layout::layout::TagBytes::Unknown	variant	luminus_rules	1	3
+luminus_checker	luminus_layout	source	luminus_layout::layout::lanes_counted	function	luminus_rules	1	3
+luminus_checker	luminus_layout	source	luminus_layout::layout::lanes_of_count	function	luminus_rules	1	3
+luminus_checker	luminus_layout	source	luminus_layout::layout::lays_out	function	luminus_rules	1	3
+luminus_checker	luminus_layout	source	luminus_layout::layout::tag_bytes	function	luminus_rules	1	3
 luminus_checker	luminus_levels	source	luminus_levels::ranks::LeastRanks	struct	luminus_levels	1	3
 luminus_checker	luminus_levels	source	luminus_levels::ranks::LeastRanks::new	method	luminus_levels	1	3
 luminus_checker	luminus_names	source	luminus_names::role_table::Role	enum	luminus_names	97	504
@@ -3974,8 +3974,6 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::Settled::<O>::function_type	method	-	6	14
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'_, 's>>::force	method	-	6	25
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'_, 's>>::local_value	method	-	6	17
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::<impl layer::Converting<'_, 's>>::layout_node	method	-	5	18
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode	enum	luminus_rules	5	62
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::equality::<impl layer::Converting<'_, 's>>::is_proposition	method	-	5	13
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::GoalHead	enum	luminus_rules	5	28
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'_, 's>>::unknown_read	method	-	5	13
@@ -3992,9 +3990,6 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::types::tele
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::held_reading::HeldGoal	struct	luminus_rules	3	8
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::held_reading::HeldReading	struct	luminus_rules	3	7
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::Reading::problem	field	luminus_rules	3	16
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Choice	variant	luminus_rules	3	12
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Last	variant	luminus_rules	3	9
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind	enum	luminus_rules	3	29
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::Matched::values	field	luminus_rules	3	10
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::settled_forced	method	-	3	8
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::numbers::<impl layer::Converting<'_, 's>>::numeric	method	-	2	5
@@ -4012,15 +4007,6 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison:
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::<impl layer::Converting<'_, 's>>::values_at	method	-	2	6
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::ValuesAt	enum	luminus_rules	2	9
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::ValuesAt::One	variant	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Choice::rest	field	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::End	variant	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field	variant	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Record	variant	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Record::fields	field	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Address	variant	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Byte	variant	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Code	variant	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Number	variant	luminus_rules	2	6
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::<impl layer::Converting<'_, 's>>::conditional_matches	method	-	2	4
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::<impl layer::Converting<'_, 's>>::rule_read	method	-	2	6
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::Matched	struct	luminus_rules	2	4
@@ -4067,31 +4053,6 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison:
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::unify::Equation::right	field	luminus_rules	1	2
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::ValuesAt::Former	variant	luminus_rules	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::ValuesOf::by_constructors	method	-	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::<impl layer::Converting<'_, 's>>::scalar_kind	method	-	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Array	variant	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Array::count	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Array::element	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Choice::record	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Erased	variant	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field::layout	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field::offset	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field::rest	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Last::record	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche	variant	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::at	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::constructors	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::held	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::low	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::width	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Scalar	variant	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Scalar::kind	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Scalar::size	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged	variant	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged::constructors	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged::start	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged::tag	field	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Unaligned	variant	luminus_rules	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Untagged	variant	luminus_rules	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::cast::<impl layer::Converting<'_, 's>>::cast_opened	method	-	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::<impl layer::Converting<'_, 's>>::has_conditional_rule	method	-	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::Classes	struct	luminus_rules	1	6
@@ -4223,6 +4184,45 @@ luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::code::Cod
 luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message::replaced	method	luminus_diagnostics	1	4
 luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message::reworded	method	luminus_diagnostics	1	2
 luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Value::List	variant	luminus_diagnostics	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode	enum	luminus_rules	5	62
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::layout_node	function	luminus_rules	5	18
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Choice	variant	luminus_rules	3	12
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Last	variant	luminus_rules	3	9
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::ScalarKind	enum	luminus_rules	3	29
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Choice::rest	field	luminus_rules	2	6
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::End	variant	luminus_rules	2	6
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Field	variant	luminus_rules	2	6
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Record	variant	luminus_rules	2	6
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Record::fields	field	luminus_rules	2	6
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::ScalarKind::Address	variant	luminus_rules	2	6
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::ScalarKind::Byte	variant	luminus_rules	2	6
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::ScalarKind::Code	variant	luminus_rules	2	6
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::ScalarKind::Number	variant	luminus_rules	2	6
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Array	variant	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Array::count	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Array::element	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Choice::record	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Erased	variant	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Field::layout	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Field::offset	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Field::rest	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Last::record	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Niche	variant	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Niche::at	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Niche::constructors	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Niche::held	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Niche::low	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Niche::width	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Scalar	variant	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Scalar::kind	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Scalar::size	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Tagged	variant	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Tagged::constructors	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Tagged::start	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Tagged::tag	field	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Unaligned	variant	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::LayoutNode::Untagged	variant	luminus_rules	1	3
+luminus_checker_search	luminus_layout	source	luminus_layout::layout_node::scalar_kind	function	luminus_rules	1	3
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role	enum	luminus_names	93	396
 luminus_checker_search	luminus_names	source	luminus_names::operations::Held	enum	luminus_names	11	24
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Equal	variant	luminus_names	11	23
@@ -6830,7 +6830,7 @@ luminus_conversion	luminus_levels	source	luminus_levels::facts::Keeping::<'s>::l
 luminus_conversion	luminus_levels	source	luminus_levels::facts::Keeping::<'s>::mark	method	luminus_levels	1	4
 luminus_conversion	luminus_levels	source	luminus_levels::facts::Keeping::<'s>::mentions	method	luminus_levels	1	4
 luminus_conversion	luminus_levels	source	luminus_levels::facts::Keeping::<'s>::so_far	method	luminus_levels	1	3
-luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer	enum	luminus_structures	47	368
+luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer	enum	luminus_structures	44	361
 luminus_conversion	luminus_structures	source	luminus_structures::map::Map::<K, V>::insert	method	luminus_structures	19	73
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::ONE	assoc_constant	luminus_structures	18	103
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Rational	struct	luminus_structures	18	97
@@ -6846,18 +6846,18 @@ luminus_conversion	luminus_structures	source	luminus_structures::part::Part	trai
 luminus_conversion	luminus_structures	source	luminus_structures::part::Part::mark	trait_method	luminus_structures	5	39
 luminus_conversion	luminus_structures	source	luminus_structures::setting::field_setting	macro	luminus_structures	5	6
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::floor_divided	method	luminus_structures	4	14
-luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::from_natural	method	luminus_structures	4	19
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Rational::is_zero	method	luminus_structures	4	17
 luminus_conversion	luminus_structures	source	luminus_structures::map::Map::<K, V>::len	method	luminus_structures	4	19
 luminus_conversion	luminus_structures	source	luminus_structures::natural::compare	function	luminus_structures	4	22
-luminus_conversion	luminus_structures	source	luminus_structures::natural::shifted_left	function	luminus_structures	4	18
 luminus_conversion	luminus_structures	source	luminus_structures::part::Part::back	trait_method	luminus_structures	4	36
 luminus_conversion	luminus_structures	source	luminus_structures::part::Part::keep	trait_method	luminus_structures	4	12
+luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::from_natural	method	luminus_structures	3	16
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::minus	method	luminus_structures	3	19
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Rational::ZERO	assoc_constant	luminus_structures	3	15
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Rational::plus	method	luminus_structures	3	11
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Rational::times	method	luminus_structures	3	13
 luminus_conversion	luminus_structures	source	luminus_structures::map::Set	struct	luminus_structures	3	17
+luminus_conversion	luminus_structures	source	luminus_structures::natural::shifted_left	function	luminus_structures	3	15
 luminus_conversion	luminus_structures	source	luminus_structures::setting::Setting	trait	luminus_structures	3	11
 luminus_conversion	luminus_structures	source	luminus_structures::heads::Heads::leave	method	luminus_structures	2	8
 luminus_conversion	luminus_structures	source	luminus_structures::heads::Heads::new	method	luminus_structures	2	8
@@ -6869,15 +6869,12 @@ luminus_conversion	luminus_structures	source	luminus_structures::map::Map::<K, V
 luminus_conversion	luminus_structures	source	luminus_structures::map::Map::<K, V>::remove	method	luminus_structures	2	7
 luminus_conversion	luminus_structures	source	luminus_structures::map::Set::<K>::insert	method	luminus_structures	2	8
 luminus_conversion	luminus_structures	source	luminus_structures::natural::difference	function	luminus_structures	2	8
-luminus_conversion	luminus_structures	source	luminus_structures::natural::sum	function	luminus_structures	2	11
-luminus_conversion	luminus_structures	source	luminus_structures::natural::to_word	function	luminus_structures	2	6
 luminus_conversion	luminus_structures	source	luminus_structures::heads::Heads::lean_on	method	luminus_structures	1	4
 luminus_conversion	luminus_structures	source	luminus_structures::heads::Heads::leaned	method	luminus_structures	1	4
 luminus_conversion	luminus_structures	source	luminus_structures::heads::Settled	struct	luminus_structures	1	3
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::gcd	method	luminus_structures	1	4
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::is_positive	method	luminus_structures	1	3
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::negated	method	luminus_structures	1	4
-luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::parts	method	luminus_structures	1	2
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::plus	method	luminus_structures	1	9
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Integer::times	method	luminus_structures	1	4
 luminus_conversion	luminus_structures	source	luminus_structures::integer::Rational::denominator	method	luminus_structures	1	4
@@ -6892,49 +6889,45 @@ luminus_conversion	luminus_structures	source	luminus_structures::map::Map::<K, V
 luminus_conversion	luminus_structures	source	luminus_structures::map::Map::<K, V>::truncate	method	luminus_structures	1	8
 luminus_conversion	luminus_structures	source	luminus_structures::map::Map::<K, V>::values	method	luminus_structures	1	4
 luminus_conversion	luminus_structures	source	luminus_structures::natural::bits	function	luminus_structures	1	4
-luminus_conversion	luminus_structures	source	luminus_structures::natural::from_word	function	luminus_structures	1	6
+luminus_conversion	luminus_structures	source	luminus_structures::natural::sum	function	luminus_structures	1	8
 luminus_conversion	luminus_structures	source	luminus_structures::stack::GrowingStack	struct	luminus_structures	1	3
-luminus_conversion	luminus_terms	source	luminus_terms::known::Known	enum	luminus_terms	93	794
-luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_terms	51	242
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration	enum	luminus_terms	45	171
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class	enum	luminus_terms	44	394
+luminus_conversion	luminus_terms	source	luminus_terms::known::Known	enum	luminus_terms	84	763
 luminus_conversion	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_terms	44	165
-luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form	struct	luminus_terms	39	261
+luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class	enum	luminus_terms	42	386
+luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration	enum	luminus_terms	42	163
+luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form	struct	luminus_terms	37	256
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation	enum	luminus_terms	35	972
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Kind	enum	luminus_terms	33	158
+luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_terms	34	142
+luminus_conversion	luminus_terms	source	luminus_terms::declaration::Kind	enum	luminus_terms	31	153
 luminus_conversion	luminus_terms	source	luminus_terms::known::Judgment	enum	luminus_terms	28	408
-luminus_conversion	luminus_terms	source	luminus_terms::known::Stating	enum	luminus_terms	20	142
+luminus_conversion	luminus_terms	source	luminus_terms::known::Stating	enum	luminus_terms	19	142
 luminus_conversion	luminus_terms	source	luminus_terms::handles::Term	struct	luminus_terms	18	61
+luminus_conversion	luminus_terms	source	luminus_terms::handles::Member	struct	luminus_terms	17	71
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::negated	method	luminus_terms	16	106
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class::Ghost	variant	luminus_terms	16	75
-luminus_conversion	luminus_terms	source	luminus_terms::handles::Member	struct	luminus_terms	16	67
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class::Tracked	variant	luminus_terms	14	63
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration::former	method	luminus_terms	14	55
+luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class::Ghost	variant	luminus_terms	15	72
 luminus_conversion	luminus_terms	source	luminus_terms::handles::Site	struct	luminus_terms	14	49
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Guarded	struct	luminus_terms	13	56
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Binder::mark	field	luminus_terms	13	68
+luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class::Tracked	variant	luminus_terms	13	60
+luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration::former	method	luminus_terms	13	52
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Polarity	enum	luminus_terms	13	67
-luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::constant	field	luminus_terms	12	73
-luminus_conversion	luminus_terms	source	luminus_terms::handles::Target	enum	luminus_terms	12	40
+luminus_conversion	luminus_terms	source	luminus_terms::declaration::Binder::mark	field	luminus_terms	12	65
 luminus_conversion	luminus_terms	source	luminus_terms::known::Judgment::Depth	variant	luminus_terms	12	56
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Natural	variant	luminus_terms	12	48
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::LessOrEqual	variant	luminus_terms	12	56
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::constant	method	luminus_terms	11	45
-luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Former	variant	luminus_terms	11	39
+luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::constant	field	luminus_terms	11	70
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Integer	variant	luminus_terms	11	48
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::Difference	variant	luminus_terms	11	73
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::Modulo	variant	luminus_terms	11	52
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::Negation	variant	luminus_terms	11	55
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::Product	variant	luminus_terms	11	91
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::Sum	variant	luminus_terms	11	67
-luminus_conversion	luminus_terms	source	luminus_terms::known::Table	enum	luminus_terms	11	56
 luminus_conversion	luminus_terms	source	luminus_terms::known::Judgment::OneValue	variant	luminus_terms	10	52
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::is_constant	method	luminus_terms	9	47
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::plus	method	luminus_terms	9	66
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Binder	struct	luminus_terms	9	39
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class::Proposition	variant	luminus_terms	9	56
-luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber::each	method	luminus_terms	9	32
-luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Former::table	field	luminus_terms	9	31
+luminus_conversion	luminus_terms	source	luminus_terms::handles::Target	enum	luminus_terms	9	31
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Operation	variant	luminus_terms	9	40
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::FlooredQuotient	variant	luminus_terms	9	45
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::Quotient	variant	luminus_terms	9	60
@@ -6942,7 +6935,6 @@ luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::Remaind
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::SignedDifference	variant	luminus_terms	9	49
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class::Linear	variant	luminus_terms	8	36
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Kinded	enum	luminus_terms	8	49
-luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber::item	method	luminus_terms	8	35
 luminus_conversion	luminus_terms	source	luminus_terms::known::Judgment::NoMask	variant	luminus_terms	8	40
 luminus_conversion	luminus_terms	source	luminus_terms::known::Judgment::NoSize	variant	luminus_terms	8	52
 luminus_conversion	luminus_terms	source	luminus_terms::known::Judgment::Plain	variant	luminus_terms	8	48
@@ -6954,10 +6946,11 @@ luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::Minimum
 luminus_conversion	luminus_terms	source	luminus_terms::read::Read	trait	luminus_terms	8	23
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Guarded::guards	field	luminus_terms	7	42
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Guarded::terms	field	luminus_terms	7	42
+luminus_conversion	luminus_terms	source	luminus_terms::block::Block	struct	luminus_terms	7	28
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Binder::type_	field	luminus_terms	7	29
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Kind::Erased	variant	luminus_terms	7	32
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Kind::Runs	variant	luminus_terms	7	30
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Polarity::Contained	variant	luminus_terms	7	32
+luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber::item	method	luminus_terms	7	32
 luminus_conversion	luminus_terms	source	luminus_terms::known::Judgment::Capturable	variant	luminus_terms	7	32
 luminus_conversion	luminus_terms	source	luminus_terms::known::Judgment::Objective	variant	luminus_terms	7	32
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Operation::of	field	luminus_terms	7	32
@@ -6965,40 +6958,40 @@ luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Operation::
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::Less	variant	luminus_terms	7	33
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::QuotientCount	variant	luminus_terms	7	37
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::RemainderCount	variant	luminus_terms	7	37
-luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::facts	field	luminus_terms	6	22
-luminus_conversion	luminus_terms	source	luminus_terms::block::Block	struct	luminus_terms	6	24
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Binder::constant	field	luminus_terms	6	25
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class::Free	variant	luminus_terms	6	32
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration::external	method	luminus_terms	6	24
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Default	enum	luminus_terms	6	31
+luminus_conversion	luminus_terms	source	luminus_terms::declaration::Kind::Runs	variant	luminus_terms	6	27
+luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber::each	method	luminus_terms	6	24
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Empty	variant	luminus_terms	6	32
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Equal	variant	luminus_terms	6	24
+luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Former	variant	luminus_terms	6	24
 luminus_conversion	luminus_terms	source	luminus_terms::known::Operation::PowerOfTwo	variant	luminus_terms	6	29
 luminus_conversion	luminus_terms	source	luminus_terms::levels::OneKind	enum	luminus_terms	6	30
 luminus_conversion	luminus_terms	source	luminus_terms::read::Read::solution	trait_method	luminus_terms	6	23
-luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::terms	field	luminus_terms	5	18
+luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::facts	field	luminus_terms	5	19
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::unknowns	field	luminus_terms	5	24
-luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber::ONLY	assoc_constant	luminus_terms	5	23
 luminus_conversion	luminus_terms	source	luminus_terms::known::FractionLaw	enum	luminus_terms	5	42
-luminus_conversion	luminus_terms	source	luminus_terms::known::Known::FixedInteger	variant	luminus_terms	5	18
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::of	method	luminus_terms	4	18
+luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::terms	field	luminus_terms	4	15
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::unknown	method	luminus_terms	4	18
-luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::differences	field	luminus_terms	4	15
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::rational	field	luminus_terms	4	16
 luminus_conversion	luminus_terms	source	luminus_terms::builder::TermBuilder	struct	luminus_terms	4	22
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Binder::default	field	luminus_terms	4	17
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Binder::name	field	luminus_terms	4	17
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration::Former	variant	luminus_terms	4	15
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration::definition	method	luminus_terms	4	13
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Default::Written	variant	luminus_terms	4	17
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Kinded::Is	variant	luminus_terms	4	20
-luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber::of_raw	method	luminus_terms	4	54
+luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber::ONLY	assoc_constant	luminus_terms	4	20
+luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Former::table	field	luminus_terms	4	16
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Fraction	variant	luminus_terms	4	24
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::List	variant	luminus_terms	4	20
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::NumberOf	variant	luminus_terms	4	16
 luminus_conversion	luminus_terms	source	luminus_terms::known::NumberOf	enum	luminus_terms	4	18
-luminus_conversion	luminus_terms	source	luminus_terms::known::Table::Array	variant	luminus_terms	4	14
+luminus_conversion	luminus_terms	source	luminus_terms::known::Table	enum	luminus_terms	4	16
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem	struct	luminus_terms	3	10
+luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::differences	field	luminus_terms	3	12
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::guarded	field	luminus_terms	3	12
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::of_rationals	method	luminus_terms	3	16
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::products	field	luminus_terms	3	12
@@ -7010,22 +7003,19 @@ luminus_conversion	luminus_terms	source	luminus_terms::builder::TermBuilder::<'s
 luminus_conversion	luminus_terms	source	luminus_terms::builder::TermBuilder::<'s>::new	method	luminus_terms	3	9
 luminus_conversion	luminus_terms	source	luminus_terms::builder::TermBuilder::<'s>::reserve	method	luminus_terms	3	9
 luminus_conversion	luminus_terms	source	luminus_terms::builder::TermBuilder::<'s>::tuple_type	method	luminus_terms	3	18
+luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration::Former	variant	luminus_terms	3	12
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Kinded::Waits	variant	luminus_terms	3	12
 luminus_conversion	luminus_terms	source	luminus_terms::form::Form	enum	luminus_terms	3	159
 luminus_conversion	luminus_terms	source	luminus_terms::inferable::Inferable::term	method	luminus_terms	3	21
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Content	variant	luminus_terms	3	24
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Depth	variant	luminus_terms	3	12
+luminus_conversion	luminus_terms	source	luminus_terms::known::Known::FixedInteger	variant	luminus_terms	3	12
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Frame	variant	luminus_terms	3	12
-luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Layout	variant	luminus_terms	3	11
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Outer	variant	luminus_terms	3	12
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Part	variant	luminus_terms	3	12
-luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Rep	variant	luminus_terms	3	11
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::StaticCell	variant	luminus_terms	3	12
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Unit	variant	luminus_terms	3	16
-luminus_conversion	luminus_terms	source	luminus_terms::known::RepWord	enum	luminus_terms	3	14
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::Rule	variant	luminus_terms	3	12
-luminus_conversion	luminus_terms	source	luminus_terms::known::Table::Address	variant	luminus_terms	3	9
-luminus_conversion	luminus_terms	source	luminus_terms::known::Table::Float	variant	luminus_terms	3	11
 luminus_conversion	luminus_terms	source	luminus_terms::read::Read::declaration	trait_method	luminus_terms	3	9
 luminus_conversion	luminus_terms	source	luminus_terms::scope::Inside	struct	luminus_terms	3	10
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::holds	method	luminus_terms	2	8
@@ -7056,7 +7046,6 @@ luminus_conversion	luminus_terms	source	luminus_terms::form::Form::TupleType	var
 luminus_conversion	luminus_terms	source	luminus_terms::form::Form::Unknown	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::form::Form::Variable	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::handles::Branch	struct	luminus_terms	2	6
-luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber::raw	method	luminus_terms	2	6
 luminus_conversion	luminus_terms	source	luminus_terms::known::AtDeclared	enum	luminus_terms	2	19
 luminus_conversion	luminus_terms	source	luminus_terms::known::FractionLaw::KeepsRatio	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::FractionLaw::KeepsRatio::above	field	luminus_terms	2	8
@@ -7070,12 +7059,14 @@ luminus_conversion	luminus_terms	source	luminus_terms::known::Known::FractionLaw
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Fractional	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::FromBits	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Lane	variant	luminus_terms	2	8
+luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Layout	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Nodes	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::NumberOf::number	field	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Opened	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Packing	variant	luminus_terms	2	12
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Quotient	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Rational	variant	luminus_terms	2	8
+luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Rep	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Retype	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::StaticAddress	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::ViewOf	variant	luminus_terms	2	8
@@ -7086,28 +7077,23 @@ luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::FromBits	
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::Instance	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::IntegerOf	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::Law	variant	luminus_terms	2	8
-luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::Layout	variant	luminus_terms	2	7
+luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::Layout	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::NaturalOf	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::Packing	variant	luminus_terms	2	8
-luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::RepWord	variant	luminus_terms	2	7
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::Replicate	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::SizeOf	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::View	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::Whole	variant	luminus_terms	2	8
-luminus_conversion	luminus_terms	source	luminus_terms::known::Table::Byte	variant	luminus_terms	2	6
-luminus_conversion	luminus_terms	source	luminus_terms::known::Table::Unaligned	variant	luminus_terms	2	6
-luminus_conversion	luminus_terms	source	luminus_terms::known::Table::Vector	variant	luminus_terms	2	6
-luminus_conversion	luminus_terms	source	luminus_terms::known::Table::Vector::count	field	luminus_terms	2	6
+luminus_conversion	luminus_terms	source	luminus_terms::known::Table::Array	variant	luminus_terms	2	8
+luminus_conversion	luminus_terms	source	luminus_terms::known::Table::Float	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::levels::OneKind::Mentions	variant	luminus_terms	2	8
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form::times	method	luminus_terms	1	3
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::is_rational	method	luminus_terms	1	4
-luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Problem::is_strict	method	luminus_terms	1	3
 luminus_conversion	luminus_terms	source	luminus_terms::block::Block::levels	method	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::builder::TermBuilder::<'s>::function_type	method	luminus_terms	1	3
 luminus_conversion	luminus_terms	source	luminus_terms::builder::TermBuilder::<'s>::name	method	luminus_terms	1	7
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration::Declared	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration::External::polarities	field	luminus_terms	1	4
-luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration::Former::tag	field	luminus_terms	1	3
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Default::Found	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Default::Given	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Kind::Tracked	variant	luminus_terms	1	3
@@ -7157,7 +7143,6 @@ luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Obligations
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Packing::packs	field	luminus_terms	1	8
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Progressed	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Quotient::equivalent	field	luminus_terms	1	4
-luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Rep::layout	field	luminus_terms	1	3
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::RepWord	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Replicate	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known::Result	variant	luminus_terms	1	4
@@ -7183,12 +7168,8 @@ luminus_conversion	luminus_terms	source	luminus_terms::known::Primitive::CutThro
 luminus_conversion	luminus_terms	source	luminus_terms::known::Primitive::Mend	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::known::Primitive::MendThrough	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::known::Primitive::RepeatedArray	variant	luminus_terms	1	4
-luminus_conversion	luminus_terms	source	luminus_terms::known::RepWord::Address	variant	luminus_terms	1	3
-luminus_conversion	luminus_terms	source	luminus_terms::known::RepWord::Cells	variant	luminus_terms	1	3
-luminus_conversion	luminus_terms	source	luminus_terms::known::RepWord::Integer	variant	luminus_terms	1	3
 luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::Packing::packs	field	luminus_terms	1	4
-luminus_conversion	luminus_terms	source	luminus_terms::known::TagWidth	enum	luminus_terms	1	3
-luminus_conversion	luminus_terms	source	luminus_terms::known::TagWidth::bytes	method	luminus_terms	1	3
+luminus_conversion	luminus_terms	source	luminus_terms::known::Stating::RepWord	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::levels::Levels::stated	method	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::levels::OneKind::Calls	variant	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::levels::OneKind::Fits	variant	luminus_terms	1	4
@@ -7205,109 +7186,106 @@ luminus_conversion	luminus_terms	source	luminus_terms::scope::Inside::outside	me
 luminus_conversion	luminus_terms	source	luminus_terms::scope::Inside::solution	method	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::scope::Inside::under	method	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::statements::CaseAt::<'t>::motive	method	luminus_terms	1	4
-luminus_conversion	luminus_values	source	luminus_values::value::Value	enum	luminus_values	608	5839
-luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::region	method	luminus_values	227	1696
-luminus_conversion	luminus_values	source	luminus_values::value::Value::as_it_stands	method	luminus_values	146	857
-luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode	struct	luminus_values	110	440
-luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::global	method	luminus_values	100	572
-luminus_conversion	luminus_values	source	luminus_values::environment::Global	struct	luminus_values	88	418
-luminus_conversion	luminus_values	source	luminus_values::environment::Arguments::count	method	luminus_values	84	566
-luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::values	method	luminus_values	77	460
-luminus_conversion	luminus_values	source	luminus_values::region::Region::argument	method	luminus_values	74	363
-luminus_conversion	luminus_values	source	luminus_values::environment::Arguments	struct	luminus_values	67	296
-luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination	enum	luminus_values	64	378
-luminus_conversion	luminus_values	source	luminus_values::nodes::Local	struct	luminus_values	58	216
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Rigid	variant	luminus_values	58	271
-luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::mention	method	luminus_values	57	244
-luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::member_applied	method	luminus_values	49	230
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Neutral	variant	luminus_values	49	253
-luminus_conversion	luminus_values	source	luminus_values::value::Value::TupleType	variant	luminus_values	48	205
-luminus_conversion	luminus_values	source	luminus_values::value::Value::FunctionType	variant	luminus_values	47	197
+luminus_conversion	luminus_values	source	luminus_values::value::Value	enum	luminus_values	561	5478
+luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::region	method	luminus_values	211	1628
+luminus_conversion	luminus_values	source	luminus_values::value::Value::as_it_stands	method	luminus_values	132	807
+luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode	struct	luminus_values	92	385
+luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::global	method	luminus_values	90	536
+luminus_conversion	luminus_values	source	luminus_values::environment::Global	struct	luminus_values	84	408
+luminus_conversion	luminus_values	source	luminus_values::environment::Arguments::count	method	luminus_values	76	536
+luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::values	method	luminus_values	76	457
+luminus_conversion	luminus_values	source	luminus_values::region::Region::argument	method	luminus_values	66	336
+luminus_conversion	luminus_values	source	luminus_values::environment::Arguments	struct	luminus_values	61	281
+luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination	enum	luminus_values	56	356
+luminus_conversion	luminus_values	source	luminus_values::nodes::Local	struct	luminus_values	56	211
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Rigid	variant	luminus_values	53	256
+luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::mention	method	luminus_values	47	212
 luminus_conversion	luminus_values	source	luminus_values::environment::Environment	struct	luminus_values	46	207
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Local	variant	luminus_values	46	189
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Sort	variant	luminus_values	46	189
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Neutral	variant	luminus_values	46	244
 luminus_conversion	luminus_values	source	luminus_values::nodes::Neutral	struct	luminus_values	45	173
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Over	variant	luminus_values	45	181
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Constructed	variant	luminus_values	44	185
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Function	variant	luminus_values	44	177
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Literal	variant	luminus_values	44	181
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Tuple	variant	luminus_values	44	177
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Suspended	variant	luminus_values	43	173
-luminus_conversion	luminus_values	source	luminus_values::value::Value::Unknown	variant	luminus_values	43	177
-luminus_conversion	luminus_values	source	luminus_values::nodes::NeutralNode::head	method	luminus_values	36	159
-luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::arguments	method	luminus_values	36	183
+luminus_conversion	luminus_values	source	luminus_values::value::Value::TupleType	variant	luminus_values	45	196
+luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::member_applied	method	luminus_values	44	216
+luminus_conversion	luminus_values	source	luminus_values::value::Value::FunctionType	variant	luminus_values	44	188
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Local	variant	luminus_values	43	180
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Sort	variant	luminus_values	43	180
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Over	variant	luminus_values	42	172
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Constructed	variant	luminus_values	41	176
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Function	variant	luminus_values	41	168
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Literal	variant	luminus_values	41	172
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Tuple	variant	luminus_values	41	168
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Suspended	variant	luminus_values	40	164
+luminus_conversion	luminus_values	source	luminus_values::value::Value::Unknown	variant	luminus_values	40	168
 luminus_conversion	luminus_values	source	luminus_values::nodes::NeutralNode::elimination	method	luminus_values	35	208
-luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::force	method	luminus_values	33	166
+luminus_conversion	luminus_values	source	luminus_values::nodes::NeutralNode::head	method	luminus_values	35	156
+luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::arguments	method	luminus_values	35	180
 luminus_conversion	luminus_values	source	luminus_values::nodes::Head	enum	luminus_values	33	402
-luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::function_type	method	luminus_values	32	126
-luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::neutral	method	luminus_values	32	155
+luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::force	method	luminus_values	31	160
 luminus_conversion	luminus_values	source	luminus_values::nodes::Closure	struct	luminus_values	31	140
-luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::given	method	luminus_values	29	118
-luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::declared_type	method	luminus_values	28	108
-luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::same_global	method	luminus_values	28	119
+luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::neutral	method	luminus_values	31	152
 luminus_conversion	luminus_values	source	luminus_values::nodes::NeutralNode::of	method	luminus_values	28	164
-luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::constructor_mentions	method	luminus_values	27	106
-luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::declaration	method	luminus_values	27	106
+luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::same_global	method	luminus_values	27	116
+luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::function_type	method	luminus_values	27	111
 luminus_conversion	luminus_values	source	luminus_values::environment::Mention::global	method	luminus_values	25	108
-luminus_conversion	luminus_values	source	luminus_values::environment::Mention	struct	luminus_values	24	88
-luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::run_of	method	luminus_values	23	117
-luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::step	method	luminus_values	21	80
+luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::declaration	method	luminus_values	25	100
+luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::declared_type	method	luminus_values	24	96
+luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::given	method	luminus_values	23	100
+luminus_conversion	luminus_values	source	luminus_values::environment::Mention	struct	luminus_values	22	84
+luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::constructor_mentions	method	luminus_values	22	88
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::local	method	luminus_values	21	90
 luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::flexible	method	luminus_values	20	92
-luminus_conversion	luminus_values	source	luminus_values::environment::Global::member	method	luminus_values	18	83
-luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::member_at	method	luminus_values	18	70
-luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::Apply	variant	luminus_values	18	83
+luminus_conversion	luminus_values	source	luminus_values::environment::Global::member	method	luminus_values	17	80
+luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::step	method	luminus_values	17	68
 luminus_conversion	luminus_values	source	luminus_values::nodes::ClosureNode	struct	luminus_values	17	75
-luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::eliminate_value	method	luminus_values	16	62
-luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::new	method	luminus_values	15	57
+luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::member_at	method	luminus_values	16	64
+luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::run_of	method	luminus_values	15	84
 luminus_conversion	luminus_values	source	luminus_values::levels::Found	struct	luminus_values	14	73
 luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::arguments	method	luminus_values	14	64
 luminus_conversion	luminus_values	source	luminus_values::nodes::Head::Definition	variant	luminus_values	14	60
 luminus_conversion	luminus_values	source	luminus_values::readings::ReadingStart	struct	luminus_values	14	51
 luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::applied	method	luminus_values	13	68
 luminus_conversion	luminus_values	source	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::evaluate	method	luminus_values	13	83
+luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::Apply	variant	luminus_values	13	68
 luminus_conversion	luminus_values	source	luminus_values::nodes::Refinement	struct	luminus_values	13	40
-luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::constructor_of	method	luminus_values	12	47
+luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::new	method	luminus_values	13	52
 luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::parameters	method	luminus_values	12	48
 luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::project	method	luminus_values	12	52
+luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State	struct	luminus_values	12	34
 luminus_conversion	luminus_values	source	luminus_values::levels::Level	struct	luminus_values	12	71
 luminus_conversion	luminus_values	source	luminus_values::nodes::Head::Member	variant	luminus_values	12	56
 luminus_conversion	luminus_values	source	luminus_values::nodes::Instance	struct	luminus_values	12	46
-luminus_conversion	luminus_values	source	luminus_values::nodes::Rigid	struct	luminus_values	12	45
-luminus_conversion	luminus_values	source	luminus_values::environment::Mention::reading	method	luminus_values	11	51
-luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::block_of	method	luminus_values	11	47
-luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::type_by_rule	method	luminus_values	11	42
-luminus_conversion	luminus_values	source	luminus_values::nodes::ConstructedNode::number	method	luminus_values	11	47
 luminus_conversion	luminus_values	source	luminus_values::nodes::RowNode	enum	luminus_values	11	47
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::give	method	luminus_values	11	52
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::reserve	method	luminus_values	11	48
-luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::tuple_type	method	luminus_values	11	47
 luminus_conversion	luminus_values	source	luminus_values::environment::Environment::EMPTY	assoc_constant	luminus_values	10	48
+luminus_conversion	luminus_values	source	luminus_values::environment::Mention::reading	method	luminus_values	10	48
+luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::eliminate_value	method	luminus_values	10	44
+luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::block_of	method	luminus_values	10	44
+luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::type_by_rule	method	luminus_values	10	39
 luminus_conversion	luminus_values	source	luminus_values::nodes::ClosureNode::environment	method	luminus_values	10	96
 luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode	enum	luminus_values	10	95
-luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::constructed	method	luminus_values	10	36
+luminus_conversion	luminus_values	source	luminus_values::value::AsItStands	struct	luminus_values	10	39
 luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::application	method	luminus_values	10	48
-luminus_conversion	luminus_values	source	luminus_values::nodes::ConstructedNode::fields	method	luminus_values	9	46
-luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::Project	variant	luminus_values	9	47
-luminus_conversion	luminus_values	source	luminus_values::nodes::Head::definition	method	luminus_values	9	39
+luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::tuple_type	method	luminus_values	10	44
 luminus_conversion	luminus_values	source	luminus_values::nodes::NeutralNode::eliminated	method	luminus_values	9	40
-luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::bare	method	luminus_values	9	43
 luminus_conversion	luminus_values	source	luminus_values::numbers::Layer::rest	method	luminus_values	9	56
-luminus_conversion	luminus_values	source	luminus_values::value::AsItStands	struct	luminus_values	9	35
 luminus_conversion	luminus_values	source	luminus_values::value::Blocking	enum	luminus_values	9	106
-luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State	struct	luminus_values	8	22
+luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::constructor_of	method	luminus_values	8	32
 luminus_conversion	luminus_values	source	luminus_values::nodes::ClosureNode::instance	method	luminus_values	8	72
 luminus_conversion	luminus_values	source	luminus_values::nodes::ConstructedNode::global	method	luminus_values	8	44
+luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::Project	variant	luminus_values	8	44
+luminus_conversion	luminus_values	source	luminus_values::nodes::Head::definition	method	luminus_values	8	36
 luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::at	method	luminus_values	8	32
+luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::bare	method	luminus_values	8	40
 luminus_conversion	luminus_values	source	luminus_values::numbers::Layer	struct	luminus_values	8	45
 luminus_conversion	luminus_values	source	luminus_values::numbers::Layer::closed	method	luminus_values	8	84
 luminus_conversion	luminus_values	source	luminus_values::numbers::Layer::of	method	luminus_values	8	44
-luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::tuple	method	luminus_values	8	35
 luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::local	method	luminus_values	8	36
 luminus_conversion	luminus_values	source	luminus_values::environment::Environment::of	method	luminus_values	7	40
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::binder	method	luminus_values	7	32
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::shape	method	luminus_values	7	40
 luminus_conversion	luminus_values	source	luminus_values::nodes::CastNode::to	method	luminus_values	7	32
+luminus_conversion	luminus_values	source	luminus_values::nodes::ConstructedNode::fields	method	luminus_values	7	40
+luminus_conversion	luminus_values	source	luminus_values::nodes::ConstructedNode::number	method	luminus_values	7	32
 luminus_conversion	luminus_values	source	luminus_values::nodes::Head::Cast	variant	luminus_values	7	36
 luminus_conversion	luminus_values	source	luminus_values::nodes::Head::Join	variant	luminus_values	7	36
 luminus_conversion	luminus_values	source	luminus_values::nodes::Head::Local	variant	luminus_values	7	36
@@ -7318,13 +7296,12 @@ luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate
 luminus_conversion	luminus_values	source	luminus_values::numbers::Computed	enum	luminus_values	7	102
 luminus_conversion	luminus_values	source	luminus_values::readings::Standing	enum	luminus_values	7	42
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::answer	method	luminus_values	7	28
+luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::tuple	method	luminus_values	7	32
 luminus_conversion	luminus_values	source	luminus_values::shape::Shapes	struct	luminus_values	7	27
 luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::constructor_applied	method	luminus_values	7	36
-luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::sort_parts	method	luminus_values	7	27
 luminus_conversion	luminus_values	source	luminus_values::value::Blocking::Whole	variant	luminus_values	7	28
 luminus_conversion	luminus_values	source	luminus_values::value::Value::blocking	method	luminus_values	7	28
 luminus_conversion	luminus_values	source	luminus_values::answers::AnswersMark	struct	luminus_values	6	31
-luminus_conversion	luminus_values	source	luminus_values::environment::Arguments::NONE	assoc_constant	luminus_values	6	33
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::former_of	method	luminus_values	6	24
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::same_term	method	luminus_values	6	28
 luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::case	method	luminus_values	6	32
@@ -7333,6 +7310,7 @@ luminus_conversion	luminus_values	source	luminus_values::nodes::Head::Decided	va
 luminus_conversion	luminus_values	source	luminus_values::nodes::Head::Unopened	variant	luminus_values	6	28
 luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::computed_call	method	luminus_values	6	24
 luminus_conversion	luminus_values	source	luminus_values::readings::<impl region::Region>::met_mark	method	luminus_values	6	40
+luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::sort_parts	method	luminus_values	6	24
 luminus_conversion	luminus_values	source	luminus_values::answers::Answers	struct	luminus_values	5	69
 luminus_conversion	luminus_values	source	luminus_values::answers::Reads	struct	luminus_values	5	17
 luminus_conversion	luminus_values	source	luminus_values::environment::Global::source	method	luminus_values	5	24
@@ -7347,6 +7325,7 @@ luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::Cas
 luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::Word	variant	luminus_values	5	24
 luminus_conversion	luminus_values	source	luminus_values::nodes::Over	struct	luminus_values	5	17
 luminus_conversion	luminus_values	source	luminus_values::nodes::Part	enum	luminus_values	5	55
+luminus_conversion	luminus_values	source	luminus_values::nodes::Rigid	struct	luminus_values	5	18
 luminus_conversion	luminus_values	source	luminus_values::numbers::Call::computed	method	luminus_values	5	32
 luminus_conversion	luminus_values	source	luminus_values::numbers::Computed::Operation	variant	luminus_values	5	88
 luminus_conversion	luminus_values	source	luminus_values::readings::<impl region::Region>::refined	method	luminus_values	5	19
@@ -7362,14 +7341,11 @@ luminus_conversion	luminus_values	source	luminus_values::answers::Stable	struct	
 luminus_conversion	luminus_values	source	luminus_values::answers::Waiting	struct	luminus_values	4	20
 luminus_conversion	luminus_values	source	luminus_values::enumerations::BoundForm	enum	luminus_values	4	30
 luminus_conversion	luminus_values	source	luminus_values::enumerations::IntegerForm	enum	luminus_values	4	23
-luminus_conversion	luminus_values	source	luminus_values::enumerations::ResultSide	enum	luminus_values	4	11
 luminus_conversion	luminus_values	source	luminus_values::environment::Source	struct	luminus_values	4	18
 luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::has_no_body	method	luminus_values	4	16
 luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::waits	method	luminus_values	4	16
-luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::by_rule	method	luminus_values	4	15
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::opened_local	method	luminus_values	4	16
 luminus_conversion	luminus_values	source	luminus_values::levels::<impl region::Region>::parts	method	luminus_values	4	20
-luminus_conversion	luminus_values	source	luminus_values::nodes::ConstructedNode::mention	method	luminus_values	4	15
 luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::Address	variant	luminus_values	4	52
 luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::projection	method	luminus_values	4	20
 luminus_conversion	luminus_values	source	luminus_values::nodes::Head::cast	method	luminus_values	4	16
@@ -7381,21 +7357,19 @@ luminus_conversion	luminus_values	source	luminus_values::nodes::RowNode::over	me
 luminus_conversion	luminus_values	source	luminus_values::readings::Least::<T>::noted	method	luminus_values	4	16
 luminus_conversion	luminus_values	source	luminus_values::readings::Standing::Least	variant	luminus_values	4	16
 luminus_conversion	luminus_values	source	luminus_values::region::Region::member_called	method	luminus_values	4	16
-luminus_conversion	luminus_values	source	luminus_values::region::Region::words	method	luminus_values	4	27
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::frame	method	luminus_values	4	24
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::give_in_frame	method	luminus_values	4	16
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::unmet	method	luminus_values	4	32
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Bool	enum	luminus_values	3	9
-luminus_conversion	luminus_values	source	luminus_values::enumerations::ListForm	enum	luminus_values	3	12
+luminus_conversion	luminus_values	source	luminus_values::environment::Arguments::NONE	assoc_constant	luminus_values	3	24
 luminus_conversion	luminus_values	source	luminus_values::environment::Arguments::skipping	method	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::block_key	method	luminus_values	3	16
+luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::by_rule	method	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::case_arms	method	luminus_values	3	16
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::case_taken	method	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::constructor_mention	method	luminus_values	3	16
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::defined_parts	method	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::enter_branch	method	luminus_values	3	16
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::reading_of	method	luminus_values	3	12
-luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::unsited	method	luminus_values	3	11
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::CaseArms::default	field	luminus_values	3	24
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::CaseArms::named	field	luminus_values	3	20
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::Kinding::Is	variant	luminus_values	3	16
@@ -7406,6 +7380,7 @@ luminus_conversion	luminus_values	source	luminus_values::nodes::Addressed::Field
 luminus_conversion	luminus_values	source	luminus_values::nodes::Addressed::View	variant	luminus_values	3	24
 luminus_conversion	luminus_values	source	luminus_values::nodes::ClosureNode::term	method	luminus_values	3	24
 luminus_conversion	luminus_values	source	luminus_values::nodes::ConstructedNode::arguments	method	luminus_values	3	16
+luminus_conversion	luminus_values	source	luminus_values::nodes::ConstructedNode::mention	method	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::nodes::FieldAt	struct	luminus_values	3	9
 luminus_conversion	luminus_values	source	luminus_values::nodes::FlexibleNode::unknown	method	luminus_values	3	20
 luminus_conversion	luminus_values	source	luminus_values::nodes::Frame	struct	luminus_values	3	9
@@ -7414,44 +7389,33 @@ luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::Lis
 luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::Word::magnitude	field	luminus_values	3	16
 luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::Word::negative	field	luminus_values	3	16
 luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::Word::of	field	luminus_values	3	12
-luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::word	method	luminus_values	3	11
 luminus_conversion	luminus_values	source	luminus_values::nodes::NeutralNode	struct	luminus_values	3	18
 luminus_conversion	luminus_values	source	luminus_values::nodes::Part::Binder::upto	field	luminus_values	3	16
 luminus_conversion	luminus_values	source	luminus_values::nodes::Part::Index	variant	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::nodes::Part::Index::constructor	field	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::nodes::Part::Related	variant	luminus_values	3	12
+luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::constructed	method	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::constructor_form	method	luminus_values	3	28
 luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::operand	method	luminus_values	3	20
 luminus_conversion	luminus_values	source	luminus_values::readings::Least	struct	luminus_values	3	11
 luminus_conversion	luminus_values	source	luminus_values::readings::MetMark	struct	luminus_values	3	11
 luminus_conversion	luminus_values	source	luminus_values::readings::Standing::Final	variant	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::region::Region	struct	luminus_values	3	11
+luminus_conversion	luminus_values	source	luminus_values::region::Region::words	method	luminus_values	3	24
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::reading_starts	method	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::shape::<impl evaluate::state::State<'s>>::shape_number	method	luminus_values	3	16
 luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::function	method	luminus_values	3	12
-luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::literal	method	luminus_values	3	11
 luminus_conversion	luminus_values	source	luminus_values::value::StuckOn	enum	luminus_values	3	24
 luminus_conversion	luminus_values	source	luminus_values::value::StuckOn::Local	variant	luminus_values	3	12
 luminus_conversion	luminus_values	source	luminus_values::value::StuckOn::Neutral	variant	luminus_values	3	12
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Bool::number	method	luminus_values	2	6
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Bool	enum	luminus_values	2	7
 luminus_conversion	luminus_values	source	luminus_values::enumerations::BoundForm::At	variant	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::enumerations::BoundForm::Top	variant	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::enumerations::IntegerForm::Negative	variant	luminus_values	2	8
-luminus_conversion	luminus_values	source	luminus_values::enumerations::ListForm::Nil	variant	luminus_values	2	7
-luminus_conversion	luminus_values	source	luminus_values::enumerations::ListForm::number	method	luminus_values	2	10
 luminus_conversion	luminus_values	source	luminus_values::enumerations::NaturalForm	enum	luminus_values	2	11
 luminus_conversion	luminus_values	source	luminus_values::enumerations::OptionForm	enum	luminus_values	2	7
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Precision	enum	luminus_values	2	11
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Precision::of_number	method	luminus_values	2	7
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Sign	enum	luminus_values	2	14
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Sign::Signed	variant	luminus_values	2	7
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Sign::of_number	method	luminus_values	2	7
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Width	enum	luminus_values	2	11
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Width::bits	method	luminus_values	2	7
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Width::of_number	method	luminus_values	2	7
 luminus_conversion	luminus_values	source	luminus_values::environment::Environment::frame	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::environment::Environment::visible	method	luminus_values	2	12
-luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::rigid_member	method	luminus_values	2	7
 luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::taken	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::stepped	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::unfolded	method	luminus_values	2	8
@@ -7460,6 +7424,7 @@ luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<imp
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::form	method	luminus_values	2	16
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::gives_proof	method	luminus_values	2	20
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::mention_of	method	luminus_values	2	8
+luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::unsited	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::evaluate::sequences::<impl evaluate::state::State<'s>>::names_before	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::steps_left	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::floats::<impl evaluate::state::State<'s>>::field_of_call	method	luminus_values	2	8
@@ -7483,6 +7448,7 @@ luminus_conversion	luminus_values	source	luminus_values::nodes::Literal	struct	l
 luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::List::items	field	luminus_values	2	20
 luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::Natural	variant	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::Offset	variant	luminus_values	2	8
+luminus_conversion	luminus_values	source	luminus_values::nodes::LiteralNode::word	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::nodes::LocalNode::origin	method	luminus_values	2	12
 luminus_conversion	luminus_values	source	luminus_values::nodes::LocalsMade	struct	luminus_values	2	7
 luminus_conversion	luminus_values	source	luminus_values::nodes::NeutralNode::plain	method	luminus_values	2	8
@@ -7498,7 +7464,6 @@ luminus_conversion	luminus_values	source	luminus_values::nodes::RowNode::Pointwi
 luminus_conversion	luminus_values	source	luminus_values::nodes::Tuple	struct	luminus_values	2	6
 luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::defined	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::magnitude	method	luminus_values	2	8
-luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::number	method	luminus_values	2	7
 luminus_conversion	luminus_values	source	luminus_values::numbers::Call::operands	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::numbers::Computed::NumberOf	variant	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::numbers::Layer::new	method	luminus_values	2	12
@@ -7518,7 +7483,7 @@ luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::r
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::take_not_final	method	luminus_values	2	7
 luminus_conversion	luminus_values	source	luminus_values::shape::Shapes::exact	method	luminus_values	2	7
 luminus_conversion	luminus_values	source	luminus_values::shape::ShapesMark	struct	luminus_values	2	4
-luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::rigid	method	luminus_values	2	7
+luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::literal	method	luminus_values	2	8
 luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::unknown	method	luminus_values	2	16
 luminus_conversion	luminus_values	source	luminus_values::answers::Acyclic	trait	luminus_values	1	3
 luminus_conversion	luminus_values	source	luminus_values::answers::Answers::<K, V, L>::enter	method	luminus_values	1	24
@@ -7533,29 +7498,35 @@ luminus_conversion	luminus_values	source	luminus_values::answers::Answers::<K, V
 luminus_conversion	luminus_values	source	luminus_values::answers::Kept::<V>::answer	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::answers::Lasting	trait	luminus_values	1	3
 luminus_conversion	luminus_values	source	luminus_values::enumerations::Bool::Yes	variant	luminus_values	1	4
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Bool::of	method	luminus_values	1	2
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Bool::number	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::enumerations::BoundForm::NAMES	assoc_constant	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::enumerations::BoundForm::number	method	luminus_values	1	8
 luminus_conversion	luminus_values	source	luminus_values::enumerations::BoundForm::of_number	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::enumerations::IntegerForm::NonNegative	variant	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::enumerations::IntegerForm::number	method	luminus_values	1	8
 luminus_conversion	luminus_values	source	luminus_values::enumerations::IntegerForm::of_number	method	luminus_values	1	4
-luminus_conversion	luminus_values	source	luminus_values::enumerations::ListForm::Prepend	variant	luminus_values	1	3
+luminus_conversion	luminus_values	source	luminus_values::enumerations::ListForm	enum	luminus_values	1	4
+luminus_conversion	luminus_values	source	luminus_values::enumerations::ListForm::Nil	variant	luminus_values	1	4
+luminus_conversion	luminus_values	source	luminus_values::enumerations::ListForm::number	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::enumerations::NaturalForm::Successor	variant	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::enumerations::NaturalForm::Zero	variant	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::enumerations::NaturalForm::number	method	luminus_values	1	8
 luminus_conversion	luminus_values	source	luminus_values::enumerations::OptionForm::Some	variant	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::enumerations::OptionForm::number	method	luminus_values	1	4
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Precision	enum	luminus_values	1	8
 luminus_conversion	luminus_values	source	luminus_values::enumerations::Precision::Double	variant	luminus_values	1	4
-luminus_conversion	luminus_values	source	luminus_values::enumerations::Precision::bytes	method	luminus_values	1	3
-luminus_conversion	luminus_values	source	luminus_values::enumerations::ResultSide::Error	variant	luminus_values	1	3
-luminus_conversion	luminus_values	source	luminus_values::enumerations::ResultSide::Ok	variant	luminus_values	1	3
-luminus_conversion	luminus_values	source	luminus_values::enumerations::ResultSide::number	method	luminus_values	1	3
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Precision::of_number	method	luminus_values	1	4
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Sign	enum	luminus_values	1	8
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Sign::Signed	variant	luminus_values	1	4
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Sign::of_number	method	luminus_values	1	4
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Width	enum	luminus_values	1	8
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Width::bits	method	luminus_values	1	4
+luminus_conversion	luminus_values	source	luminus_values::enumerations::Width::of_number	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::environment::Arguments::first	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::eliminated	method	luminus_values	1	4
-luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::member	method	luminus_values	1	3
 luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::mention	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::of_constructor	method	luminus_values	1	4
+luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::rigid_member	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::array_at	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::repeated_count	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::sized_cells	method	luminus_values	1	4
@@ -7636,6 +7607,7 @@ luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate
 luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::companion	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::known	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::more	method	luminus_values	1	4
+luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::number	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::numbers::Call::first	method	luminus_values	1	8
 luminus_conversion	luminus_values	source	luminus_values::readings::<impl region::Region>::read_refined_since	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::readings::<impl region::Region>::read_under	method	luminus_values	1	3
@@ -7672,28 +7644,29 @@ luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::u
 luminus_conversion	luminus_values	source	luminus_values::shape::<impl evaluate::state::State<'s>>::call_shape_number	method	luminus_values	1	3
 luminus_conversion	luminus_values	source	luminus_values::shape::Shapes::of_atoms	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::over	method	luminus_values	1	8
+luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::rigid	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::value	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::value::Value::has_node	method	luminus_values	1	8
-luminus_conversion	luminus_work	source	luminus_work::run::Wrong	enum	luminus_work	461	2419
+luminus_conversion	luminus_work	source	luminus_work::run::Wrong	enum	luminus_work	414	2242
 luminus_conversion	luminus_work	source	luminus_work::run::Rule	type_alias	luminus_work	162	629
-luminus_conversion	luminus_work	source	luminus_work::run::Wrong::malformed	method	luminus_work	114	692
-luminus_conversion	luminus_work	source	luminus_work::run::Refusal	enum	luminus_work	70	497
-luminus_conversion	luminus_work	source	luminus_work::layer::Nesting::nested	trait_method	luminus_work	36	235
-luminus_conversion	luminus_work	source	luminus_work::run::Refusal::Stuck	variant	luminus_work	35	156
-luminus_conversion	luminus_work	source	luminus_work::run::Refusal::Wrong	variant	luminus_work	24	116
-luminus_conversion	luminus_work	source	luminus_work::run::Refusal::Differs	variant	luminus_work	22	92
-luminus_conversion	luminus_work	source	luminus_work::layer::Nesting	trait	luminus_work	20	59
+luminus_conversion	luminus_work	source	luminus_work::run::Wrong::malformed	method	luminus_work	102	647
+luminus_conversion	luminus_work	source	luminus_work::run::Refusal	enum	luminus_work	67	475
+luminus_conversion	luminus_work	source	luminus_work::layer::Nesting::nested	trait_method	luminus_work	35	232
+luminus_conversion	luminus_work	source	luminus_work::run::Refusal::Stuck	variant	luminus_work	32	148
+luminus_conversion	luminus_work	source	luminus_work::run::Refusal::Wrong	variant	luminus_work	21	108
+luminus_conversion	luminus_work	source	luminus_work::layer::Nesting	trait	luminus_work	19	57
+luminus_conversion	luminus_work	source	luminus_work::run::Refusal::Differs	variant	luminus_work	19	84
 luminus_conversion	luminus_work	source	luminus_work::run::Wrong::NotAType	variant	luminus_work	11	60
 luminus_conversion	luminus_work	source	luminus_work::kept::WorkKept::<'s>::limits	method	luminus_work	9	40
 luminus_conversion	luminus_work	source	luminus_work::rules_in_force::Rule	struct	luminus_work	8	29
 luminus_conversion	luminus_work	source	luminus_work::run::Limits::tuning	field	luminus_work	7	32
 luminus_conversion	luminus_work	source	luminus_work::run::Tuning::shortcuts	field	luminus_work	7	32
 luminus_conversion	luminus_work	source	luminus_work::run::Wrong::NoRule	variant	luminus_work	6	40
+luminus_conversion	luminus_work	source	luminus_work::builder::Writer	struct	luminus_work	5	13
 luminus_conversion	luminus_work	source	luminus_work::rules_in_force::Node	struct	luminus_work	5	19
 luminus_conversion	luminus_work	source	luminus_work::run::Wrong::of_levels	method	luminus_work	5	24
 luminus_conversion	luminus_work	source	luminus_work::run::Wrong::ArgumentCount	variant	luminus_work	4	16
 luminus_conversion	luminus_work	source	luminus_work::stated::StatedRow	enum	luminus_work	4	20
-luminus_conversion	luminus_work	source	luminus_work::builder::Writer	struct	luminus_work	3	7
 luminus_conversion	luminus_work	source	luminus_work::entries::Entries	struct	luminus_work	3	7
 luminus_conversion	luminus_work	source	luminus_work::kept::WorkKept	struct	luminus_work	3	7
 luminus_conversion	luminus_work	source	luminus_work::layer::Levels	enum	luminus_work	3	14
@@ -7838,6 +7811,7 @@ luminus_count	luminus_conversion	source	luminus_conversion::types::holds::Holds	
 luminus_count	luminus_conversion	source	luminus_conversion::types::judgment::JudgedFacts	enum	luminus_conversion	2	7
 luminus_count	luminus_conversion	source	luminus_conversion::types::judgment::Premises	enum	luminus_conversion	2	11
 luminus_count	luminus_conversion	source	luminus_conversion::types::kinds::<impl layer::Converting<'_, 's>>::telescope_kind	method	luminus_conversion	2	7
+luminus_count	luminus_conversion	source	luminus_conversion::types::known::KnownForRules	trait	luminus_conversion	2	5
 luminus_count	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::closure	method	luminus_conversion	2	8
 luminus_count	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::kind	method	luminus_conversion	2	8
 luminus_count	luminus_conversion	source	luminus_conversion::types::walk::Sought	enum	luminus_conversion	2	6
@@ -7846,14 +7820,6 @@ luminus_count	luminus_conversion	source	luminus_conversion::layer::Aside::refine
 luminus_count	luminus_conversion	source	luminus_conversion::layer::Gives::Variable	variant	luminus_conversion	1	3
 luminus_count	luminus_conversion	source	luminus_conversion::layer::RefiningForRules::refine_local	trait_method	luminus_conversion	1	3
 luminus_count	luminus_conversion	source	luminus_conversion::layer::converting_of	function	luminus_conversion	1	3
-luminus_count	luminus_conversion	source	luminus_conversion::layout::Laying	struct	luminus_conversion	1	4
-luminus_count	luminus_conversion	source	luminus_conversion::layout::Laying::keeping_stuck	method	luminus_conversion	1	4
-luminus_count	luminus_conversion	source	luminus_conversion::layout::Laying::stuck	field	luminus_conversion	1	4
-luminus_count	luminus_conversion	source	luminus_conversion::layout::LayoutForRules	trait	luminus_conversion	1	3
-luminus_count	luminus_conversion	source	luminus_conversion::layout::LayoutForRules::laid	trait_method	luminus_conversion	1	4
-luminus_count	luminus_conversion	source	luminus_conversion::layout::LayoutForRules::layout_member	trait_method	luminus_conversion	1	4
-luminus_count	luminus_conversion	source	luminus_conversion::layout::LayoutForRules::layout_words	trait_method	luminus_conversion	1	4
-luminus_count	luminus_conversion	source	luminus_conversion::layout::Stuck::at	field	luminus_conversion	1	8
 luminus_count	luminus_conversion	source	luminus_conversion::reduction::addresses::<impl layer::Converting<'_, 's>>::static_called	method	luminus_conversion	1	4
 luminus_count	luminus_conversion	source	luminus_conversion::reduction::checked::CheckedForRules::chosen_at_compile_time	trait_method	luminus_conversion	1	3
 luminus_count	luminus_conversion	source	luminus_conversion::reduction::checked::CheckedForRules::computed_argument	trait_method	luminus_conversion	1	4
@@ -7892,8 +7858,8 @@ luminus_count	luminus_conversion	source	luminus_conversion::types::kinds::KindsF
 luminus_count	luminus_conversion	source	luminus_conversion::types::kinds::KindsForRules::kind_owed	trait_method	luminus_conversion	1	8
 luminus_count	luminus_conversion	source	luminus_conversion::types::kinds::KindsForRules::kind_standing	trait_method	luminus_conversion	1	4
 luminus_count	luminus_conversion	source	luminus_conversion::types::known::<impl layer::Converting<'_, 's>>::known_applied	method	luminus_conversion	1	4
-luminus_count	luminus_conversion	source	luminus_conversion::types::known::KnownForRules	trait	luminus_conversion	1	2
 luminus_count	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::known_name	trait_method	luminus_conversion	1	6
+luminus_count	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::layout_member	trait_method	luminus_conversion	1	4
 luminus_count	luminus_conversion	source	luminus_conversion::types::mentions::MentionsForRules	trait	luminus_conversion	1	2
 luminus_count	luminus_conversion	source	luminus_conversion::types::mentions::MentionsForRules::mentions	trait_method	luminus_conversion	1	3
 luminus_count	luminus_conversion	source	luminus_conversion::types::mentions::Met	enum	luminus_conversion	1	6
@@ -7906,6 +7872,13 @@ luminus_count	luminus_conversion	source	luminus_conversion::types::telescope::To
 luminus_count	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'_, 's>>::type_of_waiting	method	luminus_conversion	1	4
 luminus_count	luminus_conversion	source	luminus_conversion::types::walk::Sought::Frame	variant	luminus_conversion	1	3
 luminus_count	luminus_conversion	source	luminus_conversion::types::walk::Sought::Opened	variant	luminus_conversion	1	3
+luminus_count	luminus_layout	source	luminus_layout::layout::Laying	struct	luminus_layout	1	4
+luminus_count	luminus_layout	source	luminus_layout::layout::Laying::keeping_stuck	method	luminus_layout	1	4
+luminus_count	luminus_layout	source	luminus_layout::layout::Laying::stuck	field	luminus_layout	1	4
+luminus_count	luminus_layout	source	luminus_layout::layout::LayoutForRules	trait	luminus_layout	1	3
+luminus_count	luminus_layout	source	luminus_layout::layout::LayoutForRules::laid	trait_method	luminus_layout	1	4
+luminus_count	luminus_layout	source	luminus_layout::layout::LayoutForRules::layout_words	trait_method	luminus_layout	1	4
+luminus_count	luminus_layout	source	luminus_layout::layout::Stuck::at	field	luminus_layout	1	8
 luminus_count	luminus_structures	source	luminus_structures::map::Map::<K, V>::get	method	luminus_structures	21	90
 luminus_count	luminus_structures	source	luminus_structures::map::Map	struct	luminus_structures	13	90
 luminus_count	luminus_structures	source	luminus_structures::map::Set	struct	luminus_structures	12	32
@@ -8406,6 +8379,237 @@ luminus_diagnostics	luminus_tidy	test	luminus_tidy::workspace::File::name	field	
 luminus_diagnostics	luminus_tidy	test	luminus_tidy::workspace::Workspace::crates	field	luminus_tidy	1	1
 luminus_diagnostics	luminus_tidy	test	luminus_tidy::workspace::Workspace::files	method	luminus_tidy	1	1
 luminus_diagnostics	luminus_tidy	test	luminus_tidy::workspace::Workspace::read	method	luminus_tidy	1	1
+luminus_layout	luminus_conversion	source	luminus_conversion::layer::Converting	struct	luminus_conversion	50	108
+luminus_layout	luminus_conversion	source	luminus_conversion::layer::WorkForRules::work_and_state	trait_method	luminus_conversion	26	75
+luminus_layout	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::weak_head	method	luminus_conversion	18	44
+luminus_layout	luminus_conversion	source	luminus_conversion::layer::WorkForRules::state_mut	trait_method	luminus_conversion	14	46
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::TelescopeForRules::telescope_of	trait_method	luminus_conversion	8	19
+luminus_layout	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::known_name	trait_method	luminus_conversion	7	16
+luminus_layout	luminus_conversion	source	luminus_conversion::types::class::Answer	enum	luminus_conversion	5	14
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric	enum	luminus_conversion	4	8
+luminus_layout	luminus_conversion	source	luminus_conversion::layer::WorkForRules	trait	luminus_conversion	4	8
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::parameter	method	luminus_conversion	4	12
+luminus_layout	luminus_conversion	source	luminus_conversion::types::class::Answer::No	variant	luminus_conversion	3	6
+luminus_layout	luminus_conversion	source	luminus_conversion::types::class::ClassForRules::in_program	trait_method	luminus_conversion	3	6
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsForRules	trait	luminus_conversion	3	6
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsForRules::fields_of	trait_method	luminus_conversion	3	8
+luminus_layout	luminus_conversion	source	luminus_conversion::types::known::KnownForRules	trait	luminus_conversion	3	6
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::bind	method	luminus_conversion	3	9
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::result	method	luminus_conversion	3	7
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::count	method	luminus_conversion	3	6
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::TelescopeForRules	trait	luminus_conversion	3	6
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::TelescopeForRules::give	trait_method	luminus_conversion	3	12
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::numbers::<impl layer::Converting<'_, 's>>::numeric	method	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric::Fixed	variant	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric::Fixed::bits	field	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric::Fixed::signed	field	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::polynomials::PolynomialsForRules::closed_integer	trait_method	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::Relation	enum	luminus_conversion	2	8
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::reader::StandsFor	enum	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::layer::Aside	trait	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::layer::Aside::open_binders	trait_method	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::types::class::ClassForRules	trait	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsLaid	enum	luminus_conversion	2	10
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::Waiting	enum	luminus_conversion	2	6
+luminus_layout	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::companion	trait_method	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::Telescope	struct	luminus_conversion	2	6
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::given	method	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::TelescopeForRules::record_read	trait_method	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::types::type_of_waiting::TypeOfWaitingForRules::applied_to	trait_method	luminus_conversion	2	4
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::polynomials::PolynomialsForRules	trait	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::<impl layer::Converting<'_, 's>>::relation	method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::PropositionsForRules	trait	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::PropositionsForRules::read_fact	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::Related::left	field	luminus_conversion	1	4
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::Related::relation	field	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::Related::right	field	luminus_conversion	1	4
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::Relation::Differ	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::Relation::Equal	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::propositions::Relation::NotDiffer	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::reader::Reading::problem	field	luminus_conversion	1	6
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::reader::Reading::unknowns	field	luminus_conversion	1	4
+luminus_layout	luminus_conversion	source	luminus_conversion::arithmetic::reader::StandsFor::Natural	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::comparison::questions::QuestionsForRules	trait	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::comparison::questions::QuestionsForRules::converts_as_it_stands	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::layer::Aside::levels_aside	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::reduction::addresses::AddressesForRules	trait	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::reduction::addresses::AddressesForRules::packing	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::reduction::equation::EquationForRules	trait	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::reduction::equation::EquationForRules::reads_number_of	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::reduction::equation::Externals	struct	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::reduction::equation::Externals::layout	field	luminus_conversion	1	1
+luminus_layout	luminus_conversion	source	luminus_conversion::reduction::equation::Externals::rep	field	luminus_conversion	1	1
+luminus_layout	luminus_conversion	source	luminus_conversion::types::class::Answer::Maybe	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::class::Answer::Yes	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsForRules::constructors_laid	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsLaid::Alone	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsLaid::Empty	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsLaid::Tagged	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsLaid::Untagged	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::Waiting::MayBeBuilt	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::constructors::Waiting::Waits	variant	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'_, 's>>::argument_at	method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'_, 's>>::force	method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::kinds::<impl layer::Converting<'_, 's>>::telescope_kind	method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::layout_member	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::stated_mention	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::Record::telescope	field	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::TelescopeForRules::given	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::telescope::TelescopeForRules::next_binder	trait_method	luminus_conversion	1	2
+luminus_layout	luminus_conversion	source	luminus_conversion::types::type_of_waiting::TypeOfWaitingForRules	trait	luminus_conversion	1	2
+luminus_layout	luminus_structures	source	luminus_structures::integer::Integer	enum	luminus_structures	3	6
+luminus_layout	luminus_structures	source	luminus_structures::natural::to_word	function	luminus_structures	2	4
+luminus_layout	luminus_structures	source	luminus_structures::integer::Integer::from_natural	method	luminus_structures	1	2
+luminus_layout	luminus_structures	source	luminus_structures::integer::Integer::parts	method	luminus_structures	1	2
+luminus_layout	luminus_structures	source	luminus_structures::natural::from_word	function	luminus_structures	1	4
+luminus_layout	luminus_structures	source	luminus_structures::natural::shifted_left	function	luminus_structures	1	2
+luminus_layout	luminus_structures	source	luminus_structures::natural::sum	function	luminus_structures	1	2
+luminus_layout	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_terms	17	96
+luminus_layout	luminus_terms	source	luminus_terms::known::Known	enum	luminus_terms	10	24
+luminus_layout	luminus_terms	source	luminus_terms::known::Table	enum	luminus_terms	8	30
+luminus_layout	luminus_terms	source	luminus_terms::known::Known::Former	variant	luminus_terms	5	10
+luminus_layout	luminus_terms	source	luminus_terms::known::Known::Former::table	field	luminus_terms	5	10
+luminus_layout	luminus_terms	source	luminus_terms::handles::ConstructorNumber::of_raw	method	luminus_terms	4	54
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Declaration	enum	luminus_terms	3	6
+luminus_layout	luminus_terms	source	luminus_terms::handles::ConstructorNumber::each	method	luminus_terms	3	6
+luminus_layout	luminus_terms	source	luminus_terms::handles::Target	enum	luminus_terms	3	6
+luminus_layout	luminus_terms	source	luminus_terms::known::RepWord	enum	luminus_terms	3	10
+luminus_layout	luminus_terms	source	luminus_terms::known::Table::Address	variant	luminus_terms	3	6
+luminus_layout	luminus_terms	source	luminus_terms::arithmetic::Form	struct	luminus_terms	2	4
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Class	enum	luminus_terms	2	6
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Kind	enum	luminus_terms	2	4
+luminus_layout	luminus_terms	source	luminus_terms::handles::ConstructorNumber::raw	method	luminus_terms	2	6
+luminus_layout	luminus_terms	source	luminus_terms::known::Known::FixedInteger	variant	luminus_terms	2	4
+luminus_layout	luminus_terms	source	luminus_terms::known::Stating	enum	luminus_terms	2	4
+luminus_layout	luminus_terms	source	luminus_terms::known::Table::Array	variant	luminus_terms	2	4
+luminus_layout	luminus_terms	source	luminus_terms::known::Table::Byte	variant	luminus_terms	2	4
+luminus_layout	luminus_terms	source	luminus_terms::known::Table::Unaligned	variant	luminus_terms	2	4
+luminus_layout	luminus_terms	source	luminus_terms::known::Table::Vector	variant	luminus_terms	2	4
+luminus_layout	luminus_terms	source	luminus_terms::known::Table::Vector::count	field	luminus_terms	2	4
+luminus_layout	luminus_terms	source	luminus_terms::arithmetic::Form::constant	field	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::arithmetic::Form::terms	field	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::arithmetic::Problem::differences	field	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::arithmetic::Problem::facts	field	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::arithmetic::Problem::is_strict	method	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Binder::mark	field	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Class::Ghost	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Class::Tracked	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Declaration::Former	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Declaration::Former::tag	field	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Declaration::former	method	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::declaration::Kind::Runs	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::handles::ConstructorNumber::ONLY	assoc_constant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::handles::ConstructorNumber::item	method	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::Known::Layout	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::Known::Rep	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::Known::Rep::layout	field	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::RepWord::Address	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::RepWord::Cells	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::RepWord::Integer	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::Stating::RepWord	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::Table::Float	variant	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::TagWidth	enum	luminus_terms	1	2
+luminus_layout	luminus_terms	source	luminus_terms::known::TagWidth::bytes	method	luminus_terms	1	2
+luminus_layout	luminus_values	source	luminus_values::value::Value	enum	luminus_values	52	266
+luminus_layout	luminus_values	source	luminus_values::nodes::RigidNode	struct	luminus_values	22	52
+luminus_layout	luminus_values	source	luminus_values::evaluate::state::State::<'s>::region	method	luminus_values	16	46
+luminus_layout	luminus_values	source	luminus_values::value::Value::as_it_stands	method	luminus_values	14	36
+luminus_layout	luminus_values	source	luminus_values::nodes::RigidNode::global	method	luminus_values	10	24
+luminus_layout	luminus_values	source	luminus_values::nodes::RigidNode::mention	method	luminus_values	10	23
+luminus_layout	luminus_values	source	luminus_values::environment::Arguments	struct	luminus_values	8	16
+luminus_layout	luminus_values	source	luminus_values::environment::Arguments::count	method	luminus_values	8	20
+luminus_layout	luminus_values	source	luminus_values::nodes::Elimination	enum	luminus_values	8	16
+luminus_layout	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::run_of	method	luminus_values	8	22
+luminus_layout	luminus_values	source	luminus_values::region::Region::argument	method	luminus_values	8	18
+luminus_layout	luminus_values	source	luminus_values::nodes::Rigid	struct	luminus_values	7	22
+luminus_layout	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::constructed	method	luminus_values	7	16
+luminus_layout	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::eliminate_value	method	luminus_values	6	12
+luminus_layout	luminus_values	source	luminus_values::nodes::RigidNode::given	method	luminus_values	6	12
+luminus_layout	luminus_values	source	luminus_values::environment::Global	struct	luminus_values	5	10
+luminus_layout	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::constructor_mentions	method	luminus_values	5	12
+luminus_layout	luminus_values	source	luminus_values::nodes::Elimination::Apply	variant	luminus_values	5	10
+luminus_layout	luminus_values	source	luminus_values::value::AsItStands::function_type	method	luminus_values	5	11
+luminus_layout	luminus_values	source	luminus_values::value::AsItStands::member_applied	method	luminus_values	5	10
+luminus_layout	luminus_values	source	luminus_values::value::Value::Rigid	variant	luminus_values	5	10
+luminus_layout	luminus_values	source	luminus_values::enumerations::ResultSide	enum	luminus_values	4	8
+luminus_layout	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::constructor_of	method	luminus_values	4	10
+luminus_layout	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::declared_type	method	luminus_values	4	9
+luminus_layout	luminus_values	source	luminus_values::evaluate::state::State::<'s>::step	method	luminus_values	4	8
+luminus_layout	luminus_values	source	luminus_values::nodes::ConstructedNode::number	method	luminus_values	4	10
+luminus_layout	luminus_values	source	luminus_values::environment::Arguments::NONE	assoc_constant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Constructed	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Function	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::FunctionType	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Literal	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Local	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Neutral	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Over	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Sort	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Suspended	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Tuple	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::TupleType	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::value::Value::Unknown	variant	luminus_values	3	6
+luminus_layout	luminus_values	source	luminus_values::enumerations::ListForm	enum	luminus_values	2	6
+luminus_layout	luminus_values	source	luminus_values::environment::Mention	struct	luminus_values	2	4
+luminus_layout	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::member_at	method	luminus_values	2	4
+luminus_layout	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::force	method	luminus_values	2	4
+luminus_layout	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::declaration	method	luminus_values	2	4
+luminus_layout	luminus_values	source	luminus_values::nodes::ConstructedNode::fields	method	luminus_values	2	4
+luminus_layout	luminus_values	source	luminus_values::nodes::Local	struct	luminus_values	2	4
+luminus_layout	luminus_values	source	luminus_values::nodes::RigidNode::new	method	luminus_values	2	4
+luminus_layout	luminus_values	source	luminus_values::enumerations::Bool	enum	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::Bool::number	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::Bool::of	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::ListForm::Nil	variant	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::ListForm::Prepend	variant	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::ListForm::number	method	luminus_values	1	4
+luminus_layout	luminus_values	source	luminus_values::enumerations::Precision	enum	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::Precision::bytes	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::Precision::of_number	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::ResultSide::Error	variant	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::ResultSide::Ok	variant	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::ResultSide::number	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::Sign	enum	luminus_values	1	4
+luminus_layout	luminus_values	source	luminus_values::enumerations::Sign::Signed	variant	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::Sign::of_number	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::Width	enum	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::Width::bits	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::enumerations::Width::of_number	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::environment::Global::member	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::environment::Mention::reading	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::member	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::rigid_member	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::block_of	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::by_rule	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::same_global	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::type_by_rule	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::unsited	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::evaluate::state::State::<'s>::values	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::nodes::ConstructedNode::mention	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::nodes::Elimination::Project	variant	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::nodes::Head::definition	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::nodes::LiteralNode::word	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::nodes::NeutralNode::head	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::nodes::RigidNode::arguments	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::bare	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::number	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::region::Region::words	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::region::Values::<'_>::tuple	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::value::AsItStands::literal	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::value::AsItStands::neutral	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::value::AsItStands::rigid	method	luminus_values	1	3
+luminus_layout	luminus_values	source	luminus_values::value::AsItStands::sort_parts	method	luminus_values	1	2
+luminus_layout	luminus_values	source	luminus_values::value::AsItStands::tuple_type	method	luminus_values	1	2
+luminus_layout	luminus_work	source	luminus_work::run::Wrong	enum	luminus_work	54	144
+luminus_layout	luminus_work	source	luminus_work::layer::ReadsWork::state	trait_method	luminus_work	16	46
+luminus_layout	luminus_work	source	luminus_work::run::Wrong::malformed	method	luminus_work	12	30
+luminus_layout	luminus_work	source	luminus_work::layer::ReadsWork	trait	luminus_work	4	8
+luminus_layout	luminus_work	source	luminus_work::run::Refusal	enum	luminus_work	4	20
+luminus_layout	luminus_work	source	luminus_work::run::Refusal::Differs	variant	luminus_work	3	6
+luminus_layout	luminus_work	source	luminus_work::run::Refusal::Stuck	variant	luminus_work	3	6
+luminus_layout	luminus_work	source	luminus_work::run::Refusal::Wrong	variant	luminus_work	3	6
+luminus_layout	luminus_work	source	luminus_work::layer::Nesting	trait	luminus_work	1	2
+luminus_layout	luminus_work	source	luminus_work::layer::Nesting::nested	trait_method	luminus_work	1	3
 luminus_levels	luminus_structures	source	luminus_structures::map::Map	struct	luminus_structures	8	41
 luminus_levels	luminus_structures	source	luminus_structures::map::Map::<K, V>::get	method	luminus_structures	8	27
 luminus_levels	luminus_structures	source	luminus_structures::map::Map::<K, V>::insert	method	luminus_structures	6	18
@@ -8614,14 +8818,14 @@ luminus_levels	luminus_terms	test	luminus_terms::levels::Levels::new	method	lumi
 luminus_levels	luminus_terms	test	luminus_terms::levels::Place::called	field	luminus_terms	1	1
 luminus_levels	luminus_terms	test	luminus_terms::levels::Place::variance	field	luminus_terms	1	1
 luminus_levels	luminus_terms	test	luminus_terms::levels::Variance::Invariant	variant	luminus_terms	1	1
-luminus_names	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode	enum	luminus_rules	2	5
-luminus_names	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind	enum	luminus_rules	2	5
-luminus_names	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::<V>::NAMES	assoc_constant	luminus_rules	1	3
-luminus_names	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::<V>::NAMES	assoc_constant	luminus_rules	1	3
 luminus_names	luminus_count	source	luminus_count::log::MarkInside	struct	luminus_rules	3	6
 luminus_names	luminus_count	source	luminus_count::log::MarkInside::class	method	luminus_rules	1	3
 luminus_names	luminus_count	source	luminus_count::log::MarkInside::read	method	luminus_rules	1	2
 luminus_names	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Diagnostic	struct	luminus_diagnostics	2	4
+luminus_names	luminus_layout	source	luminus_layout::layout_node::LayoutNode	enum	luminus_rules	2	5
+luminus_names	luminus_layout	source	luminus_layout::layout_node::ScalarKind	enum	luminus_rules	2	5
+luminus_names	luminus_layout	source	luminus_layout::layout_node::LayoutNode::<V>::NAMES	assoc_constant	luminus_rules	1	3
+luminus_names	luminus_layout	source	luminus_layout::layout_node::ScalarKind::<V>::NAMES	assoc_constant	luminus_rules	1	3
 luminus_names	luminus_reduced	source	luminus_reduced::statement::Statement	struct	luminus_reduced	25	58
 luminus_names	luminus_reduced	source	luminus_reduced::nodes::Node	type_alias	luminus_reduced	19	96
 luminus_names	luminus_reduced	source	luminus_reduced::nodes::Name	struct	luminus_reduced	12	33
@@ -9548,7 +9752,6 @@ luminus_rules	luminus_conversion	source	luminus_conversion::types::class::Held	e
 luminus_rules	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::known_name	trait_method	luminus_conversion	6	21
 luminus_rules	luminus_conversion	source	luminus_conversion::types::telescope::TelescopeForRules::give	trait_method	luminus_conversion	6	33
 luminus_rules	luminus_conversion	source	luminus_conversion::types::telescope::TelescopeForRules::next_binder	trait_method	luminus_conversion	6	18
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::CType	enum	luminus_conversion	5	21
 luminus_rules	luminus_conversion	source	luminus_conversion::types::class::TypeClass	struct	luminus_conversion	5	16
 luminus_rules	luminus_conversion	source	luminus_conversion::kept::ConversionKept	struct	luminus_conversion	4	14
 luminus_rules	luminus_conversion	source	luminus_conversion::reduction::weak_head::Settled::<O>::tuple_type	method	luminus_conversion	4	12
@@ -9562,8 +9765,6 @@ luminus_rules	luminus_conversion	source	luminus_conversion::types::telescope::Te
 luminus_rules	luminus_conversion	source	luminus_conversion::comparison::undecided::Conversion	enum	luminus_conversion	3	6
 luminus_rules	luminus_conversion	source	luminus_conversion::layer::ConversionReads	trait	luminus_conversion	3	6
 luminus_rules	luminus_conversion	source	luminus_conversion::layer::Converting	struct	luminus_conversion	3	10
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode	enum	luminus_conversion	3	6
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind	enum	luminus_conversion	3	9
 luminus_rules	luminus_conversion	source	luminus_conversion::reduction::weak_head::Settled::<O>::function	method	luminus_conversion	3	9
 luminus_rules	luminus_conversion	source	luminus_conversion::reduction::weak_head::Settled::<O>::local	method	luminus_conversion	3	9
 luminus_rules	luminus_conversion	source	luminus_conversion::types::class::<impl layer::Converting<'_, 's>>::class_of	method	luminus_conversion	3	11
@@ -9577,17 +9778,17 @@ luminus_rules	luminus_conversion	source	luminus_conversion::kept::ConversionKept
 luminus_rules	luminus_conversion	source	luminus_conversion::layer::Aside	trait	luminus_conversion	2	4
 luminus_rules	luminus_conversion	source	luminus_conversion::layer::Gives	enum	luminus_conversion	2	14
 luminus_rules	luminus_conversion	source	luminus_conversion::layer::RefiningForRules	trait	luminus_conversion	2	4
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::LayoutForRules	trait	luminus_conversion	2	4
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::LayoutForRules::in_program	trait_method	luminus_conversion	2	9
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::LayoutField	enum	luminus_conversion	2	11
 luminus_rules	luminus_conversion	source	luminus_conversion::reduction::checked::CheckedForRules	trait	luminus_conversion	2	4
 luminus_rules	luminus_conversion	source	luminus_conversion::reduction::checked::ComputedArgument	enum	luminus_conversion	2	14
 luminus_rules	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::weak_head	method	luminus_conversion	2	6
 luminus_rules	luminus_conversion	source	luminus_conversion::types::class::Answer::No	variant	luminus_conversion	2	9
+luminus_rules	luminus_conversion	source	luminus_conversion::types::class::ClassForRules	trait	luminus_conversion	2	4
+luminus_rules	luminus_conversion	source	luminus_conversion::types::class::ClassForRules::in_program	trait_method	luminus_conversion	2	9
 luminus_rules	luminus_conversion	source	luminus_conversion::types::class::TypeClass::proposition	field	luminus_conversion	2	7
 luminus_rules	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsForRules	trait	luminus_conversion	2	4
 luminus_rules	luminus_conversion	source	luminus_conversion::types::constructors::ConstructorsForRules::fields_of	trait_method	luminus_conversion	2	6
 luminus_rules	luminus_conversion	source	luminus_conversion::types::judgment::JudgmentForRules::stored_of_its_thread	trait_method	luminus_conversion	2	8
+luminus_rules	luminus_conversion	source	luminus_conversion::types::known::KnownForRules	trait	luminus_conversion	2	4
 luminus_rules	luminus_conversion	source	luminus_conversion::types::mentions::Mentions::No	variant	luminus_conversion	2	6
 luminus_rules	luminus_conversion	source	luminus_conversion::types::mentions::MentionsForRules::at_variables	trait_method	luminus_conversion	2	6
 luminus_rules	luminus_conversion	source	luminus_conversion::types::mentions::Met::Global	variant	luminus_conversion	2	6
@@ -9632,27 +9833,6 @@ luminus_rules	luminus_conversion	source	luminus_conversion::layer::Gives::Variab
 luminus_rules	luminus_conversion	source	luminus_conversion::layer::RefiningForRules::position_moved_here	trait_method	luminus_conversion	1	3
 luminus_rules	luminus_conversion	source	luminus_conversion::layer::RefiningForRules::refine_to	trait_method	luminus_conversion	1	3
 luminus_rules	luminus_conversion	source	luminus_conversion::layer::converting_of	function	luminus_conversion	1	4
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::CType::Array	variant	luminus_conversion	1	6
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::CType::Unaligned	variant	luminus_conversion	1	2
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::CType::holds_vector_that_does_not_cross	method	luminus_conversion	1	6
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::CType::promoted	method	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::Laid::c	field	luminus_conversion	1	6
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::Laid::size	field	luminus_conversion	1	6
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::Laying	struct	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::Laying::new	method	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::LayoutForRules::laid	trait_method	luminus_conversion	1	6
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::LayoutForRules::layout_member	trait_method	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::LayoutForRules::layout_words	trait_method	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::TagBytes	enum	luminus_conversion	1	1
-luminus_rules	luminus_conversion	source	luminus_conversion::layout::Words::crossing	field	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::LayoutField::Itself	variant	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::LayoutField::Number	variant	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::LayoutField::Scalar	variant	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::<V>::SHAPES	assoc_constant	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::<V>::SHAPES	assoc_constant	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::<V>::number	method	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Number	variant	luminus_conversion	1	3
-luminus_rules	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Number::signed	field	luminus_conversion	1	3
 luminus_rules	luminus_conversion	source	luminus_conversion::reduction::addresses::AT_OFFSET_BINDERS	constant	luminus_conversion	1	3
 luminus_rules	luminus_conversion	source	luminus_conversion::reduction::addresses::AddressStep	enum	luminus_conversion	1	1
 luminus_rules	luminus_conversion	source	luminus_conversion::reduction::addresses::RETYPE_BINDERS	constant	luminus_conversion	1	3
@@ -9692,8 +9872,8 @@ luminus_rules	luminus_conversion	source	luminus_conversion::types::judgment::Jud
 luminus_rules	luminus_conversion	source	luminus_conversion::types::judgment::Premises	enum	luminus_conversion	1	1
 luminus_rules	luminus_conversion	source	luminus_conversion::types::kinds::<impl layer::Converting<'_, 's>>::telescope_kind	method	luminus_conversion	1	3
 luminus_rules	luminus_conversion	source	luminus_conversion::types::kinds::KindsForRules	trait	luminus_conversion	1	2
-luminus_rules	luminus_conversion	source	luminus_conversion::types::known::KnownForRules	trait	luminus_conversion	1	2
 luminus_rules	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::known_value	trait_method	luminus_conversion	1	3
+luminus_rules	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::layout_member	trait_method	luminus_conversion	1	3
 luminus_rules	luminus_conversion	source	luminus_conversion::types::known::KnownForRules::part_binder	trait_method	luminus_conversion	1	3
 luminus_rules	luminus_conversion	source	luminus_conversion::types::mentions::Mentions::Somewhere	variant	luminus_conversion	1	3
 luminus_rules	luminus_conversion	source	luminus_conversion::types::mentions::Mentions::UnderConstructors	variant	luminus_conversion	1	3
@@ -9788,6 +9968,38 @@ luminus_rules	luminus_count	test	luminus_count::log::counting::<impl layer::Coun
 luminus_rules	luminus_count	test	luminus_count::layer::HoldsCounting	trait	luminus_count	1	1
 luminus_rules	luminus_count	test	luminus_count::log::counting::<impl layer::Counting<'_, 's>>::began	method	luminus_count	1	2
 luminus_rules	luminus_count	test	luminus_count::log::counting::<impl layer::Counting<'_, 's>>::began_unused	method	luminus_count	1	2
+luminus_rules	luminus_layout	source	luminus_layout::layout::CType	enum	luminus_layout	5	21
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::LayoutNode	enum	luminus_layout	3	6
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::ScalarKind	enum	luminus_layout	3	9
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::LayoutField	enum	luminus_layout	2	11
+luminus_rules	luminus_layout	source	luminus_layout::EXTERNALS	constant	luminus_layout	1	4
+luminus_rules	luminus_layout	source	luminus_layout::layout::CType::Array	variant	luminus_layout	1	6
+luminus_rules	luminus_layout	source	luminus_layout::layout::CType::Unaligned	variant	luminus_layout	1	2
+luminus_rules	luminus_layout	source	luminus_layout::layout::CType::holds_vector_that_does_not_cross	method	luminus_layout	1	6
+luminus_rules	luminus_layout	source	luminus_layout::layout::CType::promoted	method	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout::Laid::c	field	luminus_layout	1	6
+luminus_rules	luminus_layout	source	luminus_layout::layout::Laid::size	field	luminus_layout	1	6
+luminus_rules	luminus_layout	source	luminus_layout::layout::Laying	struct	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout::Laying::new	method	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout::LayoutForRules	trait	luminus_layout	1	2
+luminus_rules	luminus_layout	source	luminus_layout::layout::LayoutForRules::laid	trait_method	luminus_layout	1	6
+luminus_rules	luminus_layout	source	luminus_layout::layout::LayoutForRules::layout_words	trait_method	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout::TagBytes	enum	luminus_layout	1	1
+luminus_rules	luminus_layout	source	luminus_layout::layout::Words::crossing	field	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout::lanes_counted	function	luminus_layout	1	1
+luminus_rules	luminus_layout	source	luminus_layout::layout::lanes_of_count	function	luminus_layout	1	1
+luminus_rules	luminus_layout	source	luminus_layout::layout::lays_out	function	luminus_layout	1	1
+luminus_rules	luminus_layout	source	luminus_layout::layout::tag_bytes	function	luminus_layout	1	1
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::LayoutField::Itself	variant	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::LayoutField::Number	variant	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::LayoutField::Scalar	variant	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::LayoutNode::<V>::SHAPES	assoc_constant	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::ScalarKind::<V>::SHAPES	assoc_constant	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::ScalarKind::<V>::number	method	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::ScalarKind::Number	variant	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::ScalarKind::Number::signed	field	luminus_layout	1	3
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::layout_node	function	luminus_layout	1	1
+luminus_rules	luminus_layout	source	luminus_layout::layout_node::scalar_kind	function	luminus_layout	1	1
 luminus_rules	luminus_levels	source	luminus_levels::recorded::LevelsKept	struct	luminus_levels	4	15
 luminus_rules	luminus_levels	source	luminus_levels::recorded::Of	enum	luminus_levels	4	15
 luminus_rules	luminus_levels	source	luminus_levels::facts::Ranks	trait	luminus_levels	3	11
@@ -11046,7 +11258,6 @@ luminus_typing	luminus_conversion	source	luminus_conversion::comparison::values_
 luminus_typing	luminus_conversion	source	luminus_conversion::kept::ConversionKept::<'s>::comparing_at_last	method	luminus_conversion	2	20
 luminus_typing	luminus_conversion	source	luminus_conversion::kept::ConversionMark	struct	luminus_conversion	2	6
 luminus_typing	luminus_conversion	source	luminus_conversion::layer::ConversionReads::in_force	trait_method	luminus_conversion	2	9
-luminus_typing	luminus_conversion	source	luminus_conversion::layout::TagBytes	enum	luminus_conversion	2	7
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::addresses::<impl layer::Converting<'_, 's>>::address_step	method	luminus_conversion	2	8
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::addresses::AddressesForRules	trait	luminus_conversion	2	6
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::checked::CheckedForRules::chooses_at_compile_time	trait_method	luminus_conversion	2	8
@@ -11127,8 +11338,6 @@ luminus_typing	luminus_conversion	source	luminus_conversion::kept::ConversionKep
 luminus_typing	luminus_conversion	source	luminus_conversion::layer::Aside::answered	trait_method	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::layer::RefiningForRules::refine_local	trait_method	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::layer::converting_of	function	luminus_conversion	1	4
-luminus_typing	luminus_conversion	source	luminus_conversion::layout::<impl layer::Converting<'_, 's>>::tag_bytes	method	luminus_conversion	1	4
-luminus_typing	luminus_conversion	source	luminus_conversion::layout::TagBytes::Outside	variant	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::memos::MemosForRules	trait	luminus_conversion	1	3
 luminus_typing	luminus_conversion	source	luminus_conversion::memos::MemosForRules::type_kept	trait_method	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::reduction::addresses::<impl layer::Converting<'_, 's>>::allocation	method	luminus_conversion	1	4
@@ -11457,6 +11666,9 @@ luminus_typing	luminus_count	source	luminus_count::log::writes::<impl log::Count
 luminus_typing	luminus_count	source	luminus_count::log::writes::<impl log::CountKept>::unbounded_owes	method	luminus_count	1	4
 luminus_typing	luminus_count	source	luminus_count::looks::LooksForRules	trait	luminus_count	1	3
 luminus_typing	luminus_count	source	luminus_count::looks::LooksForRules::looks	trait_method	luminus_count	1	4
+luminus_typing	luminus_layout	source	luminus_layout::layout::TagBytes	enum	luminus_layout	2	7
+luminus_typing	luminus_layout	source	luminus_layout::layout::tag_bytes	function	luminus_layout	2	7
+luminus_typing	luminus_layout	source	luminus_layout::layout::TagBytes::Outside	variant	luminus_layout	1	4
 luminus_typing	luminus_structures	source	luminus_structures::names::Name	type_alias	luminus_structures	28	115
 luminus_typing	luminus_structures	source	luminus_structures::map::Map	struct	luminus_structures	16	60
 luminus_typing	luminus_structures	source	luminus_structures::map::Set	struct	luminus_structures	13	51
@@ -13123,6 +13335,7 @@ luminus_writer	luminus_count	source	luminus_count::log::writes::<impl log::Count
 luminus_writer	luminus_count	source	luminus_count::log::writes::<impl log::CountKept>::leans_on	method	luminus_count	1	3
 luminus_writer	luminus_count	source	luminus_count::log::writes::<impl log::CountKept>::walk_spent	method	luminus_count	1	3
 luminus_writer	luminus_count	source	luminus_count::records::<impl layer::Counting<'_, 's>>::field_type	method	luminus_count	1	3
+luminus_writer	luminus_layout	source	luminus_layout::EXTERNALS	constant	luminus_layout	1	2
 luminus_writer	luminus_structures	source	luminus_structures::stack::GrowingStack	struct	luminus_structures	5	12
 luminus_writer	luminus_structures	source	luminus_structures::map::Map	struct	luminus_structures	4	20
 luminus_writer	luminus_structures	source	luminus_structures::map::Map::<K, V>::get	method	luminus_structures	3	10
