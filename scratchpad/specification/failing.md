@@ -1566,6 +1566,36 @@ in its cell until the refinement ends (`luminus_values`,
 reach it are checked in every run. `loops/server_read.lus` and
 `library/stream.lus` pass.
 
+## A walk of a type that does not end
+
+theory.md, What a type is made of, Cycles, names three cases of a `type`
+met again inside its own reading: at the same parameters it counts once;
+at parameters that differ only by types with the same answer it counts
+once; "a mention made of the arguments above it, and a reach of Depth,
+are read again, within the budgets of Limits". A mention at an argument
+that is a value bigger than the one above is none of the three, and the
+text does not say what it is. The walk reads it again
+(`luminus_conversion/src/types/walk.rs`, `walked_again`: "any other
+mention is read again, within the bound of the stack"). The bound of the
+stack is two gigabytes, and each level compares its arguments with every
+level above (`walked_again`, `occurs_within`), so the bound is not
+reached in practice. Probed:
+
+```lus
+Grow = ghost type (x: Natural) {
+    (next: function (u: Unit) -> Self(.Successor(x))),
+};
+same = ghost function (x: Natural, a: Grow(x), b: Grow(x)) -> Equal(a, b) { .Reflexivity };
+```
+
+`luminus check` runs past twenty seconds at full CPU in the walk of
+`OneValue` (`walk_former`, `walked_again`), and was stopped. The text has
+to say what such a mention is: counted once, which a judgment whose
+answer reads the index would get wrong, or not shown, with its code.
+Then the walk says it, and stops at a bound it reaches where it cannot
+decide. A mention at a binder of the type met again (`Accessible`) is
+the first case and is read once (`renamed_alike`).
+
 ## Refused where the text accepts, with no program yet
 
 Run as written here, each at `8053e4ee6`.
