@@ -24,6 +24,7 @@ use luminus_checker_state::checker::{
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::members::Own;
 use luminus_checker_state::resolve::{no_field, stands_for};
+use luminus_checker_state::waited::Waited;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{At, Export, Failure, Found, Gives, NotChecked, Stands};
@@ -760,8 +761,8 @@ pub(crate) fn state_budget(
 /// instance rests on it (`luminus_checker_state`, `resolve.rs`, `Members::instance`).
 ///
 /// Time: the binders of the type, and three lookups.
-// tidy(waits stop_waits): the slot of an instance is read where its declaration stands, at the top
-// level, as written: a type whose head waits names no trait and no former
+// tidy(waits answered_now): a later part that fixes the head of the type of an `instance` to a
+// declared former: it is refused as no trait
 fn state_instance(
     check: &mut Walking<'_>,
     attribute: Option<Node>,
@@ -812,15 +813,19 @@ fn state_instance(
     // The slot of an instance is read where its declaration stands, at the
     // top level, which names its trait and its former as written: a type
     // whose head waits there names neither.
-    let slot = match luminus_checker_asking::instances::slot_of(check.asking().checker, type_) {
-        Ok(Some(slot)) => slot,
-        Ok(None) | Err(Stop::Waits(_)) => {
+    let slot = match Waited::answered_now(luminus_checker_asking::instances::slot_of(
+        check.asking().checker,
+        type_,
+    ))?
+    .flatten()
+    {
+        Some(slot) => slot,
+        None => {
             return Err(does_not_fit(
                 check,
                 "`instance` stands before a definition or an `external` whose type is a trait at a type whose head is a declared former",
             ));
         }
-        Err(stop) => return Err(stop),
     };
     let names = check.checker.members.names();
     let own = |address: usize| address == 0 || names.holds(address);

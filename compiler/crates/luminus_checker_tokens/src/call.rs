@@ -13,10 +13,11 @@ use luminus_checker_asking::unify::is_fact;
 use luminus_checker_asking::view::AskingKept;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
-use luminus_checker_state::checker::Reading as _;
-use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::checker::Refused;
+use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::members::Members;
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_state::waited::{AnswerOrWait, Reader, Waited};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -265,16 +266,10 @@ pub(crate) fn made_for_left_out(check: &mut TokensKept<'_>, value: Value) {
 /// (`language/memory.md`, Forgetting): the search forgets that cell of the
 /// token it finds for `cells` (`search_call`). Any other type notes
 /// nothing. O(1) beside reading the type.
-// tidy(waits stop_waits): a type not known yet asks no cell empty here, as before it is read: the
-// search reads the type where it runs
 pub(crate) fn asked_empty(check: &mut Tokens<'_, '_>, type_: Value) -> Stopping<()> {
     // A type not known yet notes nothing, as before it is read.
-    let cell = match cell_asked_empty(&mut check.asking(), type_) {
-        Ok(cell) => cell,
-        Err(Stop::Waits(_)) => None,
-        Err(stop) => return Err(stop),
-    };
-    let Some(cell) = cell else {
+    let cell = Waited::read_again_by(cell_asked_empty(&mut check.asking(), type_), Reader::Search)?;
+    let Some(Some(cell)) = cell else {
         return Ok(());
     };
     check.tokens.frames.change_last::<CallInWork, ()>(|call| {
@@ -344,7 +339,6 @@ pub(crate) enum Left {
 /// once its type is a token's (`language/tokens.md`, Where the search
 /// runs). One whose type turned out to hold no token is left to its
 /// driver. Each with whether it waits so.
-// tidy(waits stop_waits): a binder whose class waits is a request that waits for it
 pub(crate) fn requests(check: &mut Tokens<'_, '_>) -> Stopping<Vec<(usize, Value, Left)>> {
     let Some(call) = check.tokens.frames.last::<CallInWork>() else {
         return Ok(Vec::new());
@@ -365,12 +359,12 @@ pub(crate) fn requests(check: &mut Tokens<'_, '_>) -> Stopping<Vec<(usize, Value
             .rules
             .converting()
             .held(mark, type_, luminus_rules::Held::Linear)
-            .decided()
+            .keeping()
         {
             // One that mentions an unknown that is no open argument of the
             // call, or whose head is a binder the call leaves open, waits
             // for the end of its statement.
-            Ok(Ok(luminus_rules::Held::Tracked)) => {
+            Ok(AnswerOrWait::Answer(luminus_rules::Held::Tracked)) => {
                 let left = match luminus_checker_asking::token_requests::waits_for_its_statement(
                     &mut check.asking(),
                     type_,
@@ -384,10 +378,15 @@ pub(crate) fn requests(check: &mut Tokens<'_, '_>) -> Stopping<Vec<(usize, Value
                 };
                 asked.push((position, type_, left));
             }
-            Err(Stop::Waits(_)) => asked.push((position, type_, Left::ToItsStatementEnd)),
-            Err(stop @ Stop::Reported) => return Err(stop),
-            _ if is_fact(&mut check.asking(), type_)? => asked.push((position, type_, Left::No)),
-            _ => {}
+            Ok(AnswerOrWait::Waits(_)) => {
+                asked.push((position, type_, Left::ToItsStatementEnd));
+            }
+            Ok(AnswerOrWait::Answer(_)) | Err(Refused { .. })
+                if is_fact(&mut check.asking(), type_)? =>
+            {
+                asked.push((position, type_, Left::No));
+            }
+            Ok(AnswerOrWait::Answer(_)) | Err(Refused { .. }) => {}
         }
     }
     Ok(asked)

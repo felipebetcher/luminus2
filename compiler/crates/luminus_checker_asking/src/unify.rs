@@ -88,6 +88,7 @@
 use crate::view::AskingKept;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading;
+use luminus_checker_state::waited::{AnswerOrWait, Ended, Reader, Unwritten, Waited};
 use luminus_diagnostics::Code;
 use luminus_rules::ConversionReads;
 use luminus_rules::HoldsConverting;
@@ -99,7 +100,7 @@ use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::{Class, Known, Read as _, Unknown};
 use luminus_rules::{
-    Blocked, Conversion, EliminationShape, Environment, Escape, Expected, Fitted, GoalHead, GoesOn,
+    Blocked, Conversion, EliminationShape, Environment, Expected, Fitted, GoalHead, GoesOn,
     HeadShape, Held, Next, Owed, Refusal, Renaming, Shape, Typed, Undecided, Value,
     Waiting as KernelWaiting, Wrong,
 };
@@ -511,19 +512,17 @@ fn solved_pair(
 
 /// Inverts the first of the `match`es on unknowns met that inverts:
 /// whether one did. Those tried are dropped.
-// tidy(waits stop_waits): a pair whose inversion waits is not inverted: it stays owed, and is asked
-// again once what it waits on is solved
 fn inverted_any(
     check: &mut Asking<'_, '_>,
     invertible: &mut Vec<(Unknown, Value, Value)>,
 ) -> Result<bool, Wrong> {
     for (unknown, flexible, other) in std::mem::take(invertible) {
-        match inverted(check, unknown, flexible, other) {
-            Ok(true) => return Ok(true),
+        match Waited::keeping(inverted(check, unknown, flexible, other)) {
+            Ok(AnswerOrWait::Answer(true)) => return Ok(true),
             // One that waits is not inverted: its pair stays owed, and is
             // asked again once what it waits on is solved.
-            Ok(false) | Err(Stop::Reported | Stop::Waits(_)) => {}
-            Err(Stop::Refusal(refused)) => return Err(refused.wrong()),
+            Ok(AnswerOrWait::Answer(false) | AnswerOrWait::Waits(_)) | Err(Ended::Reported) => {}
+            Err(Ended::Refusal(refused)) => return Err(refused.wrong()),
         }
     }
     Ok(false)
@@ -591,8 +590,6 @@ fn under_number(
 
 /// Solves `unknown` with `other`, or says why it waits.
 // tidy(decides answered_by_search): no comparison solves a request the search answers
-// tidy(waits escape_waits): a pair whose solution waits stays owed, the rules' row its keeper
-// tidy(waits stop_waits): a pair whose solution waits stays owed, the rules' row its keeper
 // tidy(decides shape): unification: the unknown and the environment it is read in
 fn solved_with(
     check: &mut Asking<'_, '_>,
@@ -638,15 +635,15 @@ fn solved_with(
                     .entry_type(unknown)
                     .ok_or(Wrong::malformed())?,
             );
-            match answered_by_search(check, mark, type_) {
-                Ok(searched) => searched,
+            match answered_by_search(check, mark, type_).keeping() {
+                Ok(AnswerOrWait::Answer(searched)) => searched,
                 // Whether the search answers it waits: so does the pair.
-                Err(Stop::Waits(on)) => return Ok(Solving::Waits(on)),
-                Err(Stop::Refusal(refused)) => match refused.refusal() {
+                Ok(AnswerOrWait::Waits(on)) => return Ok(Solving::Waits(on)),
+                Err(Ended::Refusal(refused)) => match refused.refusal() {
                     Rejection::Wrong(wrong) => return Err(wrong),
                     Rejection::Differs(..) => return Err(Wrong::malformed()),
                 },
-                Err(Stop::Reported) => return Err(Wrong::malformed()),
+                Err(Ended::Reported) => return Err(Wrong::malformed()),
             }
         }
         Purpose::Hole
@@ -670,14 +667,11 @@ fn solved_with(
     // A branch entered since the unknown was made does not solve it with
     // a variable the branch learned the value of.
     if made_under != check.checker.rules.converting().refinement() {
-        match check.typing().holds_refined(other, made_under) {
-            Ok(false) => {}
-            Ok(true) => return Ok(Solving::Waits(unknown)),
-            Err(refusal) => match Stop::from(refusal) {
-                Stop::Waits(on) => return Ok(Solving::Waits(on)),
-                Stop::Refusal(refused) => return Err(refused.wrong()),
-                Stop::Reported => return Err(Wrong::malformed()),
-            },
+        match check.typing().holds_refined(other, made_under).keeping() {
+            Ok(AnswerOrWait::Answer(false)) => {}
+            Ok(AnswerOrWait::Answer(true)) => return Ok(Solving::Waits(unknown)),
+            Ok(AnswerOrWait::Waits(on)) => return Ok(Solving::Waits(on)),
+            Err(refused) => return Err(refused.wrong()),
         }
     }
     let (shape, flexible) = check.typing().shape(flexible)?;
@@ -712,13 +706,14 @@ fn solved_with(
                     .rules
                     .writing()
                     .solve_to_spine(unknown, type_, &spine, other, restricts)?
+                    .keeping()
                 {
-                    Ok(()) => Solving::Solved,
-                    Err(Escape::Waits(on)) => Solving::Waits(on),
-                    Err(Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => {
+                    Ok(AnswerOrWait::Answer(())) => Solving::Solved,
+                    Ok(AnswerOrWait::Waits(on)) => Solving::Waits(on),
+                    Err(Unwritten::OutOfScope | Unwritten::Occurs | Unwritten::OtherType) => {
                         Solving::Waits(unknown)
                     }
-                    Err(Escape::Wrong(wrong)) => return Err(wrong),
+                    Err(Unwritten::Wrong(wrong)) => return Err(wrong),
                 },
             );
         }
@@ -747,13 +742,14 @@ fn solved_with(
                 .rules
                 .writing()
                 .solve_to(unknown, other, Some(renaming))?
+                .keeping()
             {
-                Ok(()) => Solving::Solved,
-                Err(Escape::Waits(on)) => Solving::Waits(on),
-                Err(Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => {
+                Ok(AnswerOrWait::Answer(())) => Solving::Solved,
+                Ok(AnswerOrWait::Waits(on)) => Solving::Waits(on),
+                Err(Unwritten::OutOfScope | Unwritten::Occurs | Unwritten::OtherType) => {
                     Solving::Waits(unknown)
                 }
-                Err(Escape::Wrong(wrong)) => return Err(wrong),
+                Err(Unwritten::Wrong(wrong)) => return Err(wrong),
             },
         );
     }
@@ -768,14 +764,15 @@ fn solved_with(
         .rules
         .writing()
         .solve_to(unknown, other, None)?
+        .keeping()
     {
-        Ok(()) => Ok(Solving::Solved),
-        Err(Escape::Wrong(wrong)) => Err(wrong),
-        Err(Escape::Waits(on)) => Ok(Solving::Waits(on)),
+        Ok(AnswerOrWait::Answer(())) => Ok(Solving::Solved),
+        Err(Unwritten::Wrong(wrong)) => Err(wrong),
+        Ok(AnswerOrWait::Waits(on)) => Ok(Solving::Waits(on)),
         // A pair at two types solves nothing: it stays owed, and is asked
         // again once a pair of the unknown's type solves it.
-        Err(Escape::OtherType) => Ok(Solving::Waits(unknown)),
-        Err(Escape::OutOfScope | Escape::Occurs) => {
+        Err(Unwritten::OtherType) => Ok(Solving::Waits(unknown)),
+        Err(Unwritten::OutOfScope | Unwritten::Occurs) => {
             // Of two unknowns the one of the deeper scope is solved.
             if let Some(found) = other_unknown
                 && deeper_solved(&mut check.checker.rules, found, flexible)?
@@ -791,18 +788,24 @@ fn solved_with(
 /// the other side: the first of two ways to solve the pair. Where it
 /// cannot be written, the pair is solved the other way, which waits
 /// where it must (`solved_with`). O(the solution written).
-// tidy(waits escape_waits): the first of two ways to solve a pair: where the deeper unknown cannot
-// be solved, the pair is solved the other way, which waits where it must
 fn deeper_solved(
     rules: &mut luminus_rules::Check<'_>,
     found: Unknown,
     flexible: Value,
 ) -> Result<bool, Wrong> {
-    Ok(match rules.writing().solve_to(found, flexible, None)? {
-        Ok(()) => true,
-        Err(Escape::Waits(_) | Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => false,
-        Err(Escape::Wrong(wrong)) => return Err(wrong),
-    })
+    Ok(
+        match rules
+            .writing()
+            .solve_to(found, flexible, None)?
+            .read_again_by(Reader::Comparison)
+        {
+            Ok(Some(())) => true,
+            Ok(None) | Err(Unwritten::OutOfScope | Unwritten::Occurs | Unwritten::OtherType) => {
+                false
+            }
+            Err(Unwritten::Wrong(wrong)) => return Err(wrong),
+        },
+    )
 }
 
 /// The variables an unknown is applied to, where it is read in its own
@@ -1283,15 +1286,14 @@ struct Indexed {
 /// where a rule refused; where it waits, the binder is stuck on what it
 /// waits on and entered again once that is solved (`entered_scope`), and
 /// is no hypothesis meanwhile. O(1).
-// tidy(waits stop_waits): a binder of the scope whose reading waits is stuck on what it waits on,
-// and entered again once that is solved (`entered_scope`)
 fn stuck_on<T>(
     check: &mut AskingKept<'_>,
     place: usize,
     read: impl Reading<T>,
 ) -> Stopping<Option<T>> {
-    match read.refused_as_none() {
-        Err(Stop::Waits(on)) => {
+    match read.refused_as_none().keeping()? {
+        AnswerOrWait::Answer(answer) => Ok(answer),
+        AnswerOrWait::Waits(on) => {
             let hypotheses = &mut check.logs.hypotheses;
             let entry = &mut hypotheses.indexed[place];
             if !entry.stuck {
@@ -1302,7 +1304,6 @@ fn stuck_on<T>(
             entry.waited.get_or_insert(on);
             Ok(None)
         }
-        read => read,
     }
 }
 
@@ -2431,32 +2432,20 @@ impl luminus_checker_state::checker::Leaves for AtLast {}
 /// # Errors
 ///
 /// At the bound of the check, and for a value no typed term has.
-// tidy(waits stop_waits): a comparison asked at last that still waits stays owed, the rules' row
-// its keeper
 pub fn owed_at_last(check: &mut Asking<'_, '_>, owed: Owed) -> Result<AtLast, Wrong> {
     luminus_rules::Typing::at_last(check, |check| {
         let asked = check.typing().owed_asked(owed);
         let answered = asked.and_then(|fitted| answered_question(check, fitted));
-        if let Err(refusal) = answered
-            && let Stop::Waits(on) = Stop::from(refusal)
-        {
-            return Ok(AtLast::Waits(Some(on)));
-        }
-        match answered {
-            Ok(((), still)) => Ok(match still.first() {
+        match answered.keeping() {
+            Ok(AnswerOrWait::Waits(on)) => Ok(AtLast::Waits(Some(on))),
+            Ok(AnswerOrWait::Answer(((), still))) => Ok(match still.first() {
                 Some(&(_, on)) => AtLast::Waits(on),
                 None => AtLast::Discharged,
             }),
-            Err(refusal @ (Refusal::Differs(..) | Refusal::Wrong(_))) if refusal.is_mismatch() => {
+            Err(refused) if matches!(refused.wrong(), Wrong::Mismatch | Wrong::Level) => {
                 Ok(AtLast::Apart)
             }
-            Err(Refusal::Wrong(Wrong::Level) | Refusal::Differs(Wrong::Level, _)) => {
-                Ok(AtLast::Apart)
-            }
-            Err(refusal) => Err(match Stop::from(refusal) {
-                Stop::Refusal(refused) => refused.wrong(),
-                Stop::Waits(_) | Stop::Reported => Wrong::malformed(),
-            }),
+            Err(refused) => Err(refused.wrong()),
         }
     })
 }
@@ -2546,8 +2535,6 @@ pub fn in_own_scope<'s, L: crate::view::HoldsAsking<'s>, T>(
 /// once `A` is fixed, is a binder left out as any other: a comparison
 /// solves it and a value stage fills it. O(the class of the type).
 // tidy(decides answered_by_search): the one reader, declared
-// tidy(waits stop_waits): a binder whose class waits is the search's, which waits for it
-// (`language/tokens.md`, Where the search runs)
 pub fn answered_by_search(
     check: &mut Asking<'_, '_>,
     mark: Option<Class>,
@@ -2561,10 +2548,10 @@ pub fn answered_by_search(
             .converting()
             .held(mark, type_, Held::Linear)
             .decided()
+            .read_again_by(Reader::Search)?
         {
-            Ok(Ok(Held::Tracked)) | Err(Stop::Waits(_)) => true,
-            Ok(_) => crate::unify::is_fact(check, type_)?,
-            Err(stop) => return Err(stop),
+            Some(Ok(Held::Tracked)) | None => true,
+            Some(_) => crate::unify::is_fact(check, type_)?,
         },
     )
 }

@@ -22,6 +22,7 @@ use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{Reader, Unwritten, Waited};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
 use luminus_rules::HoldsConverting;
@@ -35,8 +36,6 @@ use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 /// parts that are one, and the result, which each end then gives. The
 /// answer says whether the result is a tuple, to open in front.
 // tidy(decides converts_with_parts_open): the opened parts of a meeting that are one field
-// tidy(waits escape_waits): where the solution of a part cannot be written, the two are compared,
-// which waits where it must
 pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<bool> {
     if let Some(decided) = check.meetings[meeting].decided.as_ref() {
         return Ok(decided.tuple);
@@ -194,16 +193,12 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
             .rules
             .writing()
             .solve_to(unknown, decided, None)?
+            .read_again_by(Reader::Comparison)
         {
-            Ok(()) => {}
+            Ok(Some(())) => {}
             // Where the solution cannot be written, the two are compared,
             // which waits where it must.
-            Err(luminus_rules::Escape::Waits(_))
-            | Err(
-                luminus_rules::Escape::OutOfScope
-                | luminus_rules::Escape::Occurs
-                | luminus_rules::Escape::OtherType,
-            ) => {
+            Ok(None) | Err(Unwritten::OutOfScope | Unwritten::Occurs | Unwritten::OtherType) => {
                 luminus_checker_asking::woken::fits(
                     &mut check.asking(),
                     decided,
@@ -211,7 +206,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
                     at_node(node),
                 )?;
             }
-            Err(luminus_rules::Escape::Wrong(wrong)) => return Err(wrong.into()),
+            Err(Unwritten::Wrong(wrong)) => return Err(wrong.into()),
         },
         None => luminus_checker_asking::woken::fits(
             &mut check.asking(),

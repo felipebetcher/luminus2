@@ -13,7 +13,8 @@ use crate::meetings::decision::decide;
 use crate::meetings::meeting::Change;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
-use luminus_checker_state::checker::{Reading as _, Stop, Stopping};
+use luminus_checker_state::checker::{Reading as _, Stopping};
+use luminus_checker_state::waited::Waited;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
 use luminus_rules::Value;
@@ -42,8 +43,8 @@ pub(crate) fn decided_before(
 /// the meeting is decided before the body of the join point
 /// (`join_point.rs`, `join_point`; `rows.rs`, a body several leaves take).
 /// `join` is the type of the join point.
-// tidy(waits stop_waits): a join point whose class waits is read as one that carries nothing used
-// once, as before it was read: what a call of it gives is read where it stands
+// tidy(waits answered_now): a solution of the class of the join point to one that carries a value
+// used once: it was decided early
 pub(crate) fn decided_unless_carried(
     check: &mut Walking<'_>,
     node: Node,
@@ -58,10 +59,10 @@ pub(crate) fn decided_unless_carried(
         .converting()
         .takes_or_gives_used_once(join)
         .refused_as_none()
+        .answered_now()?
     {
-        Ok(Some(true)) => Ok(()),
-        Ok(Some(false) | None) | Err(Stop::Waits(_)) => decided_first(check, node, meeting),
-        Err(stop) => Err(stop),
+        Some(Some(true)) => Ok(()),
+        Some(Some(false) | None) | None => decided_first(check, node, meeting),
     }
 }
 
@@ -115,9 +116,8 @@ fn decided_first(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stoppin
 /// meeting of the part in work `ends`, which the `match` or the block of
 /// the binding ends, at `node`, is decided first where its value names
 /// the scrutinee, so that the type read is the one its branches give.
-// tidy(waits stop_waits): the type expected is read for the scrutinee as written where the `match`
-// is read (`language/syntax.md`, Refinement: its occurrences in the expected type, as written, are
-// read as the constructor): what is not known yet holds no occurrence of it
+// tidy(waits answered_now): a solution that makes the scrutinee occur in the type expected: it was
+// not abstracted
 pub(crate) fn decided_if_read(
     check: &mut Walking<'_>,
     (node, ends): (Node, Option<usize>),
@@ -139,8 +139,9 @@ pub(crate) fn decided_if_read(
         .writing()
         .occurs_in(value, scrutinee)
         .refused_as_none()
+        .answered_now()?
     {
-        Ok(Some(true)) => {
+        Some(Some(true)) => {
             check.meetings.change(meeting, |at| {
                 (
                     (),
@@ -149,7 +150,6 @@ pub(crate) fn decided_if_read(
             });
             decided_before(check, node, Some(ends))
         }
-        Ok(Some(false) | None) | Err(Stop::Waits(_)) => Ok(()),
-        Err(stop) => Err(stop),
+        Some(Some(false) | None) | None => Ok(()),
     }
 }

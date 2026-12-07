@@ -11,8 +11,9 @@
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::roles::{differs, names_fit, not_played, signatures_agree, text};
+use luminus_checker_state::waited::{Ended, Waited};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
@@ -125,8 +126,6 @@ fn part_checked(
 /// of a role, and a role the text reads that the run does not play.
 // tidy(decides stop_refusal): the probe of a role's expected type: the bound is handed on first,
 // and any other refusal is no fit
-// tidy(waits stop_waits): the probe of a role's expected type answers whether the two fit: a wait
-// passes up once the statement it set aside is back
 fn part_fits(
     check: &mut Walking<'_>,
     (role, member, attribute): (Role, Member, Place),
@@ -165,15 +164,14 @@ fn part_fits(
         // declaration is: none.
         // A wait passes up once the statement set aside is back; a text
         // that does not check, or reports, is no fit.
-        let fits = match fits {
-            Ok(Fit::TextUnread) if missing.is_none() => Ok(None),
-            Ok(fit) => Ok(Some(matches!(fit, Fit::Fits))),
-            Err(Stop::Waits(on)) => Err(Stop::Waits(on)),
-            Err(Stop::Refusal(refused)) if refused.is_bound() => Err(refused.into()),
-            Err(Stop::Reported | Stop::Refusal(_)) => Ok(Some(false)),
+        let fits = match fits.passing_wait_up()? {
+            Ok(Fit::TextUnread) if missing.is_none() => None,
+            Ok(fit) => Some(matches!(fit, Fit::Fits)),
+            Err(Ended::Refusal(refused)) if refused.is_bound() => return Err(refused.into()),
+            Err(Ended::Reported | Ended::Refusal(_)) => Some(false),
         };
         Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp((
-            fits?, missing,
+            fits, missing,
         )))
     })?;
     let (fits, missing) = match tried {
@@ -205,8 +203,6 @@ enum Fit {
 /// filled, with binders that a call reads alike, or whether the text
 /// is not checked at all. A constructor is compared binder by binder
 /// and by its result (`by_binders`).
-// tidy(waits stop_waits): a text of a role's expected type that does not check is not read
-// (`Fit::TextUnread`), and one that waits waits
 // tidy(decides stop_refusal): a text of a role's expected type: the bound is handed on first, and
 // any other refusal leaves it unread
 fn compared(
@@ -219,11 +215,12 @@ fn compared(
     // A text that does not check is not read; a wait passes up.
     let typed = match crate::definitions::definition::declared_driven(check, |check| {
         crate::walk::entries::type_form(check, node)
-    }) {
+    })
+    .passing_wait_up()?
+    {
         Ok(typed) => typed,
-        Err(Stop::Waits(on)) => return Err(Stop::Waits(on)),
-        Err(Stop::Refusal(refused)) if refused.is_bound() => return Err(refused.into()),
-        Err(Stop::Reported | Stop::Refusal(_)) => return Ok(Fit::TextUnread),
+        Err(Ended::Refusal(refused)) if refused.is_bound() => return Err(refused.into()),
+        Err(Ended::Reported | Ended::Refusal(_)) => return Ok(Fit::TextUnread),
     };
     let expected = check.typing().value(&typed)?;
     let declared = check.checker.rules.evaluate(declared, Environment::EMPTY)?;

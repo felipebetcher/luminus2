@@ -31,7 +31,7 @@
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_checker_tokens::call::fuel::{Candidate, Made, type_argument};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
@@ -440,8 +440,6 @@ fn gap(
 /// walked under gives up.
 // tidy(decides stop_refusal): an operand of a test as a candidate of a measure: the bound is handed
 // on first, and any other refusal is no candidate
-// tidy(waits stop_waits): an operand of a test that reads what the head does not hold is no
-// candidate (`language/values.md`, How it ends), and one that waits waits
 fn operand(
     check: &mut Walking<'_>,
     node: luminus_abstract_syntax::Node,
@@ -463,13 +461,13 @@ fn operand(
             let value = check.typing().value(&typed)?;
             Ok::<_, luminus_checker_state::checker::Stop>((value, typed.type_()))
         });
-        Ok(match read {
+        use luminus_checker_state::waited::{Ended, Waited};
+        Ok(match read.passing_wait_up()? {
             Ok(read) => Tried::Kept(read),
             // An operand that reads what the head does not hold is no
             // candidate; one that waits waits.
-            Err(Stop::Waits(on)) => return Err(Stop::Waits(on)),
-            Err(Stop::Refusal(refused)) if refused.is_bound() => return Err(refused.into()),
-            Err(Stop::Reported | Stop::Refusal(_)) => Tried::GivenUp(()),
+            Err(Ended::Refusal(refused)) if refused.is_bound() => return Err(refused.into()),
+            Err(Ended::Reported | Ended::Refusal(_)) => Tried::GivenUp(()),
         })
     })?;
     Ok(match tried {

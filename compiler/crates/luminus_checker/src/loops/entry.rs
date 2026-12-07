@@ -23,8 +23,9 @@ use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, st
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{Later, Waited};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
@@ -283,8 +284,6 @@ pub(super) fn invariant_type(
 
 /// An invariant runs nothing: a value that runs is a written variable
 /// (LUS2022).
-// tidy(waits stop_waits): an invariant whose class waits is judged by the rules once it is known,
-// as every binder of the loop's function
 fn invariant_erased(
     check: &mut luminus_checker_state::checker::Checker<'_>,
     part: &BinderPart,
@@ -293,9 +292,15 @@ fn invariant_erased(
     let type_ = check.typing().value(&part.type_)?;
     // One whose class waits is judged by the rules once it is known, as
     // every binder of the loop's function is.
-    match check.rules.converting().held(part.mark, type_, Held::Linear).decided() {
-        Ok(Ok(Held::Ghost | Held::Tracked)) | Err(Stop::Waits(_)) => Ok(()),
-        Ok(Ok(Held::Free | Held::Linear)) => Err(check.error_found_by(
+    match check
+        .rules
+        .converting()
+        .held(part.mark, type_, Held::Linear)
+        .decided()
+        .owed(Later::ClassJudged)?
+    {
+        Some(Ok(Held::Ghost | Held::Tracked)) | None => Ok(()),
+        Some(Ok(Held::Free | Held::Linear)) => Err(check.error_found_by(
             Code::DefaultDoesNotFit,
             "values.md#loop",
             at_node(item.node()),
@@ -303,8 +308,7 @@ fn invariant_erased(
                 "an invariant does not run: a value that runs is a local bound before the loop and written in its body",
             ),
         )),
-        Ok(Err(refused)) => Err(refused.wrong().into()),
-        Err(stop) => Err(stop),
+        Some(Err(refused)) => Err(refused.wrong().into()),
     }
 }
 

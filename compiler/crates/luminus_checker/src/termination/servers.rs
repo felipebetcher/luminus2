@@ -72,6 +72,7 @@ use luminus_checker_goals::answer::Quietly;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
+use luminus_checker_state::waited::Waited;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -279,8 +280,8 @@ fn sides_convert(check: &mut Asking<'_, '_>, goal: Value) -> Stopping<bool> {
 
 /// A goal decided quietly where the call stands, nothing of it kept.
 // tidy(decides quietly): that a turn of a loop made progress, where the call stands
-// tidy(waits stop_waits): a quiet probe whether a turn made progress, taken back whole: one that
-// waits shows no progress, and the call's measure must go down
+// tidy(waits answered_now): a solution under which the call is a turn of a server loop: it was read
+// as none, and its measure must go down
 fn decided(check: &mut Searching<'_, '_>, node: Node, goal: Value) -> Stopping<Decided> {
     Ok(
         match luminus_checker_search::driver::quietly(
@@ -289,14 +290,14 @@ fn decided(check: &mut Searching<'_, '_>, node: Node, goal: Value) -> Stopping<D
             Some(at_node(node)),
             None,
             |_, _| (),
-        ) {
-            Ok(Quietly::Proved(_)) => Decided::Yes,
-            Ok(Quietly::Stopped(budget)) => Decided::Stopped(budget),
+        )
+        .answered_now()?
+        {
+            Some(Quietly::Proved(_)) => Decided::Yes,
+            Some(Quietly::Stopped(budget)) => Decided::Stopped(budget),
             // A probe that waits says nothing of the turn: the call is no
             // turn of a server loop, and its measure must go down.
-            Ok(Quietly::Refuted(()) | Quietly::NoAnswer)
-            | Err(luminus_checker_state::checker::Stop::Waits(_)) => Decided::No,
-            Err(stop) => return Err(stop),
+            Some(Quietly::Refuted(()) | Quietly::NoAnswer) | None => Decided::No,
         },
     )
 }

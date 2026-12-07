@@ -38,6 +38,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_report::blame::said;
 use luminus_checker_state::checker::{Answered as _, Checker, Stop, node as at_node};
+use luminus_checker_state::waited::{Juncture, Waited};
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::blocks::BlockSource;
 use luminus_names::names::{
@@ -498,8 +499,6 @@ pub(super) fn admission_refused(
 /// written, and the copies the block demands.
 // tidy(decides call_is_no_term): a call that leaned on a member the end of the block found an
 // action (`BlockEnd::leaned`)
-// tidy(waits stop_waits): where the block ends, what a field of a `type` waits on was said where
-// the field was written
 fn block_end_said<'s>(
     check: &mut Checker<'s, luminus_rules::Judged<'s>>,
     walked: &mut crate::walk::root::Walked,
@@ -519,18 +518,16 @@ fn block_end_said<'s>(
             check
                 .here
                 .stand_in_statement(statements[index as usize], index);
-            match Stop::from(*refusal) {
-                // What its former waits on was said where it was written.
-                Stop::Waits(_) | Stop::Reported => {}
-                Stop::Refusal(refused) => said(check, refused, name),
+            // What its former waits on was said where it was written.
+            if let Err(refused) = refusal.answered_at(Juncture::BlockEnds) {
+                said(check, refused, name);
             }
         }
     }
     let stuck = |check: &mut Checker<'s, luminus_rules::Judged<'s>>,
-                 refusal: &luminus_rules::Refusal| match Stop::from(*refusal) {
+                 refusal: &luminus_rules::Refusal| {
         // What a field waits on was said where it was written.
-        Stop::Waits(_) | Stop::Reported => {}
-        Stop::Refusal(refused) => {
+        if let Err(refused) = refusal.answered_at(Juncture::BlockEnds) {
             let at = check.here.statement().root();
             said(check, refused.wrong(), at_node(at));
         }

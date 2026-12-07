@@ -47,11 +47,10 @@ use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Name, Node, Statement};
 use luminus_checker_state::checker::Checker;
-use luminus_checker_state::checker::{
-    Reading as _, Stop, Stopping, name as at_name, node as at_node,
-};
+use luminus_checker_state::checker::{Reading as _, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_state::waited::Waited;
 use luminus_checker_tokens::call::called::{left_out, one_token};
 use luminus_checker_tokens::call::checked::Answer;
 use luminus_checker_tokens::view::HoldsTokens;
@@ -406,8 +405,8 @@ pub(crate) fn argument(
 /// search fills, where it is given to a token; refused where a value of
 /// the program is asked (`language/syntax.md`, Holes). `expected` is its
 /// type, where one is known.
-// tidy(waits stop_waits): a `_` whose class waits asks a value: it is a hole, which waits as any
-// other where its statement ends
+// tidy(waits answered_now): a solution that makes the class of the `_` tracked: it was then a
+// request to the search, and stays a hole
 pub(crate) fn hole(
     check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     statement_walk: &mut crate::walk::statement::StatementWalk<'_>,
@@ -459,8 +458,8 @@ pub(crate) fn hole(
     };
     // A class that waits on an unknown asks a value: a hole, which waits
     // as any other where its statement ends.
-    let role = match held.decided() {
-        Ok(Ok(Held::Tracked)) => Purpose::Token {
+    let role = match held.decided().answered_now()? {
+        Some(Ok(Held::Tracked)) => Purpose::Token {
             name: None,
             later: luminus_checker_state::path_index::later(check.checker),
             default: None,
@@ -474,9 +473,8 @@ pub(crate) fn hole(
             },
             moves: None,
         },
-        Ok(Ok(Held::Free | Held::Linear | Held::Ghost)) | Err(Stop::Waits(_)) => Purpose::Hole,
-        Ok(Err(refused)) => return Err(refused.wrong().into()),
-        Err(stop) => return Err(stop),
+        Some(Ok(Held::Free | Held::Linear | Held::Ghost)) | None => Purpose::Hole,
+        Some(Err(refused)) => return Err(refused.wrong().into()),
     };
     let found = (role, luminus_rules::FoundFor::Hole);
     Ok(luminus_checker_asking::unify::found_at(check.checker(), expected, at_node(node), found)?.1)

@@ -349,7 +349,8 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
         Ok(meet)
     }
 
-    // tidy(as_it_stands): unlisted before `Value` was closed
+    // tidy(as_it_stands): answered now, and nothing checks it later: a solution of the unknown
+    // declared type to a function type would give the fields that `Wrong::FieldCount` refuses
     fn fields_of(
         &mut self,
         former: RigidNode,

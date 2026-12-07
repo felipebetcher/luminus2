@@ -57,12 +57,13 @@
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::Failing;
 use luminus_checker_state::checker::Checker;
+use luminus_checker_state::waited::{AnswerOrWait, Later, Unwritten, Waited};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 
 use luminus_rules::terms::Unknown;
-use luminus_rules::{Budget, Escape, Expected, GoalHead, ProofPart, Value};
+use luminus_rules::{Budget, Expected, GoalHead, ProofPart, Value};
 
 use crate::contradiction::refuted;
 use crate::one_constructor::one_constructor;
@@ -234,8 +235,6 @@ pub fn hole_quietly(
 /// before (`Said`).
 // tidy(decides in_own_scope): the same
 // tidy(decides question_budget): refuses where a question is in work and no hypotheses are given
-// tidy(waits stop_waits): an attempt of a goal asked quietly: a wait on an unknown it made waits on
-// nothing that outlives it, and any other passes up once it is given up
 // tidy(decides stop_refusal): a goal asked quietly: the bound is handed on first, and any other
 // refusal is no answer
 pub fn quietly<R: luminus_checker_state::checker::Leaves>(
@@ -270,18 +269,20 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
             })??;
             Ok::<_, luminus_checker_state::checker::Stop>((outcome, typed))
         })();
-        Ok(match made {
-            Ok((Outcome::Solved, typed)) => match check.typing().value(&typed).refused_as_none()? {
-                Some(value) => Tried::Kept(value),
-                None => Tried::GivenUp(Unanswered::NoAnswer),
-            },
-            Ok((Outcome::Failed(Failure::Refuted(refutation)), _)) => {
+        Ok(match made.none_where_made_since(older) {
+            Ok(Some((Outcome::Solved, typed))) => {
+                match check.typing().value(&typed).refused_as_none()? {
+                    Some(value) => Tried::Kept(value),
+                    None => Tried::GivenUp(Unanswered::NoAnswer),
+                }
+            }
+            Ok(Some((Outcome::Failed(Failure::Refuted(refutation)), _))) => {
                 Tried::GivenUp(Unanswered::Refuted(kept(check, refutation)))
             }
-            Ok((Outcome::Failed(Failure::Stopped(budget)), _)) => {
+            Ok(Some((Outcome::Failed(Failure::Stopped(budget)), _))) => {
                 Tried::GivenUp(Unanswered::Stopped(budget))
             }
-            Ok((Outcome::Waits(on), _)) | Err(Stop::Waits(on)) if on.index() < older => {
+            Ok(Some((Outcome::Waits(on), _))) if on.index() < older => {
                 return Err(luminus_checker_state::checker::waits(on));
             }
             // A bound passed is no answer: the limit refuses, where the
@@ -298,7 +299,7 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
             }
             // A wait on an unknown the attempt made waits on nothing that
             // outlives it.
-            Ok((Outcome::Waits(_) | Outcome::Open, _)) | Err(Stop::Refusal(_) | Stop::Waits(_)) => {
+            Ok(Some((Outcome::Waits(_) | Outcome::Open, _)) | None) | Err(Stop::Refusal(_)) => {
                 Tried::GivenUp(Unanswered::NoAnswer)
             }
             Err(stop) => return Err(stop),
@@ -783,10 +784,6 @@ enum Written {
 /// fixed yet, so it waits on it (`language/syntax.md`, Unification), but
 /// at the end of the definition, where nothing more is solved. O(the
 /// proof).
-// tidy(waits escape_waits): a proof whose solution waits on another unknown is written once that is
-// solved; one that waits on its own hole is refused
-// tidy(waits stop_waits): a proof the rules refuse for what it waits on is not written where the
-// hole stands: the driver asks the decider of the head
 fn written(
     check: &mut Checker<'_>,
     goal: &Goal<'_>,
@@ -808,26 +805,22 @@ fn written(
             Danger::None => {}
         }
     }
-    match check.rules.writing().solve_proof(
-        hole,
-        goal.binders_opened(),
-        &proof.steps,
-        &proof.result,
-    ) {
-        Ok(Ok(())) => Ok(Written::Done),
-        Ok(Err(Escape::Occurs)) => Ok(Written::Occurs),
-        Ok(Err(Escape::Waits(on))) if on != hole => Ok(Written::Waits(on)),
-        Ok(Err(_)) => Ok(Written::Refused),
+    match check
+        .rules
+        .writing()
+        .solve_proof(hole, goal.binders_opened(), &proof.steps, &proof.result)
+        .owed(Later::DeciderOfHead)
+    {
+        Ok(Some(escaped)) => match escaped.keeping() {
+            Ok(AnswerOrWait::Answer(())) => Ok(Written::Done),
+            Err(Unwritten::Occurs) => Ok(Written::Occurs),
+            Ok(AnswerOrWait::Waits(on)) if on != hole => Ok(Written::Waits(on)),
+            Ok(AnswerOrWait::Waits(_)) | Err(_) => Ok(Written::Refused),
+        },
         // A proof the rules refuse for what it waits on is not written
         // where the hole stands: the driver asks the decider of the head.
-        #[expect(
-            clippy::wildcard_enum_match_arm,
-            reason = "every stop but a wait is handed to `blame`, which names each"
-        )]
-        Err(refusal) => match Stop::from(refusal) {
-            Stop::Waits(_) => Ok(Written::Refused),
-            stop => Err(blame(check, stop, goal.at())),
-        },
+        Ok(None) => Ok(Written::Refused),
+        Err(refused) => Err(blame(check, refused.into(), goal.at())),
     }
 }
 

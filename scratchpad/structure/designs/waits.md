@@ -81,7 +81,7 @@ Paths are under `compiler/crates/`, crate names shortened by dropping
 | 16 | checker/src/patterns/tree.rs:669 | `fits_wait` | K | The probe whose answer is the unknown. The `match` is kept on it. |
 | 17 | checker/src/places/place.rs:448 | `holds_address` | F | No address now. The projection reads the same type, and the way taken waits. |
 | 18 | checker/src/termination/fuel.rs:445 | `operand` | P | |
-| 19 | checker/src/termination/order.rs:370 | `below` | B | Carried as `NotBelow::Waits` to `decide`, which presses where paths meet. |
+| 19 | checker/src/termination/order.rs:370 | `below` | K | Carried as `NotBelow::Waits` to `decide`, which presses where paths meet. Waits 1: it hands the unknown to `NotBelow::Waits`, a keeper; the press is `decide`'s. |
 | 20 | checker/src/termination/order.rs:623 | `step_at` | O+ | The unknown is dropped. It is pressed only where a column waited on it too. |
 | 21 | checker/src/termination/servers.rs:284 | `decided` | O− | A probe that waits reads as "not a server turn", so the call needs a measure. |
 | 22 | checker/src/termination/waits.rs:195 | `named` | O− | The same, for a signal. |
@@ -97,7 +97,7 @@ Paths are under `compiler/crates/`, crate names shortened by dropping
 | 32 | checker_asking/src/unify.rs:1290 | `stuck_on` | K | The hypothesis is marked stuck and entered again. |
 | 33 | checker_asking/src/unify.rs:2438 | `owed_at_last` | K | `AtLast::Waits`. |
 | 34 | checker_asking/src/unify.rs:2553 | `answered_by_search` | F | The search reads the class, and the way taken waits. |
-| 35 | checker_propositions/src/judgment.rs:153 | `refused` | P | Passed to the driver as `Answer::Waits`. A wait on its own hole is `NotMine`. |
+| 35 | checker_propositions/src/judgment.rs:153 | `refused` | K | Passed to the driver as `Answer::Waits`. A wait on its own hole is `NotMine`. Waits 1: it hands the unknown to the driver, which keeps it. |
 | 36 | checker_report/src/blame.rs:22 | `blame_ended` | R | The fault, LUS9003, where a statement ends. |
 | 37 | checker_report/src/blame.rs:120 | `blame` (`Refusal::Stuck`) | R | A `Refused` holding a wait is malformed. |
 | 38 | checker_report/src/blame.rs:120 | `blame` (`Stop::Waits`) | B | At the definition's end LUS2002. Otherwise it passes the wait up. |
@@ -109,14 +109,14 @@ Paths are under `compiler/crates/`, crate names shortened by dropping
 | 44 | checker_state/src/checker.rs:707 | `from` | R | `Refusal::Stuck` to `Stop::Waits`. |
 | 45 | checker_state/src/checker.rs:1053 | `failing` | P | It keeps the attempt and passes the wait up. No keeper stands above it (§2). |
 | 46 | checker_state/src/checker.rs:1139 | `stop_ends` | P | It gives the attempt up and hands the wait on. |
-| 47 | checker_theories/src/decided.rs:644 | `closed_goal` | P | `Answer::Waits`. A wait on its own hole is `NotMine`. |
+| 47 | checker_theories/src/decided.rs:644 | `closed_goal` | K | `Answer::Waits`. A wait on its own hole is `NotMine`. Waits 1: as 35. |
 | 48 | checker_tokens/src/call/called.rs:394 | `left_out` | O+ | A binder whose class waits is left out as a `Binder`. The stages read its type again where its statement ends (`ValueOpen`). |
 | 49 | checker_tokens/src/call/called.rs:510 | `one_token` | O+ | Not given last. The search asks it where its statement ends. |
 | 50 | checker_tokens/src/call/proof_casts.rs:368 | `decided_goal` | K | A hole the stages decide. |
 | 51 | checker_tokens/src/call.rs:270 | `asked_empty` | F | Notes nothing now. The search reads the type where it runs, and waits. |
 | 52 | checker_tokens/src/call.rs:348 | `requests` | K | `Left::ToItsStatementEnd`. |
 | 53 | checker_tokens/src/in_front.rs:335 | `taken_apart` | F | The rule reads it again where the statement is written. The way taken waits. |
-| 54 | checker_tokens/src/moves/cases.rs:147 | `under_each_case` | P | Through the door of a loop's head, and up. |
+| 54 | checker_tokens/src/moves/cases.rs:147 | `under_each_case` | K | Through the door of a loop's head, and up. Waits 1: it hands the unknown to the door, which keeps the part and reads again. |
 | 55 | checker_tokens/src/moves/sliced.rs:210 | `edge_of_token` | O− | An edge not decided yet is cut. |
 | 56 | checker_tokens/src/moves/sliced.rs:820 | `gathered_whole` | K | `Taken::Waits`. |
 | 57 | checker_tokens/src/moves/sliced.rs:1210 | `forgotten_at` | F | Forgetting a cell that turns out empty loses nothing. |
@@ -127,32 +127,33 @@ Paths are under `compiler/crates/`, crate names shortened by dropping
 | 62 | checker_tokens/src/search/motives.rs:62 | `motive_read_off` | O− | The motive is constant. The text does not settle it (§3). |
 | 63 | checker_tokens/src/search/relation.rs:542 | `proved` | K | Kept while the others are asked. |
 | 64 | checker_tokens/src/search/request.rs:533 | `same_part` | B | Opened where paths meet. The text does not say whether the decision is pressed there. |
-| 65 | checker_tokens/src/search/request.rs:554 | `decided` | F | It is asked whether the two are apart. Proved apart, the wait does not matter. |
+| 65 | checker_tokens/src/search/request.rs:554 | `decided` | K | It is asked whether the two are apart. Proved apart, the wait does not matter. Waits 1: it holds the unknown and passes it up where the two are not proved apart: no answer is read past it. |
 | 66 | checker_tokens/src/search/stage.rs:51 | `token` | P | To the driver of stages. |
 | 67 | checker_tokens/src/search.rs:65 | `search_call` | F | Answered in turn with the rest, where its own search waits. |
 | 68 | checker_tokens/src/search.rs:277 | `shared` | K | `deferred`. |
 | 69 | checker_tokens/src/search.rs:390 | `answered` | K | The keeper of a request of a call. |
 | 70 | checker_tokens/src/search.rs:624 | `found` | K | The keeper of a request of a statement. |
-| 71 | checker_tokens/src/search.rs:694 | `now_or_waits` | P | Passed up on the claim's unknown. |
+| 71 | checker_tokens/src/search.rs:694 | `now_or_waits` | K | Passed up on the claim's unknown. Waits 1: it reads the unknown to wait on the claim's. |
 | 72 | checker_tokens/src/search.rs:728 | `find_among` | B | A claim read. |
 | 73 | checker_tokens/src/waits/stages.rs:106 | `stages` | K | The one keeper of a stage. |
 | 74 | checker_tokens/src/waits/stages.rs:193 | `staged` | P | To `stages`. |
 | 75 | checker_tokens/src/waits/stages.rs:431 | `propositions_with_unknowns` | B | A statement's end. What stays open is said where the definition ends. |
 | 76 | checker_tokens/src/waits/stages.rs:500 | `answer_all` | B | A statement's end. The hypotheses are tried in order, and one whose fit waits does not fit. |
-| 77 | checker_tokens/src/waits/stages.rs:941 | `pressed` | B | The one driver that presses. |
+| 77 | checker_tokens/src/waits/stages.rs:941 | `pressed` | K | The one driver that presses. Waits 1: it keeps the step and presses its unknown; the boundary is its argument. |
 | 78 | checker_tokens/src/waits/stages.rs:1158 | `of` | F | The stages of a value read the type as it stands, and each gives way where it waits (`2b0ba4257`). |
-| 79 | checker_tokens/src/waits/stages.rs:1368 | `one_value` | K | It gives way, and is offered again where its statement ends. |
+| 79 | checker_tokens/src/waits/stages.rs:1368 | `one_value` | O+ | It gives way, and is offered again where its statement ends. Waits 1: it answers "no one value" now, and the unknown is offered again where its statement ends (`Later::StatementEnds`). |
 | 80 | checker_tokens/src/waits/waiting.rs:729 | `blocking` | F | The text: a claim blocks at an address not proved apart, whatever its type may come to. |
 
-**The counts.**
+**The counts.** As corrected by Waits 1, where eight rows changed kind
+(each says why in its row).
 
 | Kind | Places | Rows |
 |---|---|---|
-| K | 21 | 15, 16, 24, 27, 28, 29, 32, 33, 40, 50, 52, 56, 58, 59, 60, 63, 68, 69, 70, 73, 79 |
-| P | 11 | 5, 6, 18, 35, 45, 46, 47, 54, 66, 71, 74 |
-| F | 15 | 1, 2, 14, 17, 23, 31, 34, 39, 51, 53, 57, 65, 67, 78, 80 |
-| B | 10 | 4, 19, 25, 38, 61, 64, 72, 75, 76, 77 |
-| O+ | 5 | 11, 20, 41, 48, 49 |
+| K | 27 | 15, 16, 19, 24, 27, 28, 29, 32, 33, 35, 40, 47, 50, 52, 54, 56, 58, 59, 60, 63, 65, 68, 69, 70, 71, 73, 77 |
+| P | 7 | 5, 6, 18, 45, 46, 66, 74 |
+| F | 14 | 1, 2, 14, 17, 23, 31, 34, 39, 51, 53, 57, 67, 78, 80 |
+| B | 8 | 4, 25, 38, 61, 64, 72, 75, 76 |
+| O+ | 6 | 11, 20, 41, 48, 49, 79 |
 | O− | 12 | 3, 7, 8, 9, 10, 12, 13, 21, 22, 26, 55, 62 |
 | R | 6 | 30, 36, 37, 42, 43, 44 |
 

@@ -501,17 +501,15 @@ pub fn where_entry_stands<'s, L: HoldsChecker<'s>, T>(
 /// **A wait is no answer.** A step that meets an unknown not solved yet
 /// reads nothing past it and gives `Waits` of it, on the side of a
 /// `Result` an answer is not on: `?` passes it up, and nothing reads it as
-/// "no", "apart" or "in doubt" without naming it. Only a place that can
-/// keep the work where it stopped names it and goes on: a step kept on the
-/// unknown with its place (`unknowns.rs`, `Waits`), an attempt that takes
-/// back what it wrote and keeps the request instead
-/// (`luminus_checker_tokens`, `find_among`), and the one driver that
-/// presses what a step waits on at a boundary the text names
-/// (`luminus_checker_tokens`, `stages.rs`, `pressed`); each is listed in
-/// `luminus_tidy`, `waits`. A refusal that answers "no"
-/// is read by `Reading::decided`, which passes a wait up. This is Lean 4's
-/// `Exception.postpone`, which `elabTermEnsuringType` catches only where
-/// `catchExPostpone` lets it make a synthetic metavariable and which
+/// "no", "apart" or "in doubt" without naming it. A place that goes on
+/// past a wait says why by the way it reads it (`waited.rs`, `Waited`):
+/// it keeps the work where it stopped, passes the wait up, answers for a
+/// reason no solution changes or at a boundary the text names, or answers
+/// now, each such place listed in `luminus_tidy`, `waits`. A refusal that
+/// answers "no" is read by `Reading::decided`, which passes a wait up.
+/// This is Lean 4's `Exception.postpone`, which `elabTermEnsuringType`
+/// catches only where `catchExPostpone` lets it make a synthetic
+/// metavariable and which
 /// `observing` rethrows after restoring the state
 /// (`src/Lean/Elab/Term/TermElabM.lean`, `elabUsingElabFnsAux`), and
 /// Agda's `patternViolation`, a `PatternErr` carrying its `Blocker` that
@@ -540,10 +538,11 @@ pub enum Stop {
 }
 
 /// A refusal of a rule that is no wait: `Refusal::Stuck` is `Stop::Waits`
-/// (`Stop`), and what a `Refused` holds has no wait to hold. Made only
-/// here, by `From<Refusal>` and `From<Wrong>`.
+/// (`Stop`), and what a `Refused` holds has no wait to hold. Made only in
+/// this crate: from the rules' `Refusal`, its wait apart (`waited.rs`),
+/// and from a `Wrong`.
 #[derive(Clone, Copy, Debug)]
-pub struct Refused(Rejection);
+pub struct Refused(pub(crate) Rejection);
 
 /// What a rule refused, as the rules' `Refusal` says it, its wait apart:
 /// what is wrong, and the two types of a mismatch where the rule gave
@@ -720,19 +719,6 @@ impl<T, E: NeverWaits> Answered<T> for Result<T, E> {
 // tidy(waits stop_waits): the one maker of a wait of the checker
 pub fn waits(on: Unknown) -> Stop {
     Stop::Waits(on)
-}
-
-impl From<Refusal> for Stop {
-    // tidy(waits refusal_stuck): the one place the checker reads the rules' wait, as `Stop::Waits`
-    fn from(refusal: Refusal) -> Self {
-        match refusal {
-            Refusal::Stuck(on) => Self::Waits(on),
-            Refusal::Wrong(wrong) => Self::Refusal(Refused(Rejection::Wrong(wrong))),
-            Refusal::Differs(wrong, differ) => {
-                Self::Refusal(Refused(Rejection::Differs(wrong, differ)))
-            }
-        }
-    }
 }
 
 /// A writing that escaped, as the rules answer it (`Refusal: From<Escape>`),
@@ -1002,11 +988,12 @@ impl<A: Leaves, B: Leaves, C: Leaves> Leaves for (A, B, C) {
 }
 // tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Stop {
+    // tidy(waits stop_waits): what leaves an attempt given up: a wait passes up as it is
     fn left(self) -> Self {
         match self {
-            Self::Refusal(refused) => Self::Refusal(Refused(refused.0.bare())),
-            Self::Reported => Self::Reported,
-            Self::Waits(on) => Self::Waits(on),
+            Stop::Refusal(refused) => Stop::Refusal(Refused(refused.0.bare())),
+            Stop::Reported => Stop::Reported,
+            Stop::Waits(on) => Stop::Waits(on),
         }
     }
 }

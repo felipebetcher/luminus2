@@ -19,6 +19,7 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
+use luminus_checker_state::waited::{Reader, Waited};
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -330,8 +331,6 @@ pub fn opened_local(
 /// a sequence of a known type holds one. The answer says whether it was.
 // tidy(decides write_in_front): the equation a read gives, taken apart in front so that the value
 // read is the content
-// tidy(waits stop_waits): the probe that keeps the parts of a head a statement reads: what it still
-// waits on, the rule reads again where the statement is written, and waits there
 pub fn taken_apart(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -354,10 +353,7 @@ pub fn taken_apart(
     // What the probe still waits on, the rule reads again where the
     // statement is written, and waits on there: the probe only keeps
     // the parts of a head the door reaches.
-    match probed {
-        Ok(()) | Err(Stop::Waits(_)) => {}
-        Err(stop) => return Err(stop),
-    }
+    Waited::read_again_by(probed, Reader::Rule)?;
     let Some(mut writing) = take(check) else {
         return Ok(false);
     };

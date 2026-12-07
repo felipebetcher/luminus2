@@ -37,11 +37,10 @@ use crate::walk::steps::{Step, postpone};
 use luminus_abstract_syntax::{Expression, FunctionWritten, Node, Statement, TypeSource};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
-use luminus_checker_state::checker::{
-    Answered as _, Reading as _, Stop, Stopping, node as at_node,
-};
+use luminus_checker_state::checker::{Answered as _, Reading as _, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::own;
+use luminus_checker_state::waited::Waited;
 use luminus_checker_tokens::call::called::Which;
 use luminus_checker_tokens::call::checked::{checked, sort, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -603,24 +602,27 @@ fn computed(
 /// Whether a number is expected, `Natural` or `Integer`. Where the type
 /// expected is not known yet none is: the form's own type fits it, and
 /// fixes it (`checked`). O(the head of the type).
-// tidy(waits stop_waits): a type expected not known yet expects no number: the form's own type fits
-// it, and fixes it (`checked`)
+// tidy(waits answered_now): a solution of the type expected to a number: the form is read as no
+// number, and its own type then fixes the unknown
 fn number_expected(rules: &mut luminus_rules::Check<'_>, wanted: Value) -> Stopping<bool> {
-    match rules.converting().numeric(wanted).refused_as_none() {
-        Ok(numeric) => Ok(matches!(
-            numeric,
-            Some(luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer)
-        )),
-        Err(Stop::Waits(_)) => Ok(false),
-        Err(stop) => Err(stop),
-    }
+    use luminus_checker_state::waited::Waited;
+    Ok(matches!(
+        rules
+            .converting()
+            .numeric(wanted)
+            .refused_as_none()
+            .answered_now()?,
+        Some(Some(
+            luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer
+        ))
+    ))
 }
 
 /// A form whose type is found, against the type expected: the two fit.
 /// Apart from `check_form`, whose frame the walk nests on.
 #[inline(never)]
-// tidy(waits stop_waits): a type expected not known yet is no some-type: the form's own type fits
-// it, and fixes it (`checked`)
+// tidy(waits answered_now): a solution of the type expected to a some-type: the form is not packed,
+// and its own type then fixes the unknown
 fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
     // Where some value of a type is expected, a value of the full type
     // is packed, and where a number is, a word is read: the part then
@@ -628,10 +630,12 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     let wanted = expected.type_();
     // A type expected not known yet is no some-type: the form's own type
     // fits it, and fixes it (`checked`).
-    let read = match luminus_checker_tokens::moves::mend::pieces::fields(check.checker(), wanted) {
-        Ok(Some(_)) => true,
-        Ok(None) | Err(Stop::Waits(_)) => number_expected(&mut check.checker.rules, wanted)?,
-        Err(stop) => return Err(stop),
+    let read = match Waited::answered_now(luminus_checker_tokens::moves::mend::pieces::fields(
+        check.checker(),
+        wanted,
+    ))? {
+        Some(Some(_)) => true,
+        Some(None) | None => number_expected(&mut check.checker.rules, wanted)?,
     };
     let typed = if read {
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;

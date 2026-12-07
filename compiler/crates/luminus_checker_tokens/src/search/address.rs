@@ -60,6 +60,7 @@ use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::members::Members;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
 use luminus_diagnostics::Value as Named;
@@ -562,8 +563,6 @@ type Above = (Held, Vec<luminus_checker_asking::addresses::Step>);
 /// it; among those it covers, a piece of what is asked; or its doubt kept
 /// where it is neither the same nor apart.
 #[allow(clippy::too_many_arguments)]
-// tidy(waits stop_waits): a token whose address waits answers nothing where another is the same, as
-// one in doubt; where none answers the request waits on it (`by_address`)
 pub(crate) fn compare(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -586,14 +585,18 @@ pub(crate) fn compare(
     // A token whose relation waits answers nothing where another is the
     // same: what it waits on is kept, as a doubt is (`Undecided`), and the
     // request waits on it where no token answers (`by_address`).
-    let relation =
-        match crate::search::relation::relation(check, node, &asked_address, &held_address) {
-            Err(Stop::Waits(on)) => {
-                doubt.waited(on);
-                return Ok(());
-            }
-            relation => relation?,
-        };
+    let relation = match Waited::keeping(crate::search::relation::relation(
+        check,
+        node,
+        &asked_address,
+        &held_address,
+    ))? {
+        AnswerOrWait::Answer(relation) => relation,
+        AnswerOrWait::Waits(on) => {
+            doubt.waited(on);
+            return Ok(());
+        }
+    };
     match relation {
         Relation::Same => {
             same.push((held, None, true));
@@ -621,14 +624,21 @@ pub(crate) fn compare(
         // the proof the cast reads.
         Relation::Equal | Relation::Other => {}
     }
-    let compared = match same_argument(check, node, asked.types[at], theirs, address, true) {
+    let compared = match Waited::keeping(same_argument(
+        check,
+        node,
+        asked.types[at],
+        theirs,
+        address,
+        true,
+    ))? {
+        AnswerOrWait::Answer(compared) => compared,
         // A decision that waits is read again once what it waits on is
         // solved, where no token answers now.
-        Err(Stop::Waits(on)) => {
+        AnswerOrWait::Waits(on) => {
             doubt.waited(on);
             return Ok(());
         }
-        compared => compared?,
     };
     match compared {
         Same::Converts => same.push((held, None, true)),

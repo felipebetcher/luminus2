@@ -81,6 +81,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::Reader;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
 use luminus_diagnostics::{Code, Message};
@@ -443,14 +444,14 @@ fn walked_from(
 /// Whether a value of a type holds an address, which a step goes through.
 /// A type not known yet holds none here: the step is a projection, which
 /// waits on the type where it reads its field.
-// tidy(waits stop_waits): a value whose type is not known yet holds no address here: its step is a
-// projection, which waits on the type where it reads its field
 fn holds_address(rules: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<bool> {
-    match rules.typing().pointed(type_).map_err(Stop::from) {
-        Ok(pointed) => Ok(pointed.is_some()),
-        Err(Stop::Waits(_)) => Ok(false),
-        Err(stop) => Err(stop),
-    }
+    use luminus_checker_state::waited::Waited;
+    Ok(rules
+        .typing()
+        .pointed(type_)
+        .read_again_by(Reader::Projection)?
+        .flatten()
+        .is_some())
 }
 
 /// One step of the walk.

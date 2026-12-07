@@ -40,6 +40,7 @@ use luminus_checker_asking::function_drivers::{Item, argument_holes, driven, of_
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
+use luminus_checker_state::waited::Waited;
 use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -721,8 +722,8 @@ pub(crate) fn open_binder(
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
 /// function, and of a constructor, whose fields are its binders.
-// tidy(waits stop_waits): LUS2053 is said where no stage can answer a binder (`language/syntax.md`,
-// What is left out): where whether one can waits, nothing is said
+// tidy(waits answered_now): a solution under which no stage answers a binder left out: LUS2053, a
+// warning, is not said
 pub(crate) fn warn_defaults(
     check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     binders: &[Item],
@@ -736,10 +737,10 @@ pub(crate) fn warn_defaults(
         .converting()
         .defaults_no_call_finds(type_)
         .decided()
+        .answered_now()?
     {
-        Ok(Ok(found)) => found,
-        Ok(Err(Refused { .. })) | Err(Stop::Waits(_)) => return Ok(()),
-        Err(stop) => return Err(stop),
+        Some(Ok(found)) => found,
+        Some(Err(Refused { .. })) | None => return Ok(()),
     };
     // A binder of a trait the table of instances fills is found there,
     // and one whose type a decider answers is decided (`luminus_checker_search`, `driver.rs`).
@@ -752,11 +753,7 @@ pub(crate) fn warn_defaults(
         .and_then(|table| {
             Ok(table || luminus_checker_asking::unify::answers(&mut check.asking(), type_, true)?)
         });
-        let answered = match answered {
-            Ok(answered) => answered,
-            Err(Stop::Waits(_)) => true,
-            Err(stop) => return Err(stop),
-        };
+        let answered = answered.answered_now()?.unwrap_or(true);
         if !answered {
             positions.push(position);
         }

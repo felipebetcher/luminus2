@@ -38,6 +38,7 @@ use luminus_checker_state::checker::{
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::role_mention;
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_state::waited::ForGood;
 use luminus_checker_tokens::call::called::{no_value, refuted_body};
 use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::in_front::{Front, Writing};
@@ -216,18 +217,21 @@ fn statements_and_value<'s>(
 /// or is no type the rules read so. A block whose value is of such a type
 /// is checked against the type expected, which solves it or refuses
 /// (`language/syntax.md`, Blocks). O(the head of the type).
-// tidy(waits stop_waits): a type not known yet is neither the unit nor another: the value of the
-// block is checked against the type expected, which solves it or refuses (`language/syntax.md`,
-// Blocks)
 pub(crate) fn unit_where_known(
     check: &mut luminus_rules::Check<'_>,
     type_: Value,
 ) -> Stopping<Option<bool>> {
-    match check.is_the_unit(type_).decided() {
-        Ok(Ok(unit)) => Ok(Some(unit)),
-        Ok(Err(Refused { .. })) | Err(Stop::Waits(_)) => Ok(None),
-        Err(stop) => Err(stop),
-    }
+    use luminus_checker_state::waited::Waited;
+    Ok(
+        match check
+            .is_the_unit(type_)
+            .decided()
+            .answered_for_good(ForGood::MessageOnly)?
+        {
+            Some(Ok(unit)) => Some(unit),
+            Some(Err(Refused { .. })) | None => None,
+        },
+    )
 }
 
 /// The statement in work of the sequence in work begins at `begun`;

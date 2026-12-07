@@ -81,6 +81,7 @@ use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -143,7 +144,6 @@ impl Scrutinee {
 /// The request for a token at an address answered under each constructor
 /// of the variable the address or a token's waits on, among the
 /// candidates of the request (`HowAsked::candidate`).
-// tidy(waits stop_waits): the wait of the scrutinee passed around the door of a loop's head, and up
 pub(crate) fn under_each_case(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -166,15 +166,12 @@ pub(crate) fn under_each_case(
     // that meets a part not decided refuses as stuck; inside the door
     // that is an answer, so the door keeps the part and reads again.
     let found = luminus_checker_asking::heads::where_it_stands(check, |check| {
-        match scrutinee(check, address, &live, at) {
-            Err(Stop::Waits(on)) => Ok(Err(on)),
-            found => found.map(Ok),
-        }
+        Ok(Waited::keeping(scrutinee(check, address, &live, at))?)
     })?;
     let scrutinee = match found {
-        Ok(Some(scrutinee)) => scrutinee,
-        Ok(None) => return Ok(Cased::Not),
-        Err(on) => return Err(luminus_checker_state::checker::waits(on)),
+        AnswerOrWait::Answer(Some(scrutinee)) => scrutinee,
+        AnswerOrWait::Answer(None) => return Ok(Cased::Not),
+        AnswerOrWait::Waits(on) => return Err(luminus_checker_state::checker::waits(on)),
     };
     let addresses: Vec<Value> = live
         .iter()

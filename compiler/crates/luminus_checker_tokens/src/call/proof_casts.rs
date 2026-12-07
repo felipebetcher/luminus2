@@ -56,6 +56,7 @@ use luminus_checker_asking::woken::fits;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -361,8 +362,6 @@ pub(crate) fn waiting_at_the_lists(
 /// apart: the proof, a hole where the deciders read an unknown not solved
 /// yet, and none where no goal is stated or the hypotheses in scope do
 /// not decide it. A budget passed is its error.
-// tidy(waits stop_waits): the keeper of a cast's proof that waits: a hole the stages decide once
-// what it read is solved
 // tidy(decides quietly): the proof of a pair of a cast, and of the lists of a piece a mend casts,
 // where the walk stands
 fn decided_goal(
@@ -384,9 +383,9 @@ fn decided_goal(
     });
     // A decision that waits keeps its wait in a hole of the proof, which
     // the stages decide once what it read is solved.
-    let decided = match decided {
-        Err(luminus_checker_state::checker::Stop::Waits(_)) => return Ok(Some(Proof::Hole)),
-        decided => decided?,
+    let decided = match Waited::keeping(decided)? {
+        AnswerOrWait::Answer(decided) => decided,
+        AnswerOrWait::Waits(_) => return Ok(Some(Proof::Hole)),
     };
     Ok(match decided {
         luminus_checker_goals::answer::Quietly::Proved(proof) => Some(Proof::Found(proof)),

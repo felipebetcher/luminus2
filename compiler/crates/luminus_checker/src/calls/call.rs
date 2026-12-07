@@ -16,6 +16,7 @@ use luminus_abstract_syntax::{Children, Node};
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_state::waited::{ForGood, Waited};
 use luminus_checker_tokens::call::called::entries_left_out;
 use luminus_checker_tokens::call::checked::{Answer, checked, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -29,21 +30,24 @@ use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 
 /// What a constructor or a tuple of a type is, for the reading of its
 /// entries: erased where the type is of class `ghost` at its declaration.
-// tidy(waits stop_waits): a constructor whose class waits counts its entries, as an erased one does
-// too, and the rules judge the class once it is known
 pub(crate) fn builds(
     check: &mut luminus_checker_state::checker::Checker<'_>,
     type_: Value,
 ) -> Stopping<Callee> {
     Ok(
-        match check.rules.converting().declared_erased(type_).decided() {
-            Ok(Ok(true)) => Callee::Erased,
+        match check
+            .rules
+            .converting()
+            .declared_erased(type_)
+            .decided()
+            .answered_for_good(ForGood::AnswersAlike)?
+        {
+            Some(Ok(true)) => Callee::Erased,
             // A class that waits on an unknown counts as one used once: its
             // entries are counted, which an erased one is too, and the rules
             // judge the class once it is known.
-            Ok(Ok(false)) | Err(Stop::Waits(_)) => Callee::Counted,
-            Ok(Err(refused)) => return Err(refused.wrong().into()),
-            Err(stop) => return Err(stop),
+            Some(Ok(false)) | None => Callee::Counted,
+            Some(Err(refused)) => return Err(refused.wrong().into()),
         },
     )
 }

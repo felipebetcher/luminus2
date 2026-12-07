@@ -27,6 +27,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::answer::Quietly;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::waited::{AnswerOrWait, Later, Waited};
 use luminus_checker_tokens::call::fuel::{Call, Fuel, Measured, measure_of, type_argument};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
@@ -365,8 +366,6 @@ fn waited(check: &mut Walking<'_>, maker: Value, call: &Call) -> Stopping<()> {
 /// `fuel.below(m', smaller)`; the values the goal fails under otherwise,
 /// and none where the search spent its budget.
 // tidy(decides quietly): the measure going down at a call, where the call stands
-// tidy(waits stop_waits): a column of the measure whose decision waits is not ruled out: kept as
-// one, and `decide` presses it where the text has the measure decided (`Boundary`)
 fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result<(), NotBelow>> {
     let Some(asked) = check.checker.rules.converting().entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -389,14 +388,14 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
     // The measure is searched where its part ends, and nothing holds the
     // search until later: a column whose decision waits is kept as one
     // not ruled out, and `decide` presses what it waits on.
-    let (answer, _, typed) = match luminus_checker_search::driver::hole_quietly(
+    let (answer, _, typed) = match Waited::keeping(luminus_checker_search::driver::hole_quietly(
         &mut check.searching(),
         goal,
         call.at,
         None,
-    ) {
-        Err(Stop::Waits(on)) => return Ok(Err(NotBelow::Waits(on))),
-        answer => answer?,
+    ))? {
+        AnswerOrWait::Answer(answer) => answer,
+        AnswerOrWait::Waits(on) => return Ok(Err(NotBelow::Waits(on))),
     };
     match answer {
         Quietly::Proved(()) => {}
@@ -615,8 +614,6 @@ fn steps_at(
 /// What the measure does at a call, where it stands: it stays where the
 /// measure there converts with the measure at the head, and goes down
 /// where `m' < m` is decided.
-// tidy(waits stop_waits): an order of the measure whose step waits is not chosen: another order may
-// go down, and `decide` presses what waits where the text has the measure decided
 // tidy(decides quietly): what the measure does at a call, where the call stands
 // tidy(decides quietly_stopped): a measure not shown smaller in one order is asked in another; a
 // measure found is proved
@@ -638,19 +635,21 @@ fn step_at(
     }
     let goal = below_goal(&mut check.asking(), binder, smaller_measure)?;
     Ok(
-        match luminus_checker_search::driver::hole_quietly(
-            &mut check.searching(),
-            goal,
-            call.at,
-            None,
-        ) {
-            Ok((Quietly::Proved(()), _, _)) => Step::Down,
+        match Waited::owed(
+            luminus_checker_search::driver::hole_quietly(
+                &mut check.searching(),
+                goal,
+                call.at,
+                None,
+            ),
+            Later::ColumnPressed,
+        )? {
+            Some((Quietly::Proved(()), _, _)) => Step::Down,
             // Not decided where what it read is open: another order may.
-            Err(Stop::Waits(_)) => Step::Other,
-            Ok((Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer, _, _)) => {
+            None => Step::Other,
+            Some((Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer, _, _)) => {
                 Step::Other
             }
-            Err(stop) => return Err(stop),
         },
     )
 }

@@ -48,6 +48,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::answer::Quietly;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
+use luminus_checker_state::waited::Waited;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -188,10 +189,10 @@ impl luminus_checker_state::checker::Leaves for Named {}
 /// Whether `signal` is among `signals`: the goal of the binder `named` of
 /// `waited` at the two, decided quietly, and nothing of it kept. A search
 /// that spends its budget says so, as a limit does.
-// tidy(waits stop_waits): a quiet probe whether an observation's signal is one a loop names, taken
-// back whole: one that waits shows no wait, and the call's measure must go down
 // tidy(decides quietly): that the signal of an observation is one a loop names, where the call
 // stands
+// tidy(waits answered_now): a solution under which the call names the signal: it was read as no
+// wait, and its measure must go down
 fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> Stopping<bool> {
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(
@@ -215,14 +216,14 @@ fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> 
             goal,
             at_node(node),
             None,
-        ) {
-            Ok((Quietly::Proved(()), _, _)) => Named::Yes,
-            Ok((Quietly::Stopped(budget), _, _)) => Named::Stopped(budget),
+        )
+        .answered_now()?
+        {
+            Some((Quietly::Proved(()), _, _)) => Named::Yes,
+            Some((Quietly::Stopped(budget), _, _)) => Named::Stopped(budget),
             // A probe that waits says nothing of the signal: the call is no
             // wait, and its measure must go down.
-            Ok((Quietly::Refuted(_) | Quietly::NoAnswer, _, _))
-            | Err(luminus_checker_state::checker::Stop::Waits(_)) => Named::No,
-            Err(stop) => return Err(stop),
+            Some((Quietly::Refuted(_) | Quietly::NoAnswer, _, _)) | None => Named::No,
         };
         Ok(Tried::<(), Named>::GivenUp(read))
     })?;

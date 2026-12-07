@@ -34,6 +34,7 @@ use luminus_checker_goals::view::Searching;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_diagnostics::Code;
 use luminus_rules::HoldsConverting;
 use luminus_rules::{FactRead, JudgedFacts, Judgment, Premises, Value};
@@ -144,17 +145,11 @@ pub fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stopping<An
 /// What a refusal of the walk or of a premise answers: a wait on an
 /// unknown other than the goal's own, which is no goal of this decider
 /// yet, and otherwise what is blamed where the goal stands.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every stop but a wait is handed to `blame`, which names each"
-)]
-// tidy(waits stop_waits): the walk of a judgment that waits answers the driver of deciders, which
-// weighs it among the deciders (`answer.rs`, `Answer`)
 fn refused(check: &mut Checker<'_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
-    match stop {
-        Stop::Waits(on) if on != goal.hole() => Ok(Answer::Waits(on)),
-        Stop::Waits(_) => Ok(Answer::NotMine),
-        stop => Err(blame(check, stop, goal.at())),
+    match Waited::keeping(stop) {
+        Ok(AnswerOrWait::Waits(on)) if on != goal.hole() => Ok(Answer::Waits(on)),
+        Ok(AnswerOrWait::Waits(_)) => Ok(Answer::NotMine),
+        Err(ended) => Err(blame(check, ended.into(), goal.at())),
     }
 }
 

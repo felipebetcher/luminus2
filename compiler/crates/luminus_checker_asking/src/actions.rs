@@ -29,6 +29,7 @@
 //! decided. Space: one entry for each mention of a member of the block
 //! where code runs.
 
+use luminus_checker_state::waited::{ForGood, Waited};
 use luminus_rules::HoldsWriting;
 use std::num::NonZeroU32;
 
@@ -37,13 +38,10 @@ use luminus_rules::{Reason, Wrong};
 
 use crate::view::Asking;
 use luminus_checker_report::blame::said;
-use luminus_checker_state::checker::Stop;
 
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
 /// and asks again each comparison that waited on one.
-// tidy(waits stop_waits): a statement reserved in front whose part was never walked stands in a
-// statement that failed and said why: what it waits on says nothing more
 pub fn settle(check: &mut Asking<'_, '_>) {
     let (members, writer) = (&check.checker.members, &check.checker.rules);
     let count = members.places().len();
@@ -94,11 +92,10 @@ pub fn settle(check: &mut Asking<'_, '_>) {
             let at = luminus_checker_state::checker::unknowns(check.checker)
                 .entry(unknown)
                 .place;
-            match Stop::from(refusal) {
-                // What its statement left open: the statement failed, and
-                // said why.
-                Stop::Waits(_) | Stop::Reported => {}
-                Stop::Refusal(refused) => said(check.checker, refused, at),
+            // What its statement left open: the statement failed, and said
+            // why.
+            if let Err(refused) = Waited::answered_for_good(refusal, ForGood::ErrorSaid) {
+                said(check.checker, refused, at);
             }
         }
     }

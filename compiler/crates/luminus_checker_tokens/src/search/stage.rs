@@ -16,6 +16,7 @@ use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_state::waited::{Ended, Waited};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -43,11 +44,11 @@ use luminus_rules::Value;
 // the binder was marked
 // tidy(decides in_own_scope): the stage of the search for a token
 // tidy(decides type_of_waiting): the type of a token found
-// tidy(waits stop_waits): the wait of the stage of the search passed past its blame, to the driver
-// of stages that keeps it, and a request taken up that still waits kept again
 // tidy(drops_error): a token as it stands only fixes the binder a request whose moves have a place
 // waits on: where none answers, several do, or the answer waits, it fixes nothing, and the request
 // is answered with its moves once the binder is fixed
+// tidy(decides stop_refusal): a token answered where its statement ends that fails is given up: the
+// bound is handed on first
 pub(super) fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> Stopping<Staged> {
     let Purpose::Token { later, moves, .. } = open.role() else {
         return Ok(Staged::NotMine);
@@ -106,13 +107,19 @@ pub(super) fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> 
                 | Ending::Definition => {
                     luminus_checker_state::checker::attempt(check, |check| {
                         Ok(
-                            match crate::search::answer_at_end(check, node, type_, &[]) {
+                            // It still waits: kept again (`stages`).
+                            match crate::search::answer_at_end(check, node, type_, &[])
+                                .passing_wait_up()?
+                            {
                                 Ok(Some(settled)) => {
                                     luminus_checker_state::checker::Tried::Kept(settled)
                                 }
-                                // It still waits: kept again (`stages`).
-                                Err(wait @ Stop::Waits(_)) => return Err(wait),
-                                Ok(None) | Err(_) => {
+                                // A bound passed is no answer: the limit
+                                // refuses (`language/errors.md`, Limits).
+                                Err(Ended::Refusal(refused)) if refused.is_bound() => {
+                                    return Err(refused.into());
+                                }
+                                Ok(None) | Err(Ended::Reported | Ended::Refusal(_)) => {
                                     luminus_checker_state::checker::Tried::GivenUp(())
                                 }
                             },
@@ -201,15 +208,10 @@ pub(super) fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> 
         Err(stop) => stop,
     };
     // A wait passes the blame of the stage, to the driver that keeps it.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every stop but a wait is handed to `blame`, which names each"
-    )]
-    let blamed = match stop {
-        Stop::Waits(on) => luminus_checker_state::checker::waits(on),
-        stop => blame(check.checker, stop, at),
-    };
-    Err(blamed)
+    Err(match stop.passing_wait_up() {
+        Err(wait) => wait,
+        Ok(Err(ended)) => blame(check.checker, ended.into(), at),
+    })
 }
 
 /// What a token that answers a request as it stands fixes of what its

@@ -31,7 +31,8 @@ use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_goals::view::Searching;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_state::waited::{AnswerOrWait, Juncture, Waited};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::ReadsCountKept;
@@ -528,8 +529,6 @@ fn compared_same(
 /// conversion, then by decided equality in the scope where the walk
 /// stands. A decision a budget stopped is that budget's error, so no
 /// part opens because a limit ran out.
-// tidy(waits stop_waits): where paths meet a part is kept only where it is proved the same on every
-// path, and opens otherwise (`language/syntax.md`, Where paths meet, Parts that differ)
 pub fn same_part(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -540,17 +539,17 @@ pub fn same_part(
     // A part is kept only where it is proved the same on every path
     // (`language/syntax.md`, Where paths meet, Parts that differ): one
     // whose decision waits on an unknown is not, and opens.
-    match compared_same(check, node, of, one, other, (false, false)) {
-        Ok(Same::Converts | Same::Proved(_)) => Ok(true),
-        Ok(Same::Apart | Same::Doubt(_)) | Err(Stop::Waits(_)) => Ok(false),
-        Ok(Same::Stopped(spent)) => Err(budget(check.checker, node, spent)),
-        Err(stop) => Err(stop),
+    match Waited::answered_at(
+        compared_same(check, node, of, one, other, (false, false)),
+        Juncture::PathsMeet,
+    )? {
+        Some(Same::Converts | Same::Proved(_)) => Ok(true),
+        Some(Same::Apart | Same::Doubt(_)) | None => Ok(false),
+        Some(Same::Stopped(spent)) => Err(budget(check.checker, node, spent)),
     }
 }
 
 /// Two arguments that do not convert, compared by decided equality.
-// tidy(waits stop_waits): asked whether two are apart, one not proved the same is asked that next:
-// proved apart, the wait does not matter
 fn decided(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -569,14 +568,14 @@ fn decided(
             "the two are not of one type, and no equation of them can be stated".to_string(),
         ));
     };
-    let (why, waited) = match prove(check, node, goal) {
-        Ok(Proved::Yes(proof)) => return Ok(Same::Proved(proof)),
-        Ok(Proved::Stopped(budget)) => return Ok(Same::Stopped(budget)),
-        Ok(Proved::No(why)) => (why, None),
+    let (why, waited) = match Waited::keeping(prove(check, node, goal))? {
+        AnswerOrWait::Answer(Proved::Yes(proof)) => return Ok(Same::Proved(proof)),
+        AnswerOrWait::Answer(Proved::Stopped(budget)) => return Ok(Same::Stopped(budget)),
+        AnswerOrWait::Answer(Proved::No(why)) => (why, None),
         // Asked whether they are apart, one not proved the same is asked
         // that next: proved apart, the wait does not matter.
-        Err(Stop::Waits(on)) if apart => (String::new(), Some(on)),
-        Err(stop) => return Err(stop),
+        AnswerOrWait::Waits(on) if apart => (String::new(), Some(on)),
+        AnswerOrWait::Waits(on) => return Err(luminus_checker_state::checker::waits(on)),
     };
     if !apart {
         return Ok(Same::Doubt(why));

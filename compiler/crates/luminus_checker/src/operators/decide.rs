@@ -26,6 +26,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::decisions::{Head, decision_value, head};
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
@@ -45,22 +46,20 @@ pub(crate) fn decided(check: &mut Walking<'_>, node: Node, proposition: Node) ->
 /// as a step on that unknown and taken up from here once it is solved:
 /// every head down a chain of `Not` is read before anything is written
 /// (`decision`), so nothing is written before the wait.
-// tidy(waits stop_waits): the keeper of `decide(P)` whose head waits: every head down a chain of
-// `Not` is read before anything is written, and the step is kept with `P` walked (`Step::Decide`)
 pub(crate) fn decided_of(
     check: &mut Walking<'_>,
     node: Node,
     proposition: Value,
 ) -> Stopping<Typed> {
-    let decision = match decision(check, node, proposition) {
+    let decision = match Waited::keeping(decision(check, node, proposition))? {
+        AnswerOrWait::Answer(decision) => decision,
         // The part is of `Decision(P)` while it waits, so what reads it
         // meanwhile may fix `P`.
-        Err(luminus_checker_state::checker::Stop::Waits(on)) => {
+        AnswerOrWait::Waits(on) => {
             let expected = decision_of(&mut check.asking(), node, proposition)?;
             let step = crate::walk::steps::Step::Decide { node, proposition };
             return crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node));
         }
-        decision => decision?,
     };
     let Some(decision) = decision else {
         let printed = luminus_checker_report::printer::printed(&mut check.checker, proposition);

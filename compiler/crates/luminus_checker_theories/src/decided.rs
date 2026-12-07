@@ -86,6 +86,7 @@ use luminus_checker_goals::said::Counterexample;
 use luminus_checker_goals::said::Template;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_decision_procedures::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
@@ -638,9 +639,6 @@ fn read_locals(
 /// than the hole, the goal waits on it; where it escapes otherwise, the
 /// goal is not this decider's, as a proof that cannot be written where
 /// the hole stands is not.
-// tidy(waits escape_waits): the goal of a decided term is written before it is searched: where
-// writing it waits on another unknown, the hole waits on it, as a proof that waits does in
-// `written`
 pub fn closed_goal(
     check: &mut luminus_checker_state::checker::Checker<'_>,
     goal: &Goal<'_>,
@@ -653,10 +651,11 @@ pub fn closed_goal(
             .rules
             .writing()
             .closed_goal(goal.type_(), types, &locals)?
+            .keeping()
         {
-            Ok(closed) => Ok(closed),
-            Err(luminus_rules::Escape::Waits(on)) if on != goal.hole() => Err(Answer::Waits(on)),
-            Err(_) => Err(Answer::NotMine),
+            Ok(AnswerOrWait::Answer(closed)) => Ok(closed),
+            Ok(AnswerOrWait::Waits(on)) if on != goal.hole() => Err(Answer::Waits(on)),
+            Ok(AnswerOrWait::Waits(_)) | Err(_) => Err(Answer::NotMine),
         },
     )
 }

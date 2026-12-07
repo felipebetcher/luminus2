@@ -110,6 +110,7 @@ use crate::view::AskingKept;
 use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{Juncture, Unwritten, Waited};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -451,8 +452,6 @@ pub fn answering(
 /// for the step to say.
 /// Time: the cost of `read` once, and again for each round that keeps
 /// a part, at most the parts of the heads that wait.
-// tidy(waits stop_waits): the door of a loop's head: a reading that waits on a part of a head that
-// waits keeps that part and reads again, and passes the wait up otherwise
 pub fn where_it_stands<'s, L: crate::view::HoldsAsking<'s>, T>(
     check: &mut L,
     mut read: impl FnMut(&mut L) -> Stopping<T>,
@@ -465,10 +464,12 @@ pub fn where_it_stands<'s, L: crate::view::HoldsAsking<'s>, T>(
         }
         let mut rested = check.checker().rules.converting().rested_on(start);
         // A reading that waits on an unknown rested on it.
-        if let Err(Stop::Waits(on)) = &answer
-            && !rested.contains(on)
-        {
-            rested.push(*on);
+        if let Err(stop) = &answer {
+            use luminus_checker_state::waited::{AnswerOrWait, Waited};
+            match stop.keeping() {
+                Ok(AnswerOrWait::Waits(on)) if !rested.contains(&on) => rested.push(on),
+                Ok(AnswerOrWait::Waits(_)) | Err(_) => {}
+            }
         }
         if !kept_rested(&mut check.asking(), &rested)? {
             return answer;
@@ -900,9 +901,6 @@ pub fn opens(check: &mut Asking<'_, '_>, head: usize) -> Stopping<()> {
 
 /// A part solved to what its choice makes it, a function of the binders
 /// it is applied to, where the body stands: whether it could be.
-// tidy(waits escape_waits): the decision of a head is made where its paths meet
-// (`language/values.md`, The carried type): a candidate whose solution cannot be written there is
-// none, and the part follows the next
 fn solve(check: &mut Asking<'_, '_>, head: usize, part: usize, choice: Choice) -> Stopping<bool> {
     if choice == Choice::Fixed {
         return Ok(true);
@@ -927,18 +925,16 @@ fn solve(check: &mut Asking<'_, '_>, head: usize, part: usize, choice: Choice) -
             .rules
             .writing()
             .solve_to_spine(unknown, type_, &spine, value, restricts)?
+            .answered_at(Juncture::PathsMeet)
         {
-            Ok(()) => true,
+            Ok(Some(())) => true,
             // The decision is made where the paths meet (`language/
             // values.md`, The carried type): a candidate that cannot be
             // written there is none, and the part follows the next.
-            Err(luminus_rules::Escape::Waits(_))
-            | Err(
-                luminus_rules::Escape::OutOfScope
-                | luminus_rules::Escape::Occurs
-                | luminus_rules::Escape::OtherType,
-            ) => false,
-            Err(luminus_rules::Escape::Wrong(wrong)) => return Err(wrong.into()),
+            Ok(None) | Err(Unwritten::OutOfScope | Unwritten::Occurs | Unwritten::OtherType) => {
+                false
+            }
+            Err(Unwritten::Wrong(wrong)) => return Err(wrong.into()),
         },
     )
 }

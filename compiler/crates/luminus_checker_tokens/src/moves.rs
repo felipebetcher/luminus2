@@ -45,6 +45,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
@@ -306,8 +307,6 @@ pub(crate) fn joined(
 /// neither is proved and one decision waits on an unknown not solved
 /// yet, the request waits with the token, and nothing is written
 /// (`waiting.rs`). Two decided goals at most.
-// tidy(waits stop_waits): a comparison that waits keeps the token chosen with the wait, which the
-// request is deferred with (`Found::Deferred`)
 pub(crate) fn part_taken(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -321,9 +320,9 @@ pub(crate) fn part_taken(
     let has = argument_of(check, held.type_, position)?;
     // A comparison that waits keeps the token chosen with the wait: the
     // request is deferred with it (`Found::Deferred`).
-    let compared = match part_compared(check, node, asked, &held, position) {
-        Err(Stop::Waits(on)) => return Ok(Taken::Waits { held, on }),
-        compared => compared?,
+    let compared = match Waited::keeping(part_compared(check, node, asked, &held, position))? {
+        AnswerOrWait::Answer(compared) => compared,
+        AnswerOrWait::Waits(on) => return Ok(Taken::Waits { held, on }),
     };
     let below = match compared {
         Parts::Holds => return Ok(Taken::Held(held)),
@@ -377,8 +376,6 @@ enum Parts {
 /// part held, then below it, asked aside: equal first, since a branch
 /// that contradicts proves both, and leaves nothing, as the paths around
 /// it do. A budget passed is LUS9002.
-// tidy(waits stop_waits): not proved the same where that waits, the part may still be proved below:
-// the comparison waits only where it is not
 fn part_compared(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -395,13 +392,21 @@ fn part_compared(
     }
     // Not proved the same where that waits: below may still be proved,
     // and the comparison waits only where it is not.
-    let same_waits = match same_argument(check, node, asked.types[position], has, wanted, false) {
-        Ok(Same::Converts) => return Ok(Parts::Holds),
-        Ok(Same::Proved(_)) => return Ok(Parts::Same),
-        Ok(Same::Stopped(spent)) => return Err(budget(check.checker, node, spent)),
-        Err(Stop::Waits(on)) => Some(on),
-        Ok(Same::Apart | Same::Doubt(_)) => None,
-        Err(stop) => return Err(stop),
+    let same_waits = match Waited::keeping(same_argument(
+        check,
+        node,
+        asked.types[position],
+        has,
+        wanted,
+        false,
+    ))? {
+        AnswerOrWait::Answer(Same::Converts) => return Ok(Parts::Holds),
+        AnswerOrWait::Answer(Same::Proved(_)) => return Ok(Parts::Same),
+        AnswerOrWait::Answer(Same::Stopped(spent)) => {
+            return Err(budget(check.checker, node, spent));
+        }
+        AnswerOrWait::Waits(on) => Some(on),
+        AnswerOrWait::Answer(Same::Apart | Same::Doubt(_)) => None,
     };
     let below = luminus_rules::Typing::aside(check, |check| {
         let less =

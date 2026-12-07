@@ -84,10 +84,10 @@ use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Answered as _;
-use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{AnswerOrWait, ForGood, Waited};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsTyping;
 use luminus_rules::TypingReads;
@@ -204,19 +204,16 @@ pub(crate) fn cut_by(
 /// waits keeps the request waiting (`relation.rs`); here its moves are
 /// written, and an edge not decided yet is not proved the token's: the
 /// token is cut there, as at an edge proved apart. O(one decided goal).
-// tidy(waits stop_waits): the token was chosen where a decision that waits keeps the request
-// waiting; where its moves are written an edge not decided yet is not proved the token's, and is
-// cut, as before the arithmetic was asked
+// tidy(waits answered_now): a solution under which the edge is the token's own: it was cut as not
+// proved the token's
 fn edge_of_token(
     check: &mut Tokens<'_, '_>,
     node: Node,
     asked: Value,
     held: Value,
 ) -> Stopping<SameNumber> {
-    match same_number(check, node, asked, held) {
-        Err(Stop::Waits(_)) => Ok(SameNumber::NotProved),
-        answer => answer,
-    }
+    Ok(Waited::answered_now(same_number(check, node, asked, held))?
+        .unwrap_or(SameNumber::NotProved))
 }
 
 /// The operands every move of an array takes: the element, the count,
@@ -815,8 +812,6 @@ fn as_array<'s>(
 /// None where the token is no array of a former with an instance of
 /// `Sliceable`, or its cells are not proved empty: then only forgetting
 /// empties it (`moves.rs`, `forgotten`).
-// tidy(waits stop_waits): a comparison that waits keeps the token chosen with the wait, as a part's
-// does (`moves.rs`, `part_taken`)
 pub(crate) fn gathered_whole(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -854,19 +849,27 @@ pub(crate) fn gathered_whole(
     };
     let has = argument_of(check, held.type_, position)?;
     let wanted = empty.arguments[position];
-    let held = match same_argument(check, node, empty.types[position], has, wanted, false) {
-        Ok(Same::Converts) => held.clone(),
-        Ok(Same::Proved(_)) => cast_to(check, node, held.clone(), &empty, &[position])?,
+    let held = match Waited::keeping(same_argument(
+        check,
+        node,
+        empty.types[position],
+        has,
+        wanted,
+        false,
+    ))? {
+        AnswerOrWait::Answer(Same::Converts) => held.clone(),
+        AnswerOrWait::Answer(Same::Proved(_)) => {
+            cast_to(check, node, held.clone(), &empty, &[position])?
+        }
         // The comparison waits on an unknown of the statement: the
         // request waits with it, as one whose part does.
-        Err(Stop::Waits(on)) => {
+        AnswerOrWait::Waits(on) => {
             return Ok(Some(crate::moves::Taken::Waits {
                 held: held.clone(),
                 on,
             }));
         }
-        Err(stop) => return Err(stop),
-        Ok(_) => return Ok(None),
+        AnswerOrWait::Answer(_) => return Ok(None),
     };
     Ok(Some(crate::moves::Taken::Held(gather(
         check, node, &instance, &held,
@@ -1205,8 +1208,6 @@ fn range_end(check: &mut Asking<'_, '_>, node: Node, from: Value, count: Value) 
 /// content with the cell `.Uninitialized`, `update(cells, index,
 /// .Uninitialized)`, as `forget_at` of `memory.lus` is written. None where
 /// the token is no array of a former with an instance of `Sliceable`.
-// tidy(waits stop_waits): forgetting a cell that turns out empty loses nothing: a decision that
-// waits answers as one that did not prove it
 pub(crate) fn forgotten_at(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -1233,11 +1234,9 @@ pub(crate) fn forgotten_at(
         &mut check.asking(),
         at_node,
         [content, there, empty],
-    )? && let Proved::Yes(_) = match prove(check, node, goal) {
-        Ok(proved) => proved,
-        Err(Stop::Waits(_)) => Proved::No(String::new()),
-        Err(stop) => return Err(stop),
-    } {
+    )? && let Some(Proved::Yes(_)) =
+        Waited::answered_for_good(prove(check, node, goal), ForGood::LosesNothing)?
+    {
         return Ok(Some(held));
     }
     let Some(asked) = read(&mut check.asking(), held.type_)? else {

@@ -31,6 +31,7 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried};
 use luminus_checker_state::unknowns::{self, Purpose, TakenUp, TakenUpBy, Waiting, Waits};
+use luminus_checker_state::waited::{AnswerOrWait, Ended, Juncture, Later, Waited};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_rules::HoldsConverting;
@@ -101,8 +102,6 @@ fn woken(check: &mut Tokens<'_, '_>, unknown: Unknown, ended: bool) -> Stopping<
 /// the list again for it. Where a statement ends, an unknown no stage
 /// answered that the program needs a value of, or a token, is an error.
 /// Time: the stages of each unknown, each once.
-// tidy(waits stop_waits): the one keeper of a stage that waits: kept on the unknown it waits on,
-// and run again once it is solved
 pub fn stages(check: &mut Tokens<'_, '_>, over: &Over, ending: Ending) -> Stopping<()> {
     let mut begin = 0;
     loop {
@@ -129,12 +128,12 @@ pub fn stages(check: &mut Tokens<'_, '_>, over: &Over, ending: Ending) -> Stoppi
                 // unknown it waits on, and the list runs again for it once
                 // that is solved.
                 let said = check.checker.said.said().len();
-                match staged(check, stage, &open, ending) {
+                match Waited::keeping(staged(check, stage, &open, ending)) {
                     // What a stage fails to fill where a part of the
                     // definition failed may rest on that part: what it
                     // said is withdrawn where the statement ends
                     // (`a_part_failed`).
-                    Err(Stop::Reported)
+                    Err(Ended::Reported)
                         if luminus_checker_state::unknowns::failed_before(
                             check.checker,
                             said,
@@ -144,11 +143,11 @@ pub fn stages(check: &mut Tokens<'_, '_>, over: &Over, ending: Ending) -> Stoppi
                         check.checker.said.rests_since(said);
                         return Err(Stop::Reported);
                     }
-                    Ok(Staged::Solved) => {
+                    Ok(AnswerOrWait::Answer(Staged::Solved)) => {
                         answered[n - begin] = true;
                         drain(check)?;
                     }
-                    Err(Stop::Waits(on)) => {
+                    Ok(AnswerOrWait::Waits(on)) => {
                         answered[n - begin] = true;
                         // One that waits on itself is asked again when
                         // the definition ends.
@@ -166,8 +165,8 @@ pub fn stages(check: &mut Tokens<'_, '_>, over: &Over, ending: Ending) -> Stoppi
                             );
                         }
                     }
-                    Ok(Staged::NotMine) => {}
-                    Err(stop) => return Err(stop),
+                    Ok(AnswerOrWait::Answer(Staged::NotMine)) => {}
+                    Err(ended) => return Err(ended.into()),
                 }
             }
         }
@@ -186,8 +185,6 @@ pub fn stages(check: &mut Tokens<'_, '_>, over: &Over, ending: Ending) -> Stoppi
 
 /// A stage asked of an unknown that is open.
 // tidy(decides in_own_scope): the stages of the driver: a hypothesis and the deciders
-// tidy(waits stop_waits): the wait of a stage passed past its blame, to the driver of stages that
-// keeps it
 // tidy(decides by_stages): the one maker: a stage asked by the driver of stages
 // tidy(decides answered_by_search): the stage of the search takes only what it answers
 fn staged(
@@ -219,15 +216,17 @@ fn staged(
             // of `A` comes in.
             let declared = mark == Some(luminus_rules::terms::Class::Tracked);
             let unknown_class = !declared
-                && matches!(
-                    check
-                        .checker
-                        .rules
-                        .converting()
-                        .held(mark, open.type_, luminus_rules::Held::Linear)
-                        .decided(),
-                    Err(Stop::Waits(_))
-                )
+                && match check
+                    .checker
+                    .rules
+                    .converting()
+                    .held(mark, open.type_, luminus_rules::Held::Linear)
+                    .keeping()
+                {
+                    Ok(AnswerOrWait::Waits(_)) => true,
+                    Ok(AnswerOrWait::Answer(_))
+                    | Err(luminus_checker_state::checker::Refused { .. }) => false,
+                }
                 && !luminus_checker_asking::unify::is_fact(&mut check.asking(), open.type_)?;
             let waits = luminus_checker_state::checker::waits;
             match check.checker.rules.converting().waits_on(open.type_)? {
@@ -268,18 +267,14 @@ fn staged(
             Some(open) => from_table(check, &by, open)?.into(),
             None => Staged::NotMine,
         },
-        #[expect(
-            clippy::wildcard_enum_match_arm,
-            reason = "every stop but a wait is handed to `blame`, which names each"
-        )]
         Stage::Hypothesis => in_own_scope(check, open.unknown, |check, own| {
             hypothesis(check, &by, own, open.type_, open.place)
         })
         .map_err(Stop::from)
         .and_then(|found| found)
-        .map_err(|stop| match stop {
-            Stop::Waits(on) => luminus_checker_state::checker::waits(on),
-            stop => blame(check.checker, stop, open.place),
+        .map_err(|stop| match stop.passing_wait_up() {
+            Err(wait) => wait,
+            Ok(Err(ended)) => blame(check.checker, ended.into(), open.place),
         })?
         .into(),
         Stage::Deciders => {
@@ -425,8 +420,6 @@ fn hypothesis(
 /// scope, erased, so none changes what runs.
 /// Time: the product of the hypotheses that unify with each, at worst,
 /// each tried by one comparison; one where the first choices answer.
-// tidy(waits stop_waits): a proposition whose type waits where the statement ends stays open, and
-// is said where the definition ends (`language/syntax.md`, A proposition left out)
 // tidy(decides in_own_scope): the same stage, choosing which propositions it answers
 pub fn propositions_with_unknowns(check: &mut Tokens<'_, '_>, over: &Over) -> Stopping<()> {
     let mut open = Vec::new();
@@ -473,10 +466,8 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_, '_>, over: &Over) -> St
                     && !luminus_checker_asking::unify::is_fact(&mut check.asking(), type_)?,
             )
         })?;
-        match asked {
-            Ok(true) => open.push((unknown, type_)),
-            Ok(false) | Err(Stop::Waits(_)) => {}
-            Err(stop) => return Err(stop),
+        if let Some(true) = asked.answered_at(Juncture::StatementEnds)? {
+            open.push((unknown, type_));
         }
     }
     if !open.is_empty() {
@@ -491,9 +482,6 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_, '_>, over: &Over) -> St
 /// the next is tried; one with no answer and no choice before it to take
 /// back is left open. The choices made are a stack of their own, one for each
 /// proposition, so the depth is no nesting.
-// tidy(waits stop_waits): a choice of a hypothesis that waits where the statement ends answers
-// nothing: the next is tried, and what stays open is said where the definition ends
-// (`language/syntax.md`, A proposition left out)
 // tidy(decides unify_fit): a fit tried and given up: whether a hypothesis answers a proposition
 // whose type holds an unknown, the next tried where a later one is left with none
 // tidy(decides in_own_scope): the stage that answers the propositions with unknowns together
@@ -581,15 +569,15 @@ fn answer_all<'s>(check: &mut Tokens<'_, 's>, open: &[(Unknown, Value)]) -> Stop
                     true => Ok(drain(check).refused_as_none()?.is_some()),
                     false => Ok(false),
                 });
-                match fits {
-                    Ok(true) => {
+                match fits.answered_at(Juncture::StatementEnds) {
+                    Ok(Some(true)) => {
                         choices.last_mut().ok_or(Wrong::malformed())?.tried = true;
                         break;
                     }
-                    Ok(false) | Err(Stop::Waits(_)) => check.give_up_last(),
-                    Err(stop) => {
+                    Ok(Some(false) | None) => check.give_up_last(),
+                    Err(ended) => {
                         check.give_up_last();
-                        return Err(stop);
+                        return Err(ended.into());
                     }
                 }
             }
@@ -730,30 +718,21 @@ pub fn ask_at_last(check: &mut Tokens<'_, '_>, kept: Vec<usize>, blames: bool) -
 /// waits (`luminus_checker_state`, `Stop`). Who makes each is listed in
 /// `luminus_tidy`, `forces_wait`.
 #[derive(Clone, Copy)]
-pub struct Boundary(Where);
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Where {
-    StatementEnds,
-    DefinitionEnds,
-    PathsMeet,
-    ClaimRead,
-    ForTheBlock,
-}
+pub struct Boundary(Juncture);
 
 impl Boundary {
     /// The end of a statement: a read bound in front, a statement of its
     /// own (`language/syntax.md`, Blocks), and a binding by a pattern,
     /// whose block reads what it takes apart where it stands.
     pub fn statement_ends() -> Self {
-        Self(Where::StatementEnds)
+        Self(Juncture::StatementEnds)
     }
 
     /// The end of a definition, where nothing more will be solved
     /// (`language/syntax.md`, Unification): the measure of a definition
     /// that calls itself, decided once its cycle is walked.
     pub fn definition_ends() -> Self {
-        Self(Where::DefinitionEnds)
+        Self(Juncture::DefinitionEnds)
     }
 
     /// Where paths meet, what each path leaves is read there
@@ -762,7 +741,7 @@ impl Boundary {
     /// exit of a loop, an exit of the body of `main`, and the measure of a
     /// loop, read over its calls.
     pub fn paths_meet() -> Self {
-        Self(Where::PathsMeet)
+        Self(Juncture::PathsMeet)
     }
 
     /// A later request reads what an earlier one that waits takes
@@ -770,7 +749,7 @@ impl Boundary {
     /// and waits for it only where that fixes nothing. The search for
     /// tokens alone reads a claim, so only this crate makes it.
     pub(crate) fn claim_read() -> Self {
-        Self(Where::ClaimRead)
+        Self(Juncture::ClaimRead)
     }
 
     /// Whether what is still open once pressed is said where it was left
@@ -779,7 +758,7 @@ impl Boundary {
     fn says_what_is_open(self) -> bool {
         matches!(
             self.0,
-            Where::DefinitionEnds | Where::PathsMeet | Where::ForTheBlock
+            Juncture::DefinitionEnds | Juncture::PathsMeet | Juncture::ForTheBlock
         )
     }
 }
@@ -801,7 +780,7 @@ pub fn decided_for_the_block<'s, L: crate::view::HoldsTokens<'s>, T>(
     check: &mut L,
     read: impl FnMut(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
-    pressed(check, Boundary(Where::ForTheBlock), read)
+    pressed(check, Boundary(Juncture::ForTheBlock), read)
 }
 
 /// The rows of a `match`, and of a binding by a pattern, take the
@@ -936,8 +915,6 @@ fn defaults_for(check: &mut Tokens<'_, '_>, unknowns: &[Unknown]) -> Stopping<()
 /// Time: one press for each unknown the step waits on, each the
 /// comparisons that wait on it and its stages, and one run of the step
 /// more for each.
-// tidy(waits stop_waits): the one driver that forces what a step waits on, at a boundary the text
-// names (`Boundary`)
 pub fn pressed<'s, L: crate::view::HoldsTokens<'s>, T>(
     check: &mut L,
     at: Boundary,
@@ -945,9 +922,10 @@ pub fn pressed<'s, L: crate::view::HoldsTokens<'s>, T>(
 ) -> Stopping<T> {
     let mut asked: Vec<Unknown> = Vec::new();
     loop {
-        let on = match step(check) {
-            Err(Stop::Waits(on)) => on,
-            answer => return answer,
+        let on = match Waited::keeping(step(check)) {
+            Ok(AnswerOrWait::Waits(on)) => on,
+            Ok(AnswerOrWait::Answer(answer)) => return Ok(answer),
+            Err(ended) => return Err(ended.into()),
         };
         let open = |check: &mut L| {
             let tokens = check.tokens();
@@ -1140,6 +1118,7 @@ mod value_open {
     use super::{Held, Open, Purpose, Stopping, Tokens};
     use luminus_checker_asking::view::HoldsAsking;
     use luminus_checker_state::checker::Reading as _;
+    use luminus_checker_state::waited::{Reader, Waited};
     use luminus_rules::HoldsConverting;
 
     #[derive(Clone, Copy)]
@@ -1150,9 +1129,6 @@ mod value_open {
         /// class of its type is `tracked`, nor where a request of the
         /// search waits on that class or asks a fact, which the search
         /// answers.
-        // tidy(waits stop_waits): a type whose class waits is no token's to the stages of a value,
-        // which read it as it stands and each give way where it waits (`one_value`, `from_table`),
-        // as it was read before
         // tidy(decides answered_by_search): a value stage is handed only what the search does not
         // answer
         pub(super) fn of(check: &mut Tokens<'_, '_>, open: &'a Open) -> Stopping<Option<Self>> {
@@ -1181,10 +1157,10 @@ mod value_open {
                         .converting()
                         .held(None, open.type_, Held::Linear)
                         .refused_as_none()
+                        .read_again_by(Reader::Stages)?
                     {
-                        Ok(held) => held == Some(Held::Tracked),
-                        Err(luminus_checker_state::checker::Stop::Waits(_)) => false,
-                        Err(stop) => return Err(stop),
+                        Some(held) => held == Some(Held::Tracked),
+                        None => false,
                     }
                 }
             };
@@ -1363,8 +1339,6 @@ fn unanswered(check: &mut Tokens<'_, '_>, index: usize) -> Stopping<()> {
 /// `.Zero` has ended by now, and `a <= b` has one value there alone.
 // tidy(drops_error): the error of the one value is read by `decided` once the scope of the unknown
 // is left: the solution is asked only of a value
-// tidy(waits stop_waits): a type that waits has no one value as it stands: the stage gives way to
-// those after it, as one of a type of several values does
 fn one_value(check: &mut Tokens<'_, '_>, open: ValueOpen<'_>) -> Stopping<bool> {
     let (only, solved) = luminus_rules::Typing::in_scope_of(check, open.unknown, |check| {
         let only = check.checker.rules.converting().one_value(open.type_);
@@ -1384,11 +1358,10 @@ fn one_value(check: &mut Tokens<'_, '_>, open: ValueOpen<'_>) -> Stopping<bool> 
     // A type that waits has no one value as it stands: the stage gives
     // way to those after it, as one of a type of several values does, and
     // the unknown is offered it again where its statement ends.
-    match only.decided() {
-        Ok(Ok(Some(_))) => solved?,
-        Ok(Ok(None)) | Err(Stop::Waits(_)) => Ok(false),
-        Ok(Err(refused)) => Err(blame(check.checker, refused.wrong().into(), open.place)),
-        Err(stop) => Err(stop),
+    match only.decided().owed(Later::StatementEnds)? {
+        Some(Ok(Some(_))) => solved?,
+        Some(Ok(None)) | None => Ok(false),
+        Some(Err(refused)) => Err(blame(check.checker, refused.wrong().into(), open.place)),
     }
 }
 

@@ -16,12 +16,12 @@
 //!   A step that meets an unknown not solved yet gives `Stop::Waits` of
 //!   it, which `?` passes up; 26 of the compiler's fixes were a wait read
 //!   as "no" or "in doubt", one reader at a time. So each function that
-//!   names a wait says why it may: it keeps the work where it stopped, it
-//!   is a boundary the text names, or the text has the answer taken there
-//!   (`waits`). The rules' own wait, `Refusal::Stuck`, is read in the
-//!   checker only where its refusal is the checker's answer to a question
-//!   the rules answer; every other reader goes through `?` or a way of
-//!   `Reading`, which make it `Stop::Waits`.
+//!   reads a wait says why by a way of `Waited` (`luminus_checker_state`,
+//!   `waited.rs`), and the few that still name it are the wait itself:
+//!   its readers there, its maker, and the attempt and the blame that hand
+//!   it on (`waits`). A reader that answers now, where a later solution
+//!   could answer otherwise and nothing checks it later, says by its mark
+//!   which solution that is (`waits answered_now`).
 //! - A boundary is the value forcing takes (`luminus_checker_tokens`,
 //!   `stages.rs`, `Boundary`): each maker says the place the text names it
 //!   for, so a step at none of them cannot force what it reads, and waits
@@ -285,7 +285,7 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // value where the check had run out of steps (unit 47). Each place
     // that takes every refusal alike takes out the bound first, or
     // hands the stop on.
-    Question { rule: "decides", name: "stop_refusal", texts: &["Stop::Refusal(_)"], scope: &[Group::Checker] },
+    Question { rule: "decides", name: "stop_refusal", texts: &["Stop::Refusal(_)", "Ended::Refusal(_)"], scope: &[Group::Checker] },
     // A content is read where a step stands, which cannot wait for a
     // loop's head to be decided: the one reader keeps a part of the head
     // it meets (`heads.rs`, `where_it_stands`). A reader of its own read a
@@ -357,6 +357,11 @@ pub(crate) const QUESTIONS: &[Question] = &[
     Question { rule: "waits", name: "stop_waits", texts: &["Stop::Waits"], scope: &[Group::Checker] },
     Question { rule: "waits", name: "refusal_stuck", texts: &["Refusal::Stuck"], scope: &[Group::Checker] },
     Question { rule: "waits", name: "escape_waits", texts: &["Escape::Waits"], scope: &[Group::Checker] },
+    // A reader that answers past a wait where a later solution could
+    // answer otherwise, and nothing checks it later
+    // (`luminus_checker_state`, `waited.rs`): its mark names that
+    // solution.
+    Question { rule: "waits", name: "answered_now", texts: &[".answered_now(", "Waited::answered_now("], scope: &[Group::Checker] },
     Question { rule: "forces_wait", name: "statement_ends", texts: &["Boundary::statement_ends("], scope: &[Group::Checker] },
     Question { rule: "forces_wait", name: "definition_ends", texts: &["Boundary::definition_ends("], scope: &[Group::Checker] },
     Question { rule: "forces_wait", name: "paths_meet", texts: &["Boundary::paths_meet("], scope: &[Group::Checker] },

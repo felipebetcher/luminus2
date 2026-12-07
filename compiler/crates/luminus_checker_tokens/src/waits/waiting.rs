@@ -153,10 +153,11 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::checker::Checker;
+use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::node as at_node;
-use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::{PlaceOfMoves, Waiting, Waits};
+use luminus_checker_state::waited::{ForGood, Waited};
 use luminus_names::names::At;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -724,8 +725,6 @@ pub(crate) fn claimed(check: &mut Tokens<'_, '_>, local: Local, path: &[u32]) ->
 /// be a token of its former, at an address not proved apart from the one
 /// asked; with the token claimed, where one is. A claim whose type has no
 /// head yet may come to any former.
-// tidy(waits stop_waits): a claim blocks at an address not proved apart (`language/tokens.md`, A
-// request that waits): one whose decision waits is not
 pub(crate) fn blocking(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -766,28 +765,29 @@ pub(crate) fn blocking(
                 // A claim blocks at an address not proved apart
                 // (`language/tokens.md`, A request that waits): one whose
                 // decision waits is not, and blocks.
+                let blocks = ForGood::BlocksUntilProvedApart;
                 match crate::search::relation::relation(check, node, &asked_address, &held_address)
+                    .answered_for_good(blocks)?
                 {
-                    Ok(crate::search::relation::Relation::Apart) => continue,
-                    Ok(crate::search::relation::Relation::Other) => {
-                        match same_argument(
+                    Some(crate::search::relation::Relation::Apart) => continue,
+                    Some(crate::search::relation::Relation::Other) => {
+                        if let Some(Same::Apart) = same_argument(
                             check,
                             node,
                             asked.types[at],
                             their_address,
                             address,
                             true,
-                        ) {
-                            Ok(Same::Apart) => continue,
-                            Ok(_) | Err(Stop::Waits(_)) => {}
-                            Err(stop) => return Err(stop),
+                        )
+                        .answered_for_good(blocks)?
+                        {
+                            continue;
                         }
                     }
-                    Ok(crate::search::relation::Relation::Stopped(spent)) => {
+                    Some(crate::search::relation::Relation::Stopped(spent)) => {
                         return Err(budget(check.checker, node, spent));
                     }
-                    Ok(_) | Err(Stop::Waits(_)) => {}
-                    Err(stop) => return Err(stop),
+                    Some(_) | None => {}
                 }
             }
         }

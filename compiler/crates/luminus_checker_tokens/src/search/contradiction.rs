@@ -12,6 +12,7 @@ use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_state::waited::{Juncture, Waited};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -121,13 +122,8 @@ pub fn contradicts(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<bool> {
 /// hypotheses contradict), so one whose decision waits on an unknown is
 /// reached, and asked what every path is asked. The one reader of a
 /// contradiction that does not wait.
-// tidy(waits stop_waits): where paths meet a path is reached by no value only where its hypotheses
-// are proved to contradict (`language/tokens.md`, Where the hypotheses contradict)
 pub fn contradicts_where_paths_meet(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<bool> {
-    match contradicts(check, node) {
-        Err(Stop::Waits(_)) => Ok(false),
-        answer => answer,
-    }
+    Ok(Waited::answered_at(contradicts(check, node), Juncture::PathsMeet)?.unwrap_or(false))
 }
 
 /// Each argument a request answered by the contradiction leaves open,

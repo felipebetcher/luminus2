@@ -18,7 +18,9 @@
 //!   arm of which before it names the wait (`Waits(`, `Stuck(`) holds none:
 //!   that arm is `waits`'. A reader goes on past an error by one of the
 //!   named ways, each of which passes a wait up (`luminus_checker_state`,
-//!   `checker.rs`, `Reading`), or says why by a mark on the item,
+//!   `checker.rs`, `Reading`), reads the wait by a way of `Waited`, whose
+//!   unknown, once apart, is no error (`waited.rs`), or says why by a mark
+//!   on the item,
 //!   `// tidy(drops_error): <why>`, and so does a lint `clippy` is told to
 //!   let pass. An attribute is of the item below it.
 //!

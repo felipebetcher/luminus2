@@ -13,7 +13,8 @@ use luminus_abstract_syntax::Node;
 use luminus_checker_asking::addresses::{Address, Step, class, read, sum};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::Value;
@@ -537,30 +538,27 @@ impl Numbers<'_, '_, '_> {
 
     /// Whether a goal is proved where the search stands; what was found
     /// against it, and a budget that stopped it, kept.
-    // tidy(waits stop_waits): a decision of two addresses that waits is kept while the others are
-    // asked, one of which may decide the two; where none does, the relation waits (`not_proved`)
     fn proved(&mut self, goal: Value) -> Stopping<bool> {
         Ok(
-            match crate::search::request::prove(self.check, self.node, goal) {
-                Ok(crate::search::request::Proved::Yes(_)) => true,
-                Ok(crate::search::request::Proved::No(why)) => {
+            match Waited::keeping(crate::search::request::prove(self.check, self.node, goal))? {
+                AnswerOrWait::Answer(crate::search::request::Proved::Yes(_)) => true,
+                AnswerOrWait::Answer(crate::search::request::Proved::No(why)) => {
                     if self.why.is_empty() {
                         self.why = why;
                     }
                     false
                 }
-                Ok(crate::search::request::Proved::Stopped(budget)) => {
+                AnswerOrWait::Answer(crate::search::request::Proved::Stopped(budget)) => {
                     self.stopped.get_or_insert(budget);
                     false
                 }
                 // Not proved yet: what it waits on is kept while the other
                 // decisions are asked, one of which may decide the two; where
                 // none does, the reader waits on it (`not_proved`).
-                Err(Stop::Waits(on)) => {
+                AnswerOrWait::Waits(on) => {
                     self.waited.get_or_insert(on);
                     false
                 }
-                Err(stop) => return Err(stop),
             },
         )
     }

@@ -20,6 +20,7 @@ use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_checker_tokens::call::called::unknown_constructor;
 use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
@@ -664,8 +665,6 @@ pub(crate) fn split_waits(
 /// it meets. The constructors the rule fits are those the rows name, and
 /// every one where no row tests nothing at the scrutinee. O(those
 /// constructors), each one unification.
-// tidy(waits refusal_stuck): the unknown a probe of a constructor meets is the answer of the
-// question the walk asks before the rule of a `match`, which then waits on it
 fn fits_wait(
     check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     type_: Value,
@@ -715,12 +714,11 @@ fn fits_wait(
             continue;
         }
         let asked = (type_, value, number, environment);
-        match luminus_rules::Typing::probing(check, asked, |_, _| ()) {
+        match Waited::keeping(luminus_rules::Typing::probing(check, asked, |_, _| ())) {
             // This question names the wait, which is its answer.
-            Err(luminus_rules::Refusal::Stuck(on)) => return Ok(Some(on)),
+            Ok(AnswerOrWait::Waits(on)) => return Ok(Some(on)),
             // What the rule refuses it says itself, where it fits.
-            Ok(_) | Err(luminus_rules::Refusal::Wrong(_) | luminus_rules::Refusal::Differs(..)) => {
-            }
+            Ok(AnswerOrWait::Answer(_)) | Err(luminus_checker_state::checker::Refused { .. }) => {}
         }
     }
     Ok(None)

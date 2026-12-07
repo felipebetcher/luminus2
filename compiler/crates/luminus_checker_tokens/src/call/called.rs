@@ -44,6 +44,7 @@ use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::path_index;
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_state::waited::{Later, Waited};
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
 use luminus_diagnostics::Value as Named;
@@ -388,9 +389,6 @@ pub fn entries_waiting(check: &Tokens<'_, '_>, filled: &[Option<Node>]) -> Vec<b
 /// What stands for a binder a call leaves out: an unknown of its type,
 /// which carries what the end of the statement needs to fill it. A written
 /// binder that runs is refused.
-// tidy(waits stop_waits): a binder whose class waits is asked of the search, or left out as a
-// binder the search answers once its type is a token's (`language/tokens.md`, Where the search
-// runs)
 pub fn left_out(
     check: &mut Tokens<'_, '_>,
     call: Node,
@@ -425,10 +423,9 @@ pub fn left_out(
             let type_ = parameter.expected.type_();
             // A class not known yet is asked of the search, which waits
             // for it (`language/tokens.md`, Where the search runs).
-            let searched = match held.decided() {
-                Ok(Ok(Held::Tracked)) | Err(Stop::Waits(_)) => true,
-                Ok(_) => false,
-                Err(stop) => return Err(stop),
+            let searched = match held.decided().owed(Later::StatementEnds)? {
+                Some(Ok(Held::Tracked)) | None => true,
+                Some(_) => false,
             };
             if searched || luminus_checker_asking::unify::is_fact(&mut check.asking(), type_)? {
                 crate::call::asked_last(check.tokens, parameter.position, type_, parameter.mark);
@@ -446,15 +443,15 @@ pub fn left_out(
     // on (`language/syntax.md`, What is left out): the stage of the search
     // answers it once the head of its type is known (`stages.rs`, `staged`).
     let declared = parameter.mark == Some(luminus_rules::terms::Class::Tracked);
-    let role = match held.decided() {
-        Ok(Ok(Held::Tracked)) => Purpose::Token {
+    let role = match held.decided().owed(Later::StatementEnds)? {
+        Some(Ok(Held::Tracked)) => Purpose::Token {
             name,
             later: luminus_checker_state::path_index::later(check.checker),
             default,
             mark: parameter.mark,
             moves: None,
         },
-        Err(Stop::Waits(_)) if declared => Purpose::Token {
+        None if declared => Purpose::Token {
             name,
             later: luminus_checker_state::path_index::later(check.checker),
             default,
@@ -467,9 +464,8 @@ pub fn left_out(
         // One whose class is not known yet is a binder left out, which the
         // search answers once its type is a token's (`stages.rs`,
         // `ValueOpen`).
-        Ok(Ok(_)) | Err(Stop::Waits(_)) => Purpose::Binder { name, default },
-        Ok(Err(refused)) => return Err(refused.wrong().into()),
-        Err(stop) => return Err(stop),
+        Some(Ok(_)) | None => Purpose::Binder { name, default },
+        Some(Err(refused)) => return Err(refused.wrong().into()),
     };
     let found = (role, luminus_rules::FoundFor::LeftOut);
     let (unknown, typed) = luminus_checker_asking::unify::found_at(
@@ -505,8 +501,6 @@ pub fn left_out(
 /// Whether a binder is a token of one value, which a call that leaves it
 /// out gives last, for the search to find once the call's other
 /// arguments are walked.
-// tidy(waits stop_waits): a binder whose class waits is no token given last: it is asked of the
-// search where its statement ends
 pub fn one_token(check: &mut luminus_rules::Check<'_>, parameter: &Parameter) -> Stopping<bool> {
     if parameter.erased {
         return Ok(false);
@@ -514,13 +508,17 @@ pub fn one_token(check: &mut luminus_rules::Check<'_>, parameter: &Parameter) ->
     let type_ = parameter.expected.type_();
     // One whose class is not known yet is no token given last: it is
     // asked of the search where its statement ends, once it is known.
-    match check.converting().class_of(type_).decided() {
-        Ok(Ok(class)) => Ok(class.in_program == luminus_rules::Answer::No
+    match check
+        .converting()
+        .class_of(type_)
+        .decided()
+        .owed(Later::StatementEnds)?
+    {
+        Some(Ok(class)) => Ok(class.in_program == luminus_rules::Answer::No
             && class.used_once == luminus_rules::Answer::Yes
             && check.converting().one_value_type(type_)?),
-        Err(Stop::Waits(_)) => Ok(false),
-        Ok(Err(refused)) => Err(refused.wrong().into()),
-        Err(stop) => Err(stop),
+        None => Ok(false),
+        Some(Err(refused)) => Err(refused.wrong().into()),
     }
 }
 

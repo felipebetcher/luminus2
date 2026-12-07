@@ -32,6 +32,7 @@ use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::operations::Domain;
 use luminus_checker_state::operations::Spelling;
 use luminus_checker_state::resolve::InTable;
+use luminus_checker_state::waited::Waited;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{Key, Slot};
 use luminus_names::operations::{HELD, Held, Operation};
@@ -141,11 +142,10 @@ pub fn of_the_table(check: &mut luminus_rules::Check<'_>, type_: Value) -> Stopp
 ///
 /// Time: three lookups, the binders of the instance, one comparison of
 /// its result type, and one for each ancestor of the goal.
-// tidy(waits stop_waits): the table answers a slot as it stands: one whose slot waits gives way to
-// the stages after it, a hypothesis that unifies among them (`language/syntax.md`, A proposition
-// left out)
 // tidy(decides unify_fit): a fit tried and given up: whether a premise asks the goal of an instance
 // above it on the chain of the table
+// tidy(waits answered_now): a solution of the slot to one the table holds: the table would have
+// answered, and a hypothesis among the later stages may answer instead
 pub fn from_table(
     check: &mut Asking<'_, '_>,
     _: &ByStages,
@@ -156,10 +156,8 @@ pub fn from_table(
     // hypothesis that unifies among them, which may answer what the
     // table cannot read yet (`language/syntax.md`, A proposition left
     // out).
-    let slot = match slot_of(check.checker, type_) {
-        Ok(Some(slot)) => slot,
-        Ok(None) | Err(Stop::Waits(_)) => return Ok(false),
-        Err(stop) => return Err(stop),
+    let Some(Some(slot)) = Waited::answered_now(slot_of(check.checker, type_))? else {
+        return Ok(false);
     };
     let (block, member) = match check.checker.members.instance(slot) {
         InTable::Absent => return Ok(false),
