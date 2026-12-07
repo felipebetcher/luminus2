@@ -45,7 +45,7 @@ use luminus_terms::{Member, Site, Term};
 
 /// A cell of the region that was written after a checkpoint.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Cell {
+pub(crate) enum Cell {
     Unfolded(Neutral),
     Forced(Suspended),
     Solved(Flexible),
@@ -53,7 +53,7 @@ pub enum Cell {
 
 /// A term whose reads are kept: its block, the term, and the cursor of
 /// the case of a sequence the reads are from, or none for the whole term.
-pub type ReadsOf = (u32, Term, Option<u32>);
+type ReadsOf = (u32, Term, Option<u32>);
 
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
@@ -118,7 +118,7 @@ pub struct Region {
     /// How many times values were dropped, by a rollback or a clear: a
     /// value kept outside the region since an earlier count may name a
     /// node that is gone (`typed.rs`, `Typed`).
-    pub(crate) dropped: u64,
+    dropped: u64,
     /// What each term asked reads of its environment: a range of
     /// `read_entries`, or none where it may read all it sees
     /// (`reads.rs`). By the block of the term, the term, and whether the
@@ -705,7 +705,7 @@ impl Region {
     /// (`answers.rs`), a count by its value, and what each term reads of
     /// its environment (`reads`, and `read_entries` its answers point
     /// into), which its key alone says, is left to grow.
-    pub(crate) fn checkpoint(&mut self) -> RegionMark {
+    fn checkpoint(&mut self) -> RegionMark {
         self.checkpoints += 1;
         let lengths = self.lengths();
         let answers = self.answers_marks();
@@ -772,7 +772,7 @@ impl Region {
     /// and each answer kept since, and the values made since are released.
     /// The refinements in force are those of the checkpoint again, first,
     /// since ending one forgets what was found under it.
-    pub(crate) fn rollback(&mut self, mark: RegionMark, beside: &mut dyn Follows) {
+    fn rollback(&mut self, mark: RegionMark, beside: &mut dyn Follows) {
         self.dropped += 1;
         self.restore(mark.refined, beside);
         for cell in self.trail.drain(mark.trail..) {
@@ -820,7 +820,7 @@ impl Region {
 
     /// Keeps what was done since a checkpoint.
     #[inline]
-    pub(crate) fn commit(&mut self, _: RegionMark) {
+    fn commit(&mut self, _: RegionMark) {
         self.close();
     }
 
@@ -899,7 +899,7 @@ impl Region {
     /// (`keep_step`); nothing is kept where it went past a variable with
     /// no value. O(1).
     #[inline]
-    pub(crate) fn keep_computed(&mut self, neutral: Neutral, value: Value, since: Since) {
+    fn keep_computed(&mut self, neutral: Neutral, value: Value, since: Since) {
         if !self.passed_since(since) {
             self.keep_step(neutral, value, since);
         }
@@ -910,7 +910,7 @@ impl Region {
     /// is read, where nothing read since rests on the position, which a
     /// cell outlives (`keeps`).
     #[inline]
-    pub(crate) fn unfold_compared(&mut self, neutral: Neutral, value: Value, since: Since) {
+    fn unfold_compared(&mut self, neutral: Neutral, value: Value, since: Since) {
         if self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional
             && !self.passed_since(since)
         {
@@ -1039,7 +1039,10 @@ impl Region {
     /// Each value of a run, in order, none where it was not given yet.
     /// O(1) for each.
     #[inline]
-    pub fn arguments(&self, run: Arguments) -> impl ExactSizeIterator<Item = Option<Value>> + '_ {
+    pub(crate) fn arguments(
+        &self,
+        run: Arguments,
+    ) -> impl ExactSizeIterator<Item = Option<Value>> + '_ {
         (run.start..run.start + run.count).map(|index| self.value(index))
     }
 
@@ -1126,7 +1129,7 @@ impl Region {
     /// read nothing that changed since (`answers.rs`); the reading in
     /// work rests on what it rested on. O(1) expected.
     #[inline]
-    pub fn kept_through(
+    fn kept_through(
         &mut self,
         neutral: Neutral,
         unsolved: impl Fn(Unknown) -> bool,
@@ -1147,25 +1150,25 @@ impl Region {
 
     /// A new row of an equality of types. O(1).
     #[inline]
-    pub(crate) fn row(&mut self, node: RowNode) -> Over {
+    fn row(&mut self, node: RowNode) -> Over {
         Over(self.rows.push(node))
     }
 
     /// Gives a local the value it is bound to, or none. O(1).
     #[inline]
-    pub(crate) fn set_value(&mut self, local: Local, value: Option<Value>) {
+    fn set_value(&mut self, local: Local, value: Option<Value>) {
         self.locals[local.0].value = value;
     }
 
     /// Says where a local comes from, which says how it is held. O(1).
     #[inline]
-    pub(crate) fn set_origin(&mut self, local: Local, origin: Origin) {
+    fn set_origin(&mut self, local: Local, origin: Origin) {
         self.locals[local.0].origin = origin;
     }
 
     /// Says which binder the writer opened for a local. O(1).
     #[inline]
-    pub(crate) fn set_level(&mut self, local: Local, level: luminus_terms::BinderLevel) {
+    fn set_level(&mut self, local: Local, level: luminus_terms::BinderLevel) {
         self.locals[local.0].level = Some(level);
     }
 
@@ -1186,7 +1189,7 @@ impl Region {
     }
 
     /// An address or a token of the checker's memory, of a type.
-    pub(crate) fn allocated(&mut self, type_: Value) -> Local {
+    fn allocated(&mut self, type_: Value) -> Local {
         Local(self.locals.push(LocalNode {
             type_,
             value: None,
@@ -1198,7 +1201,7 @@ impl Region {
 
     /// A new binding: a local of a type that has a value.
     #[inline]
-    pub(crate) fn binding(&mut self, type_: Value, value: Value) -> Local {
+    fn binding(&mut self, type_: Value, value: Value) -> Local {
         self.new_local(type_, Some(value))
     }
 
@@ -1376,7 +1379,7 @@ impl Region {
     }
 
     // tidy(decides plain): where the bit is made
-    pub fn neutral(
+    pub(crate) fn neutral(
         &mut self,
         head: Head,
         of: Option<Neutral>,

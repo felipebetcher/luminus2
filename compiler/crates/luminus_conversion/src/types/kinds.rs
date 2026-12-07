@@ -46,7 +46,7 @@ impl<'s> Converting<'s> {
 
     /// The kind of a function type for its class: a class read from a
     /// kind that is the least so far is not final.
-    pub(crate) fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<Kind> {
+    pub(super) fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<Kind> {
         match self.kind_now(closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(least, _) => Ok(least.noted(self.state_mut().values())),

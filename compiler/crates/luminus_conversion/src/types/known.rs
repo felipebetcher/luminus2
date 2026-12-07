@@ -532,7 +532,7 @@ impl<'s> Converting<'s> {
     /// with those of a mention the program writes as two mentions of the
     /// program do (`level.rs`). Under the reading `at` (`State::unsited`)
     /// where its block has no level or is the block in work. O(1).
-    pub(crate) fn mentioned_here(
+    pub(super) fn mentioned_here(
         &mut self,
         global: Global,
         at: Instance,
@@ -577,7 +577,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The wait, and the bound of the check.
-    pub fn known_member(&mut self, value: Value) -> Rule<Option<(Known, Global, Vec<Value>)>> {
+    fn known_member(&mut self, value: Value) -> Rule<Option<(Known, Global, Vec<Value>)>> {
         let settled = self.settled_head(value)?;
         Ok(self.known_member_of(settled)?)
     }
@@ -616,7 +616,7 @@ impl<'s> Converting<'s> {
     /// the constructor; none for a value that is no constructor of a
     /// known former. A rule reads which constructor it is through the
     /// table of that former (`luminus_values`, `enumerations.rs`).
-    pub fn known_constructed(
+    fn known_constructed(
         &mut self,
         value: Value,
     ) -> Result<Option<(Known, ConstructorNumber)>, Wrong> {
@@ -645,7 +645,7 @@ impl<'s> Converting<'s> {
 
     /// Whether a type is a `type` of two constructors, the first of no
     /// field and the second of one `Natural`: the bound of a mask.
-    pub(crate) fn is_bound(&mut self, type_: Value) -> Rule<bool> {
+    pub(super) fn is_bound(&mut self, type_: Value) -> Rule<bool> {
         let Some(node) = self
             .settled_head(type_)?
             .member_applied(self.state().region())
@@ -701,7 +701,7 @@ pub enum Premise {
 }
 
 /// The premises of an instance at a former's arguments, in order.
-pub type Premises = Vec<Premise>;
+pub(crate) type Premises = Vec<Premise>;
 
 /// The head of a token type at its last call (`Converting::token_call`):
 /// a declared former, or the spine a call applies, as `A.Owned` of an
@@ -723,8 +723,8 @@ pub struct FieldInstance {
 }
 
 /// A known name applied: the name, and its arguments.
-pub type KnownApplied = (Known, Vec<Value>);
+type KnownApplied = (Known, Vec<Value>);
 
 /// A member the block in work states it read, and its mention evaluated
 /// (`Check::stated_mention`).
-pub type StatedMention = (Global, Value);
+type StatedMention = (Global, Value);

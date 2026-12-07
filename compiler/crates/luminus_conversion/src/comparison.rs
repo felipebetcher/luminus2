@@ -6,18 +6,18 @@
 //!
 //! Cost: none here; each module states the cost of its part.
 
-pub mod arguments;
+mod arguments;
 pub mod level;
-pub mod literals;
-pub mod machine;
-pub mod matches;
-pub mod one_value;
-pub mod opened;
+mod literals;
+pub(crate) mod machine;
+mod matches;
+mod one_value;
+mod opened;
 pub mod questions;
 pub mod readings;
-pub mod spines;
+mod spines;
 pub mod undecided;
 pub mod unify;
 pub mod values_of;
-pub mod waiting;
-pub mod written;
+mod waiting;
+mod written;

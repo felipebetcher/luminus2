@@ -495,7 +495,7 @@ pub enum AddressStep {
 }
 
 /// The address a field address is of, and its field.
-pub type FieldOf = (Value, FieldAt);
+pub(crate) type FieldOf = (Value, FieldAt);
 
 /// The binders of `at_offset(T, n, at, from, count)`, which `known.rs`
 /// checks it has, and the place of each the step reads. Not bounds.
@@ -503,18 +503,18 @@ pub type FieldOf = (Value, FieldAt);
 // the place of each the step of an address or the allocation reads, and the field of the address
 // `with_address` gives
 pub const AT_OFFSET_BINDERS: u32 = 5;
-pub const AT_OFFSET_ELEMENT: usize = 0;
-pub const AT_OFFSET_ADDRESS: usize = 2;
-pub const AT_OFFSET_FROM: usize = 3;
-pub const AT_OFFSET_COUNT: usize = 4;
+const AT_OFFSET_ELEMENT: usize = 0;
+const AT_OFFSET_ADDRESS: usize = 2;
+const AT_OFFSET_FROM: usize = 3;
+const AT_OFFSET_COUNT: usize = 4;
 /// The binders of `retype(T, U, at, fits)`, and the places the step
 /// reads. Not bounds.
 pub const RETYPE_BINDERS: u32 = 4;
-pub const RETYPE_TO: usize = 1;
+const RETYPE_TO: usize = 1;
 /// The binders of `with_address(T, at, a, not_null, fits)`, the place of
 /// the address it moves and the field of its result that is the address
 /// it gives. Not bounds.
 pub const WITH_ADDRESS_BINDERS: u32 = 5;
 pub const WITH_ADDRESS_ADDRESS: u32 = 1;
 pub const WITH_ADDRESS_TO: u32 = 0;
-pub const RETYPE_ADDRESS: usize = 2;
+const RETYPE_ADDRESS: usize = 2;

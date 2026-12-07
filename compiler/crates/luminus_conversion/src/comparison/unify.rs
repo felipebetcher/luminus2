@@ -81,7 +81,7 @@ pub struct Equation {
 
 /// Whether a constructor fits.
 #[derive(Debug)]
-pub enum Fit {
+pub(crate) enum Fit {
     /// It fits: the variables defined on the way are in force, and these
     /// equations are left, in order.
     Fits { left: Vec<Equation> },
@@ -375,7 +375,7 @@ impl<'s> Converting<'s> {
     }
 
     /// The telescope of the same binders, with none given.
-    pub(crate) fn telescope_again(&mut self, telescope: &Telescope) -> Result<Telescope, Wrong> {
+    fn telescope_again(&mut self, telescope: &Telescope) -> Result<Telescope, Wrong> {
         self.telescope_of(telescope.closure())
     }
 }

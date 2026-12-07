@@ -47,7 +47,7 @@ impl<'s> Converting<'s> {
     /// gives, and a call or a field of one of those. O(1) beside the walk
     /// of the type of a variable, which is kept.
     // tidy(decides plain): a call or a field of a proof is a proof
-    pub(crate) fn single(&mut self, value: Value) -> Answer<bool> {
+    pub(super) fn single(&mut self, value: Value) -> Answer<bool> {
         if let Some(node) = value.as_it_stands().application(self.state().region()) {
             return Ok(self.state().gives_proof(self.work(), node.global()));
         }

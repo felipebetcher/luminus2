@@ -129,25 +129,25 @@ use luminus_work::run::Wrong;
 /// What the comparisons in work stand inside of, which a checkpoint
 /// keeps by a copy.
 #[derive(Clone, Default)]
-pub struct Comparisons {
+pub(crate) struct Comparisons {
     /// Whether two calls of one definition that wait are compared by their
     /// arguments (`Check::at_last`).
-    pub at_last: bool,
+    pub(crate) at_last: bool,
     /// How many comparisons that set levels aside are in work
     /// (`Check::levels_aside`).
-    pub levels_aside: u32,
+    pub(crate) levels_aside: u32,
     /// The pairs of equalities of types whose rows a comparison is
     /// inside of, the outermost first (`compare_equalities`).
-    pub rows_in_work: Vec<[Value; 2]>,
+    rows_in_work: Vec<[Value; 2]>,
     /// How many rows of equalities a comparison is inside of.
-    pub rows_depth: u32,
+    rows_depth: u32,
     /// The pairs of the terms of two cases whose arms a comparison is
     /// inside of (`cases_begin`).
-    pub matches_in_work: Vec<[(crate::value::Instance, luminus_terms::Term); 2]>,
+    pub(super) matches_in_work: Vec<[(crate::value::Instance, luminus_terms::Term); 2]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
+pub(super) enum Mode {
     /// Definitions are opened as needed, and two calls of one definition
     /// are first tried as written.
     Lazy,
@@ -189,7 +189,7 @@ pub(super) enum Step<A = No> {
 /// the turn ends lies between, since the machine takes a pair up only
 /// once every pair asked after it is answered.
 #[derive(Clone, Copy)]
-pub(super) struct Turn<A> {
+pub(in crate::comparison) struct Turn<A> {
     left: Value,
     right: Value,
     mode: Mode,
@@ -315,7 +315,7 @@ enum SidesThen {
     },
 }
 
-pub(super) struct SidesRest<A> {
+pub(in crate::comparison) struct SidesRest<A> {
     one: crate::types::equality::Equality,
     other: crate::types::equality::Equality,
     cursor: Cursor,

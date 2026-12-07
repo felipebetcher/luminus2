@@ -54,7 +54,7 @@ pub enum AsItStands {
 /// count that stood is put back after. The machine of conversion counts
 /// those its rests hold itself, since a rest is no walk on the stack
 /// (`run`). O(1).
-pub struct LevelsAside;
+pub(crate) struct LevelsAside;
 
 impl<'s, L: crate::layer::ConvertingLayer<'s>> luminus_structures::setting::Setting<L>
     for LevelsAside

@@ -154,7 +154,7 @@ impl Layer {
 /// The two slots of an operand of a call computed in binary: the operand
 /// opened, and what it is more than as it was held (`operand_opened`).
 #[derive(Clone, Copy)]
-pub struct Operands {
+pub(crate) struct Operands {
     /// The run of the slots of every operand (`operand_slots`).
     run: Arguments,
     slot: u32,
@@ -209,7 +209,7 @@ fn taken_apart(computed: Computed) -> u32 {
 /// A call of a function the rules compute, as the machine met it.
 #[derive(Clone, Copy)]
 pub struct Call {
-    pub(crate) computed: Computed,
+    computed: Computed,
     /// The number system the function is of: the `Natural`, or the
     /// `Integer` of `IntegerOf`, as its block writes it.
     system: Target,
@@ -220,8 +220,8 @@ pub struct Call {
     global: Global,
     arguments: Arguments,
     /// The first argument that is a number, and how many are.
-    pub(crate) first: u32,
-    pub(crate) operands: u32,
+    first: u32,
+    operands: u32,
 }
 
 impl Call {

@@ -305,7 +305,7 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
 impl<'s> Converting<'s> {
     /// What a type that is an `Equal` stands for; none for any other
     /// type, and for an equality that stays as written.
-    pub(crate) fn row_of_type(&mut self, type_: Value) -> Answer<Option<Row>> {
+    pub(super) fn row_of_type(&mut self, type_: Value) -> Answer<Option<Row>> {
         let read = self.weak_head(type_)?.as_it_stands();
         match self.equality_read(read) {
             Some(equality) => self.row(equality),
@@ -621,7 +621,7 @@ impl<'s> Converting<'s> {
     /// part with no binder: the `Equal`, at the sort, of the types of the
     /// next binder of each type, or of their results, or of the two
     /// equations of an index, or of the two equalities of classes.
-    pub(crate) fn part_past_its_binders(
+    pub(super) fn part_past_its_binders(
         &mut self,
         node: RowNode,
         given: Option<Arguments>,
@@ -691,7 +691,7 @@ impl<'s> Converting<'s> {
     /// a function type or of a tuple type, or the fields of a constructor
     /// of a `type` applied, its parameters given. None for a constructor
     /// with no binder.
-    pub(crate) fn side_binders(
+    fn side_binders(
         &mut self,
         type_: Value,
         constructor: Option<ConstructorNumber>,
@@ -717,7 +717,7 @@ impl<'s> Converting<'s> {
     /// the part, every field of a constructor for its index, and the
     /// binders of `Equivalent` past the three of the first quotient for
     /// its relation. None for a constructor with no binder.
-    pub(crate) fn row_part_binders(&mut self, node: RowNode) -> Answer<Option<Telescope>> {
+    pub(super) fn row_part_binders(&mut self, node: RowNode) -> Answer<Option<Telescope>> {
         let Some((_, _, left, _, part)) = node.over() else {
             return Err(Wrong::malformed());
         };

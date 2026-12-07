@@ -6,14 +6,14 @@
 //!
 //! Cost: none here; each module states the cost of its reading.
 
-pub mod atom_keys;
-pub mod depth;
-pub mod fractions;
+mod atom_keys;
+mod depth;
+mod fractions;
 pub mod held_reading;
-pub mod number_layers;
+pub(crate) mod number_layers;
 pub mod numbers;
-pub mod polynomials;
+mod polynomials;
 pub mod propositions;
-pub mod quotients;
+mod quotients;
 pub mod reader;
-pub mod stated_laws;
+mod stated_laws;

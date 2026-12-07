@@ -99,7 +99,7 @@ use luminus_work::run::{Refusal, Wrong};
 /// What a reading keyed: each key numbered once, the key of each value,
 /// and what each position of a callee is to the key.
 #[derive(Default)]
-pub struct AtomKeys {
+pub(super) struct AtomKeys {
     // tidy(table): no answer: the number given each part of a key, once in a reading
     numbers: Map<KeyPart, u32>,
     // tidy(table): an answer read again: the key of each value keyed, in one reading, which lasts
@@ -116,7 +116,7 @@ pub struct AtomKeys {
 /// The key of an atom: a number two atoms that convert share, or that
 /// the key met an unknown not solved yet.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum AtomKey {
+pub(super) enum AtomKey {
     Of(u32),
     MetAnUnknown,
 }
@@ -179,7 +179,7 @@ impl AtomKeys {
     }
 
     /// The one key of a number the linear form does not say.
-    pub(crate) fn arithmetic(&mut self) -> u32 {
+    pub(super) fn arithmetic(&mut self) -> u32 {
         self.number(KeyPart::Arithmetic)
     }
 
@@ -187,7 +187,7 @@ impl AtomKeys {
     /// the part read: each atom once, by its key, with no term of
     /// coefficient zero. One atom alone, its whole or its part above zero
     /// less its part below, is the atom's key.
-    pub(crate) fn linear(
+    pub(super) fn linear(
         &mut self,
         mut terms: Vec<(u32, u8, Rational)>,
         constant: Rational,
@@ -226,7 +226,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn atom_key(&mut self, keys: &mut AtomKeys, value: Value) -> Result<AtomKey, Wrong> {
+    pub(super) fn atom_key(&mut self, keys: &mut AtomKeys, value: Value) -> Result<AtomKey, Wrong> {
         let met = self.state().region().met_mark();
         let key = self.key_of(keys, value)?;
         Ok(match key {
@@ -236,7 +236,7 @@ impl<'s> Converting<'s> {
     }
 
     /// The key of a value: none where it meets an unknown not solved yet.
-    pub(crate) fn key_of(
+    pub(super) fn key_of(
         &mut self,
         keys: &mut AtomKeys,
         value: Value,

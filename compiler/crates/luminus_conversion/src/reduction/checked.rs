@@ -57,7 +57,7 @@ impl<'s> Converting<'s> {
     /// is no such call. The value is one neutral's cell, so a check
     /// computes it once. O(the steps of the run, and the nodes of the
     /// value).
-    pub(crate) fn checked_call(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
+    pub(super) fn checked_call(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let Some(DefinitionCalled {
             at,
             mention,

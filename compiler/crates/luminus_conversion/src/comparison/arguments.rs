@@ -67,8 +67,8 @@ pub(super) struct BindersRest<A> {
 }
 
 pub(super) struct TelescopesRest<A> {
-    pub left: crate::types::telescope::Telescope,
-    pub right: crate::types::telescope::Telescope,
+    pub(super) left: crate::types::telescope::Telescope,
+    pub(super) right: crate::types::telescope::Telescope,
     results: bool,
     /// The type of the binder in work, on the left; none once the
     /// results are in work.
@@ -442,7 +442,7 @@ impl<'s> Converting<'s> {
 
     /// The binders of a type that is read as a function type: a function
     /// type, or a row type.
-    pub(crate) fn binders_of(
+    pub(super) fn binders_of(
         &mut self,
         type_: Value,
     ) -> Answer<Option<crate::types::telescope::Telescope>> {

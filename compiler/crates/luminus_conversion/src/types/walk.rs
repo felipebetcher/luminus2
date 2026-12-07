@@ -137,7 +137,7 @@ pub enum Shape {
 
 /// Where a field is: the former, the number of its constructor, and the
 /// number of the field.
-pub type FieldPlace = (Global, ConstructorNumber, u32);
+type FieldPlace = (Global, ConstructorNumber, u32);
 
 /// A part of a type: its type, the polarity it stands at, and the mark of
 /// its binder. An argument of a declared former for a binder that is no
@@ -146,12 +146,12 @@ pub type FieldPlace = (Global, ConstructorNumber, u32);
 /// place.
 #[derive(Clone, Copy, Debug)]
 pub struct Part {
-    pub type_: Value,
-    pub polarity: Polarity,
-    pub mark: Option<Class>,
-    pub of_a_sort: bool,
-    pub variable: Option<Local>,
-    pub place: Option<FieldPlace>,
+    pub(super) type_: Value,
+    pub(super) polarity: Polarity,
+    pub(super) mark: Option<Class>,
+    pub(super) of_a_sort: bool,
+    pub(super) variable: Option<Local>,
+    place: Option<FieldPlace>,
 }
 
 /// Which property a walk reads, for the stack and the memo.
@@ -185,44 +185,44 @@ pub enum Kept {
 /// arguments and how many variables the walks had made when it was met,
 /// or a case, by its sequence and its cursor.
 #[derive(Clone, Copy, Debug)]
-pub enum Inside {
+enum Inside {
     Former(Global, Arguments, usize),
     Case(ClosureNode, u32),
 }
 
 /// The state of the walks being read (`Check::walking`).
 #[derive(Clone, Debug)]
-pub struct Walking {
+pub(crate) struct Walking {
     /// What is being read, outermost first, each with the property that
     /// reads it.
-    pub inside: Vec<(Asked, Inside)>,
+    inside: Vec<(Asked, Inside)>,
     /// The fields the walks in work bound, and the pieces a branch bound
     /// of one: the values whoever builds the type read chooses
     /// (`each_field`).
-    pub chosen: Vec<Local>,
+    chosen: Vec<Local>,
     /// The variables made for the binders and the fields a walk that
     /// records them entered, each field with its place (`Property::records`).
-    pub made: Vec<(Local, Option<FieldPlace>)>,
+    pub(super) made: Vec<(Local, Option<FieldPlace>)>,
     /// The heads of `inside` an answer leaned on: one found while
     /// leaning on a head further out is not kept (`Heads`).
-    pub heads: luminus_structures::Heads,
+    heads: luminus_structures::Heads,
     /// Whether the answers of two arguments are being compared, to tell
     /// whether a type is met again: that comparison nests once, and a
     /// walk begun inside it compares no further.
-    pub comparing: bool,
+    comparing: bool,
 }
 
 luminus_structures::field_setting!(
     /// The heads an answer leaned on, for the extent of a walk
     /// (`luminus_structures`, `setting.rs`).
-    pub(crate) Leaning(luminus_structures::Heads) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
+    Leaning(luminus_structures::Heads) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
     |check| &mut check.converting().walking.heads
 );
 
 luminus_structures::field_setting!(
     /// Whether the answers of two arguments are being compared, for the
     /// extent of a walk (`luminus_structures`, `setting.rs`).
-    pub(crate) Comparing(bool) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
+    Comparing(bool) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
     |check| &mut check.converting().walking.comparing
 );
 
@@ -233,7 +233,7 @@ impl Default for Walking {
 }
 
 impl Walking {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             inside: Vec::new(),
             chosen: Vec::new(),
@@ -447,7 +447,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What `each` refuses, and the bound of the check.
-    pub(crate) fn each_part(&mut self, shape: Shape, each: &mut EachPart<'_, 's>) -> Rule<bool> {
+    fn each_part(&mut self, shape: Shape, each: &mut EachPart<'_, 's>) -> Rule<bool> {
         match shape {
             Shape::Function(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
@@ -547,7 +547,7 @@ impl<'s> Converting<'s> {
     /// Each field a telescope has left, `Contained` with its mark, each under
     /// a new variable for those before it; of a constructor `of`, with
     /// its place.
-    pub(crate) fn each_field(
+    pub(super) fn each_field(
         &mut self,
         telescope: crate::types::telescope::Telescope,
         of: Option<(Global, ConstructorNumber)>,
@@ -641,7 +641,7 @@ impl<'s> Converting<'s> {
 
     /// Whether a value names fields a walk in work bound, or pieces of
     /// them, and no other variable and no unknown.
-    pub(crate) fn names_only_chosen(&mut self, value: Value) -> Result<bool, Wrong> {
+    pub(super) fn names_only_chosen(&mut self, value: Value) -> Result<bool, Wrong> {
         Ok(self.names_of_walk(value)? == (true, false))
     }
 
@@ -650,7 +650,7 @@ impl<'s> Converting<'s> {
     /// the block in work, which gives the rest of it later: what a walk
     /// reads of it then is only the least so far (`Least`), and the read
     /// is noted here, the one place that tells. O(1).
-    pub(crate) fn known_by_type_alone(&mut self, member: Global) -> bool {
+    pub(super) fn known_by_type_alone(&mut self, member: Global) -> bool {
         let own = self.state().own(member);
         if own {
             crate::value::Least::new(()).noted(self.state_mut().values());
@@ -719,7 +719,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What the property refuses, and the bound of the check.
-    pub(crate) fn walk_former<P: Property<'s>>(
+    pub(super) fn walk_former<P: Property<'s>>(
         &mut self,
         property: &mut P,
         node: RigidNode,
@@ -1164,7 +1164,7 @@ impl<'s> Converting<'s> {
     /// any depth. O(the nodes of `whole`, each a conversion), on a stack
     /// of its own.
     // tidy(as_it_stands): whether a part occurs in a value, as written
-    pub(crate) fn occurs_within(&mut self, part: Value, whole: Value) -> Rule<bool> {
+    fn occurs_within(&mut self, part: Value, whole: Value) -> Rule<bool> {
         let mut work = vec![whole];
         while let Some(at) = work.pop() {
             self.state_mut().step()?;

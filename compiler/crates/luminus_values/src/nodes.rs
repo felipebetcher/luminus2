@@ -619,7 +619,7 @@ impl Head {
 
     /// The unknown a neutral waits on, where its head is one. O(1).
     #[must_use]
-    pub fn unknown(self) -> Option<Flexible> {
+    pub(crate) fn unknown(self) -> Option<Flexible> {
         match self {
             Self::Unknown(flexible) => Some(flexible),
             Self::Local(_)
@@ -703,7 +703,7 @@ impl Head {
     /// The join point at the head of a neutral, its sequence and its
     /// cursor, where it is one. O(1).
     #[must_use]
-    pub fn join(self) -> Option<(Closure, u32)> {
+    pub(crate) fn join(self) -> Option<(Closure, u32)> {
         match self {
             Self::Join(sequence, cursor) => Some((sequence, cursor)),
             Self::Local(_)
@@ -838,7 +838,7 @@ pub enum Seen {
 impl LiteralNode {
     /// A number above another: its type, by how much, and the rest. O(1).
     #[must_use]
-    pub fn offset(self) -> Option<(Rigid, Magnitude, Value)> {
+    pub(crate) fn offset(self) -> Option<(Rigid, Magnitude, Value)> {
         match self {
             Self::Offset { of, by, rest } => Some((of, by, rest)),
             Self::Natural { .. } | Self::Word { .. } | Self::List { .. } => None,
@@ -1231,7 +1231,7 @@ pub struct ConstructorShape {
 
 impl ConstructorShape {
     #[must_use]
-    pub fn number(self) -> ConstructorNumber {
+    fn number(self) -> ConstructorNumber {
         self.number
     }
 

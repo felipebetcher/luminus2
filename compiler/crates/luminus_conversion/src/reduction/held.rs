@@ -42,7 +42,7 @@ impl<'s> Converting<'s> {
     /// The step of `held_step` over a spine (`spine.rs`): the call at
     /// the bottom, opened one step, its weak head kept in its cell where
     /// its arguments are closed.
-    pub(crate) fn held_call(
+    pub(super) fn held_call(
         &mut self,
         spine: &Spine,
         anyway: bool,

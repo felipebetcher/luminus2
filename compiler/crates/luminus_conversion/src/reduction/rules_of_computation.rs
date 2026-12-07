@@ -129,7 +129,7 @@ pub struct Matched<'s> {
 }
 
 /// What a rule makes of a value.
-pub enum Reading {
+pub(crate) enum Reading {
     /// No rule reads it.
     None,
     Read(Value),
@@ -139,7 +139,7 @@ pub enum Reading {
 
 /// What the rules read on the way from a value to where it waits
 /// (`Check::read_on_the_way`).
-pub enum OnTheWay {
+pub(super) enum OnTheWay {
     /// A rule read a call on the way, as this value.
     Read(Value),
     /// No rule read a call on the way, the value it waits as the last.
@@ -168,7 +168,7 @@ enum Written {
 }
 
 impl<'s> Converting<'s> {
-    pub(crate) fn symbol(&self, global: Global) -> Symbol {
+    fn symbol(&self, global: Global) -> Symbol {
         self.state().block_of(global).map_or_else(
             || Symbol::in_work(global.member()),
             |block| Symbol::of(block, global.member()),
@@ -198,7 +198,7 @@ impl<'s> Converting<'s> {
 
     /// Whether a value that does not open is a call that waits: a local,
     /// a neutral, or what a member with no body gives.
-    pub(crate) fn is_stuck(&mut self, value: Value) -> bool {
+    pub(super) fn is_stuck(&mut self, value: Value) -> bool {
         match value {
             Value::Local(_) | Value::Neutral(_) => true,
             Value::Rigid(rigid) => {
@@ -718,7 +718,7 @@ impl<'s> Converting<'s> {
     /// opened by the definitions to the end, which waits. The calls
     /// opened on the way are asked in order, the value itself first and
     /// `to` last, where the way kept reaches it.
-    pub(crate) fn read_on_the_way(&mut self, from: Value, to: Value) -> Result<OnTheWay, Wrong> {
+    pub(super) fn read_on_the_way(&mut self, from: Value, to: Value) -> Result<OnTheWay, Wrong> {
         self.read_until(from, Some(to), false)
     }
 
@@ -727,7 +727,7 @@ impl<'s> Converting<'s> {
     /// reads the call at the bottom of a spine (`head_call`), so where
     /// none is in force on the head none reads any level. O(1) where no
     /// rule is in force; otherwise O(log32 of the blocks with rules).
-    pub(crate) fn rules_on_head(&self, neutral: Neutral) -> bool {
+    pub(super) fn rules_on_head(&self, neutral: Neutral) -> bool {
         let head = self.state().region()[neutral].head();
         let Some(called) = self.state().region().member_called(head) else {
             return false;

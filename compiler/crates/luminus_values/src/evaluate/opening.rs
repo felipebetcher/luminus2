@@ -44,7 +44,7 @@ impl<'s> State<'s> {
     ///
     /// Time and space: O(the values reached), each once, on a stack of
     /// its own.
-    pub(crate) fn closed_as_they_stand(&mut self, arguments: Arguments) -> Result<bool, Wrong> {
+    fn closed_as_they_stand(&mut self, arguments: Arguments) -> Result<bool, Wrong> {
         use crate::value::Elimination;
         let mut stack = Vec::new();
         let mut seen: Set<Value> = Set::default();

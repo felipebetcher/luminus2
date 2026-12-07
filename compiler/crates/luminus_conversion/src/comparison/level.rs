@@ -60,7 +60,7 @@ impl<'s> Converting<'s> {
 
     /// The sites of the mentions from the block in work down to an
     /// instance.
-    pub(crate) fn instance_sites(&self, instance: Instance) -> Option<Vec<Site>> {
+    fn instance_sites(&self, instance: Instance) -> Option<Vec<Site>> {
         self.state().instance_sites(instance)
     }
 
@@ -372,7 +372,7 @@ impl<'s> Converting<'s> {
         self.levels_refused > mark
     }
 
-    pub(crate) fn levels_equal(&mut self, left: Found, right: Found) -> Result<bool, Wrong> {
+    pub(super) fn levels_equal(&mut self, left: Found, right: Found) -> Result<bool, Wrong> {
         Ok(self.levels_at_most(left, 0, right)? && self.levels_at_most(right, 0, left)?)
     }
 
@@ -397,7 +397,7 @@ impl<'s> Converting<'s> {
     /// instance, or their levels can be one by variance
     /// (`instances_one`). A member of a block with no level is one mention
     /// everywhere.
-    pub(crate) fn mentions_one(
+    pub(super) fn mentions_one(
         &mut self,
         left: Mention,
         right: Mention,

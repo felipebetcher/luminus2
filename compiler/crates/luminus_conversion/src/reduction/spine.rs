@@ -78,24 +78,24 @@ use luminus_work::run::Wrong;
 /// head, to the neutral itself, and where the steps over it began to
 /// read, for the cell a step keeps (`Region::unfold_compared`). Only
 /// `Check::spine` makes one.
-pub struct Spine {
+pub(crate) struct Spine {
     nodes: Vec<Neutral>,
     since: Since,
 }
 
 impl Spine {
     /// The nodes, from the lowest.
-    pub fn nodes(&self) -> &[Neutral] {
+    pub(super) fn nodes(&self) -> &[Neutral] {
         &self.nodes
     }
 
     /// The lowest node, which holds the head.
-    pub fn lowest(&self) -> Neutral {
+    pub(super) fn lowest(&self) -> Neutral {
         self.nodes[0]
     }
 
     /// The neutral the spine was asked of.
-    pub fn top(&self) -> Neutral {
+    pub(super) fn top(&self) -> Neutral {
         self.nodes[self.nodes.len() - 1]
     }
 }
@@ -103,7 +103,7 @@ impl Spine {
 /// What a step gives: the value of the spine below the eliminations of
 /// the nodes from `below` on, and the node whose value it is where that
 /// node keeps it in its cell.
-pub struct Stepped {
+pub(super) struct Stepped {
     below: usize,
     value: Value,
     kept: Option<(Neutral, Keeping)>,
@@ -120,7 +120,7 @@ enum Keeping {
 
 impl Stepped {
     /// The value of the node at `at`, kept in its cell.
-    pub fn kept(spine: &Spine, at: usize, value: Value) -> Self {
+    pub(super) fn kept(spine: &Spine, at: usize, value: Value) -> Self {
         Self {
             below: at + 1,
             value,
@@ -131,7 +131,7 @@ impl Stepped {
     /// The value of the node at `at`, computed by a rule: kept in its cell
     /// for as long as what the rule read holds, so it is one value
     /// wherever the node is read.
-    pub fn computed(spine: &Spine, at: usize, value: Value) -> Self {
+    pub(super) fn computed(spine: &Spine, at: usize, value: Value) -> Self {
         Self {
             below: at + 1,
             value,
@@ -141,7 +141,7 @@ impl Stepped {
 
     /// The value of the spine below the eliminations of the nodes from
     /// `below` on, kept nowhere.
-    pub fn given(below: usize, value: Value) -> Self {
+    pub(super) fn given(below: usize, value: Value) -> Self {
         Self {
             below,
             value,
@@ -152,11 +152,11 @@ impl Stepped {
 
 /// A call of a definition at the bottom of a spine: the node that applies
 /// the node of its head alone (`head`), at `at` among the nodes.
-pub struct DefinitionCalled {
-    pub at: usize,
-    pub head: Neutral,
-    pub mention: Mention,
-    pub arguments: Arguments,
+pub(crate) struct DefinitionCalled {
+    pub(super) at: usize,
+    pub(super) head: Neutral,
+    pub(crate) mention: Mention,
+    pub(crate) arguments: Arguments,
 }
 
 impl<'s> Converting<'s> {
@@ -197,7 +197,7 @@ impl<'s> Converting<'s> {
     }
 
     /// What a step gave, eliminated again by the nodes above it.
-    pub(crate) fn stepped_value(
+    pub(super) fn stepped_value(
         &mut self,
         spine: &Spine,
         stepped: Stepped,

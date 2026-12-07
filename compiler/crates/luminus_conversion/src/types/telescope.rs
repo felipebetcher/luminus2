@@ -280,7 +280,7 @@ impl<'s> Converting<'s> {
     }
 
     /// A telescope that shows a row of an `Equal` over its binders.
-    pub(crate) fn telescope_with_row(
+    pub(super) fn telescope_with_row(
         &mut self,
         mut telescope: Telescope,
         row: crate::value::RowNode,
@@ -551,7 +551,7 @@ pub struct Record {
     /// The binders of the constructor or of the tuple type, the
     /// parameters given; none for a constructor with no binder.
     pub telescope: Option<Telescope>,
-    pub parameters: u32,
+    parameters: u32,
     /// The constructor, read where the former it was found from is
     /// (`State::constructor_mentions`), at its parameters; none for a
     /// tuple type.

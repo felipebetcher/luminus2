@@ -27,7 +27,7 @@ impl Wrong {
     #[must_use]
     #[track_caller]
     #[inline]
-    pub fn malformed() -> Self {
+    pub(crate) fn malformed() -> Self {
         Self::Malformed(luminus_levels::Malformed::here())
     }
 

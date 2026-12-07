@@ -170,7 +170,9 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_checker_state", 14, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_checker_tokens", 14, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_cli", 43, "not narrowed yet to what other crates name"),
-    ("pub_items_only_own_crate", "luminus_conversion", 145, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_conversion", 10,
+     "what rustc asks to be public, a type or a trait in the interface of a public item, and "
+     "two fields the field_setting! macro writes"),
     ("pub_items_only_own_crate", "luminus_count", 102, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_decide", 1, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_levels", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
@@ -183,9 +185,9 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_typing", 141,
      "not narrowed yet to what other crates name; nine are the `pub mod` of the folders the move "
      "by concept made, which no path names"),
-    ("pub_items_only_own_crate", "luminus_values", 32,
-     "not narrowed yet to what other crates name; the split of value.rs and evaluate.rs into "
-     "modules raised it from 22"),
+    ("pub_items_only_own_crate", "luminus_values", 5,
+     "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
+     "method the enumeration! macro writes"),
     ("pub_items_only_own_crate", "luminus_work", 14, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_writer", 2, "not narrowed yet to what other crates name"),
     ("reexports_no_source_names", "luminus_rules", 6, "re-exports only tests name"),

@@ -8,15 +8,15 @@
 //! Cost: none here; each module states the cost of its reading.
 
 pub mod built;
-pub mod calls;
+mod calls;
 pub mod class;
 pub mod constructors;
-pub mod equality;
+pub(crate) mod equality;
 pub mod goals;
 pub mod judgment;
-pub mod kinds;
+mod kinds;
 pub mod known;
 pub mod mentions;
 pub mod telescope;
-pub mod type_of_waiting;
+mod type_of_waiting;
 pub mod walk;

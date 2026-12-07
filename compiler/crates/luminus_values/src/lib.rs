@@ -21,18 +21,18 @@
 //! is computed
 
 pub mod answers;
-pub mod collect;
+mod collect;
 pub mod enumerations;
-pub mod environment;
+mod environment;
 pub mod evaluate;
-pub mod floats;
+mod floats;
 pub mod holds;
 pub mod levels;
 pub mod limits;
-pub mod nodes;
+mod nodes;
 pub mod numbers;
-pub mod readings;
+mod readings;
 pub mod reads;
-pub mod region;
+mod region;
 pub mod shape;
 pub mod value;

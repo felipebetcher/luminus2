@@ -80,7 +80,7 @@ use luminus_structures::Set;
 
 /// Where the region stood when the run of the machine in work began.
 #[derive(Clone, Copy, Debug)]
-pub struct Young {
+pub(crate) struct Young {
     closures: usize,
     rigids: usize,
     tuples: usize,
@@ -118,7 +118,7 @@ impl Young {
 
 /// What a run wrote into a value older than itself.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Written {
+pub(crate) enum Written {
     Cell(Cell),
     /// A slot of the values of the region.
     Slot(u32),
@@ -126,7 +126,7 @@ pub enum Written {
 
 /// Who is shown each name of a value that a node or a root holds, and
 /// may write another in its place.
-pub trait Visitor {
+pub(crate) trait Visitor {
     fn value(&mut self, value: &mut Value);
     fn closure(&mut self, closure: &mut Closure);
     fn rigid(&mut self, rigid: &mut Rigid);
@@ -337,7 +337,7 @@ impl Default for Marked {
 /// collection to the next: a collection allocates nothing once the
 /// tables stop growing. Allocated afresh, it was about a fifth of the
 /// time of a check with a collection at every turn.
-pub struct Collecting {
+pub(crate) struct Collecting {
     marked: Marked,
     work: Vec<Work>,
     seen: Vec<u32>,

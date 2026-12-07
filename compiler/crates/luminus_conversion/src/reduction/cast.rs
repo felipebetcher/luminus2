@@ -106,7 +106,7 @@ impl<'s> Converting<'s> {
     /// cast alone, or the cast called by the node above it; none where
     /// its head is no cast or the cast waits. O(1) where the head is no
     /// cast.
-    pub(crate) fn cast_step(&mut self, spine: &Spine) -> Answer<Option<Stepped>> {
+    pub(super) fn cast_step(&mut self, spine: &Spine) -> Answer<Option<Stepped>> {
         let Some(cast) = self.state().region()[spine.lowest()].head().cast() else {
             return Ok(None);
         };

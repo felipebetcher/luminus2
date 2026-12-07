@@ -148,10 +148,7 @@ impl<'s> Converting<'s> {
 
     /// Puts a rule of computation in force, the answers that follow the
     /// region told. O(1).
-    pub(crate) fn put_in_force(
-        &mut self,
-        rule: crate::value::RuleInForce,
-    ) -> crate::value::Refinement {
+    fn put_in_force(&mut self, rule: crate::value::RuleInForce) -> crate::value::Refinement {
         self.below
             .state_mut()
             .values()

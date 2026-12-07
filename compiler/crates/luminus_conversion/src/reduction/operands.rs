@@ -23,7 +23,7 @@ impl<'s> Converting<'s> {
     /// operands opened, which the machine then computes. None where no
     /// operand opens to a number, a word or a float literal. Time: the
     /// operands.
-    pub(crate) fn operands_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
+    pub(super) fn operands_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let found = spine.nodes().iter().enumerate().find_map(|(at, &node)| {
             Some((
                 at,
@@ -76,7 +76,7 @@ impl<'s> Converting<'s> {
     /// (`language/values.md`, Lists and arrays): the two are one array.
     /// None where the block states none. Time: the count's weak head, and
     /// the array.
-    pub(crate) fn repeated_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
+    pub(super) fn repeated_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let Some(closure) = self.state().region()[spine.lowest()].head().unopened() else {
             return Ok(None);
         };

@@ -17,11 +17,11 @@ pub mod for_rules;
 pub mod layer;
 pub mod layout;
 pub mod layout_node;
-pub mod memos;
-pub mod reduction;
-pub mod rep;
-pub mod sites;
-pub mod types;
+mod memos;
+mod reduction;
+mod rep;
+mod sites;
+mod types;
 
 // The paths other crates name a module by.
 pub use arithmetic::numbers;

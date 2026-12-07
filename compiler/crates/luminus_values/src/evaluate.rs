@@ -15,12 +15,12 @@
 //!
 //! Cost: none here; each module states the cost of its part.
 
-pub mod eliminate;
-pub mod machine;
-pub mod opening;
-pub mod program;
-pub mod sequences;
-pub mod state;
+mod eliminate;
+mod machine;
+mod opening;
+mod program;
+mod sequences;
+mod state;
 
 pub use luminus_terms::Arm;
 

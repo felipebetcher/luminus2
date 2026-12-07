@@ -41,7 +41,7 @@ pub struct RestsOn {
     pub refined: bool,
     /// An unknown it met where it needed its value, not solved yet: its
     /// answer may change once the unknown is.
-    pub unknown: Option<Unknown>,
+    pub(crate) unknown: Option<Unknown>,
 }
 
 /// A mark of what a comparison that is tried keeps (`trial`): the facts
@@ -59,7 +59,7 @@ pub(super) struct Trial {
 /// compares as written, where a difference only says that the two are not
 /// shown one.
 #[derive(Clone, Copy)]
-pub struct Comparing {
+pub(crate) struct Comparing {
     pub(super) start: crate::value::ReadingStart,
     pub(super) as_written: bool,
     pub(super) left: Value,
@@ -167,7 +167,7 @@ impl<'s> Converting<'s> {
     /// stuck where that turn met an unknown not solved yet, and in a
     /// turn that compares as written, which only says that the two are
     /// not shown one, different.
-    pub(crate) fn different<A: Difference>(&mut self) -> Conversion<A> {
+    pub(super) fn different<A: Difference>(&mut self) -> Conversion<A> {
         self.different_after(self.comparing.filter(|turn| !turn.as_written))
     }
 
@@ -275,7 +275,7 @@ impl<'s> Converting<'s> {
 
     /// A question a comparison asks that answers yes or no, or waits on
     /// an unknown, as its answer: the pair of the turn blocked there.
-    pub(crate) fn answer_of<A: Difference>(
+    pub(super) fn answer_of<A: Difference>(
         &mut self,
         answered: Result<bool, luminus_work::run::Refusal>,
     ) -> Answer<Conversion<A>> {
@@ -290,7 +290,7 @@ impl<'s> Converting<'s> {
     }
 
     /// Whether two kinds, each found or waited for, are one.
-    pub(crate) fn kinds_one<A: Difference>(
+    pub(super) fn kinds_one<A: Difference>(
         &mut self,
         left: Result<luminus_terms::Kind, luminus_work::run::Refusal>,
         right: Result<luminus_terms::Kind, luminus_work::run::Refusal>,

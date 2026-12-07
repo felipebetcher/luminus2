@@ -169,7 +169,7 @@ use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
 
 /// A goal of a judgment: the judgment, and the type it is asked of.
-pub type Asked = (Judgment, Value);
+type Asked = (Judgment, Value);
 
 /// The facts a walk reads, each by its type, in their order: given, or
 /// the facts in the scope of an environment (`facts_among`), found the
@@ -209,7 +209,7 @@ pub enum FactRead {
 
 /// What the walk asks of its facts.
 #[derive(Clone, Copy, Debug)]
-pub enum FactAsked {
+enum FactAsked {
     /// Whether a fact `J(X)` holds at a part: of the judgment, or one that
     /// answers for it (`Judgment::answered_by`), at a type `X` that
     /// converts with the part.
@@ -233,7 +233,7 @@ enum Subject {
 
 /// A bound of a mask a type reaches.
 #[derive(Clone, Copy, Debug)]
-pub enum Bound {
+pub(crate) enum Bound {
     /// A `Natural`: the bound of a mask at `.At(b)`, or that of a
     /// `Trade`.
     Number(Value),
@@ -727,7 +727,7 @@ impl<'s> Converting<'s> {
     // tidy(as_it_stands): the call of `<=` a fact's result reads to a step at a time, and its lower
     // side at its weak head: one that waits on an unknown bounds no `depth`, and the reading, which
     // states nothing of what waits, asks it of no part
-    pub(crate) fn depth_bound(&mut self, order: Value) -> Result<Option<(Value, Value)>, Wrong> {
+    fn depth_bound(&mut self, order: Value) -> Result<Option<(Value, Value)>, Wrong> {
         let read =
             self.goal_head::<_, Wrong>(order, &mut |_, _| Ok(None), &mut |check, head| {
                 let Some(neutral) = head.as_it_stands().neutral() else {
@@ -925,7 +925,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The unknown a part waits on, and the bound of the check.
-    pub(crate) fn mentions_of_its_thread(&mut self, type_: Value) -> Rule<Option<Value>> {
+    fn mentions_of_its_thread(&mut self, type_: Value) -> Rule<Option<Value>> {
         let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::NoMask,

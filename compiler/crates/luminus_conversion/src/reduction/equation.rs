@@ -125,7 +125,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn equation_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
+    pub(super) fn equation_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let lowest = self.state().region()[spine.lowest()];
         let (Some(rigid), Some(elimination)) = (lowest.head().member(), lowest.elimination())
         else {

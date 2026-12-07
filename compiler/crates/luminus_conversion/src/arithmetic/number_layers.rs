@@ -28,12 +28,12 @@ use luminus_work::run::Wrong;
 /// of their closed parts is dropped from both, which is injectivity of
 /// `.Successor` that many times: what is left of each, as a value and as
 /// a layer, and whether anything was dropped.
-pub struct Cancelled {
-    pub one: Layer,
-    pub other: Layer,
-    pub left: Value,
-    pub right: Value,
-    pub dropped: bool,
+pub(crate) struct Cancelled {
+    pub(crate) one: Layer,
+    pub(crate) other: Layer,
+    pub(crate) left: Value,
+    pub(crate) right: Value,
+    pub(crate) dropped: bool,
 }
 
 impl<'s> Converting<'s> {
@@ -160,7 +160,7 @@ impl<'s> Converting<'s> {
 
     /// The constructor of an `Integer` a value is written with, and its
     /// field.
-    pub(crate) fn integer_constructor(
+    pub(super) fn integer_constructor(
         &mut self,
         value: Value,
     ) -> Option<(crate::enumerations::IntegerForm, Value)> {

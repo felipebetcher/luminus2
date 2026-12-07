@@ -32,7 +32,7 @@ impl<'s> Converting<'s> {
     /// convert. O(1) for a neutral that holds no case; else the type of
     /// the value, which is kept, and one comparison of two types.
     // tidy(decides plain): a neutral that holds no case has no case to take by its indices
-    pub(crate) fn case_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
+    pub(super) fn case_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         if self.state().region()[spine.top()].plain() {
             return Ok(None);
         }

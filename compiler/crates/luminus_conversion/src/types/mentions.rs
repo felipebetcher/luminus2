@@ -112,7 +112,7 @@ impl<'a> Walk<'a> {
 
     /// Walks through the type of each variable with no value that was
     /// made after `local`.
-    pub fn through_types_after(mut self, local: Local) -> Self {
+    pub(crate) fn through_types_after(mut self, local: Local) -> Self {
         self.types_after = Some(local.after());
         self
     }

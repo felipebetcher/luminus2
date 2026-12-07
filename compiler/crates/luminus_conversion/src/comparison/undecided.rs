@@ -95,13 +95,13 @@ pub struct Undecided {
 
 /// A side of a pair.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Side {
+pub(super) enum Side {
     Left,
     Right,
 }
 
 impl Undecided {
-    pub fn new(
+    pub(super) fn new(
         left: Value,
         right: Value,
         on: Unknown,
@@ -190,7 +190,7 @@ impl Difference for No {
 /// beside where they differ, past every pair apart: what the question
 /// of where two values differ answers (`Check::blocked_beside`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Beside {
+pub(super) struct Beside {
     blocked: Option<Blocked>,
 }
 
@@ -213,7 +213,7 @@ impl Difference for Beside {
 /// A node of what conversion left blocked: a pair, or the pairs of two
 /// nodes, the first's first.
 #[derive(Clone, Copy, Debug)]
-pub enum BlockedNode {
+pub(crate) enum BlockedNode {
     Pair(Undecided),
     Both(usize, usize),
 }
@@ -320,7 +320,7 @@ impl<'s> Converting<'s> {
     }
 
     /// A pair as a blocked answer.
-    pub(crate) fn blocked<A>(&mut self, pair: Undecided) -> Conversion<A> {
+    pub(super) fn blocked<A>(&mut self, pair: Undecided) -> Conversion<A> {
         Conversion::Blocked(self.node(BlockedNode::Pair(pair)))
     }
 
@@ -483,7 +483,7 @@ impl<A> Conversion<A> {
     }
 
     /// Whether the two are one.
-    pub fn is_equal(&self) -> bool {
+    pub(crate) fn is_equal(&self) -> bool {
         matches!(self, Self::Equal)
     }
 }
@@ -492,7 +492,7 @@ impl<A: Difference> Conversion<A> {
     /// Whether a comparison of several pairs that must all hold ends at
     /// this answer: at a pair apart, but where the question goes on past
     /// every pair apart (`Difference::GOES_ON`).
-    pub fn ends(&self) -> bool {
+    pub(super) fn ends(&self) -> bool {
         !A::GOES_ON && self.differs()
     }
 }

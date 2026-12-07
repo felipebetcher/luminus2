@@ -48,7 +48,7 @@ pub struct ByConstructors {
 /// beside the quotient.
 #[derive(Clone, Copy, Debug)]
 pub struct ByRelation {
-    pub equivalent: Target,
+    pub(crate) equivalent: Target,
 }
 
 /// How two values of a type are one.
@@ -73,7 +73,7 @@ impl ValuesOf {
 impl ByConstructors {
     /// A tuple is one with another where its fields are.
     #[must_use]
-    pub fn of_a_tuple() -> Self {
+    pub(crate) fn of_a_tuple() -> Self {
         Self { _made_here: () }
     }
 }

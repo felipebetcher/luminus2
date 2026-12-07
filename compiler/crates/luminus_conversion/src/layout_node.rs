@@ -133,7 +133,7 @@ constructors! {
 
 /// The constructor of the flag of a number: `.Yes` for signed, `.No`
 /// for unsigned.
-pub fn flag(signed: bool) -> ConstructorNumber {
+pub(crate) fn flag(signed: bool) -> ConstructorNumber {
     crate::enumerations::Bool::of(signed).number()
 }
 

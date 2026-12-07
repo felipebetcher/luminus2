@@ -282,7 +282,7 @@ impl Held {
     /// How a field held so is held in a value held at `self`
     /// (`language/syntax.md`, Taking a value apart).
     #[must_use]
-    pub fn holds(self, field: Self) -> Self {
+    fn holds(self, field: Self) -> Self {
         match (self, field) {
             (Self::Ghost, _) | (Self::Tracked, Self::Free) => Self::Ghost,
             (Self::Tracked, Self::Linear) => Self::Tracked,
@@ -345,7 +345,7 @@ impl<T> Answered<T> {
 }
 
 /// A binder of a function type: its position, and its type.
-pub type BinderAt = (usize, Value);
+type BinderAt = (usize, Value);
 
 impl<'s> Converting<'s> {
     /// Whether two binders of one type, marked `left` and `right`, are
@@ -377,7 +377,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What the classes refuse but an unknown they wait on.
-    pub(crate) fn marks_apart(
+    pub(super) fn marks_apart(
         &mut self,
         left: (Option<Class>, Value),
         right: (Option<Class>, Value),
@@ -486,7 +486,7 @@ impl<'s> Converting<'s> {
 
     /// The class the sort that ends the declared type of a member writes,
     /// where the member is applied to all it takes.
-    pub(crate) fn stated_class(&mut self, node: RigidNode) -> Rule<Option<Class>> {
+    pub(super) fn stated_class(&mut self, node: RigidNode) -> Rule<Option<Class>> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
         let result = match node.arguments() {
@@ -513,7 +513,7 @@ impl<'s> Converting<'s> {
     }
 
     /// Whether the first `count` arguments of two runs convert.
-    pub(crate) fn same_arguments(
+    pub(super) fn same_arguments(
         &mut self,
         left: Arguments,
         right: Arguments,
@@ -714,7 +714,7 @@ impl<'s> Converting<'s> {
     /// As `class_of`.
     // tidy(as_it_stands): a type handed to the walk, whose shape of a type that waits
     // (`Shape::Unknown`) each property answers
-    pub(crate) fn counted_class(&mut self, type_: Value, least: bool) -> Rule<TypeClass> {
+    fn counted_class(&mut self, type_: Value, least: bool) -> Rule<TypeClass> {
         let type_ = self.weak_head(type_)?;
         // A type not known yet is read by the walk, whose class answers it.
         let Some(closure) = type_.as_it_stands().function_type() else {
@@ -886,7 +886,7 @@ fn kind_class(kind: Kind) -> TypeClass {
 
 /// The class of a type, read by the walk of a type (`walk.rs`): the
 /// least the parts allow, a field read as its mark holds it.
-pub struct ClassOf {
+struct ClassOf {
     /// Whether a `type` that lacks constructors is read at the least
     /// class, for a kind found from below.
     least: bool,

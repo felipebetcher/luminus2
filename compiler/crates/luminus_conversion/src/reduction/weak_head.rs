@@ -342,7 +342,7 @@ impl<O> Settled<O> {
 
     /// The member it applies, of every kind (`AsItStands::application`).
     #[must_use]
-    pub fn application(self, region: &Region) -> Option<RigidNode> {
+    pub(crate) fn application(self, region: &Region) -> Option<RigidNode> {
         self.value().as_it_stands().application(region)
     }
 }

@@ -27,7 +27,7 @@ impl<'s> Converting<'s> {
     /// Whether a value is `bits_of` of a variable: the member stated
     /// `BitsOf`, at the variable last. The member stated `FromBits` of it,
     /// which the block in work states it read (`Check::stated_mention`).
-    pub(crate) fn reads_bits_of(
+    pub(super) fn reads_bits_of(
         &mut self,
         value: Value,
         variable: Value,
@@ -78,7 +78,7 @@ impl<'s> Converting<'s> {
     /// The float literal of `from_bits` at a precision and the bits a
     /// closed number spells; none where the number does not fit the
     /// width of the precision.
-    pub(crate) fn float_of_bits(
+    pub(super) fn float_of_bits(
         &mut self,
         from_bits: Global,
         precision: Value,

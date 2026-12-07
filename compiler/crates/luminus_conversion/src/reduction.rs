@@ -8,13 +8,13 @@
 //! Cost: none here; each module states the cost of its step.
 
 pub mod addresses;
-pub mod case_on_proof;
-pub mod cast;
+mod case_on_proof;
+mod cast;
 pub mod checked;
-pub mod equation;
-pub mod floats;
-pub mod held;
-pub mod operands;
+mod equation;
+mod floats;
+mod held;
+mod operands;
 pub mod rules_of_computation;
-pub mod spine;
+mod spine;
 pub mod weak_head;

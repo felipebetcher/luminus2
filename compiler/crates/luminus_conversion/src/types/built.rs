@@ -48,7 +48,7 @@ pub enum Built {
 }
 
 /// The property of the walk.
-pub struct CanBeBuilt;
+struct CanBeBuilt;
 
 impl<'s> Property<'s> for CanBeBuilt {
     type Answer = Built;

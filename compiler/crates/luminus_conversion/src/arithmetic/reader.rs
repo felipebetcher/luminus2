@@ -167,7 +167,7 @@ impl Reading {
 /// What the reading of a value met: an unknown of whoever runs the
 /// rules, so the value is not read.
 #[derive(Clone, Copy, Debug)]
-pub struct Unread;
+pub(super) struct Unread;
 
 /// How much of a number a reading reads (`Reader::extent`), the one
 /// parameter of the one reader: conversion and decided arithmetic read
@@ -1002,7 +1002,7 @@ impl<'s> Converting<'s> {
     /// atoms, is the one key `Arithmetic`. None where the reading or a
     /// key meets an unknown. O(what the reading reads) beside the keys of
     /// the atoms.
-    pub(crate) fn linear_key(
+    pub(super) fn linear_key(
         &mut self,
         keys: &mut AtomKeys,
         value: Value,

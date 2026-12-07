@@ -28,55 +28,55 @@ use crate::types::walk::{Asked, Kept};
 /// The answers conversion and the walk keep for one check.
 pub struct ConversionMemos {
     /// The pairs of values a comparison found one (`machine.rs`).
-    pub pairs: Answers<Pair, (), Stable>,
+    pub(crate) pairs: Answers<Pair, (), Stable>,
     /// The type found for a term in an environment (`finished/walk.rs`).
     /// A walk that logged something to the count is not kept: it logs
     /// it again wherever it stands.
     pub types: Answers<(Term, Environment), Value, Stable>,
     /// The type found for a neutral (`type_of_waiting.rs`, `type_of_waiting`).
-    pub neutral_types: Answers<Neutral, Value, Stable>,
+    pub(crate) neutral_types: Answers<Neutral, Value, Stable>,
     /// The head conversion compares a neutral that holds a case at, and
     /// whether it is a `match` that waits: the neutral itself where it
     /// is, else its weak head (`opened.rs`, `compared_head`).
-    pub compared_heads: Answers<Neutral, (Value, bool), Waiting>,
+    pub(crate) compared_heads: Answers<Neutral, (Value, bool), Waiting>,
     /// What conversion left blocked (`undecided.rs`): each a pair or two
     /// lists joined, which a `Blocked` names.
-    pub blocked: Vec<BlockedNode>,
+    pub(crate) blocked: Vec<BlockedNode>,
     /// What the walk of a type found of a property, where the property
     /// is kept (`walk.rs`). A walk that takes a premise to hold reads
     /// nothing kept (`Property::comparing`).
-    pub walked: Answers<(Asked, Value), Kept, Cyclic<Waiting>>,
+    pub(crate) walked: Answers<(Asked, Value), Kept, Cyclic<Waiting>>,
     /// What a call of a declared member computed to, by the number of
     /// the shape of the call in `shapes` (`equation.rs`, `called_value`).
-    pub called: Answers<u32, Computed, Stable>,
+    pub(crate) called: Answers<u32, Computed, Stable>,
     /// The shapes of the calls `called` is keyed by, each value shaped
     /// once.
     // tidy(table): no answer: the shapes of the calls `called` is keyed by, taken back with a
     // checkpoint given up
-    pub shapes: Shapes,
+    pub(crate) shapes: Shapes,
     /// Whether a `type` needs a tag, by its block and its member
     /// (`constructors.rs`).
-    pub tags: Answers<(Source, Member), bool, Stable>,
+    pub(crate) tags: Answers<(Source, Member), bool, Stable>,
     /// For each member read, where its skipped positions start among
     /// `skipped_positions`, how many binders it has, and whether one is
     /// skipped (`one_value.rs`).
-    pub skipped: Answers<(Source, Member), (u32, u32, bool), Stable>,
+    pub(crate) skipped: Answers<(Source, Member), (u32, u32, bool), Stable>,
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.
-    pub skipped_positions: Vec<bool>,
+    pub(crate) skipped_positions: Vec<bool>,
 }
 
 /// What a call of a declared member computed to, and the call it was
 /// computed for, which a field its equation leaves to the call names
 /// (`equation.rs`, `left_to_call`).
 #[derive(Clone, Copy)]
-pub struct Computed {
-    pub value: Value,
-    pub call: Value,
+pub(crate) struct Computed {
+    pub(crate) value: Value,
+    pub(crate) call: Value,
 }
 
 /// What the answers were at a checkpoint (`ConversionMemos::mark`).
-pub struct ConversionMemosMark {
+pub(crate) struct ConversionMemosMark {
     answers: [AnswersMark; 8],
     shapes: ShapesMark,
     blocked: usize,
@@ -90,7 +90,7 @@ impl Default for ConversionMemos {
 }
 
 impl ConversionMemos {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             pairs: Answers::new(),
             types: Answers::new(),
@@ -107,7 +107,7 @@ impl ConversionMemos {
     }
 
     /// From here to the matching `back`, what is kept is noted. O(1).
-    pub fn mark(&mut self) -> ConversionMemosMark {
+    pub(crate) fn mark(&mut self) -> ConversionMemosMark {
         ConversionMemosMark {
             answers: [
                 self.pairs.mark(),
@@ -126,7 +126,7 @@ impl ConversionMemos {
     }
 
     /// Takes back what was kept since a mark. O(what was kept since).
-    pub fn back(&mut self, mark: ConversionMemosMark) {
+    pub(crate) fn back(&mut self, mark: ConversionMemosMark) {
         let [
             pairs,
             types,

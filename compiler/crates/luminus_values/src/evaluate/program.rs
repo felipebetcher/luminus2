@@ -58,7 +58,7 @@ pub struct CaseArms {
 
 impl<'s> State<'s> {
     #[inline]
-    pub(crate) fn block(&self, instance: Instance) -> Option<&'s Block> {
+    pub(super) fn block(&self, instance: Instance) -> Option<&'s Block> {
         self.sources[self.region.instances[instance.0].source.0 as usize]
             .block
             .map(|block| &**block)
@@ -77,7 +77,7 @@ impl<'s> State<'s> {
 
     /// Whether a definition is stated or known to be an action: one that
     /// is not decided yet is read as none.
-    pub(crate) fn is_action(&self, work: &TermBuilder<'s>, global: Global) -> bool {
+    pub(super) fn is_action(&self, work: &TermBuilder<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => {
                 self.region.read_position();
@@ -433,7 +433,7 @@ impl<'s> State<'s> {
     /// Gives the values of a frame after its first `before` a new
     /// variable for each hypothesis, of the type stated for it under the
     /// values before it.
-    pub(crate) fn hypotheses(
+    pub(super) fn hypotheses(
         &mut self,
         work: &TermBuilder<'s>,
         instance: Instance,
@@ -503,7 +503,7 @@ impl<'s> State<'s> {
     }
 
     #[inline]
-    pub(crate) fn same_block(&self, left: Source, right: Source) -> bool {
+    fn same_block(&self, left: Source, right: Source) -> bool {
         match (
             self.sources[left.0 as usize].block,
             self.sources[right.0 as usize].block,
@@ -876,7 +876,7 @@ impl<'s> State<'s> {
     /// The instance under a mention: one for each instance and site, and
     /// for a mention with no site one for each block. `Malformed` where
     /// one site names two blocks.
-    pub(crate) fn instance_under(
+    fn instance_under(
         &mut self,
         at: Instance,
         site: Option<Site>,

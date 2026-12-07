@@ -45,9 +45,9 @@ pub struct State<'s> {
     /// only refuse, and the tuning.
     pub(crate) bounds: Bounds,
     /// The steps left of the budget.
-    pub(crate) steps: u64,
+    steps: u64,
     /// The stack the walks of the check nest on (`nested`).
-    pub(crate) stack: GrowingStack,
+    stack: GrowingStack,
     /// The stack of the machine of evaluation: empty between two runs
     /// of it.
     pub(super) pending: Vec<Pending>,
@@ -69,14 +69,14 @@ pub struct State<'s> {
     /// it is read, by the address of the block.
     pub(super) own_blocks: Vec<(*const Block, Source)>,
     /// Where the rules stand on the clock of the block in work.
-    pub(crate) standing: Standing,
+    standing: Standing,
 }
 
 /// Where the rules stand in the block in work: after all it wrote, with
 /// the `type` whose constructors are being written, which whoever drives
 /// the rules says (`luminus_rules`, `Check::declare_former`).
 #[derive(Clone, Copy, Debug)]
-pub struct Standing {
+struct Standing {
     /// The `type` whose constructors are being written, which lacks some
     /// of them: its class is not final.
     forming: Option<luminus_terms::Member>,
@@ -319,7 +319,7 @@ impl<'s> State<'s> {
     /// One level of a walk that nests, on a stack that grows: refused
     /// where the stack may grow no more.
     #[inline]
-    pub(crate) fn nested<T, E: From<Wrong>>(
+    pub(super) fn nested<T, E: From<Wrong>>(
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {

@@ -131,7 +131,7 @@ impl<'s> Converting<'s> {
     /// A head read opened as a function (`opened_function`): of a
     /// `Settled` head, or of a value read as it stands by a reader that
     /// says so.
-    pub(crate) fn opened_function_read(
+    fn opened_function_read(
         &mut self,
         head: impl Into<crate::value::AsItStands>,
     ) -> Result<Option<(Vec<Local>, Value)>, Wrong> {
