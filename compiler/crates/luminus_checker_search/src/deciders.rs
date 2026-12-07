@@ -187,6 +187,7 @@ pub(crate) fn steps_placed(written: Vec<ProofStep>, steps: &mut Vec<ProofStep>) 
 /// Moves each mention of a step in a part by `offset`, in place. The
 /// steps of a branch of a proof by cases are its own, and stay. O(the
 /// part), with a stack of its own.
+// tidy(ends): a part of a proof as written, a tree
 fn moved(part: &mut ProofPart, offset: usize) {
     if offset == 0 {
         return;
@@ -2033,6 +2034,7 @@ fn written(
 
 /// The values a part of a proof names, as written: a hypothesis, a
 /// member, a type. O(the part).
+// tidy(ends): a part of a proof as written, a tree
 fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
     let mut work = vec![part];
     while let Some(part) = work.pop() {

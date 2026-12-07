@@ -399,6 +399,7 @@ struct Unordered(Vec<usize>);
 
 impl crate::checker::NeverWaits for Unordered {}
 
+// tidy(ends): each part splits into smaller parts of the calls
 fn lists(count: usize, calls: &[Call]) -> Result<Vec<Vec<Measure>>, Unordered> {
     let mut lists = vec![Vec::new(); count];
     // The parts still to order: their definitions and their calls.
@@ -461,6 +462,7 @@ fn lists(count: usize, calls: &[Call]) -> Result<Vec<Vec<Measure>>, Unordered> {
 /// such that every call passes that of its caller, or a piece of it, at
 /// that of its callee, and one call a piece. It is left in `column`.
 /// O(the parameters of one definition · the calls).
+// tidy(ends): each definition once, by `column`
 fn fits_a_column(
     part: &[usize],
     inside: &[usize],
@@ -639,6 +641,7 @@ fn walks_again(
 /// through the solutions of the unknowns it holds: a type is no body,
 /// and a name of the cycle there is not walked again, so such a cycle
 /// goes down by its lists or not at all. O(the nodes of the type).
+// tidy(ends): a term and the solutions of its unknowns, none of which names itself
 fn type_names_any(writer: &luminus_rules::Writer<'_>, member: Member, members: &[Member]) -> bool {
     use luminus_rules::terms::{Declaration, Form, Read, Target};
     let type_ = match writer.declaration(member) {

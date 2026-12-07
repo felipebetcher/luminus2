@@ -164,6 +164,7 @@ impl Standing {
 /// term of a member writes, which no mention reads (`luminus_terms`,
 /// `Levels`). O(the terms) in time and in space.
 #[must_use]
+// tidy(ends): each term once for each way it stands, by `seen`
 pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
     let mut places: Vec<Option<Place>> = Vec::new();
     let mut seen = Set::default();

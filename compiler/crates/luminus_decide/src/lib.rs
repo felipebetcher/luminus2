@@ -6,6 +6,8 @@
 //! interns, with the explanation a proof is written from (`closure.rs`).
 //!
 //! tidy(costless): the modules of the crate
+//!
+//! tidy(scope ends): a solver the rules and the checker run, whose every walk ends
 
 mod bounded;
 pub mod closure;

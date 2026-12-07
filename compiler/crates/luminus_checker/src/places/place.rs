@@ -1112,6 +1112,7 @@ fn through_address(check: &mut Walking<'_>, node: Node) -> Stop {
 /// Whether a part holds an index step outside the blocks in it: one that
 /// may bind a value in no place to a cell of the statement around it.
 /// O(the nodes of the part outside its blocks).
+// tidy(ends): the syntax of the part, a tree
 pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
     let statement = check.state.statement();
     let mut work = vec![part];

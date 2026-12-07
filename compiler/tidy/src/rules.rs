@@ -54,6 +54,13 @@ const RULES: &[Rule] = &[
         opt_in: None,
         counted: Counted::Marks,
     },
+    // `ends.rs`
+    Rule {
+        name: "ends",
+        places: ITEM,
+        opt_in: Some(Place::Module),
+        counted: Counted::Marks,
+    },
     // `questions.rs`
     Rule {
         name: "decides",

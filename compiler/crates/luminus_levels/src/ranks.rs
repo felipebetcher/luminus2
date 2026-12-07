@@ -238,6 +238,7 @@ impl Ranks for LeastRanks {
         }
     }
 
+    // tidy(ends): the levels under a level, a tree of paths
     fn linked(&mut self, facts: &Facts<'_>, left: &[Site], right: &[Site]) -> Result<bool, Wrong> {
         for (mention, other) in [(left, right), (right, left)] {
             // The levels under the mention this search raised, and those a

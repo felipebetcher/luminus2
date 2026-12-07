@@ -692,6 +692,7 @@ fn closed_in_class(
 /// Whether a node is a closed value: a number written in binary, or a
 /// constructor at closed fields.
 // tidy(decides shape): decided equality: a node of the closure that is a literal, as written
+// tidy(ends): nodes of the closure, each interned after its arguments: no cycle
 fn closed(check: &mut Searching<'_>, reader: &Reader, node: Node) -> Stopping<bool> {
     let mut work = vec![node];
     while let Some(at) = work.pop() {
@@ -1814,6 +1815,7 @@ fn calls_read(reader: &Reader) -> Vec<Value> {
 /// The nodes under the roots: each node of the class of one, and each
 /// argument of such a node, down. Only a pair of numbers among them can
 /// make two calls one that bear on what the roots ask. O(the nodes).
+// tidy(ends): each node once, by `below`
 fn below_roots(reader: &Reader, roots: &[Node]) -> Vec<bool> {
     let mut below = vec![false; reader.nodes.len()];
     let mut work: Vec<Node> = roots.to_vec();
@@ -2047,6 +2049,8 @@ pub(crate) fn instance_given(
 
 /// Gives the closure a hypothesis, saying whether its proof names a step
 /// of the proof of the goal (`Given::after_steps`).
+// tidy(ends): the fields of a record of facts, where a record met again on the way down is not
+// entered
 fn given_after(
     check: &mut Searching<'_>,
     reader: &mut Reader,
@@ -2275,6 +2279,7 @@ fn intern_level<'s>(
 /// calls written, through the arguments of calls and constructors), in a
 /// loop.
 // tidy(decides shape): decided equality: the calls a goal writes, rigid or waiting
+// tidy(ends): each value once, by `written`
 fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -> Stopping<()> {
     let mut work = vec![value];
     while let Some(value) = work.pop() {

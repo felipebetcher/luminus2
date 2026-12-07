@@ -210,6 +210,7 @@ pub(crate) fn fueled_type<'s>(
 /// so a test written once and taken apart through a name is one test,
 /// where the body computes it. A `loop`, a function or a lambda inside it
 /// has tests of its own. O(the nodes of the body).
+// tidy(ends): the syntax of the body, a tree, each node once by `walked`
 fn tests_of(
     check: &mut Walking<'_>,
     node: luminus_reduced::Node,

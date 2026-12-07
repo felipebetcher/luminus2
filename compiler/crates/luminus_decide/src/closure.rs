@@ -446,6 +446,7 @@ impl Closure {
 
     /// Closes the nodes and the equations given so far, with at most
     /// `budget` merges in all. A contradiction found once stays.
+    // tidy(ends): each merge joins two classes, so the pairs end; and at most `budget` merges
     pub fn close(&mut self, budget: u64) -> Closed {
         // The nodes interned since the last close enter the table.
         while self.closed < self.shapes.len() {

@@ -8,6 +8,8 @@
 //! its own (`layer.rs`).
 //!
 //! tidy(costless): the modules of a layer of the rules
+//!
+//! tidy(scope ends): the rules, whose every walk ends
 
 pub mod builder;
 pub mod certificate;

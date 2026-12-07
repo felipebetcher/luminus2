@@ -43,6 +43,7 @@ fn defined_at<'b>(
 /// where the `max`es read pass `budget`: a `type` that holds a `type`
 /// that holds a `type` is read as deep as the chain is, and nothing but
 /// the steps of the check bounds a chain.
+// tidy(ends): spends `budget` at each turn
 pub(crate) fn read_whole(
     block: &Block,
     sites: &[Site],

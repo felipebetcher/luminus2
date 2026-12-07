@@ -511,6 +511,7 @@ pub(super) fn inside(
 /// bound to a value is read through, and only a variable, a local with
 /// no value, is what only the path has. O(the values read through), each
 /// local once.
+// tidy(ends): each local once, by `seen`
 pub(super) fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) -> Stopping<bool> {
     let mut read = vec![value];
     let mut seen: luminus_structures::Set<luminus_rules::Local> =

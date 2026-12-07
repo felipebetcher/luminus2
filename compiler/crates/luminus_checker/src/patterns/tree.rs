@@ -583,6 +583,7 @@ pub(super) struct Arms<'r> {
 /// still. Rows that only name it read nothing of it, as a binding by a
 /// name does not. `rest` is the pattern of a binding. O(the heads of the
 /// patterns).
+// tidy(ends): a pattern, a tree
 pub(super) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option<Node>) -> bool {
     if branches.is_empty() && rest.is_none() {
         return true;

@@ -966,6 +966,7 @@ pub fn press(check: &mut Tokens<'_>, _: Boundary, unknowns: &[Unknown]) -> Stopp
 
 /// The unknowns, each after the unknowns its type holds, at any depth,
 /// once each. O(the unknowns met, each the unknowns its type holds).
+// tidy(ends): each unknown once, by `seen`
 fn after_their_types(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<Vec<Unknown>> {
     let mut order = Vec::new();
     let mut seen: luminus_structures::Set<Unknown> = luminus_structures::Set::default();

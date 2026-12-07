@@ -658,6 +658,7 @@ fn held_bounded(
 /// distinct nodes), in a loop.
 // tidy(decides roles_called): the arguments of a call a value reads, for the locals in hand among
 // them: no goal
+// tidy(ends): each value once, by `seen`
 fn in_hand_read(
     check: &mut Searching<'_>,
     value: Value,

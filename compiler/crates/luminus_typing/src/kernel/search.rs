@@ -175,6 +175,7 @@ impl<'s> Typing<'s> {
     ///
     /// What a probe refuses and what the driver's code refuses, once
     /// every probe opened closed.
+    // tidy(ends): the probes opened, each closed once
     pub fn probing_in_turn<D: Driver<'s>, P: ProbesInTurn<D>>(
         driver: &mut D,
         first: ProbeAsked,

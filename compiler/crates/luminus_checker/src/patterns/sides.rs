@@ -352,6 +352,7 @@ impl Rows {
 
 /// Whether a pattern has an or-pattern in it, at any depth. O(the
 /// pattern), with a stack of its own.
+// tidy(ends): a pattern, a tree
 pub(super) fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
     let statement = check.state.statement();
     let mut work = vec![pattern];
@@ -367,6 +368,7 @@ pub(super) fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
 }
 
 /// Refuses an or-pattern whose sides do not bind the same names.
+// tidy(ends): the sides of a pattern, trees
 pub(super) fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node]) -> Stopping<()> {
     let statement = check.state.statement();
     let names = |side: Node| {

@@ -10,6 +10,8 @@
 //! statement.
 //!
 //! tidy(costless): the modules of the crate
+//!
+//! tidy(scope ends): the rules, whose every walk ends
 
 pub mod arithmetic;
 pub mod comparison;

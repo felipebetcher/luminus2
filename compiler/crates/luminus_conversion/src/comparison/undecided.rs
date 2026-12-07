@@ -392,6 +392,7 @@ impl<'s> Converting<'s> {
 
     /// The pairs of a blocked answer, in the order conversion met them.
     /// O(its nodes).
+    // tidy(ends): nodes each made after the two it joins: no cycle
     pub fn blocked_pairs(&self, blocked: Blocked) -> Vec<Undecided> {
         let nodes = &self.conversion_memos.blocked;
         if let Some(BlockedNode::Pair(pair)) = nodes.get(blocked.node) {

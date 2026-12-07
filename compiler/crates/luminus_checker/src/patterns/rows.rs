@@ -733,6 +733,7 @@ impl Rows {
     /// The rows with every name, `_`, `as` and or-pattern at the head of
     /// a test read: what is left to test is a constructor or a tuple on a
     /// place. An or-pattern is a row for each of its sides, in order.
+    // tidy(ends): the patterns of the rows, each row taken past one head of its pattern, a tree
     pub(super) fn read(&self, check: &mut Walking<'_>, rows: Vec<Row>) -> Stopping<Vec<Row>> {
         let statement = check.state.statement();
         let mut read = Vec::with_capacity(rows.len());

@@ -320,6 +320,7 @@ pub(super) fn typed(check: &mut Walking<'_>, operand: Operand) -> Stopping<Opera
 /// found as a binder left out is, `language/syntax.md`, Holes); a block
 /// that only groups is its value (`luminus_reduced`). A loop over a stack
 /// of its own.
+// tidy(ends): the syntax of the part, a tree
 pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
     let statement = check.state.statement();
     let mut work = vec![node];

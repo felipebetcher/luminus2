@@ -163,6 +163,7 @@ impl<'s> State<'s> {
     ///
     /// At the bound of the check, where a field a `match` reads is taken,
     /// and `Malformed` where a run of arguments is not filled.
+    // tidy(ends): each value shaped once, by `shapes.of`
     pub fn shape_number(
         &mut self,
         work: &TermBuilder<'s>,

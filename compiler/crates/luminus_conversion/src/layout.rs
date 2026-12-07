@@ -1713,6 +1713,7 @@ impl CType {
     /// registers with it, and AAPCS64 has short vectors of 8 and 16 bytes
     /// alone (`language/compilation.md`, Declared functions).
     #[must_use]
+    // tidy(ends): a layout, a tree it owns
     pub fn holds_vector_that_does_not_cross(&self) -> bool {
         let mut work = vec![self];
         while let Some(c) = work.pop() {

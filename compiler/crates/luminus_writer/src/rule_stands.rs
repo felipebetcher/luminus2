@@ -577,6 +577,7 @@ impl Shapes<'_> {
 /// read again: O(2^k) readings for the k members of the file it
 /// compares, a handful. `Stopped::Stack` where the stacks of the walk
 /// may grow no more.
+// tidy(ends): each status open is given once, to one of the members of the file
 fn ends(
     rule: &Rule,
     precedence: &dyn Fn(&Arc<Block>, Member) -> Rank,
@@ -626,6 +627,7 @@ fn ends(
 /// it (`T` and `n` of `at_offset(T, n, at, from, count)` come after
 /// `at`). As written for a member that is no function type of that many
 /// binders. O(the binders' types).
+// tidy(ends): the types of the binders, terms
 fn argument_order(block: &Arc<Block>, member: Member, count: usize) -> Vec<usize> {
     let written: Vec<usize> = (0..count).collect();
     let Some(declaration) = block.declaration(member) else {
@@ -679,6 +681,7 @@ fn number_at(rules: [&Rule; 2], at: Position) -> Option<(bool, Vec<u32>)> {
 /// The most general unifier of two patterns, where they have one: what
 /// each parameter it defines is, as a position. A parameter is named by
 /// its side and its number.
+// tidy(ends): the patterns, trees; a parameter is defined only where it does not occur
 fn unify(
     rules: [&Rule; 2],
     left: Position,

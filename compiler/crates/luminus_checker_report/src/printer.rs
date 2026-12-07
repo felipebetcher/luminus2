@@ -209,6 +209,7 @@ enum Around {
 
 /// The term written as text. `outside` is the binders of the scope that
 /// stand around it; `solution` gives the solution of an unknown.
+// tidy(ends): a term, a tree
 fn print<R: Read>(
     terms: &R,
     naming: &dyn Naming,
@@ -1420,6 +1421,7 @@ fn named_by_number(
 /// binder of the scope a term reads a field of or takes apart, by its
 /// level, from the type of its local. O(the term as a tree, and the type
 /// of each such binder).
+// tidy(ends): a term, a tree, and the members it names, each read once
 fn names_read(check: &mut Checker<'_>, term: Term) -> NamesRead {
     let depth = check.writer().depth();
     let mut levels = Vec::new();

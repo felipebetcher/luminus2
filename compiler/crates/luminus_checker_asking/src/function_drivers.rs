@@ -57,6 +57,7 @@ pub(crate) fn signature_binder(check: &Asking<'_>, node: Node, position: u32) ->
 /// nothing.
 // tidy(decides marked): walks under the prefixes to the calls there, and reads none
 // tidy(decides is_hole): a `_` entry of a call in a signature is a binder of it
+// tidy(ends): the syntax of the type, a tree
 pub fn argument_holes(
     statement: luminus_reduced::Statement<'_>,
     node: Node,

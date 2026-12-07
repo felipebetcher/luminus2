@@ -9,6 +9,8 @@
 //! statement or of a block.
 //!
 //! tidy(costless): the modules of the crate
+//!
+//! tidy(scope ends): the rules, whose every walk ends
 
 pub mod applied;
 pub mod for_rules;

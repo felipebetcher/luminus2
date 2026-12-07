@@ -584,6 +584,8 @@ impl<'s> Converting<'s> {
     /// index of the scope reads it. A record met again on the way down is
     /// not entered again. O(the locals and the fields of their records).
     // tidy(as_it_stands): a variable in scope, the local its binder made
+    // tidy(ends): the fields of the records in scope, where a record met again on the way down is
+    // not entered
     fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Value>> {
         let mut facts = Vec::new();
         while let Some(frame) = environment.frame() {

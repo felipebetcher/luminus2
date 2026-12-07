@@ -19,6 +19,8 @@
 //! computed
 //! tidy(scope decides bound_equations): the values beneath the rules, where what they ask this of
 //! is computed
+//!
+//! tidy(scope ends): the values the rules evaluate, whose every walk ends
 
 pub mod answers;
 mod collect;

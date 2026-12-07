@@ -38,6 +38,8 @@ impl<'s> State<'s> {
     /// block in work not stated yet from `candidates`. One stack of
     /// questions, each a definition, a path and whether only something
     /// at all is asked; a question met again adds nothing.
+    // tidy(ends): each question once, by `seen`; a path grows only toward a block frozen before,
+    // and blocks have no cycle
     pub fn below(
         &mut self,
         work: &TermBuilder<'s>,

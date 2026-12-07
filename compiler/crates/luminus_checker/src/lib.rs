@@ -2,6 +2,8 @@
 //! rules with unknowns, and admitted by what that check kept.
 //!
 //! tidy(costless): the modules of the crate and what it exports
+//!
+//! tidy(scope ends): the checker, whose every walk ends
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).

@@ -167,6 +167,8 @@
 //! is one call.
 //!
 //! tidy(scope token_roles): the search for tokens
+//!
+//! tidy(scope ends): the checker, whose every walk ends
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).

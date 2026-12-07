@@ -235,6 +235,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
+    // tidy(ends): each copy once in a check, by `walked_before`
     fn copied(
         &mut self,
         layout: Option<Value>,
@@ -322,6 +323,7 @@ impl<'s> Check<'s> {
     /// The walk of one copy: what stops it, none where nothing does. The
     /// copies it demands go on `work`, and the declared functions it
     /// calls on `crossed`.
+    // tidy(ends): the parts of a body as written, a tree
     fn walk_copy(
         &mut self,
         layout: Option<RigidNode>,

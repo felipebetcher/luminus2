@@ -199,6 +199,7 @@ fn callee_root<T: Read>(reader: &T, mut callee: Term) -> Term {
 
 /// The binders of a function type that a later binder's type or the
 /// result calls through, by their positions.
+// tidy(ends): terms, each once for each scope, by `seen`
 fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
     let Some((_, binders, result)) = reader.form(type_).function_type() else {
         return;

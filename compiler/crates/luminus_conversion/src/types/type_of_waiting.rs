@@ -185,6 +185,7 @@ impl<'s> Converting<'s> {
     /// At the bound of the check.
     // tidy(decides spine_step): the type each node of a waiting value is taken at
     // tidy(decides type_of_waiting): its definition
+    // tidy(ends): the neutrals a neutral eliminates, each made before it
     pub fn type_of_waiting(&mut self, waiting: Value) -> Answer<Option<Value>> {
         let waiting = self.evaluating(|machine, work| machine.force(work, waiting))?;
         let neutral = match waiting {

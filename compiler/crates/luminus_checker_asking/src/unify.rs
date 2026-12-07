@@ -1358,6 +1358,7 @@ fn enter_scope(check: &mut Asking<'_>) -> Stopping<()> {
 /// `enter_scope`, set aside from the reading around it (`luminus_checker_state`, `kept.rs`).
 // tidy(as_it_stands): whether a token of the scope is the mark of a cell in the frame: a type not
 // known yet is no mark, as a token is read by its head where it is asked (`token_head`)
+// tidy(ends): the fields of a hypothesis, where a record met again on the way down is not entered
 fn entered_scope(
     check: &mut Asking<'_>,
     aside: &luminus_checker_state::kept::Aside,

@@ -6,6 +6,8 @@
 //! Time and space are those of each module. `up` is O(1).
 //!
 //! tidy(scope handed_code): the levels the rules keep, which hand on whoever finds the ranks
+//!
+//! tidy(scope ends): the levels the rules keep, whose every walk ends
 
 mod check;
 mod facts;

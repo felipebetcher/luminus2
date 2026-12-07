@@ -413,6 +413,7 @@ pub fn uses(statement: Statement<'_>) -> Uses<'_> {
 /// where `writes` asks.
 // tidy(decides expression_hole): a form that names nothing
 // tidy(decides expression_marked): the walk of what a statement mentions, which reads no mark
+// tidy(ends): the syntax of the statement, a tree
 fn walk_with<'s>(
     statement: Statement<'s>,
     part: Option<Node>,
@@ -737,6 +738,7 @@ fn walk_with<'s>(
 
 /// The blocks of a file, each after those it mentions.
 #[must_use]
+// tidy(ends): a topological order: each block is made ready once
 pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
     let count = statements.len();
     // The node of each statement: its own number, or that of the

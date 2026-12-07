@@ -1014,6 +1014,7 @@ impl Drop for Module {
     /// are bare in it, so a chain of modules that were each dropped by
     /// the one before would nest once for each link. The modules this
     /// one was the last to hold are taken apart in a loop. O(its names).
+    // tidy(ends): the modules this one was the last to hold, each held last once
     fn drop(&mut self) {
         let held = |names: &mut Names| -> Vec<Arc<Module>> {
             let mut held = std::mem::take(&mut names.header.bare);

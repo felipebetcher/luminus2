@@ -129,6 +129,7 @@ impl Ends<'_> {
 /// not, since where the paths meet the checker computes it. O(the forms around the part, and the log
 /// of the places of each name), beside the places and the parents of
 /// the statement, read once.
+// tidy(ends): each name once, by `read`
 pub(crate) fn read_after<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -319,6 +320,7 @@ pub(crate) fn handed_out<'s>(
 /// Which names a part's way out reads is told by the names written after
 /// it in the source, so this reads the origin of the statement
 /// (`luminus_reduced`, `origin.rs`), as `end` does.
+// tidy(ends): the syntax of the statement, a tree
 pub(crate) fn places_of<'s>(statement: luminus_reduced::Statement<'s>) -> NamePlaces<'s> {
     let mut places: Map<&'s str, Vec<u32>> = Map::default();
     for (name, position) in statement.origin().written_names() {

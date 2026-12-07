@@ -24,6 +24,7 @@ mod constructors;
 mod costs;
 mod counts;
 mod drivers;
+mod ends;
 mod layers;
 mod marks;
 mod questions;
@@ -50,6 +51,7 @@ pub fn check(compiler: &Path) -> (Vec<Refusal>, BTreeMap<(String, Group), u32>) 
     let mut ledger = Ledger::new(&workspace);
     walls::check(&workspace, &mut ledger);
     recursions::check(&workspace, &mut ledger);
+    ends::check(&workspace, &mut ledger);
     questions::check(&workspace, &mut ledger);
     waits::check(&workspace, &mut ledger);
     constants::check(&workspace, &mut ledger);

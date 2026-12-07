@@ -151,6 +151,7 @@ impl<'s> InForce<'s> {
 /// Whether a term of a left side names a parameter of the lemma, or is
 /// of a form a left side does not read, which is taken to. O(the term),
 /// with a stack of its own.
+// tidy(ends): a term, a tree
 fn names_parameter(block: &Arc<Block>, term: Term, binders: u32) -> bool {
     let mut work = vec![term];
     while let Some(term) = work.pop() {
@@ -344,6 +345,7 @@ impl Rule {
     /// of a definition or of a declared member on patterns. A binder
     /// the left side does not name is a condition. O(the left side).
     #[must_use]
+    // tidy(ends): the left side, a term
     pub fn read(block: &Arc<Block>, member: Member) -> Option<Self> {
         let (type_, _) = block
             .declaration(member)
@@ -761,6 +763,7 @@ impl Drop for Node {
     /// A node holds the nodes under it, so a tree as deep as a long
     /// left side is taken apart in a loop: the nodes this one was the
     /// last to hold, and those they were.
+    // tidy(ends): the nodes this one was the last to hold, a tree
     fn drop(&mut self) {
         let held = |node: &mut Node| -> Vec<Arc<Node>> {
             let applied = std::mem::take(&mut node.applied);

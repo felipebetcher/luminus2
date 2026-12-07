@@ -8,6 +8,8 @@
 //! (`role_table`), and the operations of numbers (`operations`).
 //!
 //! tidy(costless): the modules of the crate and what it exports
+//!
+//! tidy(scope ends): the checker, whose every walk ends
 
 // The lints of every crate of the checker (`clippy.toml`): nothing here
 // takes the checker's state, so an error read here holds no wait, and is

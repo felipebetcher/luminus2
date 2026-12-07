@@ -492,6 +492,7 @@ pub(crate) fn through_views(
 ///
 /// O(what is read times the scope), and for the order O(the binders
 /// times what their types read through values).
+// tidy(ends): each local of the scope once, by `taken` and `seen`
 fn read_locals(
     check: &mut Searching<'_>,
     of: &Goal<'_>,

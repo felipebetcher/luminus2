@@ -556,6 +556,7 @@ impl Reader {
     /// States what a proposition says. The fields of a record of
     /// records are taken from a stack of their own, so a record nested
     /// deep nests nothing here.
+    // tidy(ends): what a proposition says, a tree it owns
     pub(super) fn say(&mut self, said: Said) {
         let mut work = vec![said];
         while let Some(said) = work.pop() {

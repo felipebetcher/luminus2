@@ -522,6 +522,7 @@ impl Marker<'_> {
     }
 
     /// Reads the fields of each kept node until none is left.
+    // tidy(ends): each node kept once, when it is moved
     fn drain(&mut self) {
         while let Some(work) = self.work.pop() {
             match work {

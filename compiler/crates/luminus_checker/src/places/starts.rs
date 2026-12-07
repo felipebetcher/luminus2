@@ -147,6 +147,7 @@ fn emptied(
 /// constructor called with an entry written `.Uninitialized`, or with an
 /// entry that is a start itself, at any depth. A loop over the entries,
 /// each read once.
+// tidy(ends): the entries as written, a tree
 pub fn is_start(statement: Statement<'_>, value: Node) -> bool {
     let mut values = vec![value];
     while let Some(value) = values.pop() {

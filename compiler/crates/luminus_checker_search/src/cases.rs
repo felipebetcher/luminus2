@@ -536,6 +536,7 @@ fn waited_variable(
 /// another value, outermost first: where it was found. O(the values
 /// read, and the depth of each scrutinee found).
 // tidy(decides shape): the walk for what a value waits on by a `match`, through every head
+// tidy(ends): each value once, by `seen`
 pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited>> {
     let mut seen = Set::default();
     let mut found = Vec::new();

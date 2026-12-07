@@ -488,6 +488,7 @@ fn crossed(said: Said) -> Said {
 /// What a record of propositions says, as facts where each field says
 /// facts or holds; anything else as it is. A loop over a stack of its
 /// own.
+// tidy(ends): what a proposition says, a tree it owns
 pub(super) fn facts_of(said: Said) -> Said {
     let Said::All(each) = said else {
         return said;

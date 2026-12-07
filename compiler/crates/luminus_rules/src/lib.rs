@@ -1,6 +1,8 @@
 //! The rules of the language, once, and the blocks of a run that stood.
 //!
 //! tidy(costless): the modules of the crate and what it exports
+//!
+//! tidy(scope ends): the rules, whose every walk ends
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).

@@ -125,6 +125,7 @@ fn folded(
 
 /// Whether a leaf of the operators of arithmetic is walked at a type
 /// known that is no number. A loop over a stack of its own.
+// tidy(ends): the operators as written, a tree
 fn a_leaf_is_no_number(check: &mut Walking<'_>, sums: &[Option<Sum>; 2]) -> Stopping<bool> {
     let mut work: Vec<&Sum> = sums.iter().flatten().collect();
     while let Some(sum) = work.pop() {
@@ -225,6 +226,7 @@ pub(super) fn comparison<'s>(
 /// waits on it (`steps.rs`) and reads it once it is solved. `forced` says the definition ends, where a type nothing
 /// gave is a number's, as a literal's is (`language/values.md`,
 /// Literals).
+// tidy(ends): the operators as written, a tree
 pub(super) fn compared<'s>(
     check: &mut Walking<'s>,
     node: Node,
