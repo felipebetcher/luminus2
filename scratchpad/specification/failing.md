@@ -1544,57 +1544,14 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 | `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
 | `library/linked_list.lus` | passes |
 
-The certificate (`Certified::Checked`) checks each answer the search's
-choice of a token rested on, at its point, against the replay. An answer
-asked while the end of a binding before it was not known (its type waited
-on an unknown, or read a member of the block in work by its type alone)
-was read of a path where that binding goes on. The index reads the log
-again from that binding once its end is known (`paths/index.rs`,
-`unsure`), and the answer goes with what is read again, unchecked. Kept
-and checked under the end found later, it parts in eight programs:
-`memory/variant_cells.lus`, `memory/packed.lus`,
-`concurrency/atomic_region.lus` (where the certificate's fault also
-changes what is said at an open atomic invariant, LUS4024),
-`concurrency/content_found_by_fill.lus`,
-`concurrency/invariant_contents.lus`, `concurrency/kept_part.lus`,
-`tokens/a_request_pressed.lus` and
-`tokens/a_request_waits_for_each_default_it_reads.lus`. Open: whether
-the search must wait for a binding's end before it answers a path that
-crosses it (tokens.md: a request is "answered once it is fixed, as where
-it stands"), or whether the path read before is the one the text means.
-The certificate drops those answers until this is decided.
-
-The certificate is a tuning, off in a check of `luminus`. On in every
-check, it parts in ten checks of the meetings, each a binding by a
-pattern written as the `match` of one branch it stands for (the rewrite
-`reduce-binding-pattern`), over seven programs and their definitions:
-`constants/key_copy_of_a_library_call.lus` (`made`),
-`memory/padding_read.lus` (`whole`), `memory/device_in_main` (`main`),
-`tokens/a_token_of_a_stuck_type.lus` (`reads`),
-`tokens/open_pattern.lus` (`one_unifies`) and
-`tokens/a_field_taken_before_its_record_is_opened.lus` (`one_level`,
-`two_levels`). The tunings check the programs as written and no
-rewrite, so no run saw it. The smallest:
-
-```lus
-A = tracked type { Made };
-B = tracked type { Made };
-C = tracked type { Made };
-external touch: function (a: A = _) -> (a: A);
-
-one_level = function (all: (inner: (a: A, b: B), c: C)) -> (a: A, b: B, c: C) {
-    touch();
-    match all { (inner = i1, c = c1) {
-    (a = _, b = _, c = _)
-} }};
-```
-
-LUS9003 at `all` of the `match`, with the note "the branch that ends
-here does not use it": the search's choice of the token for `touch()`
-and the count of the finished statement read `all.inner.a` otherwise.
-Written as the binding `(inner = i1, c = c1) = all;`, the two agree.
-Not read further. Once these and the eight above no longer part, the
-certificate is how every check runs, and `Certified` goes.
+The certificate checks, in every check, each answer the search's choice
+of a token rested on (`path_spent_for_choice`) against the replay, and
+nothing parts in the programs as written nor in the meetings and their
+rewrites. The questions of the index the search reads otherwise are
+not checked: `spent`, `spent_before`, `spent_through_field`,
+`opened_into_names`, `on_the_path` and `bound_at`
+(`luminus_checker_state`, `path_index.rs`). No program shows one of
+them parting from the count.
 
 ## The cost of a check with no shortcut
 

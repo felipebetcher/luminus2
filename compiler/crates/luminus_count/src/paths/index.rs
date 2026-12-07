@@ -98,10 +98,10 @@
 //! index is then an error of the compiler in a program that is right, never
 //! a wrong program accepted.
 //!
-//! **The certificate.** Under a tuning (`Certified`), each answer the
-//! search's choice of a token rests on is left at the point the path was
-//! read to, with the stamp of the last event logged then
-//! (`path_spent_for_choice`, `Answer`, `Point`): the mark of a part walked
+//! **The certificate.** Each answer the search's choice of a token rests
+//! on is left at the point the path was read to, with the stamp of the
+//! last event logged then (`path_spent_for_choice`, `Answer`, `Point`),
+//! in every check: the mark of a part walked
 //! later, or the record being written, with the part walked apart and
 //! placed nowhere yet that the last event is in, which the path read and
 //! which stands where it comes to be placed. The replay reads the slot
@@ -134,7 +134,7 @@ use crate::paths::spends;
 use crate::value::Local;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_structures::Map;
-use luminus_work::run::{Certified, Rule, Spot};
+use luminus_work::run::{Rule, Spot};
 
 /// A `match` whose branches are open: the event that began it, and that
 /// of each of its branches.
@@ -1192,8 +1192,8 @@ impl Counting<'_> {
     }
 
     /// As `path_spent`, for the search's choice of a token, which rests
-    /// on the answer: where the tuning checks them (`Certified`), the
-    /// answer is kept beside the event the path was read to, where the
+    /// on the answer: the answer is kept beside the event the path was
+    /// read to, where the
     /// search stands or else the last event logged, and the replay reads
     /// that point and checks it.
     ///
@@ -1207,9 +1207,6 @@ impl Counting<'_> {
         standing: Option<u32>,
     ) -> Rule<Option<Spot>> {
         let spent = self.path_spent(local, path, standing)?;
-        if self.limits().tuning.certified == Certified::Unchecked {
-            return Ok(spent);
-        }
         if let Some(last) = self.log_length().checked_sub(1) {
             let point =
                 standing.map_or_else(|| Point::Ending(self.record_writing()), Point::Marked);

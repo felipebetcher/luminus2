@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use luminus_cli::{Base, Report, Sources, Target, available_threads, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
-use luminus_rules::{Certified, Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
+use luminus_rules::{Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
 use luminus_structures::Map;
 
 /// The folder of the programs.
@@ -912,7 +912,6 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         stacks: Stacks { room: _, first: _ },
         woken: _,
         replayed: _,
-        certified: _,
     } = Tuning::default();
     let tuned = |tuning| Limits {
         tuning,
@@ -933,10 +932,6 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
     // statement as it is finished: the engine reads the same events in
     // the same order.
     let whole = Replayed::Whole;
-    // The replay checks the answers the search's index left
-    // (`Certified`): where the two readings of the path part, the
-    // program says LUS9003 there.
-    let checked = Certified::Checked;
     // No shortcut, no collection, and the walks on the smallest stacks,
     // crossing to another often.
     let plain = Tuning {
@@ -986,13 +981,6 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
                 "where the count is replayed once each definition is whole",
             ),
             (
-                tuned(Tuning {
-                    certified: checked,
-                    ..Tuning::default()
-                }),
-                "where the replay checks the answers the search's index left",
-            ),
-            (
                 tuned(plain),
                 "with no shortcut, no collection and the smallest stacks",
             ),
@@ -1003,12 +991,10 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
                 tuned(Tuning {
                     woken: first_woken_first,
                     replayed: whole,
-                    certified: checked,
                     ..often(1)
                 }),
                 "where collections run often, what a solution wakes is taken up the first \
-                 woken first, and the count is replayed once each definition is whole and \
-                 checks the answers the search's index left",
+                 woken first, and the count is replayed once each definition is whole",
             ),
             (
                 tuned(Tuning {

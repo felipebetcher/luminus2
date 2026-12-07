@@ -868,9 +868,6 @@ impl<'s> Counting<'s> {
     /// (`Answer::walked_apart`). O(1) where none is due, beside a lookup
     /// of the record.
     fn answers_due(&mut self, engine: &mut Engine, before: Option<u32>) {
-        if self.limits().tuning.certified == luminus_work::run::Certified::Unchecked {
-            return;
-        }
         let record = engine.record;
         let waiting = engine.ending.entry(record).or_insert_with(|| {
             let mut answers = self.answers_at(Point::Ending(record));
@@ -900,7 +897,7 @@ impl<'s> Counting<'s> {
     }
 
     /// Checks answers the search's index left for its choice of a token,
-    /// where the tuning keeps them (`Certified`), at their point: at a
+    /// at their point: at a
     /// `Part` that marks a part walked later, before what it places, or
     /// where the record being written stood (`Point`). The slot asked is
     /// read as the count of uses holds it there, of the uses logged when
