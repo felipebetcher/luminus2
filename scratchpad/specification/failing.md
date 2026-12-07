@@ -1978,6 +1978,27 @@ side, each concept is a part and a view, and nothing forwards
   reached through `Externals`); the verification of the design of
   conversion found it (`scratchpad/structure/designs/verify-conversion.md`).
 
+## A wait that leaves a statement outside every part
+
+A part's door holds no wait by its type (`walk/entries.rs`, `Ending`).
+A statement's door does: 35 walks of a statement form hand a `Stopping`
+to it from outside every part (the declared type of a binding,
+`module_bound`, `name_bound`, `bind`, the entry of a loop, the walk of a
+cycle again; the list is in `scratchpad/structure/designs/waits.md`,
+Waits 4's count). A wait that leaves one of them unkept is a fault said
+at the statement, not at the form that read it. Each would need a door
+of its own, as a part has.
+
+## What an order of the work still reaches
+
+The requests of one statement that cut one token are compared by the
+written form of a count (`moves/sliced.rs`, `cut_by`,
+`SameNumber::ByArithmetic`), and the form follows which request cut
+first (`scratchpad/structure/designs/order.md`, §4). Nothing refuses an
+answer read off a written form, a reader of the rules that says "no" of
+an unknown (106 marks of `as_it_stands`), or a walk that reads in
+another sequence than the text.
+
 ## Readers of a value as it stands with no reason yet
 
 `Value` is closed (`luminus_values`, `value.rs`): above values, a value's
