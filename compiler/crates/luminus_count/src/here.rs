@@ -14,7 +14,7 @@
 //! on a class or a kind not known while the walk stands there: the walk
 //! reads it with what is known, and the replay, which runs once every
 //! unknown so far is solved, reads it again from what it depended on
-//! (`log.rs`, `held_standing`, `computes_of`). A subject a rule looks at, a
+//! (`log/counting.rs`, `held_standing`, `computes_of`). A subject a rule looks at, a
 //! callee, a scrutinee, a value a field is read of, is no position: what
 //! stands in it stands in the position around. The walk does not know
 //! where a subject ends, since a driver may ask one no rule takes: a part

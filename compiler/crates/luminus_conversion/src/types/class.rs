@@ -673,7 +673,7 @@ impl<'s> Converting<'_, 's> {
     /// its nesting, so a walk that asks at each level of a nest of
     /// function types asks only this. `least` says whether a `type` that
     /// lacks constructors is read at the least class, as a kind found from
-    /// below reads it (`log.rs`, `kind_judged`).
+    /// below reads it (`luminus_count`, `log/counting.rs`, `kind_judged`).
     ///
     /// # Errors
     ///
