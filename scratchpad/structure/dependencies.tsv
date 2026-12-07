@@ -1,4 +1,4 @@
-# Each dependency a package declares: how many of its owners write a name of it (any path, a macro called, a `use`), how many distinct items they name through it, source and tests apart, and a verdict: `unused`, `tests only` (a normal dependency only tests name), `thin` (at most 5 items named by the source, listed). Measured on 1fa365242+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each dependency a package declares: how many of its owners write a name of it (any path, a macro called, a `use`), how many distinct items they name through it, source and tests apart, and a verdict: `unused`, `tests only` (a normal dependency only tests name), `thin` (at most 5 items named by the source, listed). Measured on 2e5f33c00+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 package	dependency	kind	workspace	source_owners	source_items	test_owners	test_items	verdict	thin_items
 luminus_checker	luminus_levels	normal	1	1	2	0	0	thin	luminus_levels::ranks::LeastRanks; luminus_levels::ranks::LeastRanks::new
 luminus_cli	luminus_checker	normal	1	3	3	1	1	thin	luminus_checker::definitions::block::check_block; luminus_checker_report::printer::dump_core; luminus_checker_state::main_of_build::MAIN
@@ -31,7 +31,7 @@ luminus_checker_report	luminus_rules	normal	1	36	405	0	0
 luminus_checker_report	luminus_structures	normal	1	10	7	0	0		
 luminus_checker_search	luminus_checker_asking	normal	1	203	76	0	0		
 luminus_checker_search	luminus_checker_report	normal	1	21	8	0	0		
-luminus_checker_search	luminus_checker_state	normal	1	315	93	0	0		
+luminus_checker_search	luminus_checker_state	normal	1	317	93	0	0		
 luminus_checker_search	luminus_decide	normal	1	87	70	0	0		
 luminus_checker_search	luminus_diagnostics	normal	1	35	25	0	0		
 luminus_checker_search	luminus_names	normal	1	115	91	0	0		

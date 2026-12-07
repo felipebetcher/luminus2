@@ -1,4 +1,4 @@
-# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on 1fa365242+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on 2e5f33c00+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 upper	lower	view	item	kind	through	owners	sites
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::view::HoldsAsking::asking	trait_method	luminus_checker_asking	186	1128
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::operands::Operand	enum	luminus_checker_asking	91	576
@@ -286,6 +286,7 @@ luminus_checker	luminus_checker_search	source	luminus_checker_search::decisions:
 luminus_checker	luminus_checker_search	source	luminus_checker_search::decisions::domain_held	function	luminus_checker_search	1	3
 luminus_checker	luminus_checker_search	source	luminus_checker_search::decisions::field_index	function	luminus_checker_search	1	3
 luminus_checker	luminus_checker_search	source	luminus_checker_search::decisions::gives_tuple	function	luminus_checker_search	1	3
+luminus_checker	luminus_checker_search	source	luminus_checker_search::driver::<impl view::SearchKept>::new	method	luminus_checker_search	1	4
 luminus_checker	luminus_checker_search	source	luminus_checker_search::driver::contradicted	function	luminus_checker_search	1	3
 luminus_checker	luminus_checker_search	source	luminus_checker_search::driver::quietly	function	luminus_checker_search	1	3
 luminus_checker	luminus_checker_search	source	luminus_checker_search::report::Failing::Literal	variant	luminus_checker_search	1	3
@@ -293,7 +294,6 @@ luminus_checker	luminus_checker_search	source	luminus_checker_search::report::Fa
 luminus_checker	luminus_checker_search	source	luminus_checker_search::table::DECIDED	constant	luminus_checker_search	1	3
 luminus_checker	luminus_checker_search	source	luminus_checker_search::view::Mark	struct	luminus_checker_search	1	3
 luminus_checker	luminus_checker_search	source	luminus_checker_search::view::SearchKept::fails_saying	method	luminus_checker_search	1	3
-luminus_checker	luminus_checker_search	source	luminus_checker_search::view::SearchKept::new	method	luminus_checker_search	1	4
 luminus_checker	luminus_checker_search	source	luminus_checker_search::view::SearchKept::statement_starts	method	luminus_checker_search	1	4
 luminus_checker	luminus_checker_search	source	luminus_checker_search::view::Searching::asking	field	luminus_checker_search	1	4
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::Stopping	type_alias	luminus_checker_state	616	1980
@@ -3773,20 +3773,20 @@ luminus_checker_report	luminus_work	source	luminus_work::run::Wrong::Unread	vari
 luminus_checker_report	luminus_work	source	luminus_work::run::Wrong::View	variant	luminus_rules	1	2
 luminus_checker_report	luminus_work	source	luminus_work::run::Wrong::WrongMain	variant	luminus_rules	1	2
 luminus_checker_report	luminus_work	source	luminus_work::run::Wrong::malformed	method	luminus_rules	1	2
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::view::HoldsAsking::asking	trait_method	luminus_checker_asking	124	735
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::view::Asking	struct	luminus_checker_asking	66	152
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::Stands	enum	luminus_checker_asking	47	123
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::Stands::AsItStands	variant	luminus_checker_asking	46	121
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::view::Asking::checker	field	luminus_checker_asking	46	270
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::applied	function	luminus_checker_asking	42	160
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::called	function	luminus_checker_asking	27	64
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::give_fitted	function	luminus_checker_asking	25	79
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::heads::<impl view::Asking<'_, '_>>::converts_where_it_stands	method	luminus_checker_asking	21	43
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::library_call	function	luminus_checker_asking	18	42
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::view::HoldsAsking::asking	trait_method	luminus_checker_asking	124	812
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::view::Asking	struct	luminus_checker_asking	66	167
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::Stands	enum	luminus_checker_asking	47	141
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::Stands::AsItStands	variant	luminus_checker_asking	46	139
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::view::Asking::checker	field	luminus_checker_asking	46	299
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::applied	function	luminus_checker_asking	42	173
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::called	function	luminus_checker_asking	27	72
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::give_fitted	function	luminus_checker_asking	25	86
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::heads::<impl view::Asking<'_, '_>>::converts_where_it_stands	method	luminus_checker_asking	21	48
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::library_call	function	luminus_checker_asking	18	51
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::view::HoldsAsking	trait	luminus_checker_asking	17	36
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::offered_applied	function	luminus_checker_asking	13	49
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::offered_applied	function	luminus_checker_asking	13	56
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::constructor_fields	function	luminus_checker_asking	11	31
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::applied	function	luminus_checker_asking	9	20
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::applied	function	luminus_checker_asking	9	27
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::Own	struct	luminus_checker_asking	9	19
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::heads::<impl view::Asking<'_, '_>>::converts_with_parts_open	method	luminus_checker_asking	7	24
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::Former	type_alias	luminus_checker_asking	6	14
@@ -3794,22 +3794,22 @@ luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::tok
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::token_requests::Held::local	field	luminus_checker_asking	6	26
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::token_requests::Held::path	field	luminus_checker_asking	6	16
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::views::view_of	function	luminus_checker_asking	6	16
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::Kind	enum	luminus_checker_asking	5	11
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::kind	function	luminus_checker_asking	5	11
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::Kind	enum	luminus_checker_asking	5	12
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::kind	function	luminus_checker_asking	5	12
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::Own::unknown	method	luminus_checker_asking	5	13
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::instances::is_former	function	luminus_checker_asking	4	8
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::instances::key_of	function	luminus_checker_asking	4	8
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::Kind::TupleType	variant	luminus_checker_asking	4	8
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::Kind::TupleType	variant	luminus_checker_asking	4	9
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::Fact	type_alias	luminus_checker_asking	4	9
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::Spoken	enum	luminus_checker_asking	4	16
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::in_own_scope	function	luminus_checker_asking	4	8
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::views::lemma	function	luminus_checker_asking	4	10
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::ArrayType::held	field	luminus_checker_asking	3	13
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::ArrayType::length	field	luminus_checker_asking	3	9
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::array_type	function	luminus_checker_asking	3	7
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::equation_goal	function	luminus_checker_asking	3	6
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::ArrayType::held	field	luminus_checker_asking	3	17
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::ArrayType::length	field	luminus_checker_asking	3	11
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::array_type	function	luminus_checker_asking	3	8
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::equation_goal	function	luminus_checker_asking	3	8
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::shapes::former_of	function	luminus_checker_asking	3	8
-luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::give_record_field	function	luminus_checker_asking	3	8
+luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::give_record_field	function	luminus_checker_asking	3	9
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::unify::head_of	function	luminus_checker_asking	3	11
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::views::ViewOf	struct	luminus_checker_asking	3	10
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::library::value	function	luminus_checker_asking	2	4
@@ -3849,7 +3849,7 @@ luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::vie
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::view::AskingKept::<'s>::set_aside	method	luminus_checker_asking	1	3
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::view::Mark	struct	luminus_checker_asking	1	3
 luminus_checker_search	luminus_checker_asking	source	luminus_checker_asking::views::range_of	function	luminus_checker_asking	1	2
-luminus_checker_search	luminus_checker_report	source	luminus_checker_report::printer::printed	function	luminus_checker_report	8	41
+luminus_checker_search	luminus_checker_report	source	luminus_checker_report::printer::printed	function	luminus_checker_report	8	43
 luminus_checker_search	luminus_checker_report	source	luminus_checker_report::printer::field_signs	function	luminus_checker_report	7	18
 luminus_checker_search	luminus_checker_report	source	luminus_checker_report::blame::blame	function	luminus_checker_report	5	10
 luminus_checker_search	luminus_checker_report	source	luminus_checker_report::printer::mismatch	function	luminus_checker_report	1	2
@@ -3857,51 +3857,51 @@ luminus_checker_search	luminus_checker_report	source	luminus_checker_report::usa
 luminus_checker_search	luminus_checker_report	source	luminus_checker_report::usage::Stopped::Operation	variant	luminus_checker_report	1	2
 luminus_checker_search	luminus_checker_report	source	luminus_checker_report::usage::stuck	function	luminus_checker_report	1	2
 luminus_checker_search	luminus_checker_report	source	luminus_checker_report::written::text	function	luminus_checker_report	1	2
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Stopping	type_alias	luminus_checker_state	270	650
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker::rules	field	luminus_checker_state	140	995
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker	struct	luminus_checker_state	46	111
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker::members	field	luminus_checker_state	37	100
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Stop	enum	luminus_checker_state	30	89
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::<impl members::Members<'s>>::offered	method	luminus_checker_state	27	57
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Reading::refused_as_none	trait_method	luminus_checker_state	21	66
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::target	method	luminus_checker_state	12	25
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Stopping	type_alias	luminus_checker_state	272	692
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker::rules	field	luminus_checker_state	140	1060
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker	struct	luminus_checker_state	46	113
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker::members	field	luminus_checker_state	37	109
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Stop	enum	luminus_checker_state	29	92
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::<impl members::Members<'s>>::offered	method	luminus_checker_state	27	61
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Reading::refused_as_none	trait_method	luminus_checker_state	21	68
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::target	method	luminus_checker_state	12	27
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::holder::HoldsChecker::checker	trait_method	luminus_checker_state	9	22
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Answered::answer	trait_method	luminus_checker_state	8	21
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Answered::answer	trait_method	luminus_checker_state	8	27
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker::here	field	luminus_checker_state	8	20
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Reading	trait	luminus_checker_state	7	14
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Where	trait	luminus_checker_state	7	14
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played	struct	luminus_checker_state	7	14
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played	struct	luminus_checker_state	7	15
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::holder::HoldsChecker	trait	luminus_checker_state	6	14
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::constructors	method	luminus_checker_state	6	12
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::called	function	luminus_checker_state	6	16
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::constructors	method	luminus_checker_state	6	13
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::called	function	luminus_checker_state	6	17
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Tried	enum	luminus_checker_state	5	55
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Tried::GivenUp	variant	luminus_checker_state	5	30
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Tried::Kept	variant	luminus_checker_state	5	16
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::attempt	function	luminus_checker_state	5	10
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::logs::logs	macro	luminus_checker_state	5	5
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::members::Members::<'s>::constructors	method	luminus_checker_state	5	11
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::<impl members::Members<'s>>::proved	method	luminus_checker_state	5	12
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::is	method	luminus_checker_state	5	11
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::members::Members::<'s>::constructors	method	luminus_checker_state	5	12
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::<impl members::Members<'s>>::proved	method	luminus_checker_state	5	15
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::is	method	luminus_checker_state	5	12
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::plays	function	luminus_checker_state	5	10
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Answered	trait	luminus_checker_state	4	8
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::waits	function	luminus_checker_state	4	8
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::holder::HoldsChecker::read_goal_head	trait_method	luminus_checker_state	4	8
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::key	method	luminus_checker_state	4	8
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::of_its_block	method	luminus_checker_state	4	8
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::of_its_block	method	luminus_checker_state	4	9
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Leaves	trait	luminus_checker_state	3	10
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Stop::Waits	variant	luminus_checker_state	3	10
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Where::place	trait_method	luminus_checker_state	3	6
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::unknowns	function	luminus_checker_state	3	8
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::here::StatementInWork::<'s>::statement	method	luminus_checker_state	3	6
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::resolve::InTable	enum	luminus_checker_state	3	12
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::<impl checker::Checker<'s, C>>::needed_by_proof	method	luminus_checker_state	3	10
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::<impl checker::Checker<'s, C>>::needed_by_proof	method	luminus_checker_state	3	14
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::NotPlayed	struct	luminus_checker_state	3	10
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::unknowns::Purpose	enum	luminus_checker_state	3	30
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker::<'_, C>::error	method	luminus_checker_state	2	8
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker::scope	field	luminus_checker_state	2	6
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Parts	enum	luminus_checker_state	2	5
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Refused::refusal	method	luminus_checker_state	2	4
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Stop::Refusal	variant	luminus_checker_state	2	8
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Refused::refusal	method	luminus_checker_state	2	5
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Stop::Refusal	variant	luminus_checker_state	2	9
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Stop::Reported	variant	luminus_checker_state	2	6
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::node	function	luminus_checker_state	2	8
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::here::StatementInWork::<'s>::written	method	luminus_checker_state	2	4
@@ -3950,32 +3950,32 @@ luminus_checker_search	luminus_checker_state	source	luminus_checker_state::unkno
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::unknowns::UnknownEntry::computed	field	luminus_checker_state	1	2
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::unknowns::Unknowns::entry	method	luminus_checker_state	1	2
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::unknowns::Unknowns::made	method	luminus_checker_state	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layer::HoldsConverting::converting	trait_method	luminus_rules	107	670
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::parameter	method	-	29	82
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'_, 's>>::argument_at	method	-	27	92
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::telescope	method	-	26	65
-luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::weak_head	method	-	18	56
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layer::HoldsConverting::converting	trait_method	luminus_rules	107	712
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::parameter	method	-	29	87
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'_, 's>>::argument_at	method	-	27	107
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::telescope	method	-	26	69
+luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::weak_head	method	-	18	60
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::StandsFor	enum	luminus_rules	16	128
 luminus_checker_search	luminus_conversion	source	luminus_conversion::layer::HoldsConverting	trait	luminus_rules	15	30
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::result	method	-	14	33
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::count	method	luminus_rules	13	36
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::result	method	-	14	34
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::count	method	luminus_rules	13	37
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::StandsFor::Natural	variant	luminus_rules	9	21
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::equality::<impl layer::Converting<'_, 's>>::equal_sides	method	-	9	25
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::equality::<impl layer::Converting<'_, 's>>::equal_sides	method	-	9	27
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'_, 's>>::bind	method	-	9	25
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::StandsFor::Above	variant	luminus_rules	8	19
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::given	method	luminus_rules	8	16
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::given	method	luminus_rules	8	17
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::StandsFor::Product	variant	luminus_rules	7	18
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::settled_head	method	-	7	20
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'_, 's>>::type_of_waiting	method	-	7	17
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'_, 's>>::type_of_waiting	method	-	7	18
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::StandsFor::Below	variant	luminus_rules	6	15
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::StandsFor::Fraction	variant	luminus_rules	6	15
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::StandsFor::Made	variant	luminus_rules	6	15
-luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::waits_on	method	-	6	12
+luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::waits_on	method	-	6	14
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::Settled::<O>::function_type	method	-	6	14
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'_, 's>>::force	method	-	6	24
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'_, 's>>::force	method	-	6	25
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'_, 's>>::local_value	method	-	6	17
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::<impl layer::Converting<'_, 's>>::layout_node	method	-	5	12
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode	enum	luminus_rules	5	42
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::<impl layer::Converting<'_, 's>>::layout_node	method	-	5	18
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode	enum	luminus_rules	5	62
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::equality::<impl layer::Converting<'_, 's>>::is_proposition	method	-	5	13
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::GoalHead	enum	luminus_rules	5	28
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'_, 's>>::unknown_read	method	-	5	13
@@ -3992,9 +3992,9 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::types::tele
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::held_reading::HeldGoal	struct	luminus_rules	3	8
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::held_reading::HeldReading	struct	luminus_rules	3	7
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::Reading::problem	field	luminus_rules	3	16
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Choice	variant	luminus_rules	3	8
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Last	variant	luminus_rules	3	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind	enum	luminus_rules	3	20
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Choice	variant	luminus_rules	3	12
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Last	variant	luminus_rules	3	9
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind	enum	luminus_rules	3	29
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::Matched::values	field	luminus_rules	3	10
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'_, 's>>::settled_forced	method	-	3	8
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::numbers::<impl layer::Converting<'_, 's>>::numeric	method	-	2	5
@@ -4012,15 +4012,15 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison:
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::<impl layer::Converting<'_, 's>>::values_at	method	-	2	6
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::ValuesAt	enum	luminus_rules	2	9
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::ValuesAt::One	variant	luminus_rules	2	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Choice::rest	field	luminus_rules	2	4
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::End	variant	luminus_rules	2	4
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field	variant	luminus_rules	2	4
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Record	variant	luminus_rules	2	4
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Record::fields	field	luminus_rules	2	4
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Address	variant	luminus_rules	2	4
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Byte	variant	luminus_rules	2	4
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Code	variant	luminus_rules	2	4
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Number	variant	luminus_rules	2	4
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Choice::rest	field	luminus_rules	2	6
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::End	variant	luminus_rules	2	6
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field	variant	luminus_rules	2	6
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Record	variant	luminus_rules	2	6
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Record::fields	field	luminus_rules	2	6
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Address	variant	luminus_rules	2	6
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Byte	variant	luminus_rules	2	6
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Code	variant	luminus_rules	2	6
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind::Number	variant	luminus_rules	2	6
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::<impl layer::Converting<'_, 's>>::conditional_matches	method	-	2	4
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::<impl layer::Converting<'_, 's>>::rule_read	method	-	2	6
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::Matched	struct	luminus_rules	2	4
@@ -4067,31 +4067,31 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison:
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::unify::Equation::right	field	luminus_rules	1	2
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::ValuesAt::Former	variant	luminus_rules	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::comparison::values_of::ValuesOf::by_constructors	method	-	1	3
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::<impl layer::Converting<'_, 's>>::scalar_kind	method	-	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Array	variant	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Array::count	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Array::element	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Choice::record	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Erased	variant	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field::layout	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field::offset	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field::rest	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Last::record	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche	variant	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::at	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::constructors	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::held	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::low	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::width	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Scalar	variant	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Scalar::kind	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Scalar::size	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged	variant	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged::constructors	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged::start	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged::tag	field	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Unaligned	variant	luminus_rules	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Untagged	variant	luminus_rules	1	2
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::<impl layer::Converting<'_, 's>>::scalar_kind	method	-	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Array	variant	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Array::count	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Array::element	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Choice::record	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Erased	variant	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field::layout	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field::offset	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Field::rest	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Last::record	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche	variant	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::at	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::constructors	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::held	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::low	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Niche::width	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Scalar	variant	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Scalar::kind	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Scalar::size	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged	variant	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged::constructors	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged::start	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Tagged::tag	field	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Unaligned	variant	luminus_rules	1	3
+luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode::Untagged	variant	luminus_rules	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::cast::<impl layer::Converting<'_, 's>>::cast_opened	method	-	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::<impl layer::Converting<'_, 's>>::has_conditional_rule	method	-	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::Classes	struct	luminus_rules	1	6
@@ -4123,10 +4123,10 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::types::know
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'_, 's>>::names_local	method	-	1	2
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'_, 's>>::unknowns_left	method	-	1	2
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'_, 's>>::matched_type	method	-	1	2
-luminus_checker_search	luminus_count	source	luminus_count::layer::HoldsCounting::counting	trait_method	luminus_rules	5	10
+luminus_checker_search	luminus_count	source	luminus_count::layer::HoldsCounting::counting	trait_method	luminus_rules	5	12
 luminus_checker_search	luminus_count	source	luminus_count::layer::HoldsCounting	trait	luminus_rules	4	8
-luminus_checker_search	luminus_count	source	luminus_count::log::counting::<impl layer::Counting<'_, 's>>::in_hand	method	-	2	4
-luminus_checker_search	luminus_count	source	luminus_count::log::counting::<impl layer::Counting<'_, 's>>::in_hand_value	method	-	2	4
+luminus_checker_search	luminus_count	source	luminus_count::log::counting::<impl layer::Counting<'_, 's>>::in_hand	method	-	2	5
+luminus_checker_search	luminus_count	source	luminus_count::log::counting::<impl layer::Counting<'_, 's>>::in_hand_value	method	-	2	5
 luminus_checker_search	luminus_count	source	luminus_count::looks::<impl layer::Counting<'_, '_>>::looked_in_hand	method	-	1	2
 luminus_checker_search	luminus_decide	source	luminus_decide::closure::Node	struct	luminus_decide	63	355
 luminus_checker_search	luminus_decide	source	luminus_decide::closure::Node::0	field	luminus_decide	37	213
@@ -4198,13 +4198,13 @@ luminus_checker_search	luminus_decide	source	luminus_decide::closure::Conflict::
 luminus_checker_search	luminus_decide	source	luminus_decide::closure::Position::Cast::reads	field	luminus_decide	1	3
 luminus_checker_search	luminus_decide	source	luminus_decide::closure::Step::left	field	luminus_decide	1	33
 luminus_checker_search	luminus_decide	source	luminus_decide::closure::Step::right	field	luminus_decide	1	24
-luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::code::Code	enum	luminus_diagnostics	26	94
-luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message	struct	luminus_diagnostics	25	77
-luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message::new	method	luminus_diagnostics	10	26
-luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Value	enum	luminus_diagnostics	10	89
-luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Value::Text	variant	luminus_diagnostics	7	67
-luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message::with	method	luminus_diagnostics	6	57
-luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::code::Code::ValidFails	variant	luminus_diagnostics	4	9
+luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::code::Code	enum	luminus_diagnostics	26	95
+luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message	struct	luminus_diagnostics	25	78
+luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message::new	method	luminus_diagnostics	10	27
+luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Value	enum	luminus_diagnostics	10	91
+luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Value::Text	variant	luminus_diagnostics	7	69
+luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message::with	method	luminus_diagnostics	6	59
+luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::code::Code::ValidFails	variant	luminus_diagnostics	4	10
 luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::code::Code::ArithmeticHoleFails	variant	luminus_diagnostics	3	7
 luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::code::Code::DepthNotBelowLevel	variant	luminus_diagnostics	3	7
 luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::code::Code::rules	method	luminus_diagnostics	3	8
@@ -4223,25 +4223,25 @@ luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::code::Cod
 luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message::replaced	method	luminus_diagnostics	1	4
 luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Message::reworded	method	luminus_diagnostics	1	2
 luminus_checker_search	luminus_diagnostics	source	luminus_diagnostics::diagnostic::Value::List	variant	luminus_diagnostics	1	3
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role	enum	luminus_names	93	355
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role	enum	luminus_names	93	396
 luminus_checker_search	luminus_names	source	luminus_names::operations::Held	enum	luminus_names	11	24
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Equal	variant	luminus_names	11	23
 luminus_checker_search	luminus_names	source	luminus_names::names::Place	struct	luminus_names	10	22
-luminus_checker_search	luminus_names	source	luminus_names::names::Constructor::member	field	luminus_names	8	16
+luminus_checker_search	luminus_names	source	luminus_names::names::Constructor::member	field	luminus_names	8	17
 luminus_checker_search	luminus_names	source	luminus_names::names::Key	type_alias	luminus_names	8	16
 luminus_checker_search	luminus_names	source	luminus_names::names::At	enum	luminus_names	6	26
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Empty	variant	luminus_names	5	11
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Filled	variant	luminus_names	5	12
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Valid	variant	luminus_names	5	14
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Valid	variant	luminus_names	5	16
 luminus_checker_search	luminus_names	source	luminus_names::operations::HELD	constant	luminus_names	4	8
 luminus_checker_search	luminus_names	source	luminus_names::operations::Relation	enum	luminus_names	4	18
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::FilledCells	variant	luminus_names	4	10
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Kept	variant	luminus_names	4	10
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Content	variant	luminus_names	3	6
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::HeldBounded	variant	luminus_names	3	6
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Kept	variant	luminus_names	4	14
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Content	variant	luminus_names	3	7
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::HeldBounded	variant	luminus_names	3	8
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Natural	variant	luminus_names	3	6
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Not	variant	luminus_names	3	7
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Number	variant	luminus_names	3	6
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Number	variant	luminus_names	3	9
 luminus_checker_search	luminus_names	source	luminus_names::names::At::Before	variant	luminus_names	2	4
 luminus_checker_search	luminus_names	source	luminus_names::names::At::First	variant	luminus_names	2	4
 luminus_checker_search	luminus_names	source	luminus_names::names::At::Node	variant	luminus_names	2	6
@@ -4252,20 +4252,20 @@ luminus_checker_search	luminus_names	source	luminus_names::operations::Held::Dec
 luminus_checker_search	luminus_names	source	luminus_names::operations::Relation::Equal	variant	luminus_names	2	6
 luminus_checker_search	luminus_names	source	luminus_names::operations::Relation::NotEqual	variant	luminus_names	2	4
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::AddressOf	variant	luminus_names	2	4
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Bounded	variant	luminus_names	2	6
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Contents	variant	luminus_names	2	4
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Drop	variant	luminus_names	2	4
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Bounded	variant	luminus_names	2	8
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Contents	variant	luminus_names	2	6
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Drop	variant	luminus_names	2	6
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::EqualContentsGiveEqualArrays	variant	luminus_names	2	6
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::FromNumbers	variant	luminus_names	2	4
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::FromNumbers	variant	luminus_names	2	6
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Frozen	variant	luminus_names	2	6
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Full	variant	luminus_names	2	6
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Integer	variant	luminus_names	2	4
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::LayoutOf	variant	luminus_names	2	4
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::List	variant	luminus_names	2	6
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::LayoutOf	variant	luminus_names	2	6
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::List	variant	luminus_names	2	9
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Placed	variant	luminus_names	2	4
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Reinterpretable	variant	luminus_names	2	6
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::SizeOf	variant	luminus_names	2	4
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Take	variant	luminus_names	2	4
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Reinterpretable	variant	luminus_names	2	9
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::SizeOf	variant	luminus_names	2	6
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Take	variant	luminus_names	2	6
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::TokenBounded	variant	luminus_names	2	4
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::ViewEqual	variant	luminus_names	2	5
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::ViewInjective	variant	luminus_names	2	5
@@ -4274,28 +4274,28 @@ luminus_checker_search	luminus_names	source	luminus_names::operations::Held::Ope
 luminus_checker_search	luminus_names	source	luminus_names::operations::Operation::relation	method	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::operations::Relation::Less	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::operations::Relation::LessOrEqual	variant	luminus_names	1	2
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::AddressAs	variant	luminus_names	1	2
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::AddressAs	variant	luminus_names	1	3
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Array	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::ArrayLength	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::BelowFrozen	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Capturable	variant	luminus_names	1	2
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::CellsAsArray	variant	luminus_names	1	2
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::CellsAsArray	variant	luminus_names	1	3
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Congruence	variant	luminus_names	1	3
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::CongruenceWith	variant	luminus_names	1	3
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Decision	variant	luminus_names	1	2
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::FixedIntegerBytes	variant	luminus_names	1	2
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::FixedIntegerBytes	variant	luminus_names	1	3
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Held	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Length	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::NaturalLessOrEqual	variant	luminus_names	1	4
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::NoMask	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::NoSize	variant	luminus_names	1	2
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::NumberAt	variant	luminus_names	1	2
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::NumberAtReadsAsByte	variant	luminus_names	1	2
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Numbers	variant	luminus_names	1	2
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::NumbersAtReadAsInteger	variant	luminus_names	1	2
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::NumberAt	variant	luminus_names	1	3
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::NumberAtReadsAsByte	variant	luminus_names	1	3
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Numbers	variant	luminus_names	1	3
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::NumbersAtReadAsInteger	variant	luminus_names	1	3
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Objective	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::OneValue	variant	luminus_names	1	2
-luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Piece	variant	luminus_names	1	2
+luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Piece	variant	luminus_names	1	3
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Plain	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::Pointer	variant	luminus_names	1	2
 luminus_checker_search	luminus_names	source	luminus_names::role_table::Role::PrependKeepsCellsFilled	variant	luminus_names	1	2
@@ -4325,17 +4325,17 @@ luminus_checker_search	luminus_reduced	source	luminus_reduced::form::LiteralKind
 luminus_checker_search	luminus_reduced	source	luminus_reduced::form::LiteralKind::String	variant	luminus_reduced	1	2
 luminus_checker_search	luminus_reduced	source	luminus_reduced::statement::Statement::<'file>::digits	method	luminus_reduced	1	2
 luminus_checker_search	luminus_reduced	source	luminus_reduced::statement::Statement::<'file>::number	method	luminus_reduced	1	2
-luminus_checker_search	luminus_rules	source	luminus_rules::admission::check::Check	struct	luminus_rules	10	24
-luminus_checker_search	luminus_rules	source	luminus_rules::admission::ends::Reads::field_of	trait_method	luminus_rules	10	36
+luminus_checker_search	luminus_rules	source	luminus_rules::admission::check::Check	struct	luminus_rules	10	27
+luminus_checker_search	luminus_rules	source	luminus_rules::admission::ends::Reads::field_of	trait_method	luminus_rules	10	37
 luminus_checker_search	luminus_rules	source	luminus_rules::declaring::<impl admission::check::Check<'s>>::import	method	luminus_rules	10	25
 luminus_checker_search	luminus_rules	source	luminus_rules::declaring::<impl admission::check::Check<'s>>::writer	method	luminus_rules	8	23
 luminus_checker_search	luminus_rules	source	luminus_rules::admission::ends::Reads	trait	luminus_rules	5	10
 luminus_checker_search	luminus_rules	source	luminus_rules::admission::check::Check::<'s>::limits	method	luminus_rules	4	14
 luminus_checker_search	luminus_rules	source	luminus_rules::admission::ends::Reads::fields	trait_method	luminus_rules	4	12
-luminus_checker_search	luminus_structures	source	luminus_structures::map::Set	struct	luminus_structures	15	39
+luminus_checker_search	luminus_structures	source	luminus_structures::map::Set	struct	luminus_structures	15	41
 luminus_checker_search	luminus_structures	source	luminus_structures::map::Map	struct	luminus_structures	14	64
 luminus_checker_search	luminus_structures	source	luminus_structures::map::Map::<K, V>::get	method	luminus_structures	12	45
-luminus_checker_search	luminus_structures	source	luminus_structures::map::Set::<K>::insert	method	luminus_structures	10	28
+luminus_checker_search	luminus_structures	source	luminus_structures::map::Set::<K>::insert	method	luminus_structures	10	29
 luminus_checker_search	luminus_structures	source	luminus_structures::integer::Rational	struct	luminus_structures	9	28
 luminus_checker_search	luminus_structures	source	luminus_structures::map::Map::<K, V>::insert	method	luminus_structures	9	30
 luminus_checker_search	luminus_structures	source	luminus_structures::part::Part	trait	luminus_structures	5	28
@@ -4372,18 +4372,18 @@ luminus_checker_search	luminus_structures	source	luminus_structures::trailed::Tr
 luminus_checker_search	luminus_structures	source	luminus_structures::trailed::TrailedMap::<K, V>::insert	method	luminus_structures	1	3
 luminus_checker_search	luminus_structures	source	luminus_structures::trailed::TrailedMap::<K, V>::insert_absent	method	luminus_structures	1	2
 luminus_checker_search	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_rules	23	52
-luminus_checker_search	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_rules	22	55
-luminus_checker_search	luminus_terms	source	luminus_terms::handles::Target	enum	luminus_rules	19	45
+luminus_checker_search	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_rules	22	56
+luminus_checker_search	luminus_terms	source	luminus_terms::handles::Target	enum	luminus_rules	19	47
 luminus_checker_search	luminus_terms	source	luminus_terms::block::Block	struct	luminus_rules	12	32
 luminus_checker_search	luminus_terms	source	luminus_terms::handles::Member	struct	luminus_rules	12	33
 luminus_checker_search	luminus_terms	source	luminus_terms::handles::ConstructorNumber::ONLY	assoc_constant	luminus_rules	10	31
 luminus_checker_search	luminus_terms	source	luminus_terms::declaration::Kind	enum	luminus_rules	7	18
 luminus_checker_search	luminus_terms	source	luminus_terms::declaration::Kind::Erased	variant	luminus_rules	7	18
-luminus_checker_search	luminus_terms	source	luminus_terms::handles::ConstructorNumber::each	method	luminus_rules	5	10
+luminus_checker_search	luminus_terms	source	luminus_terms::handles::ConstructorNumber::each	method	luminus_rules	5	11
 luminus_checker_search	luminus_terms	source	luminus_terms::known::Judgment	enum	luminus_rules	5	40
 luminus_checker_search	luminus_terms	source	luminus_terms::arithmetic::Form	struct	-	4	9
 luminus_checker_search	luminus_terms	source	luminus_terms::declaration::Declaration	enum	luminus_rules	3	15
-luminus_checker_search	luminus_terms	source	luminus_terms::handles::ConstructorNumber::item	method	luminus_rules	3	6
+luminus_checker_search	luminus_terms	source	luminus_terms::handles::ConstructorNumber::item	method	luminus_rules	3	7
 luminus_checker_search	luminus_terms	source	luminus_terms::read::Read::declaration	trait_method	luminus_rules	3	24
 luminus_checker_search	luminus_terms	source	luminus_terms::declaration::Declaration::constructor	method	luminus_rules	2	6
 luminus_checker_search	luminus_terms	source	luminus_terms::handles::Target::Own	variant	luminus_rules	2	5
@@ -4413,29 +4413,29 @@ luminus_checker_search	luminus_terms	source	luminus_terms::known::Judgment::Dept
 luminus_checker_search	luminus_terms	source	luminus_terms::known::Known	enum	luminus_rules	1	3
 luminus_checker_search	luminus_terms	source	luminus_terms::known::Known::Empty	variant	luminus_rules	1	3
 luminus_checker_search	luminus_terms	source	luminus_terms::read::Read	trait	luminus_rules	1	2
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::layer::HoldsTyping::typing	trait_method	luminus_rules	44	150
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Mentioned::block	field	luminus_rules	23	66
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Mentioned::member	field	luminus_rules	23	69
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::shape	method	luminus_rules	13	43
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape	enum	luminus_rules	13	256
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::layer::HoldsTyping::typing	trait_method	luminus_rules	44	158
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Mentioned::block	field	luminus_rules	23	68
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Mentioned::member	field	luminus_rules	23	71
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::shape	method	luminus_rules	13	44
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape	enum	luminus_rules	13	269
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::layer::HoldsTyping	trait	luminus_rules	11	22
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::EliminationShape	enum	luminus_rules	11	42
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::types::Fields::telescope	field	luminus_rules	10	28
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::HeadShape	enum	luminus_rules	9	50
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Constructed	variant	luminus_rules	9	26
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Function	variant	luminus_rules	9	22
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::FunctionType	variant	luminus_rules	9	22
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Literal	variant	luminus_rules	9	22
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Local	variant	luminus_rules	9	22
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Neutral	variant	luminus_rules	9	22
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Rigid	variant	luminus_rules	9	24
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Sort	variant	luminus_rules	9	22
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Tuple	variant	luminus_rules	9	22
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::TupleType	variant	luminus_rules	9	22
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Unknown	variant	luminus_rules	9	22
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::reads::TypingReads::local_type	trait_method	luminus_rules	9	27
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Constructed	variant	luminus_rules	9	29
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Function	variant	luminus_rules	9	23
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::FunctionType	variant	luminus_rules	9	23
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Literal	variant	luminus_rules	9	23
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Local	variant	luminus_rules	9	23
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Neutral	variant	luminus_rules	9	23
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Rigid	variant	luminus_rules	9	25
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Sort	variant	luminus_rules	9	23
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Tuple	variant	luminus_rules	9	23
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::TupleType	variant	luminus_rules	9	23
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Unknown	variant	luminus_rules	9	23
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::reads::TypingReads::local_type	trait_method	luminus_rules	9	28
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::reads::TypingReads::neutral	trait_method	luminus_rules	9	27
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::layer::Typing	struct	luminus_rules	8	18
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::layer::Typing	struct	luminus_rules	8	19
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::NeutralShape::elimination	field	luminus_rules	8	28
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::NeutralShape::head	field	luminus_rules	8	22
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::<'s>::member_applied	method	luminus_rules	8	20
@@ -4444,7 +4444,7 @@ luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::s
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::reads::TypingReads	trait	luminus_rules	7	14
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::as_type	method	luminus_rules	7	15
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::Expected	struct	luminus_rules	7	17
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::type_of_value	method	luminus_rules	5	12
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::type_of_value	method	luminus_rules	5	14
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::<impl kernel::layer::Typing<'_, 's>>::probing	method	luminus_rules	5	11
 luminus_checker_search	luminus_typing	source	luminus_typing::forms::matching::<impl kernel::layer::Typing<'_, 's>>::constructors_split	method	luminus_rules	4	13
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::declared_type_of	method	luminus_rules	4	8
@@ -4452,29 +4452,29 @@ luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::s
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::HeadShape::Local	variant	luminus_rules	4	13
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::Probe	struct	luminus_rules	4	10
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape	enum	luminus_rules	3	8
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::constructor_written	method	luminus_rules	3	8
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::constructor_written	method	luminus_rules	3	9
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::unfold	method	luminus_rules	3	10
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::EliminationShape::Apply	variant	luminus_rules	3	6
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::HeadShape::Member	variant	luminus_rules	3	7
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::<'s>::literal	method	luminus_rules	3	9
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::<'s>::local	method	luminus_rules	3	8
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::value	method	luminus_rules	3	7
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::value	method	luminus_rules	3	8
 luminus_checker_search	luminus_typing	source	luminus_typing::cells::access::<impl kernel::layer::Typing<'_, 's>>::access_parts	method	luminus_rules	2	4
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::entries::<impl kernel::layer::Typing<'_, 's>>::give_up_entry	method	luminus_rules	2	7
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Waits	variant	luminus_rules	2	4
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::application	method	luminus_rules	2	4
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::EliminationShape::Case	variant	luminus_rules	2	8
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::EliminationShape::case	method	luminus_rules	2	4
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape	enum	luminus_rules	2	12
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::reads::TypingReads::literal	trait_method	luminus_rules	2	5
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape	enum	luminus_rules	2	17
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::reads::TypingReads::literal	trait_method	luminus_rules	2	6
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::ProbeAsked	type_alias	luminus_rules	2	6
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_rules	2	5
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::types::Fields::of_tuple	field	luminus_rules	2	6
 luminus_checker_search	luminus_typing	source	luminus_typing::forms::decided::<impl kernel::layer::Typing<'_, 's>>::decided_reading	method	luminus_rules	1	2
-luminus_checker_search	luminus_typing	source	luminus_typing::forms::numbers::<impl kernel::layer::Typing<'_, 's>>::number	method	luminus_rules	1	2
+luminus_checker_search	luminus_typing	source	luminus_typing::forms::numbers::<impl kernel::layer::Typing<'_, 's>>::number	method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Occurs	variant	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::list_seen_as_array	method	luminus_rules	1	3
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::natural_of	method	luminus_rules	1	2
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::natural_of	method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'_, 's>>::open	method	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::EliminationShape::Address	variant	luminus_rules	1	6
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::EliminationShape::Project	variant	luminus_rules	1	6
@@ -4488,13 +4488,13 @@ luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::s
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::HeadShape::Join	variant	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::HeadShape::Unknown	variant	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::HeadShape::Unopened	variant	luminus_rules	1	2
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::List	variant	luminus_rules	1	2
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Natural	variant	luminus_rules	1	2
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Natural::words	field	luminus_rules	1	2
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Offset	variant	luminus_rules	1	2
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Word	variant	luminus_rules	1	4
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Word::negative	field	luminus_rules	1	2
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Word::words	field	luminus_rules	1	2
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::List	variant	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Natural	variant	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Natural::words	field	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Offset	variant	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Word	variant	luminus_rules	1	6
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Word::negative	field	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::Word::words	field	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape::list	method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::NeutralShape	struct	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::<'s>::neutral	method	luminus_rules	1	3
@@ -4504,7 +4504,7 @@ luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::<im
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::Probe::fields	field	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::Probe::hypotheses	field	luminus_rules	1	4
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::ProbesInTurn	trait	luminus_rules	1	2
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'_, 's>>::part_apart	method	luminus_rules	1	2
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'_, 's>>::part_apart	method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::Mark	trait_assoc_type	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::after_given_up	trait_method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_ends	trait_method	luminus_rules	1	3
@@ -4512,56 +4512,56 @@ luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brac
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_kept	trait_method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_marks	trait_method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::before_attempt	trait_method	luminus_rules	1	3
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::as_expected	method	luminus_rules	1	2
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::as_expected	method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::Expected::type_	method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::Typed	struct	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::types::<impl kernel::layer::Typing<'_, 's>>::fields_at_constructor	method	luminus_rules	1	3
-luminus_checker_search	luminus_values	source	luminus_values::value::Value	enum	luminus_rules	270	1345
-luminus_checker_search	luminus_values	source	luminus_values::environment::Arguments::count	method	luminus_rules	27	82
-luminus_checker_search	luminus_values	source	luminus_values::nodes::Local	struct	luminus_rules	26	65
-luminus_checker_search	luminus_values	source	luminus_values::value::Value::Local	variant	luminus_rules	25	102
+luminus_checker_search	luminus_values	source	luminus_values::value::Value	enum	luminus_rules	272	1433
+luminus_checker_search	luminus_values	source	luminus_values::environment::Arguments::count	method	luminus_rules	27	92
+luminus_checker_search	luminus_values	source	luminus_values::nodes::Local	struct	luminus_rules	26	67
+luminus_checker_search	luminus_values	source	luminus_values::value::Value::Local	variant	luminus_rules	25	103
 luminus_checker_search	luminus_values	source	luminus_values::limits::Budget	enum	luminus_rules	24	59
 luminus_checker_search	luminus_values	source	luminus_values::enumerations::DecisionForm	enum	-	5	19
 luminus_checker_search	luminus_values	source	luminus_values::limits::Budget::Merges	variant	luminus_rules	5	13
 luminus_checker_search	luminus_values	source	luminus_values::value::Value::Neutral	variant	luminus_rules	4	19
 luminus_checker_search	luminus_values	source	luminus_values::value::Value::as_it_stands	method	luminus_rules	4	13
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::ContentForm	enum	-	3	6
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::ContentForm	enum	-	3	7
 luminus_checker_search	luminus_values	source	luminus_values::enumerations::DecisionForm::No	variant	-	3	8
 luminus_checker_search	luminus_values	source	luminus_values::enumerations::DecisionForm::number	method	-	3	11
 luminus_checker_search	luminus_values	source	luminus_values::environment::Arguments	struct	luminus_rules	3	7
 luminus_checker_search	luminus_values	source	luminus_values::limits::Budget::Splits	variant	luminus_rules	3	6
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::ContentForm::Initialized	variant	-	2	4
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::ContentForm::number	method	-	2	4
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::ContentForm::Initialized	variant	-	2	5
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::ContentForm::number	method	-	2	5
 luminus_checker_search	luminus_values	source	luminus_values::enumerations::DecisionForm::Yes	variant	-	2	5
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::KeptForm	enum	-	2	6
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::ListForm	enum	-	2	6
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::KeptForm	enum	-	2	8
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::ListForm	enum	-	2	8
 luminus_checker_search	luminus_values	source	luminus_values::limits::Budget::Operations	variant	luminus_rules	2	7
 luminus_checker_search	luminus_values	source	luminus_values::nodes::Neutral	struct	luminus_rules	2	6
 luminus_checker_search	luminus_values	source	luminus_values::value::AsItStands::local	method	-	2	5
-luminus_checker_search	luminus_values	source	luminus_values::value::Blocking	enum	luminus_rules	2	18
-luminus_checker_search	luminus_values	source	luminus_values::value::Blocking::OnAVariable	variant	luminus_rules	2	6
-luminus_checker_search	luminus_values	source	luminus_values::value::Blocking::OnAnUnknown	variant	luminus_rules	2	4
-luminus_checker_search	luminus_values	source	luminus_values::value::Blocking::Suspended	variant	luminus_rules	2	4
-luminus_checker_search	luminus_values	source	luminus_values::value::Blocking::Whole	variant	luminus_rules	2	4
-luminus_checker_search	luminus_values	source	luminus_values::value::Value::blocking	method	luminus_rules	2	4
+luminus_checker_search	luminus_values	source	luminus_values::value::Blocking	enum	luminus_rules	2	23
+luminus_checker_search	luminus_values	source	luminus_values::value::Blocking::OnAVariable	variant	luminus_rules	2	8
+luminus_checker_search	luminus_values	source	luminus_values::value::Blocking::OnAnUnknown	variant	luminus_rules	2	5
+luminus_checker_search	luminus_values	source	luminus_values::value::Blocking::Suspended	variant	luminus_rules	2	5
+luminus_checker_search	luminus_values	source	luminus_values::value::Blocking::Whole	variant	luminus_rules	2	5
+luminus_checker_search	luminus_values	source	luminus_values::value::Value::blocking	method	luminus_rules	2	5
 luminus_checker_search	luminus_values	source	luminus_values::enumerations::DecisionForm::ALL	assoc_constant	-	1	2
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::KeptForm::Alone	variant	-	1	2
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::KeptForm::Exact	variant	-	1	2
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::KeptForm::number	method	-	1	4
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::ListForm::Nil	variant	-	1	2
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::ListForm::Prepend	variant	-	1	2
-luminus_checker_search	luminus_values	source	luminus_values::enumerations::ListForm::number	method	-	1	4
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::KeptForm::Alone	variant	-	1	3
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::KeptForm::Exact	variant	-	1	3
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::KeptForm::number	method	-	1	6
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::ListForm::Nil	variant	-	1	3
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::ListForm::Prepend	variant	-	1	3
+luminus_checker_search	luminus_values	source	luminus_values::enumerations::ListForm::number	method	-	1	6
 luminus_checker_search	luminus_values	source	luminus_values::nodes::Addressed	enum	luminus_rules	1	6
 luminus_checker_search	luminus_values	source	luminus_values::nodes::Addressed::Field	variant	luminus_rules	1	6
 luminus_checker_search	luminus_values	source	luminus_values::nodes::ConstructedNode::arguments	method	-	1	2
-luminus_checker_search	luminus_values	source	luminus_values::nodes::ConstructedNode::fields	method	-	1	6
+luminus_checker_search	luminus_values	source	luminus_values::nodes::ConstructedNode::fields	method	-	1	9
 luminus_checker_search	luminus_values	source	luminus_values::nodes::Refinement	struct	luminus_rules	1	2
 luminus_checker_search	luminus_values	source	luminus_values::readings::ReadingStart	struct	luminus_rules	1	2
 luminus_checker_search	luminus_values	source	luminus_values::value::AsItStands::neutral	method	-	1	6
 luminus_checker_search	luminus_values	source	luminus_values::value::AsItStands::tuple	method	-	1	2
-luminus_checker_search	luminus_values	source	luminus_values::value::StuckOn	enum	luminus_rules	1	4
-luminus_checker_search	luminus_values	source	luminus_values::value::StuckOn::Local	variant	luminus_rules	1	2
-luminus_checker_search	luminus_values	source	luminus_values::value::StuckOn::Neutral	variant	luminus_rules	1	2
+luminus_checker_search	luminus_values	source	luminus_values::value::StuckOn	enum	luminus_rules	1	6
+luminus_checker_search	luminus_values	source	luminus_values::value::StuckOn::Local	variant	luminus_rules	1	3
+luminus_checker_search	luminus_values	source	luminus_values::value::StuckOn::Neutral	variant	luminus_rules	1	3
 luminus_checker_search	luminus_values	source	luminus_values::value::Value::Constructed	variant	luminus_rules	1	3
 luminus_checker_search	luminus_values	source	luminus_values::value::Value::Function	variant	luminus_rules	1	3
 luminus_checker_search	luminus_values	source	luminus_values::value::Value::FunctionType	variant	luminus_rules	1	3
@@ -4573,13 +4573,13 @@ luminus_checker_search	luminus_values	source	luminus_values::value::Value::Suspe
 luminus_checker_search	luminus_values	source	luminus_values::value::Value::Tuple	variant	luminus_rules	1	3
 luminus_checker_search	luminus_values	source	luminus_values::value::Value::TupleType	variant	luminus_rules	1	3
 luminus_checker_search	luminus_values	source	luminus_values::value::Value::Unknown	variant	luminus_rules	1	3
-luminus_checker_search	luminus_work	source	luminus_work::run::Wrong	enum	luminus_rules	29	122
-luminus_checker_search	luminus_work	source	luminus_work::run::Wrong::malformed	method	luminus_rules	24	101
-luminus_checker_search	luminus_work	source	luminus_work::layer::Nesting::nested	trait_method	luminus_rules	10	25
+luminus_checker_search	luminus_work	source	luminus_work::run::Wrong	enum	luminus_rules	29	127
+luminus_checker_search	luminus_work	source	luminus_work::run::Wrong::malformed	method	luminus_rules	24	104
+luminus_checker_search	luminus_work	source	luminus_work::layer::Nesting::nested	trait_method	luminus_rules	10	26
 luminus_checker_search	luminus_work	source	luminus_work::builder::Writer::<'s>::environment_now	method	luminus_rules	5	11
 luminus_checker_search	luminus_work	source	luminus_work::layer::Nesting	trait	luminus_rules	5	10
-luminus_checker_search	luminus_work	source	luminus_work::run::Refusal	enum	luminus_rules	5	16
-luminus_checker_search	luminus_work	source	luminus_work::run::Refusal::Wrong	variant	luminus_rules	5	10
+luminus_checker_search	luminus_work	source	luminus_work::run::Refusal	enum	luminus_rules	5	17
+luminus_checker_search	luminus_work	source	luminus_work::run::Refusal::Wrong	variant	luminus_rules	5	11
 luminus_checker_search	luminus_work	source	luminus_work::layer::Layer	trait	luminus_rules	3	8
 luminus_checker_search	luminus_work	source	luminus_work::run::Limits::merges	field	luminus_rules	3	12
 luminus_checker_search	luminus_work	source	luminus_work::run::Refusal::Differs	variant	luminus_rules	3	6
@@ -4588,52 +4588,52 @@ luminus_checker_search	luminus_work	source	luminus_work::certificate::refutes	fu
 luminus_checker_search	luminus_work	source	luminus_work::rules_in_force::Rule::lemma	method	luminus_rules	2	4
 luminus_checker_search	luminus_work	source	luminus_work::rules_in_force::Rule::of_a_goal	method	luminus_rules	2	6
 luminus_checker_search	luminus_work	source	luminus_work::run::Wrong::Bound	variant	luminus_rules	2	5
-luminus_checker_search	luminus_work	source	luminus_work::builder::Fresh	struct	luminus_rules	1	2
-luminus_checker_search	luminus_work	source	luminus_work::builder::Fresh::NEW	assoc_constant	luminus_rules	1	2
+luminus_checker_search	luminus_work	source	luminus_work::builder::Fresh	struct	luminus_rules	1	3
+luminus_checker_search	luminus_work	source	luminus_work::builder::Fresh::NEW	assoc_constant	luminus_rules	1	3
 luminus_checker_search	luminus_work	source	luminus_work::layer::Layer::steps	trait_method	luminus_rules	1	3
 luminus_checker_search	luminus_work	source	luminus_work::layer::Layer::walk_stack	trait_method	luminus_rules	1	3
 luminus_checker_search	luminus_work	source	luminus_work::layer::Steps	struct	luminus_rules	1	3
 luminus_checker_search	luminus_work	source	luminus_work::rules_in_force::Rule::lemma_is_a_function	method	luminus_rules	1	2
 luminus_checker_search	luminus_work	source	luminus_work::run::Limits::operations	field	luminus_rules	1	2
 luminus_checker_search	luminus_work	source	luminus_work::run::Limits::splits	field	luminus_rules	1	2
-luminus_checker_search	luminus_work	source	luminus_work::run::Wrong::DoesNotFit	variant	luminus_rules	1	2
-luminus_checker_search	luminus_work	source	luminus_work::run::Wrong::NoNumber	variant	luminus_rules	1	2
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart	enum	luminus_rules	48	710
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofStep	struct	luminus_rules	45	114
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::Callee	enum	luminus_rules	43	164
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::Callee::Member	variant	luminus_rules	41	148
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Value	variant	luminus_rules	34	326
-luminus_checker_search	luminus_writer	source	luminus_writer::layer::HoldsWriting::writing	trait_method	luminus_rules	23	93
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Step	variant	luminus_rules	19	93
+luminus_checker_search	luminus_work	source	luminus_work::run::Wrong::DoesNotFit	variant	luminus_rules	1	3
+luminus_checker_search	luminus_work	source	luminus_work::run::Wrong::NoNumber	variant	luminus_rules	1	3
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart	enum	luminus_rules	48	723
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofStep	struct	luminus_rules	45	116
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::Callee	enum	luminus_rules	43	177
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::Callee::Member	variant	luminus_rules	41	159
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Value	variant	luminus_rules	34	327
+luminus_checker_search	luminus_writer	source	luminus_writer::layer::HoldsWriting::writing	trait_method	luminus_rules	23	98
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Step	variant	luminus_rules	19	94
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::proof_binder	method	-	14	41
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Apply	variant	luminus_rules	14	54
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Apply	variant	luminus_rules	14	55
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofStep::type_	field	luminus_rules	13	34
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofStep::value	field	luminus_rules	13	34
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofStep::names	field	luminus_rules	12	30
 luminus_checker_search	luminus_writer	source	luminus_writer::applied::ConstructorAt::value	field	luminus_rules	11	31
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Function	variant	luminus_rules	11	33
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Function	variant	luminus_rules	11	34
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Function::binders	field	luminus_rules	10	31
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Function::body	field	luminus_rules	10	31
 luminus_checker_search	luminus_writer	source	luminus_writer::layer::HoldsWriting	trait	luminus_rules	9	18
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Function::kind	field	luminus_rules	8	27
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::FunctionType	variant	luminus_rules	8	18
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::NoBranch	variant	luminus_rules	8	20
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::Callee::Value	variant	luminus_rules	7	14
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::FunctionType	variant	luminus_rules	8	19
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::NoBranch	variant	luminus_rules	8	21
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::Callee::Value	variant	luminus_rules	7	16
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofCase	struct	luminus_rules	7	16
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cases	variant	luminus_rules	7	17
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Field	variant	luminus_rules	7	21
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cases	variant	luminus_rules	7	18
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Field	variant	luminus_rules	7	22
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::FunctionType::binders	field	luminus_rules	7	16
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::FunctionType::result	field	luminus_rules	7	16
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::NoBranch::motive	field	luminus_rules	7	18
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::NoBranch::scrutinee	field	luminus_rules	7	18
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Tuple	variant	luminus_rules	7	24
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Tuple	variant	luminus_rules	7	25
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cases::motive	field	luminus_rules	6	15
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cases::over	field	luminus_rules	6	15
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofCase::result	field	luminus_rules	5	12
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofCase::steps	field	luminus_rules	5	12
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cases::branches	field	luminus_rules	5	13
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cast	variant	luminus_rules	5	10
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Sequence	variant	luminus_rules	5	12
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cast	variant	luminus_rules	5	11
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Sequence	variant	luminus_rules	5	13
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofBinder	type_alias	luminus_rules	4	11
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofCase::fields	field	luminus_rules	4	10
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofCase::hypotheses	field	luminus_rules	4	10
@@ -4643,17 +4643,17 @@ luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::C
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cast::proof	field	luminus_rules	4	8
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cast::to	field	luminus_rules	4	8
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Cast::value	field	luminus_rules	4	8
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Decided	variant	luminus_rules	4	9
-luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::TupleType	variant	luminus_rules	4	12
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::constructor_fields_of	method	-	3	6
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::next_record_field	method	-	3	8
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Decided	variant	luminus_rules	4	10
+luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::TupleType	variant	luminus_rules	4	13
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::constructor_fields_of	method	-	3	7
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::next_record_field	method	-	3	9
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Sequence::result	field	luminus_rules	3	8
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::Sequence::steps	field	luminus_rules	3	8
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::ProofPart::TupleType::binders	field	luminus_rules	3	10
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver::arguments	field	luminus_rules	3	6
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver::binders	field	luminus_rules	3	6
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::record_value	method	-	2	4
-luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::tuple_fields	method	-	2	4
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::record_value	method	-	2	5
+luminus_checker_search	luminus_writer	source	luminus_writer::applied::<impl layer::Writing<'_, 's>>::tuple_fields	method	-	2	5
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::head_type	method	-	2	6
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::<impl layer::Writing<'_, 's>>::solve_proof	method	-	2	5
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::DecidedPart	struct	luminus_rules	2	5
@@ -4672,7 +4672,7 @@ luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver	st
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver::equation	field	luminus_rules	1	2
 luminus_checker_search	luminus_writer	source	luminus_writer::proof::TakenOver::reflexivity	field	luminus_rules	1	2
 luminus_checker_search	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::closed_goal	method	-	1	2
-luminus_checker_search	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_typed	method	-	1	2
+luminus_checker_search	luminus_writer	source	luminus_writer::writes::<impl layer::Writing<'_, 's>>::written_typed	method	-	1	3
 luminus_checker_search	luminus_writer	source	luminus_writer::writes::ClosedGoal::applied	method	luminus_rules	1	2
 luminus_checker_search	luminus_writer	source	luminus_writer::writes::ClosedGoal::locals	method	luminus_rules	1	2
 luminus_checker_state	luminus_conversion	source	luminus_conversion::layer::HoldsConverting::converting	trait_method	luminus_rules	8	35
@@ -5449,7 +5449,7 @@ luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::vie
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::view::Searching	struct	luminus_checker_search	11	23
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::view::Searching::checker	field	luminus_checker_search	7	19
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::driver::contradicted	function	luminus_checker_search	5	8
-luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::valid::size	function	luminus_checker_search	3	8
+luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::valid::reading::size	function	luminus_checker_search	3	8
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::view::Searching::searching	field	luminus_checker_search	3	6
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::answer::Quietly	enum	luminus_checker_search	2	21
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::answer::Quietly::NoAnswer	variant	luminus_checker_search	2	6
@@ -5479,7 +5479,7 @@ luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::dri
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::driver::decide	function	luminus_checker_search	1	2
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::report::Failing::Cast	variant	luminus_checker_search	1	2
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::report::Failing::Said	variant	luminus_checker_search	1	1
-luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::valid::goal	function	luminus_checker_search	1	2
+luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::valid::reading::goal	function	luminus_checker_search	1	2
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::view::Mark	struct	luminus_checker_search	1	3
 luminus_checker_tokens	luminus_checker_search	source	luminus_checker_search::view::Searching::asking	field	luminus_checker_search	1	3
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::Stopping	type_alias	luminus_checker_state	394	842

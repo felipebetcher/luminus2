@@ -78,8 +78,6 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_report", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("files_over_1500_lines", "luminus_checker_search", 3,
-     "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_tokens", 2,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_conversion", 3,
@@ -99,8 +97,10 @@ PINS = [
     ("item_knot", "luminus_checker", 279, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_checker_asking", 22,
      "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_checker_search", 82,
-     "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_checker_search", 11,
+     "the reading of decided equality (`equality/reading.rs`): a value's node is made of the nodes "
+     "of its arguments, its fields and its indices, each read by the same interning. The search's "
+     "own recursion, a decider asking the driver, goes through the door (`goal.rs`, `DriverAbove`)"),
     ("item_knot", "luminus_checker_tokens", 102,
      "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_cli", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
@@ -128,8 +128,11 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_report", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_checker_search", 13,
-     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_checker_search", 28,
+     "every module of the crate, as before the split of `deciders.rs`, `equality.rs` and `valid.rs` "
+     "(13 of 13): the search's part names types of the driver and of the rules with a condition "
+     "(`view.rs`: `Kept`, `Failing`, `InWork`) and holds the door, whose signature names the goal, "
+     "while every module takes the view. The crates of the search cut it (`plan.md`)"),
     ("modules_in_cycles", "luminus_checker_state", 10,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_tokens", 24,

@@ -16,7 +16,8 @@
 //! arithmetic and the closure read every hypothesis themselves.
 //!
 //! **A part of a goal** (`Goal::part`) is a goal that holds its
-//! hypotheses (`Within`), asked of the driver again: its locals are not
+//! hypotheses (`Within`), asked of the driver again through the door it
+//! sets (`DriverAbove`), the one way a decider reaches it: its locals are not
 //! in the scope of the hole, so nothing there is a hole of its own. A
 //! part of function type is decided under its binders, each a
 //! hypothesis, and its proof is the function of them over a sequence of

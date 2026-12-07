@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 1fa365242+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 2e5f33c00+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_cache	store	2	0	0
 luminus_cache	worth	1	0	0
@@ -101,17 +101,20 @@ luminus_checker_report	blame	3	0	2
 luminus_checker_report	copies	2	1	0
 luminus_checker_report	usage	1	1	0
 luminus_checker_report	printer	0	0	0
+luminus_checker_search	valid::reading	10	0	13
 luminus_checker_search	equality::exchange	15	0	28
 luminus_checker_search	disjunction	15	0	1
 luminus_checker_search	cases	14	0	1
 luminus_checker_search	decisions	1	0	0
-luminus_checker_search	driver	13	2	9
+luminus_checker_search	driver	13	2	2
 luminus_checker_search	one_constructor	7	0	0
 luminus_checker_search	table	12	0	0
-luminus_checker_search	valid	10	0	0
+luminus_checker_search	valid::kept	10	0	0
+luminus_checker_search	valid::bounded	10	0	0
+luminus_checker_search	valid	2	13	0
 luminus_checker_search	judgment	11	0	2
 luminus_checker_search	contradiction	11	0	0
-luminus_checker_search	decided	10	1	10
+luminus_checker_search	decided	10	0	10
 luminus_checker_search	contents	9	0	2
 luminus_checker_search	equality::rounds	8	8	10
 luminus_checker_search	held	7	6	2
@@ -122,9 +125,9 @@ luminus_checker_search	equality::refutation	5	0	6
 luminus_checker_search	equality::proof	4	0	0
 luminus_checker_search	equality::reading	3	3	1
 luminus_checker_search	equality	2	45	0
-luminus_checker_search	goal	1	7	2
+luminus_checker_search	goal	1	1	5
 luminus_checker_search	report	1	0	3
-luminus_checker_search	view	0	6	0
+luminus_checker_search	view	0	9	0
 luminus_checker_search	answer	0	10	0
 luminus_checker_state	operations	6	0	0
 luminus_checker_state	main_of_build	4	0	0

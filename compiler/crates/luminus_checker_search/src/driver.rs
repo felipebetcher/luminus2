@@ -43,7 +43,9 @@
 //! **A proof is parts, written once.** The decider, the contradiction and
 //! cases each give a proof as parts and write nothing (`proved`); the
 //! driver writes it at the hole. A branch of a proof by cases and a part
-//! of a goal (`goal.rs`, `Goal::part`) are asked of `proved` again.
+//! of a goal (`goal.rs`, `Goal::part`) are asked of `proved` again, the
+//! part through the door the driver sets in the search's part
+//! (`DRIVER_ABOVE`, `SearchKept::new`), so no decider names the driver.
 //!
 //! A goal asked quietly, by a search that looks elsewhere where it does
 //! not hold, is written to a hole of its own and answered (`quietly`).
