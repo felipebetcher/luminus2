@@ -28,7 +28,6 @@ use luminus_checker_search::answer::Quietly;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_tokens::fuel::{Call, Fuel, Measured, measure_of, type_argument};
-use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
@@ -607,7 +606,7 @@ fn steps_at(
     luminus_checker_state::checker::where_entry_stands(
         check,
         (call.fuel, luminus_checker_state::checker::Parts::Apart),
-        |check| step_at(&mut check.tokens(), binder, call, measure),
+        |check| step_at(&mut check.searching(), binder, call, measure),
     )?
 }
 
@@ -620,7 +619,7 @@ fn steps_at(
 // tidy(decides quietly_stopped): a measure not shown smaller in one order is asked in another; a
 // measure found is proved
 fn step_at(
-    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    check: &mut luminus_checker_search::view::Searching<'_, '_>,
     binder: Local,
     call: &Call,
     measure: Value,
@@ -702,7 +701,7 @@ fn ordered(
             (measured.scope, luminus_checker_state::checker::Parts::Apart),
             |check| {
                 nested_fuel(
-                    &mut check.tokens(),
+                    &mut check.searching(),
                     (every, every_type),
                     last,
                     before,
@@ -749,7 +748,7 @@ type NestedFuel = (Value, Value, Value);
 // definition is measured otherwise, or refused for that
 // tidy(decides quietly): that the measure of an order is objective
 fn nested_fuel(
-    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    check: &mut luminus_checker_search::view::Searching<'_, '_>,
     (every, every_type): (Value, Value),
     last: Value,
     before: &[Value],

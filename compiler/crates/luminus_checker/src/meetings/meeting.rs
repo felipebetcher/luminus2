@@ -49,6 +49,7 @@ use crate::walk::root::lend;
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping, Tried, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
 use luminus_reduced::Node;
@@ -323,7 +324,7 @@ pub(crate) fn begin<'s>(
     (written, handed): (Vec<&'s str>, Vec<luminus_checker_asking::heads::Handed<'s>>),
     (value, begins): (Expected, Begins),
 ) -> Stopping<(usize, Expected)> {
-    let result = crate::walk::entries::unknown_expected(&mut check.asking(), node)?;
+    let result = crate::walk::entries::unknown_expected(check.checker(), node)?;
     let depth = check.checker.scope.entries().len();
     let begun_unreached = check.tokens.is_unreached()
         || luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some();

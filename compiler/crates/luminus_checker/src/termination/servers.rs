@@ -107,7 +107,7 @@ pub(crate) struct Progressed {
 /// the head found on the call's path, with what each turn did
 /// (`Turned`).
 pub(crate) fn progressed_at(
-    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    check: &mut luminus_checker_search::view::Searching<'_, '_>,
     node: Node,
     join: luminus_rules::Local,
     answered: &[Answered],

@@ -230,7 +230,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             scrutinee,
             branches,
         } => {
-            let motive = unknown_expected(&mut check.asking(), node)?;
+            let motive = unknown_expected(check.checker(), node)?;
             let writes = crate::writes::writing_part(
                 check,
                 node,
@@ -273,7 +273,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         // A list has no type of its own: it waits for the one expected
         // of it.
         Expression::List { .. } => {
-            let expected = unknown_expected(&mut check.asking(), node)?;
+            let expected = unknown_expected(check.checker(), node)?;
             check_against(check, node, expected)
         }
         // `function () { body }` where nothing is expected is a function

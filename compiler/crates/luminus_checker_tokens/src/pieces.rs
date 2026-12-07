@@ -734,7 +734,7 @@ pub(crate) fn record_of(
 /// held before (`language/memory.md`, The mend). Not for a cell of a
 /// some-type, whose parameters that content packs. O(the fields).
 pub(crate) fn every_field_given(
-    check: &mut Asking<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     of: Value,
     constructor: Option<luminus_rules::terms::ConstructorNumber>,
     fields: &[(u32, Value)],
@@ -744,11 +744,8 @@ pub(crate) fn every_field_given(
     else {
         return Ok(false);
     };
-    let Some((signs, _)) = luminus_checker_report::printer::constructor_field_signs_at(
-        check.checker,
-        record,
-        constructor,
-    )?
+    let Some((signs, _)) =
+        luminus_checker_report::printer::constructor_field_signs_at(check, record, constructor)?
     else {
         return Ok(false);
     };

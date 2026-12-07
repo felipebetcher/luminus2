@@ -101,7 +101,7 @@ pub(crate) fn binder<'s>(
         }
     }
     for &(name, local) in binders.iter().take(measured) {
-        if let Some(candidate) = candidate(&mut check.tokens(), node, name, local)? {
+        if let Some(candidate) = candidate(&mut check.asking(), node, name, local)? {
             candidates.push(candidate);
         }
     }
@@ -474,7 +474,7 @@ fn operand(
 /// The measure a binder gives, where its type gives one: `natural(x)`
 /// at an unsigned type, `x` at the `Natural`, `length(x)` at a `List`.
 fn candidate(
-    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     node: luminus_reduced::Node,
     name: Option<&str>,
     of: luminus_rules::Local,

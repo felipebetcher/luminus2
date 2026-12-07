@@ -241,7 +241,7 @@ pub(crate) fn number(
 ) -> Stopping<Typed> {
     let expected = match expected {
         Some(expected) => expected,
-        None => crate::walk::entries::unknown_expected(&mut check.asking(), node)?,
+        None => crate::walk::entries::unknown_expected(check.checker(), node)?,
     };
     let (negative, words) = read(&check.checker, literal);
     // A number waits on the type expected of it, and at an integer
@@ -358,7 +358,7 @@ fn float(
 ) -> Stopping<Typed> {
     let expected = match expected {
         Some(expected) => expected,
-        None => crate::walk::entries::unknown_expected(&mut check.asking(), node)?,
+        None => crate::walk::entries::unknown_expected(check.checker(), node)?,
     };
     if let Some(on) = check
         .checker

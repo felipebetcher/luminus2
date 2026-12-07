@@ -12,6 +12,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::heads::{Handed, standing};
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -95,9 +96,12 @@ fn join_called<'s>(
     // A turn of a server loop gives the `Effects` it carries through
     // `progressed` (`servers.rs`).
     let server = match loop_depth(check, join) {
-        Some(_) => {
-            crate::termination::servers::progressed_at(&mut check.tokens(), node, join, &answered)?
-        }
+        Some(_) => crate::termination::servers::progressed_at(
+            &mut check.searching(),
+            node,
+            join,
+            &answered,
+        )?,
         None => None,
     };
     let progressed = match &server {

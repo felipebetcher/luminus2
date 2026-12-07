@@ -299,20 +299,17 @@ pub(crate) fn mended_at(
                     held_content,
                 )?,
             };
-            let before = match crate::pieces::every_field_given(
-                &mut check.asking(),
-                of,
-                constructor,
-                &changed,
-            )? {
-                true => None,
-                false => luminus_checker_asking::heads::full_value(
-                    &mut check.asking(),
-                    node,
-                    of,
-                    held_content,
-                )?,
-            };
+            let before =
+                match crate::pieces::every_field_given(check.checker(), of, constructor, &changed)?
+                {
+                    true => None,
+                    false => luminus_checker_asking::heads::full_value(
+                        &mut check.asking(),
+                        node,
+                        of,
+                        held_content,
+                    )?,
+                };
             let record = match emptied_since {
                 true => None,
                 false => crate::pieces::record_of(

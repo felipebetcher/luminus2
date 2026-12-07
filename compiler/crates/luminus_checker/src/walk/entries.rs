@@ -70,7 +70,7 @@ pub(crate) fn not_built(
 
 /// A type left to be found, as the type a part is checked against.
 pub(crate) fn unknown_expected(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     node: Node,
 ) -> Stopping<Expected> {
     let typed = unknown_type(check.checker(), at_node(node))?;
