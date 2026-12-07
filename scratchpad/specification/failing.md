@@ -1544,6 +1544,26 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 | `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
 | `library/linked_list.lus` | passes |
 
+The certificate (`Certified::Checked`) checks each answer the search's
+choice of a token rested on, at its point, against the replay. An answer
+asked while the end of a binding before it was not known (its type waited
+on an unknown, or read a member of the block in work by its type alone)
+was read of a path where that binding goes on. The index reads the log
+again from that binding once its end is known (`paths/index.rs`,
+`unsure`), and the answer goes with what is read again, unchecked. Kept
+and checked under the end found later, it parts in eight programs:
+`memory/variant_cells.lus`, `memory/packed.lus`,
+`concurrency/atomic_region.lus` (where the certificate's fault also
+changes what is said at an open atomic invariant, LUS4024),
+`concurrency/content_found_by_fill.lus`,
+`concurrency/invariant_contents.lus`, `concurrency/kept_part.lus`,
+`tokens/a_request_pressed.lus` and
+`tokens/a_request_waits_for_each_default_it_reads.lus`. Open: whether
+the search must wait for a binding's end before it answers a path that
+crosses it (tokens.md: a request is "answered once it is fixed, as where
+it stands"), or whether the path read before is the one the text means.
+The certificate drops those answers until this is decided.
+
 ## Kept out of every run
 
 `OWED` (`luminus_cli/tests/runner`) keeps out no program: none passes a
@@ -1725,6 +1745,43 @@ Run as written here, each at `8053e4ee6`.
       -> (whole: Access(at, v)) { { meeting: (whole: Access(at, v)) = loop meeting_loop { meeting_loop.break({
       (whole = _)                                           // LUS4008
   }) }; meeting } };
+  ```
+
+- A path that holds a value of a type that is empty only by cases: LUS4023
+  at the meeting, where the path that called `stop` holds `g: Gate(k)`,
+  and `Gate(k)` is `Exited` for every `k`. The search and the count agree
+  here (no LUS9003 under the certificate): the cause is what rule 5 reads,
+  not the reading of the path. theory.md, Rules, rule 5: "A path that
+  holds a value of a type with no constructor that can be built [...]
+  has ended", and "a field's type that waits on [the fields before it]
+  is read over every value of them, so a `match` on one can be built
+  where one of its branches can". That reading over every value is
+  written for the fields before a field; the text does not say whether
+  the type of a local is read so over a binder of its function, here
+  `k`, whose caller chooses it. Read so, `Gate(k)` has no value, the path
+  ended where `g` was bound, and the program is accepted; read as
+  written, only the declared constructors of the head are read, a stuck
+  `match` has none to read, and LUS4023 is right. The text decides this,
+  not the code (`luminus_conversion/src/types/built.rs` answers rule 5,
+  and coverage in `luminus_typing/src/forms/matching.rs` asks it).
+  Probed:
+
+  ```
+  (Effects, Event, puts, Exited, exit) = std.effects;
+  Sized = type (size: Natural) { Make };
+  add = function (a: Natural, b: Natural) -> Natural {
+      match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+  };
+  Gate = function (n: Natural) -> Type { match n { .Zero { Exited } .Successor(p) { Exited } } };
+  external stop: function (n: Natural = _, sized: Sized(add(n, 2)), done: List(Event) = _, effects: Effects(done)) -> Gate(n);
+  keep = function (n: Natural, g: Gate(n)) -> Unit { match n { .Zero { match g { } } .Successor(p) { match g { } } } };
+  ends = function (word: u32, k: Natural, sized: Sized(add(k, 2)), done: List(Event) = _, effects: Effects(done)) -> (effects: Effects(_) = _) {
+      match word == 7 {
+          .Yes { }
+          .No { g = stop(sized = sized); keep(n = k, g = g); }   // LUS4023
+      };
+      puts(text = "done");
+  };
   ```
 
 ## Accepted where the text refuses
