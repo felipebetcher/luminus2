@@ -1862,10 +1862,6 @@ No program fails here. Every attempt is a bracket (`luminus_typing`,
 `layer.rs`), and each part of the state marks itself (`Part`). What
 `structure/designs/close-attempts.md` leaves for later is still open:
 
-- The marks of the rules are one function over the parts
-  (`WholeMarkForRules`), but the checker's are a chain through `layer!`
-  (`OwnFields`), which becomes one function with the checker's views
-  (close-attempts, §9, move 6).
 - `Comparisons` and `Walking` are copied whole at each mark
   (`ConversionKept::mark`). Whether they can be marked by their
   lengths is close-attempts §10's experiment.
@@ -1894,6 +1890,16 @@ side, each concept is a part and a view, and nothing forwards
   `scratchpad/structure/plan.md`). The narrowing taken so far: the open
   entries' rules over the view of work, the reads of the reading back
   over `ReadsWork`, and the check of a rule over the parts it reads.
+- The checker's parts stand side by side and its views lend them
+  (`compiler/architecture.md`, the checker), but the walk's root
+  (`luminus_checker`, `walk/root.rs`, `Walking`) keeps the walk's own
+  state as 12 fields beside the parts, 11 of them visible to the crate:
+  the fields written, the meetings, the closed parts, the frames of the
+  walk. So 561 functions take the root, and 312 the tokens' view, where
+  one of these or a function that reads one is all they reach past a
+  narrower view. Which of the walk's fields form parts of their own is
+  the split of the checker's walk, as typing's is step 4 of
+  `scratchpad/structure/plan.md`.
 - `CountKept` holds the log the walk writes and the walk's position
   (`positions`, `place`, the lambdas, the subjects) as one part of 47
   fields, private to `log.rs`; the faults (`Faults`) and what the replay
