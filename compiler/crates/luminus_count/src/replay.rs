@@ -434,6 +434,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _index: usize,
     ) -> Rule<()> {
         Ok(())
@@ -444,6 +445,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _events: &[Event],
         _entered: Entered,
     ) -> Rule<()> {
@@ -457,6 +459,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _type_: Value,
         _place: Spot,
     ) -> Rule<()> {
@@ -468,6 +471,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _events: &[Event],
         _index: usize,
     ) -> Rule<()> {
@@ -478,6 +482,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _events: &[Event],
         _using: &Using,
     ) -> Rule<()> {
@@ -491,6 +496,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _tokens: &[Option<Using>],
         _runs: bool,
         _place: Spot,
@@ -503,6 +509,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _events: &[Event],
         _index: usize,
     ) -> Rule<()> {
@@ -517,6 +524,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _place: Spot,
     ) -> Rule<()> {
         Ok(())
@@ -535,6 +543,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _place: Spot,
     ) -> Rule<()> {
         Ok(())
@@ -549,6 +558,7 @@ trait Analysis<'s> {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _events: &[Event],
         _index: usize,
     ) -> Rule<()> {
@@ -559,6 +569,10 @@ trait Analysis<'s> {
 /// The engine and its analyses.
 struct Replay {
     paths: Paths,
+    /// The spot a fault the replay finds blames: that of the last event
+    /// read that says where it stands, or where an analysis blamed last,
+    /// and where the walk stood before the run read any.
+    blamed: Spot,
     closed: Closed,
     runs: Runs,
     uses: Uses,
@@ -612,6 +626,7 @@ impl Engine {
         Self {
             replay: Replay {
                 paths: Paths::new(),
+                blamed: Spot::default(),
                 closed: Closed::new(),
                 runs: Runs::new(),
                 uses: Uses::new(),
@@ -638,6 +653,7 @@ macro_rules! each {
     ($replay:expr, $hook:ident($($argument:expr),*)) => {{
         let Replay {
             paths,
+            blamed: _,
             closed,
             runs,
             uses,
@@ -652,11 +668,14 @@ macro_rules! each {
 }
 
 /// Calls a hook of each analysis that is given the check, in their
-/// order, up to the first that stops the replay.
+/// order, up to the first that stops the replay. Each is given the spot
+/// the replay blames (`Replay::blamed`), which a fault that says no place
+/// of its own blames.
 macro_rules! each_checked {
     ($replay:expr, $check:expr, $hook:ident($($argument:expr),*)) => {{
         let Replay {
             paths,
+            blamed,
             closed,
             runs,
             uses,
@@ -666,7 +685,7 @@ macro_rules! each_checked {
         let analyses: [&mut dyn Analysis<'s>; 5] = [closed, runs, uses, region, compiled];
         let mut outcome = Ok(());
         for analysis in analyses {
-            outcome = analysis.$hook($check, paths $(, $argument)*);
+            outcome = analysis.$hook($check, paths, blamed $(, $argument)*);
             if outcome.is_err() {
                 break;
             }
@@ -709,7 +728,7 @@ impl<'s> Counting<'_, 's> {
             return;
         }
         let events = std::mem::take(&mut self.count.events);
-        let place = self.count.place;
+        engine.replay.blamed = self.count.standing_spot();
         let refined = self.machine.region().refined();
         self.converting().refine_to(engine.refined);
         // The records are read from the member's, each where its `Part`
@@ -805,7 +824,8 @@ impl<'s> Counting<'_, 's> {
                     }
                 }
                 Err(Refusal::Stuck(_)) => {
-                    self.count.fault(FaultKind::Waits, None, None);
+                    let blamed = engine.replay.blamed;
+                    self.count.fault_at(blamed, FaultKind::Waits, None, None);
                     engine.ended = true;
                     break;
                 }
@@ -819,7 +839,6 @@ impl<'s> Counting<'_, 's> {
         debug_assert!(self.count.events.is_empty(), "the replay logs no event");
         engine.refined = self.machine.region().refined();
         self.converting().refine_to(refined);
-        self.count.place = place;
         self.count.events = events;
     }
 
@@ -838,7 +857,7 @@ impl<'s> Counting<'_, 's> {
                 place,
                 ..
             } => {
-                self.count.place = place;
+                replay.blamed = place;
                 self.enter_constant_at(&mut replay.paths, type_, computes, index)?;
                 each_checked!(replay, self, entered(index))?;
             }
@@ -868,7 +887,7 @@ impl<'s> Counting<'_, 's> {
                 }
             }
             Event::EnterSubject { kind, place, .. } => {
-                self.count.place = place;
+                replay.blamed = place;
                 match kind {
                     // The value of a name whose type is found from it, and
                     // that of a definition, are positions the walk entered
@@ -954,7 +973,7 @@ impl<'s> Counting<'_, 's> {
                 each_checked!(replay, self, bound(events, index))?;
             }
             Event::Use { local, place } => {
-                self.count.place = place;
+                replay.blamed = place;
                 for using in self.resolve(&mut replay.paths, local, place)? {
                     // A local the `match` that comes takes apart.
                     if let Some(At::Taken { .. }) = using.base
@@ -976,7 +995,7 @@ impl<'s> Counting<'_, 's> {
                 }
             }
             Event::Call { place, erased, .. } => {
-                self.count.place = place;
+                replay.blamed = place;
                 // What an erased function gives is out of the program: a
                 // subject it is, or whose field it is read of, is held
                 // at `ghost`, whatever the class of its type.
@@ -996,7 +1015,7 @@ impl<'s> Counting<'_, 's> {
                 runs,
                 place,
             } => {
-                self.count.place = place;
+                replay.blamed = place;
                 let mut tokens = Vec::with_capacity((end - start) as usize);
                 for index in start..end {
                     let value = self.count.looked[index as usize];
@@ -1155,12 +1174,16 @@ impl<'s> Counting<'_, 's> {
                 each!(replay, branches_end(reach.returning()));
             }
             Event::Oblige(obligation, place) => {
-                self.count.place = place;
+                replay.blamed = place;
                 match self.judge_whole(obligation)? {
                     Some(None) => {}
-                    Some(Some(kind)) => self.count.obligation_fault(kind, &obligation),
+                    Some(Some(kind)) => self.count.obligation_fault(place, kind, &obligation),
                     None => self.count.owed.push((obligation, place)),
                 }
+            }
+            Event::ErasedMention { place } => {
+                replay.blamed = place;
+                each_checked!(replay, self, event(events, index))?;
             }
             Event::GivenBack { .. }
             | Event::Reason(_)
@@ -1168,7 +1191,6 @@ impl<'s> Counting<'_, 's> {
             | Event::EndMember
             | Event::Leans { .. }
             | Event::MayNotEnd { .. }
-            | Event::ErasedMention { .. }
             | Event::Copy { .. } => {
                 each_checked!(replay, self, event(events, index))?;
             }
@@ -1591,7 +1613,7 @@ impl CountKept {
                     kind: FaultKind::PathsParted,
                     local: Some(answer.local),
                     path: answer.path,
-                    place: answer.spent.or(found).unwrap_or(self.place),
+                    place: answer.spent.or(found).unwrap_or(replay.blamed),
                     other: found.or(answer.spent),
                     stuck: None,
                     type_: None,
@@ -1647,9 +1669,10 @@ impl<'s> ReplayForRules<'s> for Counting<'_, 's> {
         let mut outcome = engine.outcome;
         self.count.clear_log();
         if outcome.is_ok() {
-            match self.judge_captures(captures) {
+            let mut blamed = self.count.standing_spot();
+            match self.judge_captures(captures, &mut blamed) {
                 Ok(()) => {}
-                Err(Refusal::Stuck(_)) => self.count.fault(FaultKind::Waits, None, None),
+                Err(Refusal::Stuck(_)) => self.count.fault_at(blamed, FaultKind::Waits, None, None),
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => outcome = Err(wrong),
             }
         }

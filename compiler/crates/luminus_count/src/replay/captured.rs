@@ -47,16 +47,19 @@ use crate::value::{Local, Value};
 use luminus_conversion::judgment::{JudgedFacts, Judgment, Premises};
 use luminus_work::run::FaultKind;
 use luminus_work::run::Rule;
+use luminus_work::run::Spot;
 
 impl<'s> Counting<'_, 's> {
     /// Judges what the lambdas of the member captured, each a fault where
     /// its type is not capturable.
-    pub(super) fn judge_captures(&mut self, captures: Vec<Capture>) -> Rule<()> {
+    /// `blamed` is where the last fault found blames, for one that
+    /// follows them and says no place.
+    pub(super) fn judge_captures(&mut self, captures: Vec<Capture>, blamed: &mut Spot) -> Rule<()> {
         let each = luminus_conversion::layer::Refined::ByTheWalk;
-        luminus_structures::setting::with(self, each, |check| check.judge_each(captures))
+        luminus_structures::setting::with(self, each, |check| check.judge_each(captures, blamed))
     }
 
-    fn judge_each(&mut self, captures: Vec<Capture>) -> Rule<()> {
+    fn judge_each(&mut self, captures: Vec<Capture>, blamed: &mut Spot) -> Rule<()> {
         for capture in captures {
             // Under the refinement it was met under: a branch's variables
             // read as their constructors there.
@@ -92,8 +95,9 @@ impl<'s> Counting<'_, 's> {
                 )?
                 .is_some()
             {
-                self.count.place = capture.place;
-                self.count.fault(
+                *blamed = capture.place;
+                self.count.fault_at(
+                    capture.place,
                     FaultKind::CaptureOfFactNotObjective,
                     Some(capture.local),
                     None,

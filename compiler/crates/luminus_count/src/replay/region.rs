@@ -149,6 +149,7 @@ impl<'s> Analysis<'s> for Region {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         _events: &[Event],
         _index: usize,
     ) -> Rule<()> {
@@ -183,6 +184,7 @@ impl<'s> Analysis<'s> for Region {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         using: &Using,
     ) -> Rule<()> {
@@ -205,10 +207,12 @@ impl<'s> Analysis<'s> for Region {
         for entered in paths.entered.iter().rev() {
             match events[entered.event as usize] {
                 Event::EnterHeld { to, .. } if to.is_argument() => {
-                    check.count.place = using.place;
-                    check
-                        .count
-                        .fault(FaultKind::StepWhereOpened, Some(using.local), Some(given));
+                    check.count.fault_at(
+                        using.place,
+                        FaultKind::StepWhereOpened,
+                        Some(using.local),
+                        Some(given),
+                    );
                     break;
                 }
                 Event::EnterHeld { to, .. } if to.builds() => {}
@@ -257,6 +261,7 @@ impl<'s> Analysis<'s> for Region {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         index: usize,
     ) -> Rule<()> {
@@ -270,12 +275,11 @@ impl<'s> Analysis<'s> for Region {
             return Ok(());
         };
         if let Some(Instructed::Named(Instruction::Observation, _)) = instruction {
-            check.count.place = place;
             let given = self.given_at(paths);
             if given.is_none() || self.state.spent.is_none() || self.state.observed {
                 check
                     .count
-                    .fault(FaultKind::ObservationOutsideStep, None, given);
+                    .fault_at(place, FaultKind::ObservationOutsideStep, None, given);
             }
             self.state.observed = true;
             return Ok(());
@@ -286,7 +290,6 @@ impl<'s> Analysis<'s> for Region {
         let Some(given) = self.given_at(paths) else {
             return Ok(());
         };
-        check.count.place = place;
         let at = match instruction {
             Some(
                 Instructed::OnValues
@@ -295,7 +298,7 @@ impl<'s> Analysis<'s> for Region {
             None => {
                 check
                     .count
-                    .fault(FaultKind::StepWhereOpened, None, Some(given));
+                    .fault_at(place, FaultKind::StepWhereOpened, None, Some(given));
                 return Ok(());
             }
             Some(Instructed::Named(Instruction::Atomic, _)) => None,
@@ -304,7 +307,7 @@ impl<'s> Analysis<'s> for Region {
         if self.state.spent.is_some() {
             check
                 .count
-                .fault(FaultKind::StepWhereOpened, None, Some(given));
+                .fault_at(place, FaultKind::StepWhereOpened, None, Some(given));
             return Ok(());
         }
         self.state.spent = Some(place);
@@ -322,7 +325,7 @@ impl<'s> Analysis<'s> for Region {
                 let given = paths.binders[open.binder as usize].place;
                 check
                     .count
-                    .fault(FaultKind::InstructionNotAdmitted, None, Some(given));
+                    .fault_at(place, FaultKind::InstructionNotAdmitted, None, Some(given));
                 break;
             }
         }
@@ -346,6 +349,7 @@ impl<'s> Analysis<'s> for Region {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _place: Spot,
     ) -> Rule<()> {
         if let Some(around) = self.functions.pop().ok_or(Wrong::malformed())? {
@@ -371,6 +375,7 @@ impl<'s> Analysis<'s> for Region {
         &mut self,
         _check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         _place: Spot,
     ) -> Rule<()> {
         if paths.never_returns() {

@@ -81,11 +81,12 @@ impl<'s> Analysis<'s> for Runs {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        blamed: &mut Spot,
         events: &[Event],
         entered: Entered,
     ) -> Rule<()> {
         if let Some(At::Taken { event } | At::Opened { event }) = entered.at {
-            self.taken(check, paths, events, event)?;
+            self.taken(check, paths, blamed, events, event)?;
         }
         Ok(())
     }
@@ -94,6 +95,7 @@ impl<'s> Analysis<'s> for Runs {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         _events: &[Event],
         using: &Using,
     ) -> Rule<()> {
@@ -102,9 +104,9 @@ impl<'s> Analysis<'s> for Runs {
         if paths.binders[using.binder as usize].held == Held::Linear
             && let Some(at) = self.runs_here(paths)
         {
-            check.count.place = at;
-            check.count.fault(FaultKind::NothingToLookAt, None, None);
-            check.count.place = using.place;
+            check
+                .count
+                .fault_at(at, FaultKind::NothingToLookAt, None, None);
         }
         if !paths.before_constant(using.binder)
             && let Some(At::Taken { event }) = using.base
@@ -120,6 +122,7 @@ impl<'s> Analysis<'s> for Runs {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         index: usize,
     ) -> Rule<()> {
@@ -146,23 +149,25 @@ impl<'s> Analysis<'s> for Runs {
             && !paths.erased()
             && let Some(at) = self.runs_here(paths)
         {
-            check.count.place = at;
-            check.count.fault(FaultKind::NothingToLookAt, None, None);
-            check.count.place = place;
+            check
+                .count
+                .fault_at(at, FaultKind::NothingToLookAt, None, None);
         }
         match paths.flow() {
             _ if no_term && !paths.here().new_value_stands() => {
                 check
                     .count
-                    .fault(FaultKind::NoTermWhereNothingRuns, None, None);
+                    .fault_at(place, FaultKind::NoTermWhereNothingRuns, None, None);
             }
             _ if paths.tracked() && runs_action => {
                 check
                     .count
-                    .fault(FaultKind::NoTermWhereNothingRuns, None, None);
+                    .fault_at(place, FaultKind::NoTermWhereNothingRuns, None, None);
             }
             Some(At::Once { .. } | At::Copied | At::Result) if erased => {
-                check.count.fault(FaultKind::ErasedFunctionRuns, None, None);
+                check
+                    .count
+                    .fault_at(place, FaultKind::ErasedFunctionRuns, None, None);
             }
             _ => {}
         }
@@ -184,16 +189,18 @@ impl<'s> Analysis<'s> for Runs {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        blamed: &mut Spot,
         events: &[Event],
         index: usize,
     ) -> Rule<()> {
         match events[index] {
             Event::ErasedMention { place } => {
-                check.count.place = place;
                 if let Some(Some(At::Once { .. } | At::Copied | At::Result)) =
                     paths.entered.last().map(|entered| entered.at)
                 {
-                    check.count.fault(FaultKind::ErasedFunctionRuns, None, None);
+                    check
+                        .count
+                        .fault_at(place, FaultKind::ErasedFunctionRuns, None, None);
                 }
             }
             Event::Reason(reason) => {
@@ -208,15 +215,20 @@ impl<'s> Analysis<'s> for Runs {
             }
             Event::MayNotEnd { place } => {
                 if paths.here().nothing_runs() {
-                    check.count.place = place;
-                    check.count.fault(FaultKind::MayNotEndErased, None, None);
+                    // What follows and says no place of its own is blamed
+                    // here.
+                    *blamed = place;
+                    check
+                        .count
+                        .fault_at(place, FaultKind::MayNotEndErased, None, None);
                 } else if let Some(at) = self.runs_here(paths) {
                     // What may not end runs: erased with the `match`
                     // around it, the code would go on where the branch
                     // does not.
-                    check.count.place = at;
-                    check.count.fault(FaultKind::NothingToLookAt, None, None);
-                    check.count.place = place;
+                    check
+                        .count
+                        .fault_at(at, FaultKind::NothingToLookAt, None, None);
+                    *blamed = place;
                 }
             }
             Event::Leans { start, end, place } if paths.erased() => {
@@ -267,6 +279,7 @@ impl Runs {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        blamed: &mut Spot,
         events: &[Event],
         event: u32,
     ) -> Rule<()> {
@@ -320,8 +333,10 @@ impl Runs {
             count(check, &mut constructors)?;
         }
         if constructors > 1 && asked && !self.decided.contains(&event) {
-            check.count.place = place;
-            check.count.fault(FaultKind::NothingToLookAt, None, None);
+            *blamed = place;
+            check
+                .count
+                .fault_at(place, FaultKind::NothingToLookAt, None, None);
             // A value out of the program: its type says why.
             if !in_program && let Some(fault) = check.count.faults.last_mut() {
                 fault.type_ = Some(type_);

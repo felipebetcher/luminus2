@@ -89,7 +89,7 @@ impl Compiled {
 
     /// Asks what is owed: a layout of a binder's type, or a copy kept for
     /// the end of the block.
-    fn owe<'s>(&mut self, check: &mut Counting<'_, 's>, owed: Owed) -> Rule<()> {
+    fn owe<'s>(&mut self, check: &mut Counting<'_, 's>, blamed: &mut Spot, owed: Owed) -> Rule<()> {
         match owed {
             Owed::Layout {
                 type_,
@@ -100,8 +100,10 @@ impl Compiled {
                     return Ok(());
                 };
                 if !check.has_layout(layout, type_)? {
-                    check.count.place = place;
-                    check.count.fault(FaultKind::NoLayout, local, None);
+                    *blamed = place;
+                    check
+                        .count
+                        .fault_at(place, FaultKind::NoLayout, local, None);
                 }
             }
             Owed::Copy(demanded) => check.count.demanded.push(demanded),
@@ -125,6 +127,7 @@ impl<'s> Analysis<'s> for Compiled {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        blamed: &mut Spot,
         _events: &[Event],
         _index: usize,
     ) -> Rule<()> {
@@ -148,7 +151,7 @@ impl<'s> Analysis<'s> for Compiled {
                 self.beside.push(owed);
                 Ok(())
             }
-            None => self.owe(check, owed),
+            None => self.owe(check, blamed, owed),
         }
     }
 
@@ -156,6 +159,7 @@ impl<'s> Analysis<'s> for Compiled {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        blamed: &mut Spot,
         type_: Value,
         place: luminus_work::run::Spot,
     ) -> Rule<()> {
@@ -172,7 +176,7 @@ impl<'s> Analysis<'s> for Compiled {
                 self.beside.push(owed);
                 Ok(())
             }
-            None => self.owe(check, owed),
+            None => self.owe(check, blamed, owed),
         }
     }
 
@@ -180,6 +184,7 @@ impl<'s> Analysis<'s> for Compiled {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        blamed: &mut Spot,
         events: &[Event],
         entered: Entered,
     ) -> Rule<()> {
@@ -232,7 +237,7 @@ impl<'s> Analysis<'s> for Compiled {
         };
         if check.holds_code(type_)? {
             for owed in owed {
-                self.owe(check, owed)?;
+                self.owe(check, blamed, owed)?;
             }
         }
         Ok(())
@@ -242,6 +247,7 @@ impl<'s> Analysis<'s> for Compiled {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        blamed: &mut Spot,
         events: &[Event],
         index: usize,
     ) -> Rule<()> {
@@ -270,7 +276,7 @@ impl<'s> Analysis<'s> for Compiled {
             let owed = Owed::Copy((copy, member, place));
             match paths.beside() {
                 Some(_) => self.beside.push(owed),
-                None => self.owe(check, owed)?,
+                None => self.owe(check, blamed, owed)?,
             }
         }
         Ok(())

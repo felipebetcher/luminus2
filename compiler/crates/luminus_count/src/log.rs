@@ -1141,7 +1141,8 @@ pub struct CountKept {
     stamped: u32,
     /// The positions entered around what is typed now (`here.rs`).
     pub(crate) positions: Positions,
-    /// The place the rules blame.
+    /// Where the walk stands, which a fault the walk logs blames
+    /// (`fault`): the replay blames its own (`replay.rs`, `Replay::blamed`).
     pub(crate) place: Spot,
     pub(crate) faults: Vec<Fault>,
     /// The faults the walk of the statement in work logged where it
@@ -3210,7 +3211,18 @@ impl CountKept {
     }
 
     pub fn fault(&mut self, kind: FaultKind, local: Option<Local>, other: Option<Spot>) {
-        let place = self.place;
+        self.fault_at(self.place, kind, local, other);
+    }
+
+    /// A fault that blames `place`: the replay's, which stands where its
+    /// events do and not where the walk does. O(1).
+    pub(crate) fn fault_at(
+        &mut self,
+        place: Spot,
+        kind: FaultKind,
+        local: Option<Local>,
+        other: Option<Spot>,
+    ) {
         self.faults.push(Fault {
             kind,
             local,
@@ -3225,8 +3237,13 @@ impl CountKept {
 
     /// A fault of an obligation, with the type it was owed of, and the
     /// unknown a value found stands for.
-    pub(crate) fn obligation_fault(&mut self, kind: FaultKind, obligation: &Obligation) {
-        self.fault(kind, None, None);
+    pub(crate) fn obligation_fault(
+        &mut self,
+        place: Spot,
+        kind: FaultKind,
+        obligation: &Obligation,
+    ) {
+        self.fault_at(place, kind, None, None);
         if let Some(fault) = self.faults.last_mut() {
             fault.type_ = obligation.type_();
             if let Obligation::Found { unknown, .. } = *obligation {
@@ -4408,7 +4425,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
         match self.judge_whole(obligation) {
             Ok(Some(None)) => Ok(()),
             Ok(Some(Some(kind))) => {
-                self.count.obligation_fault(kind, &obligation);
+                self.count.obligation_fault(place, kind, &obligation);
                 self.count.logged_last();
                 Ok(())
             }
@@ -4578,17 +4595,14 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     }
 
     fn settle_owed(&mut self) -> Result<Faults<'s>, Wrong> {
-        let place = self.count.place;
         for (obligation, at) in std::mem::take(&mut self.count.owed) {
-            self.count.place = at;
             match self.judge(obligation) {
                 Ok(None) => {}
-                Ok(Some(kind)) => self.count.obligation_fault(kind, &obligation),
-                Err(Refusal::Stuck(_)) => self.count.fault(FaultKind::Waits, None, None),
+                Ok(Some(kind)) => self.count.obligation_fault(at, kind, &obligation),
+                Err(Refusal::Stuck(_)) => self.count.fault_at(at, FaultKind::Waits, None, None),
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             }
         }
-        self.count.place = place;
         Ok(std::mem::take(&mut self.count.faults))
     }
 }

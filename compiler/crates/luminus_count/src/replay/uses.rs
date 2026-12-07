@@ -375,6 +375,7 @@ impl<'s> Analysis<'s> for Uses {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        blamed: &mut Spot,
         _events: &[Event],
         entered: Entered,
     ) -> Rule<()> {
@@ -389,7 +390,9 @@ impl<'s> Analysis<'s> for Uses {
             && !paths.erased()
             && check.leaves_a_part(whole, field)?
         {
-            check.count.fault(FaultKind::PartLeft, None, None);
+            check
+                .count
+                .fault_at(*blamed, FaultKind::PartLeft, None, None);
         }
         Ok(())
     }
@@ -398,6 +401,7 @@ impl<'s> Analysis<'s> for Uses {
         &mut self,
         _check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         index: usize,
     ) -> Rule<()> {
@@ -425,6 +429,7 @@ impl<'s> Analysis<'s> for Uses {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         using: &Using,
     ) -> Rule<()> {
@@ -536,6 +541,7 @@ impl<'s> Analysis<'s> for Uses {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         tokens: &[Option<Using>],
         runs: bool,
         place: Spot,
@@ -614,6 +620,7 @@ impl<'s> Analysis<'s> for Uses {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         place: Spot,
     ) -> Rule<()> {
         let bound = self.functions.pop().ok_or(Wrong::malformed())?;
@@ -635,6 +642,7 @@ impl<'s> Analysis<'s> for Uses {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         place: Spot,
     ) -> Rule<()> {
         self.given_back_ends(check, paths, place)?;
@@ -663,6 +671,7 @@ impl<'s> Analysis<'s> for Uses {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         index: usize,
     ) -> Rule<()> {

@@ -125,7 +125,13 @@ impl Closed {
 }
 
 impl<'s> Analysis<'s> for Closed {
-    fn entered(&mut self, check: &mut Counting<'_, 's>, paths: &Paths, index: usize) -> Rule<()> {
+    fn entered(
+        &mut self,
+        check: &mut Counting<'_, 's>,
+        paths: &Paths,
+        _blamed: &mut Spot,
+        index: usize,
+    ) -> Rule<()> {
         if paths
             .constant
             .is_some_and(|computing| computing.event == index as u32)
@@ -143,6 +149,7 @@ impl<'s> Analysis<'s> for Closed {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         entered: Entered,
     ) -> Rule<()> {
@@ -167,6 +174,7 @@ impl<'s> Analysis<'s> for Closed {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         index: usize,
     ) -> Rule<()> {
@@ -208,6 +216,7 @@ impl<'s> Analysis<'s> for Closed {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         using: &Using,
     ) -> Rule<()> {
@@ -225,7 +234,6 @@ impl<'s> Analysis<'s> for Closed {
             && !closed
             && computes != Some(Computes::UpToVariables)
         {
-            check.count.place = using.place;
             // Where a constant a part wrote meets its other paths, it
             // reads the value the part hands out, which stops at the
             // branch it was written on where the checker does not decide
@@ -239,7 +247,9 @@ impl<'s> Analysis<'s> for Closed {
                 }
                 _ => FaultKind::NotClosed,
             };
-            check.count.fault(kind, Some(using.local), None);
+            check
+                .count
+                .fault_at(using.place, kind, Some(using.local), None);
         }
         Ok(())
     }
@@ -248,6 +258,7 @@ impl<'s> Analysis<'s> for Closed {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         events: &[Event],
         index: usize,
     ) -> Rule<()> {
@@ -271,6 +282,7 @@ impl<'s> Analysis<'s> for Closed {
         &mut self,
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
+        _blamed: &mut Spot,
         _place: Spot,
     ) -> Rule<()> {
         self.start = self.functions.pop().ok_or(Wrong::malformed())?;
