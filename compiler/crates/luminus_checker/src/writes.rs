@@ -62,6 +62,7 @@ use crate::loops::handed::{current_standing, handed_type, of_a_cell, used_once};
 use crate::loops::in_work::InWork;
 use crate::paths::labels::{jumps_out, label};
 use crate::walk::root::Walking;
+use crate::walk::root::lend;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::Asking;
@@ -497,7 +498,7 @@ fn result_type<'s>(
             let (name, type_, mark) = match position.checked_sub(first) {
                 Some(index) => {
                     let (type_, mark) = handed_type(
-                        &mut crate::walk::root::lend!(check, Tokens),
+                        &mut lend!(check, Tokens),
                         &mut check.cells,
                         carried,
                         index,

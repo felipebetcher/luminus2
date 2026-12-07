@@ -23,6 +23,7 @@ use crate::loops::local_recursion::body;
 use crate::loops::signature::{Layout, Place, signature};
 use crate::paths::labels::label;
 use crate::walk::root::Walking;
+use crate::walk::root::lend;
 use crate::writes::{
     Ends, end_ends, ends_at, hand_on, handed_out, opened, read_after, under_binders, written_locals,
 };
@@ -86,7 +87,7 @@ pub(crate) fn loop_<'s>(
         .filter_map(|name| local_of(&check.checker.scope, name).map(|(local, _)| local))
         .collect();
     opened_at_entry(
-        &mut crate::walk::root::lend!(check, Tokens),
+        &mut lend!(check, Tokens),
         &mut check.cells,
         &named,
         &written_locals,

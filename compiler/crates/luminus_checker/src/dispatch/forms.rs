@@ -32,6 +32,7 @@ use crate::walk::entries::{
     check_against, infer, infer_meeting, not_built, unknown_expected, written_type,
 };
 use crate::walk::root::Walking;
+use crate::walk::root::lend;
 use crate::walk::steps::{Step, postpone};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
@@ -202,7 +203,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             Marking::Plain | Marking::Sort(..) => Err(luminus_rules::Wrong::malformed().into()),
         },
         Expression::Hole => hole(
-            &mut crate::walk::root::lend!(check, Tokens),
+            &mut lend!(check, Tokens),
             &mut check.statement_walk,
             node,
             None,
@@ -433,7 +434,7 @@ pub(crate) fn check_form<'s>(
             }
         }
         Expression::Hole => hole(
-            &mut crate::walk::root::lend!(check, Tokens),
+            &mut lend!(check, Tokens),
             &mut check.statement_walk,
             node,
             Some(expected),

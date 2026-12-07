@@ -45,6 +45,7 @@ use crate::meetings::crossing::{answered, entries_left, fixed};
 use crate::meetings::decision::{give, refuted};
 use crate::meetings::read_back::constructor_here;
 use crate::walk::root::Walking;
+use crate::walk::root::lend;
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping, Tried, node as at_node};
@@ -688,7 +689,7 @@ fn met<'s>(
                 false => answered(check, node, meeting, given)?,
             };
             let entries = entries_left(
-                &mut crate::walk::root::lend!(check, Asking),
+                &mut lend!(check, Asking),
                 &mut check.meetings,
                 meeting,
                 &answers,
@@ -700,11 +701,7 @@ fn met<'s>(
             })
         }
     };
-    let on = constructor_here(
-        &mut crate::walk::root::lend!(check, Asking),
-        &mut check.meetings,
-        meeting,
-    )?;
+    let on = constructor_here(&mut lend!(check, Asking), &mut check.meetings, meeting)?;
     let end = check.meetings[meeting].ends.len();
     check.meetings.change(meeting, |at| {
         at.ends.push(answers);

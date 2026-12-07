@@ -14,6 +14,7 @@ use crate::patterns::casts::transport;
 use crate::statement_end::ends::Settled;
 use crate::walk::entries::infer;
 use crate::walk::root::Walking;
+use crate::walk::root::lend;
 use crate::walk::steps::{Step, postpone};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::printer::field_signs;
@@ -73,11 +74,7 @@ pub(crate) fn scrutinee_walked<'s>(
     scrutinee: Node,
     first: Option<Node>,
 ) -> Stopping<Settled<Scrutinee>> {
-    let path = refined_path(
-        &mut crate::walk::root::lend!(check, Tokens),
-        &mut check.cells,
-        scrutinee,
-    )?;
+    let path = refined_path(&mut lend!(check, Tokens), &mut check.cells, scrutinee)?;
     let began = check.checker.rules.counting().began();
     let walked = crate::statement_end::ends::settled(check, |check| {
         luminus_rules::Typing::part_apart(check, |check| match (path, first) {

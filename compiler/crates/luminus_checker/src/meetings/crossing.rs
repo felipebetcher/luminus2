@@ -47,6 +47,7 @@
 use crate::meetings::meeting::{Change, Crossing, Logged};
 use crate::meetings::opened::part_at;
 use crate::walk::root::Walking;
+use crate::walk::root::lend;
 use luminus_checker_asking::heads::{Most, argument_types, arguments, covering, differing, most};
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::Asking;
@@ -99,7 +100,7 @@ pub(super) fn fixed(
             return Err(stays_in_branch(&mut check.checker, node));
         }
         let logs = logged(
-            &mut crate::walk::root::lend!(check, Asking),
+            &mut lend!(check, Asking),
             &mut check.meetings,
             meeting,
             &held,

@@ -15,6 +15,7 @@ use crate::meetings::meeting::{
 use crate::meetings::opened::{opened_at, opened_type, openings, written_open};
 use crate::meetings::read_back::read_back;
 use crate::walk::root::Walking;
+use crate::walk::root::lend;
 use luminus_checker_asking::heads::{arguments, differing};
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::HoldsAsking;
@@ -313,7 +314,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
                         }
                     }
                     let type_ = written_open(
-                        &mut crate::walk::root::lend!(check, Asking),
+                        &mut lend!(check, Asking),
                         &mut check.meetings,
                         (meeting, at),
                         crossing_type,

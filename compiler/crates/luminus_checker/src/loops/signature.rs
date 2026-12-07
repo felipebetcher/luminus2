@@ -13,6 +13,7 @@ use crate::functions::signatures::SourceBinders;
 use crate::loops::entry::{Entry, invariant_type};
 use crate::loops::handed::handed_type;
 use crate::walk::root::Walking;
+use crate::walk::root::lend;
 use crate::writes::{mark_of, type_of};
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
@@ -412,7 +413,7 @@ pub(super) fn signature<'s>(
     for index in 0..carried.len() {
         marks.push(
             handed_type(
-                &mut crate::walk::root::lend!(check, Tokens),
+                &mut lend!(check, Tokens),
                 &mut check.cells,
                 carried,
                 index,
@@ -514,7 +515,7 @@ pub(super) fn signature<'s>(
             // What is carried is typed over the binders before it.
             Place::Carried(index) => {
                 let (type_, mark) = handed_type(
-                    &mut crate::walk::root::lend!(check, Tokens),
+                    &mut lend!(check, Tokens),
                     &mut check.cells,
                     carried,
                     index,
