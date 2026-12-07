@@ -792,17 +792,13 @@ impl Region {
             return None;
         };
         let node = self[neutral];
-        match node.head {
-            Head::Local(local) if node.plain && node.elimination.is_some() => Some(local),
-            Head::Local(_)
-            | Head::Unknown(_)
-            | Head::Definition(_)
-            | Head::Cast(_)
-            | Head::Ap(_)
-            | Head::Decided(_)
-            | Head::Member(_)
-            | Head::Unopened(_)
-            | Head::Join(..) => None,
+        if let Some(local) = node.head.local()
+            && node.plain
+            && node.elimination.is_some()
+        {
+            Some(local)
+        } else {
+            None
         }
     }
 

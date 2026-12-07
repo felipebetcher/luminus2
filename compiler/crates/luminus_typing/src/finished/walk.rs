@@ -165,26 +165,10 @@ impl<'s> Typing<'_, 's> {
         environment: Environment,
         signature: AwaitedSignature,
     ) -> Rule<Typed> {
-        let signature = match self.writer.form(term) {
-            Form::FunctionType { .. } => Some(signature),
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::Sequence { .. }
-            | Form::Match(..)
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => None,
+        let signature = if let Form::FunctionType { .. } = self.writer.form(term) {
+            Some(signature)
+        } else {
+            None
         };
         Self::part(self, |check| {
             check.walk_inferred(term, environment, signature)
@@ -353,50 +337,18 @@ impl<'s> Typing<'_, 's> {
         self.is_sort(sort?)?;
         let type_ = self.working().evaluate(stated, environment)?;
         let root = self.machine.root();
-        let known = |check: &mut Self, term: Term| match check.writer.form(term) {
-            Form::Mention(target, _) => {
+        let known = |check: &mut Self, term: Term| {
+            if let Form::Mention(target, _) = check.writer.form(term) {
                 let global = check.machine.resolve(check.writer, root, target);
                 check.converting().known_name(global)
+            } else {
+                None
             }
-            Form::Variable(_)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::Sequence { .. }
-            | Form::Match(..)
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => None,
         };
-        let function = match self.writer.form(stated) {
-            Form::Application { function, .. } => Some(function),
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Sequence { .. }
-            | Form::Match(..)
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => None,
+        let function = if let Form::Application { function, .. } = self.writer.form(stated) {
+            Some(function)
+        } else {
+            None
         };
         let written = if known(self, stated) == Some(Known::Natural) {
             Written::Mention
@@ -1279,8 +1231,8 @@ impl<'s> Typing<'_, 's> {
         loop {
             // The statement is read again from its place, so that nothing
             // of the term is held while a rule runs.
-            let read: Option<(Statement, StatementCursor)> = match self.writer.form(term) {
-                Form::Sequence { statements, .. } => {
+            let read: Option<(Statement, StatementCursor)> =
+                if let Form::Sequence { statements, .. } = self.writer.form(term) {
                     statements.read(cursor).map(|(statement, next)| {
                         let statement = match statement {
                             SequenceStatement::Bind {
@@ -1324,26 +1276,9 @@ impl<'s> Typing<'_, 's> {
                         };
                         (statement, next)
                     })
-                }
-                Form::Variable(_)
-                | Form::Mention(..)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Match(..)
-                | Form::Unknown { .. } => None,
-            };
+                } else {
+                    None
+                };
             let Some((statement, next)) = read else {
                 break;
             };

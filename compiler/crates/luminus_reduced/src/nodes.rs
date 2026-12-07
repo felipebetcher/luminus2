@@ -667,69 +667,30 @@ impl Reduction<'_> {
     fn grouped(&self, block: syntax::Node) -> Option<syntax::Node> {
         use syntax::{Expression, NodeKind as Written};
         let statement = self.statement;
-        let value_of = |node: syntax::Node| match statement.expression(node) {
-            Expression::Block {
+        let value_of = |node: syntax::Node| {
+            if let Expression::Block {
                 mut items,
                 has_value: true,
-            } if statement.kind(node) == Written::Block => match (items.next(), items.next()) {
-                (Some(value), None) => Some(value),
-                _ => None,
-            },
-            Expression::Name(_)
-            | Expression::Number(_)
-            | Expression::Float(_)
-            | Expression::String(_)
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::UnnamedConstructor { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => None,
+            } = statement.expression(node)
+                && statement.kind(node) == Written::Block
+            {
+                match (items.next(), items.next()) {
+                    (Some(value), None) => Some(value),
+                    _ => None,
+                }
+            } else {
+                None
+            }
         };
         let mut value = value_of(block)?;
         while let Some(inner) = value_of(value) {
             value = inner;
         }
         let parent = self.parents[block.index()]?;
-        let under = match statement.expression(value) {
-            Expression::Marked { operand, .. } => operand,
-            Expression::Name(_)
-            | Expression::Number(_)
-            | Expression::Float(_)
-            | Expression::String(_)
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Operand { .. }
-            | Expression::UnnamedConstructor { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => value,
+        let under = if let Expression::Marked { operand, .. } = statement.expression(value) {
+            operand
+        } else {
+            value
         };
         if statement.kind(under) == Written::Type {
             return None;
@@ -1035,18 +996,14 @@ impl Reduction<'_> {
                     | StatementForm::Error => false,
                 }
             }
-            Written::Binding => match statement.statement(node) {
-                StatementForm::Binding { exits, .. } => {
+            Written::Binding => {
+                if let StatementForm::Binding { exits, .. } = statement.statement(node) {
                     self.set(index, bit::EXITS, exits.is_some());
                     true
+                } else {
+                    false
                 }
-                StatementForm::Definition { .. }
-                | StatementForm::Declaration { .. }
-                | StatementForm::External { .. }
-                | StatementForm::Write { .. }
-                | StatementForm::Expression(_)
-                | StatementForm::Error => false,
-            },
+            }
             Written::Write => matches!(statement.statement(node), StatementForm::Write { .. }),
             // The name of a write is its path's, its first token.
             Written::Path => {
@@ -1103,108 +1060,47 @@ impl Reduction<'_> {
             | Written::List
             | Written::Lambda
             | Written::Match => !matches!(statement.expression(node), Expression::Error),
-            Written::Marked => match statement.expression(node) {
-                Expression::Marked {
+            Written::Marked => {
+                if let Expression::Marked {
                     mark,
                     lowest,
                     constant,
                     ..
-                } => {
+                } = statement.expression(node)
+                {
                     self.nodes.bits[index] |= syntax::Mark::code(mark);
                     self.set(index, bit::LOWEST, lowest);
                     self.set(index, bit::CONSTANT, constant);
                     true
+                } else {
+                    false
                 }
-                Expression::Name(_)
-                | Expression::Number(_)
-                | Expression::Float(_)
-                | Expression::String(_)
-                | Expression::Hole
-                | Expression::Sort
-                | Expression::SelfValue
-                | Expression::SelfType
-                | Expression::Constructor { .. }
-                | Expression::Operand { .. }
-                | Expression::UnnamedConstructor { .. }
-                | Expression::TupleType { .. }
-                | Expression::Tuple { .. }
-                | Expression::List { .. }
-                | Expression::Array { .. }
-                | Expression::Block { .. }
-                | Expression::Type { .. }
-                | Expression::Function { .. }
-                | Expression::Lambda { .. }
-                | Expression::Match { .. }
-                | Expression::Loop { .. }
-                | Expression::Operation { .. }
-                | Expression::Error => false,
-            },
+            }
             Written::Operand => !matches!(statement.expression(node), Expression::Error),
             Written::Array => !matches!(statement.expression(node), Expression::Error),
-            Written::Block => match statement.expression(node) {
-                Expression::Block { has_value, .. } => {
+            Written::Block => {
+                if let Expression::Block { has_value, .. } = statement.expression(node) {
                     self.set(index, bit::VALUE, has_value);
                     true
+                } else {
+                    false
                 }
-                Expression::Name(_)
-                | Expression::Number(_)
-                | Expression::Float(_)
-                | Expression::String(_)
-                | Expression::Hole
-                | Expression::Sort
-                | Expression::SelfValue
-                | Expression::SelfType
-                | Expression::Constructor { .. }
-                | Expression::Marked { .. }
-                | Expression::Operand { .. }
-                | Expression::UnnamedConstructor { .. }
-                | Expression::TupleType { .. }
-                | Expression::Tuple { .. }
-                | Expression::List { .. }
-                | Expression::Array { .. }
-                | Expression::Type { .. }
-                | Expression::Function { .. }
-                | Expression::Lambda { .. }
-                | Expression::Match { .. }
-                | Expression::Loop { .. }
-                | Expression::Operation { .. }
-                | Expression::Error => false,
-            },
-            Written::Type => match statement.expression(node) {
-                Expression::Type {
+            }
+            Written::Type => {
+                if let Expression::Type {
                     name, parameters, ..
-                } => {
+                } = statement.expression(node)
+                {
                     self.set(index, bit::PARAMETERS, parameters.is_some());
                     if let Some(name) = name {
                         self.set(index, bit::NAMED, true);
                         self.name(index, name);
                     }
                     true
+                } else {
+                    false
                 }
-                Expression::Name(_)
-                | Expression::Number(_)
-                | Expression::Float(_)
-                | Expression::String(_)
-                | Expression::Hole
-                | Expression::Sort
-                | Expression::SelfValue
-                | Expression::SelfType
-                | Expression::Constructor { .. }
-                | Expression::Marked { .. }
-                | Expression::Operand { .. }
-                | Expression::UnnamedConstructor { .. }
-                | Expression::TupleType { .. }
-                | Expression::Tuple { .. }
-                | Expression::List { .. }
-                | Expression::Array { .. }
-                | Expression::Block { .. }
-                | Expression::Function { .. }
-                | Expression::Lambda { .. }
-                | Expression::Match { .. }
-                | Expression::Loop { .. }
-                | Expression::Operation { .. }
-                | Expression::Error => false,
-            },
+            }
             Written::Function => match statement.expression(node) {
                 // With no body it is a function type, which has no label
                 // (`language/syntax.md`, Grammar, `function`).
@@ -1252,78 +1148,35 @@ impl Reduction<'_> {
                 | Expression::Operation { .. }
                 | Expression::Error => false,
             },
-            Written::Loop => match statement.expression(node) {
-                Expression::Loop {
+            Written::Loop => {
+                if let Expression::Loop {
                     name,
                     invariants,
                     unbounded,
                     ..
-                } => {
+                } = statement.expression(node)
+                {
                     self.set(index, bit::PARAMETERS, invariants.is_some());
                     self.set(index, bit::UNBOUNDED, unbounded);
                     self.name(index, name);
                     true
+                } else {
+                    false
                 }
-                Expression::Name(_)
-                | Expression::Number(_)
-                | Expression::Float(_)
-                | Expression::String(_)
-                | Expression::Hole
-                | Expression::Sort
-                | Expression::SelfValue
-                | Expression::SelfType
-                | Expression::Constructor { .. }
-                | Expression::Marked { .. }
-                | Expression::Operand { .. }
-                | Expression::UnnamedConstructor { .. }
-                | Expression::TupleType { .. }
-                | Expression::Tuple { .. }
-                | Expression::List { .. }
-                | Expression::Array { .. }
-                | Expression::Block { .. }
-                | Expression::Type { .. }
-                | Expression::Function { .. }
-                | Expression::Lambda { .. }
-                | Expression::Match { .. }
-                | Expression::Operation { .. }
-                | Expression::Error => false,
-            },
+            }
             Written::Product | Written::Sum | Written::Comparison => {
-                match statement.expression(node) {
-                    Expression::Operation { operands, .. } => {
-                        self.nodes.fields[index] = self.nodes.operators.len() as u32;
-                        let mut fits = true;
-                        for (operator, _) in operands.skip(1) {
-                            match operator.and_then(Operator::of) {
-                                Some(operator) => self.nodes.operators.push(operator),
-                                None => fits = false,
-                            }
+                if let Expression::Operation { operands, .. } = statement.expression(node) {
+                    self.nodes.fields[index] = self.nodes.operators.len() as u32;
+                    let mut fits = true;
+                    for (operator, _) in operands.skip(1) {
+                        match operator.and_then(Operator::of) {
+                            Some(operator) => self.nodes.operators.push(operator),
+                            None => fits = false,
                         }
-                        fits
                     }
-                    Expression::Name(_)
-                    | Expression::Number(_)
-                    | Expression::Float(_)
-                    | Expression::String(_)
-                    | Expression::Hole
-                    | Expression::Sort
-                    | Expression::SelfValue
-                    | Expression::SelfType
-                    | Expression::Constructor { .. }
-                    | Expression::Marked { .. }
-                    | Expression::Operand { .. }
-                    | Expression::UnnamedConstructor { .. }
-                    | Expression::TupleType { .. }
-                    | Expression::Tuple { .. }
-                    | Expression::List { .. }
-                    | Expression::Array { .. }
-                    | Expression::Block { .. }
-                    | Expression::Type { .. }
-                    | Expression::Function { .. }
-                    | Expression::Lambda { .. }
-                    | Expression::Match { .. }
-                    | Expression::Loop { .. }
-                    | Expression::Error => false,
+                    fits
+                } else {
+                    false
                 }
             }
             Written::Call
@@ -1331,19 +1184,14 @@ impl Reduction<'_> {
             | Written::Pointer
             | Written::Break
             | Written::Index => !matches!(statement.postfix(node), Postfix::Error),
-            Written::Field => match statement.postfix(node) {
-                Postfix::Field(name) => {
+            Written::Field => {
+                if let Postfix::Field(name) = statement.postfix(node) {
                     self.name(index, name);
                     true
+                } else {
+                    false
                 }
-                Postfix::Call(_)
-                | Postfix::Dereference
-                | Postfix::Pointer
-                | Postfix::Break
-                | Postfix::Index(_)
-                | Postfix::UnnamedConstructor(_)
-                | Postfix::Error => false,
-            },
+            }
             Written::Entry => {
                 let entry = statement.entry(node);
                 self.set(index, bit::PUBLIC, entry.public);
@@ -1373,19 +1221,14 @@ impl Reduction<'_> {
             }
             Written::Branch => statement.branch(node).is_some(),
             Written::Alternatives => true,
-            Written::As => match statement.pattern(node) {
-                Pattern::As { name, .. } => {
+            Written::As => {
+                if let Pattern::As { name, .. } = statement.pattern(node) {
                     self.name(index, name);
                     true
+                } else {
+                    false
                 }
-                Pattern::Name(_)
-                | Pattern::Hole
-                | Pattern::Constructor { .. }
-                | Pattern::UnnamedConstructor { .. }
-                | Pattern::Tuple { .. }
-                | Pattern::Alternatives(_)
-                | Pattern::Error => false,
-            },
+            }
         };
         if fits {
             self.nodes.kinds[index] = kind;

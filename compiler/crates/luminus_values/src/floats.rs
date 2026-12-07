@@ -31,7 +31,7 @@ use crate::value::ValueForm;
 use luminus_terms::{Known, TermBuilder};
 
 use crate::evaluate::State;
-use crate::value::{Elimination, Head, LiteralNode, Value};
+use crate::value::{Elimination, Head, Value};
 
 impl<'s> State<'s> {
     /// The bits of a float literal, a value opened as far as evaluation
@@ -57,16 +57,10 @@ impl<'s> State<'s> {
         let ValueForm::Literal(word) = word.as_it_stands() else {
             return None;
         };
-        match self.region[word] {
-            LiteralNode::Word {
-                negative: false,
-                magnitude,
-                ..
-            } => Some(self.region.words(magnitude).to_vec()),
-            LiteralNode::Natural { .. }
-            | LiteralNode::Offset { .. }
-            | LiteralNode::Word { .. }
-            | LiteralNode::List { .. } => None,
+        if let Some((_, false, magnitude)) = self.region[word].word() {
+            Some(self.region.words(magnitude).to_vec())
+        } else {
+            None
         }
     }
     /// A call of a member at its arguments, projected to its first
