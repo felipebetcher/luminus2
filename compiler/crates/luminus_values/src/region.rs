@@ -24,7 +24,7 @@
 //! tidy(tests_variant Elimination): the region, which makes and reads the neutrals it holds
 
 use crate::answers::{Kept, KeptAnswers, KeptAnswersMark};
-use crate::collect::{Collecting, Written, Young};
+use crate::collect::{Collection, CollectionMark};
 use crate::environment::{Arguments, Environment, Mention};
 use crate::levels::{Found, Level, LevelTables, LevelsMark};
 use crate::nodes::{
@@ -106,16 +106,9 @@ pub struct Region {
     pub(crate) term_reads: TermReadsKept,
     pub(crate) trail: Vec<Cell>,
     pub(crate) checkpoints: u32,
-    /// Where the region stood when the run of the machine in work
-    /// began; none between two runs (`collect.rs`).
-    pub(crate) young: Option<Young>,
-    /// The cells and the slots of values older than the run in work
-    /// that the run wrote: what is older reaches what the run made only
-    /// through these.
-    pub(crate) written: Vec<Written>,
-    /// The memory of the last collection, for the next; none while one
-    /// is in work, or before the first.
-    pub(crate) collecting: Option<Collecting>,
+    /// The run of the machine in work and what it wrote into older
+    /// values (`collect.rs`).
+    pub(crate) collection: Collection,
     /// How many times a read rested on the position: a member of the
     /// block in work was read, whose declaration and whether it unfolds
     /// follow where the rules stand (`State::declaration`). Read only by
@@ -223,8 +216,7 @@ pub struct RegionMark {
     passed_cells: usize,
     refined: Option<Refinement>,
     refinements: usize,
-    written: usize,
-    young: Option<crate::collect::Young>,
+    collection: CollectionMark,
 }
 
 /// What the rules may change of the region: the values they make, the
@@ -571,9 +563,7 @@ impl Region {
             term_reads: TermReadsKept::new(),
             trail: Vec::new(),
             checkpoints: 0,
-            young: None,
-            written: Vec::new(),
-            collecting: None,
+            collection: Collection::new(),
             positional: std::sync::atomic::AtomicU64::new(0),
             dependent: 0,
             passed: 0,
@@ -595,8 +585,7 @@ impl Region {
         self.term_reads.clear();
         self.trail.clear();
         self.checkpoints = 0;
-        self.young = None;
-        self.written.clear();
+        self.collection.clear();
         self.positional
             .store(0, std::sync::atomic::Ordering::Relaxed);
         self.dependent = 0;
@@ -691,9 +680,7 @@ impl Region {
             term_reads: _,
             trail,
             checkpoints: _,
-            young,
-            written,
-            collecting: _,
+            collection,
             positional: _,
             dependent,
             passed,
@@ -715,8 +702,7 @@ impl Region {
             passed_cells: passed_cells.len(),
             refined: self.in_force.last().map(|in_force| in_force.refinement),
             refinements: refinements.len(),
-            written: written.len(),
-            young: *young,
+            collection: collection.mark(),
         }
     }
 
@@ -766,8 +752,7 @@ impl Region {
             }
         }
         self.refinements.truncate(mark.refinements);
-        self.written.truncate(mark.written);
-        self.young = mark.young;
+        self.collection.back(mark.collection);
         self.close();
     }
 
@@ -918,11 +903,7 @@ impl Region {
         if self.noting() {
             self.trail.push(cell);
         }
-        if let Some(young) = &self.young
-            && index < young.of(&cell)
-        {
-            self.written.push(Written::Cell(cell));
-        }
+        self.collection.wrote_cell(cell, index);
     }
 
     /// A run of `count` values, each to be given once. The values are a
@@ -964,11 +945,7 @@ impl Region {
     #[inline]
     fn write(&mut self, index: u32, value: Value) {
         self.values[index as usize] = Some(value);
-        if let Some(young) = &self.young
-            && (index as usize) < young.values
-        {
-            self.written.push(Written::Slot(index));
-        }
+        self.collection.wrote_slot(index);
     }
 
     /// The value at an index of the values of the region, if it was

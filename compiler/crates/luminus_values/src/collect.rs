@@ -10,7 +10,7 @@
 //! - the control and the stack of the machine (`machine.rs`), which are
 //!   the only place a run holds a value between two of its turns;
 //! - the cells and the slots of older values that the run wrote
-//!   (`Region::written`), the store list of Appel, "Simple generational
+//!   (`Collection::written`), the store list of Appel, "Simple generational
 //!   garbage collection and fast allocation", 1989;
 //! - the value of each member mentioned during the run
 //!   (`Region::mentions`);
@@ -81,7 +81,7 @@ use luminus_structures::Set;
 
 /// Where the region stood when the run of the machine in work began.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Young {
+struct Young {
     closures: usize,
     rigids: usize,
     tuples: usize,
@@ -95,7 +95,7 @@ pub(crate) struct Young {
     casts: usize,
     aps: usize,
     frames: usize,
-    pub(crate) values: usize,
+    values: usize,
     rows: usize,
     answers: YoungAnswers,
     mentions: usize,
@@ -107,7 +107,7 @@ pub(crate) struct Young {
 impl Young {
     /// Where the table of the node of a cell stood.
     #[inline]
-    pub(crate) fn of(&self, cell: &Cell) -> usize {
+    fn of(&self, cell: &Cell) -> usize {
         match cell {
             Cell::Unfolded(_) => self.neutrals,
             Cell::Forced(_) => self.suspensions,
@@ -116,9 +116,94 @@ impl Young {
     }
 }
 
+/// The run of the machine in work, what it wrote into older values, and
+/// the memory of the last collection.
+pub(crate) struct Collection {
+    /// Where the region stood when the run of the machine in work
+    /// began; none between two runs.
+    young: Option<Young>,
+    /// The cells and the slots of values older than the run in work
+    /// that the run wrote: what is older reaches what the run made only
+    /// through these.
+    written: Vec<Written>,
+    /// The memory of the last collection, for the next; none while one
+    /// is in work, or before the first.
+    collecting: Option<Collecting>,
+}
+
+/// Where the run stood at a mark (`Collection::mark`).
+pub(crate) struct CollectionMark {
+    young: Option<Young>,
+    written: usize,
+}
+
+/// A mark taken inside a run and taken back stands in that run again:
+/// what it wrote since is no longer written.
+impl luminus_structures::Part for Collection {
+    type Mark = CollectionMark;
+
+    fn mark(&mut self) -> CollectionMark {
+        let Self {
+            young,
+            written,
+            // The memory of a collection holds no value.
+            collecting: _,
+        } = self;
+        CollectionMark {
+            young: *young,
+            written: written.len(),
+        }
+    }
+
+    fn keep(&mut self, _: CollectionMark) {}
+
+    fn back(&mut self, mark: CollectionMark) {
+        self.written.truncate(mark.written);
+        self.young = mark.young;
+    }
+}
+
+impl Collection {
+    pub(crate) fn new() -> Self {
+        Self {
+            young: None,
+            written: Vec::new(),
+            collecting: None,
+        }
+    }
+
+    /// No run is in work. The memory of the last collection is kept.
+    pub(crate) fn clear(&mut self) {
+        self.young = None;
+        self.written.clear();
+    }
+
+    /// Notes a cell written, of the node at `index` of its table: where
+    /// the node is older than the run in work, a collection finds what it
+    /// holds through it. O(1).
+    #[inline]
+    pub(crate) fn wrote_cell(&mut self, cell: Cell, index: usize) {
+        if let Some(young) = &self.young
+            && index < young.of(&cell)
+        {
+            self.written.push(Written::Cell(cell));
+        }
+    }
+
+    /// Notes a slot of the values written, as `wrote_cell`. O(1).
+    #[inline]
+    pub(crate) fn wrote_slot(&mut self, index: u32) {
+        if let Some(young) = &self.young
+            && (index as usize) < young.values
+        {
+            self.written.push(Written::Slot(index));
+        }
+    }
+}
+
 /// What a run wrote into a value older than itself.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Written {
+enum Written {
     Cell(Cell),
     /// A slot of the values of the region.
     Slot(u32),
@@ -337,7 +422,7 @@ impl Default for Marked {
 /// collection to the next: a collection allocates nothing once the
 /// tables stop growing. Allocated afresh, it was about a fifth of the
 /// time of a check with a collection at every turn.
-pub(crate) struct Collecting {
+struct Collecting {
     marked: Marked,
     work: Vec<Work>,
     seen: Vec<u32>,
@@ -858,8 +943,8 @@ impl Region {
     /// Says that the outermost run of the machine begins: what is made
     /// from here on is young.
     pub(crate) fn run_begins(&mut self) {
-        self.written.clear();
-        self.young = Some(Young {
+        self.collection.written.clear();
+        self.collection.young = Some(Young {
             closures: self.closures.len(),
             rigids: self.rigids.len(),
             tuples: self.tuples.len(),
@@ -886,13 +971,12 @@ impl Region {
     /// Says that the run ended: what it left is as old as the rest.
     #[inline]
     pub(crate) fn run_ends(&mut self) {
-        self.young = None;
-        self.written.clear();
+        self.collection.clear();
     }
 
     /// How many nodes and slots the run in work made and still holds.
     pub(crate) fn young_nodes(&self) -> usize {
-        let Some(young) = &self.young else {
+        let Some(young) = &self.collection.young else {
             return 0;
         };
         (self.closures.len() - young.closures)
@@ -936,8 +1020,8 @@ impl Region {
     fn check_kept(&mut self, marked: &Marked, roots: &mut dyn FnMut(&mut dyn Visitor)) {
         let kept = &mut Kept(marked);
         roots(kept);
-        for at in 0..self.written.len() {
-            match self.written[at] {
+        for at in 0..self.collection.written.len() {
+            match self.collection.written[at] {
                 Written::Cell(Cell::Unfolded(neutral)) => {
                     optional(&mut self.neutrals[neutral.0].unfolded, kept);
                 }
@@ -999,7 +1083,7 @@ impl Region {
     /// the rest down. `roots` shows a visitor each value the machine
     /// holds, and is asked twice: to keep, then to rename.
     pub(crate) fn collect(&mut self, roots: &mut dyn FnMut(&mut dyn Visitor)) {
-        let Some(young) = self.young else {
+        let Some(young) = self.collection.young else {
             return;
         };
         // No run makes a row of an `Equal`: were one made, it would hold
@@ -1016,7 +1100,7 @@ impl Region {
             way,
             mut mentioned,
             mut older,
-        } = self.collecting.take().unwrap_or_default();
+        } = self.collection.collecting.take().unwrap_or_default();
         marked.closures.reset(young.closures, self.closures.len());
         marked.rigids.reset(young.rigids, self.rigids.len());
         marked.tuples.reset(young.tuples, self.tuples.len());
@@ -1080,8 +1164,8 @@ impl Region {
         // A cell given a weak head on the way is written too, so the
         // list is read as it grows.
         let mut at = 0;
-        while at < marker.region.written.len() {
-            let written = marker.region.written[at];
+        while at < marker.region.collection.written.len() {
+            let written = marker.region.collection.written[at];
             marker.written(written);
             marker.drain();
             at += 1;
@@ -1097,8 +1181,8 @@ impl Region {
         } = marker;
         way.clear();
         // A cell written twice is renamed once.
-        self.written.sort_unstable();
-        self.written.dedup();
+        self.collection.written.sort_unstable();
+        self.collection.written.dedup();
         if cfg!(debug_assertions) {
             self.check_kept(&marked, roots);
         }
@@ -1175,8 +1259,8 @@ impl Region {
         self.passed_cells.truncate(kept);
 
         // The cells of older values, which stay where they are.
-        for at in 0..self.written.len() {
-            match self.written[at] {
+        for at in 0..self.collection.written.len() {
+            match self.collection.written[at] {
                 Written::Cell(Cell::Unfolded(neutral)) => {
                     optional(&mut self.neutrals[neutral.0].unfolded, mover);
                 }
@@ -1238,7 +1322,7 @@ impl Region {
             }
         }
         self.values.truncate(to);
-        self.collecting = Some(Collecting {
+        self.collection.collecting = Some(Collecting {
             marked,
             work,
             seen,
