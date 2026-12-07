@@ -235,13 +235,16 @@ fn names_table(type_name: &str, tables: &BTreeSet<String>) -> bool {
 }
 
 /// The brace or the parenthesis that opens the fields of an item whose
-/// keyword stands at `start`, past its name and its generics.
+/// keyword stands at `start`, past its name, its generics and a
+/// visibility written after them, as `parts!` writes that of its mark,
+/// `pub(crate) Mark {`.
 fn body_open(code: &str, start: usize, end: usize) -> Option<usize> {
     let mut angles = 0_i32;
     for (index, character) in code[start..end].char_indices() {
         match character {
             '<' => angles += 1,
             '>' => angles -= 1,
+            '(' if code[..start + index].ends_with("pub") => {}
             '{' | '(' if angles == 0 => return Some(start + index),
             ';' if angles == 0 => return None,
             _ => {}
