@@ -82,13 +82,14 @@ Left:
 - `Value` is closed: above conversion, the head of a value is read
   through the door that waits. 13 readers read variants raw today
   (`designs/base.md`).
-- The copies of `copies.md` not yet one function.
-- The six questions of the index the replay does not check.
+- The five copies of `copies.md` that still stand (its numbers 2, 3, 5,
+  7 and 8) are one function each.
 
 ### 6. The rules and the language, in organised code. Not started.
 
 The waits, the order of a statement's end, the repair of records, the 68
-failures of the combinations, and the costs recorded in `failing.md`.
+failures of the combinations, the six questions of the index the replay
+does not check, and the costs recorded in `failing.md`.
 
 ## The tasks left, each with its size
 
@@ -107,6 +108,8 @@ what it touches.
 | The forms of a value are one list (`base.md`, move 4) | 5 | Done: the forms are written once, the generic enum `ValueForm<Waiting, Unforced>` (`value.rs`); 3 declarations before (`Value`, `SettledHead`, the 15 views of `AsItStands` each a full `match`). `Value` and `AsItStands` are aliases of it at `Flexible` and `Suspended`, so `as_it_stands` returns the value itself and the enum stays open; `SettledHead` is it at `Never` (`weak_head.rs`), and a `match` on `head()` by value leaves out the arms of a wait. The views are generic `if let`, each `#[inline]`, with one widening (`ValueForm::value`) and one narrowing (`Value::without_a_wait`), each a 13-arm `match`; `Settled` derefs to its head, and its 9 forwarders and `value()` are gone. View code 488 lines to 334 (the views, the conversions, `SettledHead` and `Settled`'s methods; 12 views of 10 lines each as rustfmt lays them out). Full `match`es over the forms in values and conversion 75 to 61; those that pick one form 24 to 10, the 10 left among the 97 of move 6. The tidy's `asked_whole` reads an alias of an enum asked whole under its own name, so `Value::` and now `SettledHead::` tests are refused as before. The knot of `luminus_values` is 22 (21): the alias `Value` is an item beside `ValueForm`. Until `Value` is closed, a view is callable on a `Value` with no `as_it_stands()`; none is, and closing `Value` refuses it at compile time. `size_of::<Value>()` 8. Instructions: the quick run 1,412.4 G to 1,408.4 G, `arithmetic/lexicographic.lus` 34.08 G to 34.03 G | one list (`ValueForm`), `SettledHead` an alias of it, the forwarders gone; `Value` still an open enum |
 | `Value` is closed (`base.md`, move 5) | 5 | every mention of a variant of `Value`, measured on `c22a7e246`: 485 lines in values, 598 in conversion, and 453 in 65 files of the 11 crates above (typing 130, count 86, search 59, tokens 43, layout 41, writer 33, rules 32, checker 19, asking 8, report 1, state 1); most of those above build a value, 13 read one unlisted | `Value` is a struct whose field is private to `luminus_values`; rustc refuses a raw read above conversion |
 | A view of one form is an `if let` (`base.md`, move 6) | 5 | 97 lists of every variant that pick one | no such list |
+| Four copies are one function each (`copies.md`, 2, 3, 7, 8) | 5 | the meaning of an escape (2 places), the reader of a goal's head (2), taking up what woke since a mark (3), what enters a constant standing (2) | each has one implementation |
+| A role's former applied is asked in one place (`copies.md`, 5) | 5 | 7 comparisons by hand in the checker's crates, most in the search | none by hand; after the search is four crates |
 | The names of the crates | 4 | renames only | last |
 
 No task, because the verification of the designs refuted them: an order
