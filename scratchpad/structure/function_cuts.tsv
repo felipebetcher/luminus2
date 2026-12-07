@@ -1,4 +1,4 @@
-# The edges of each item cut: the caller, the item it names, and the places it names it. Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges are the names an item's code writes (types as well as calls), with the calls the MIR makes to an impl's method through a trait at function grain. A cut is exact where `cut` says so: up to 16 nodes by the program over subsets, above by Baharev et al.'s lazy covers when they end in budget. Where it says `heuristic` (Eades-Lin-Smyth then sifting), `lower_bound` bounds any cut, so the least cut lies between the two.
+# The edges of each item cut: the caller, the item it names, and the places it names it. Measured on 751f62aac. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges are the names an item's code writes (types as well as calls), with the calls the MIR makes to an impl's method through a trait at function grain. A cut is exact where `cut` says so: up to 16 nodes by the program over subsets, above by Baharev et al.'s lazy covers when they end in budget. Where it says `heuristic` (Eades-Lin-Smyth then sifting), `lower_bound` bounds any cut, so the least cut lies between the two.
 unit	component	from	to	places	from_key
 luminus_checker	1	patterns::tree::<impl patterns::rows::Rows>::value	patterns::tree::<impl patterns::rows::Rows>::tree	4	crates/luminus_checker/src/patterns/tree.rs:93:18
 luminus_checker	1	calls::entries::argument	front::bound_in_front::named	3	crates/luminus_checker/src/calls/entries.rs:363:14
@@ -9,11 +9,11 @@ luminus_checker	1	walk::steps::take_up_alone	dispatch::taken_up::in_its_place	3	
 luminus_checker_asking	1	unify::inverted_any	unify::inverted	2	crates/luminus_checker_asking/src/unify.rs:516:3
 luminus_checker_asking	2	token_requests::matched_tuple_types	token_requests::matched	2	crates/luminus_checker_asking/src/token_requests.rs:478:3
 luminus_checker_asking	2	token_requests::matched_all	token_requests::matched	2	crates/luminus_checker_asking/src/token_requests.rs:506:3
-luminus_checker_search	1	equality::reading::intern_level	equality::reading::intern_once	3	crates/luminus_checker_search/src/equality/reading.rs:86:3
-luminus_checker_search	2	driver::proved_from	cases::split	2	crates/luminus_checker_search/src/driver.rs:493:3
-luminus_checker_search	3	valid::reading::value_at	valid::reading::value_here	3	crates/luminus_checker_search/src/valid/reading.rs:354:14
-luminus_checker_search	4	view::Searching	view::SearchKept	2	crates/luminus_checker_search/src/view.rs:49:11
-luminus_checker_search	5	goal::Goal::<'_>::under_binders	goal::Goal::<'_>::part_asked	3	crates/luminus_checker_search/src/goal.rs:331:7
+luminus_checker_goals	1	view::Searching	view::SearchKept	2	crates/luminus_checker_goals/src/view.rs:51:11
+luminus_checker_goals	2	goal::Goal::<'_>::under_binders	goal::Goal::<'_>::part_asked	3	crates/luminus_checker_goals/src/goal.rs:331:7
+luminus_checker_propositions	1	valid::reading::value_at	valid::reading::value_here	3	crates/luminus_checker_propositions/src/valid/reading.rs:354:14
+luminus_checker_search	1	driver::proved_from	cases::split	2	crates/luminus_checker_search/src/driver.rs:490:3
+luminus_checker_theories	1	equality::reading::intern_level	equality::reading::intern_once	3	crates/luminus_checker_theories/src/equality/reading.rs:86:3
 luminus_checker_tokens	1	moves::mend::piece_at	moves::mend::viewed::viewed_back	3	crates/luminus_checker_tokens/src/moves/mend.rs:550:14
 luminus_checker_tokens	1	moves::mend::mended_at	moves::mend::piece_at	3	crates/luminus_checker_tokens/src/moves/mend.rs:59:14
 luminus_checker_tokens	1	search::by_head	search::address::by_address	2	crates/luminus_checker_tokens/src/search.rs:599:3

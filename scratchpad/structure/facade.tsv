@@ -1,11 +1,14 @@
-# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on 751f62aac. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	consumer	view	reexports_named	reexports	own_named	own	parts_named
 luminus_rules	luminus_checker	source	111	272	8	28	494
 luminus_rules	luminus_checker_tokens	source	94	272	1	28	302
 luminus_rules	luminus_checker_asking	source	84	272	3	28	264
 luminus_rules	luminus_checker_state	source	84	272	11	28	186
-luminus_rules	luminus_checker_search	source	76	272	2	28	292
+luminus_rules	luminus_checker_theories	source	44	272	2	28	145
 luminus_rules	luminus_checker_report	source	43	272	6	28	356
+luminus_rules	luminus_checker_propositions	source	37	272	2	28	152
+luminus_rules	luminus_checker_goals	source	35	272	2	28	122
+luminus_rules	luminus_checker_search	source	32	272	0	28	112
 luminus_rules	luminus_names	source	32	272	2	28	188
 luminus_rules	luminus_cli	source	4	272	3	28	15
 luminus_rules	luminus_decide	source	4	272	0	28	2
@@ -13,9 +16,12 @@ luminus_rules	luminus_checker	test	17	272	1	28	121
 luminus_rules	luminus_cli	test	7	272	1	28	35
 luminus_rules	luminus_decide	test	3	272	0	28	1
 luminus_rules	luminus_checker_asking	test	0	272	0	28	0
+luminus_rules	luminus_checker_goals	test	0	272	0	28	0
+luminus_rules	luminus_checker_propositions	test	0	272	0	28	0
 luminus_rules	luminus_checker_report	test	0	272	0	28	0
 luminus_rules	luminus_checker_search	test	0	272	0	28	0
 luminus_rules	luminus_checker_state	test	0	272	0	28	0
+luminus_rules	luminus_checker_theories	test	0	272	0	28	0
 luminus_rules	luminus_checker_tokens	test	0	272	0	28	0
 luminus_rules	luminus_names	test	0	272	0	28	0
 luminus_typing	luminus_rules	source	4	4	107	200	51
@@ -44,7 +50,7 @@ luminus_reduced	luminus_names	source	1	1	15	35	160
 luminus_reduced	luminus_checker	source	0	1	26	35	286
 luminus_reduced	luminus_checker_asking	source	0	1	6	35	21
 luminus_reduced	luminus_checker_report	source	0	1	2	35	5
-luminus_reduced	luminus_checker_search	source	0	1	3	35	8
+luminus_reduced	luminus_checker_search	source	0	1	3	35	7
 luminus_reduced	luminus_checker_state	source	0	1	10	35	46
 luminus_reduced	luminus_checker_tokens	source	0	1	2	35	6
 luminus_reduced	luminus_cli	source	0	1	2	35	14

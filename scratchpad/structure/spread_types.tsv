@@ -1,4 +1,4 @@
-# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on 751f62aac. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 unit	type	home	methods	method_modules	crossing_pairs	other_modules
 luminus_conversion	layer::Converting	layer	548	53	1242	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
 luminus_typing	kernel::layer::Typing	kernel::layer	473	43	664	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
@@ -30,7 +30,6 @@ luminus_values	value::ValueForm	value	25	4	2	levels,nodes,reduction::weak_head
 luminus_values	nodes::FlexibleNode	nodes	3	2	2	nodes::tables::collect
 luminus_values	nodes::SuspensionNode	nodes	2	2	2	nodes::tables::collect
 luminus_work	run::Wrong	run	5	3	1	checker,stated
-luminus_checker_search	view::SearchKept	view	10	2	1	driver
 luminus_checker_tokens	view::TokensKept	view	31	2	1	search
 luminus_conversion	kept::ConversionKept	kept	27	2	1	comparison::undecided
 luminus_terms	handles::Term	handles	2	2	1	inferable,inferable::sealed

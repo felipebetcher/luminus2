@@ -97,10 +97,19 @@ PINS = [
     ("item_knot", "luminus_checker", 279, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_checker_asking", 22,
      "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_checker_search", 11,
+    ("item_knot", "luminus_checker_goals", 3,
+     "the door and the part: the part (`SearchKept`) holds the door (`DriverAbove`), whose "
+     "functions take the view (`Searching`) that holds the part"),
+    ("item_knot", "luminus_checker_propositions", 4,
+     "the reading of a value in memory (`valid/reading.rs`, `value_here`): an array or a record "
+     "is read element by element, each by the same reading"),
+    ("item_knot", "luminus_checker_search", 7,
+     "the search's own recursion, which is the theory's: the driver splits by cases and each "
+     "branch is asked of the driver again (`driver.rs`, `proved_from`; `cases.rs`, `split`). A "
+     "decider below asks it through the door (`goal.rs`, `DriverAbove`)"),
+    ("item_knot", "luminus_checker_theories", 11,
      "the reading of decided equality (`equality/reading.rs`): a value's node is made of the nodes "
-     "of its arguments, its fields and its indices, each read by the same interning. The search's "
-     "own recursion, a decider asking the driver, goes through the door (`goal.rs`, `DriverAbove`)"),
+     "of its arguments, its fields and its indices, each read by the same interning"),
     ("item_knot", "luminus_checker_tokens", 17,
      "the search through its mends, which is the theory's recursion: a token found inside another, "
      "cut or mended to the request, is found again (`search.rs`, `find`, `chosen`; `moves/mend/`). "
@@ -137,11 +146,18 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_report", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_checker_search", 28,
-     "every module of the crate, as before the split of `deciders.rs`, `equality.rs` and `valid.rs` "
-     "(13 of 13): the search's part names types of the driver and of the rules with a condition "
-     "(`view.rs`: `Kept`, `Failing`, `InWork`) and holds the door, whose signature names the goal, "
-     "while every module takes the view. The crates of the search cut it (`plan.md`)"),
+    ("modules_in_cycles", "luminus_checker_goals", 4,
+     "the part holds the door and the questions in work (`view.rs`, `goal.rs`, `in_work.rs`), "
+     "whose signatures take the view, and a refutation names the splits of the goal (`answer.rs`)"),
+    ("modules_in_cycles", "luminus_checker_propositions", 2,
+     "`Valid` and the reading of a value in memory (`valid/`, `valid/reading.rs`), each asking the "
+     "other of the parts of a value"),
+    ("modules_in_cycles", "luminus_checker_search", 2,
+     "the driver and cases (`driver.rs`, `cases.rs`): the search's own recursion"),
+    ("modules_in_cycles", "luminus_checker_theories", 11,
+     "every module of the theories: the closure of equality asks the arithmetic, the rules with a "
+     "condition and the facts of tokens, and each of them reads equality's exchange of atoms "
+     "(`equality/exchange.rs`) and the problem held (`held.rs`)"),
     ("modules_in_cycles", "luminus_checker_state", 10,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_tokens", 28,
@@ -198,8 +214,9 @@ PINS = [
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_checker_report", 2,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
-    ("pub_items_only_own_crate", "luminus_checker_search", 2,
-     "two fields the field_setting! macro of luminus_structures writes"),
+    ("pub_items_only_own_crate", "luminus_checker_goals", 1,
+     "what rustc asks to be public: `GivenUp`, in the public `Unproved`, which the crates above "
+     "match without naming it"),
     ("pub_items_only_own_crate", "luminus_checker_state", 5,
      "what rustc asks to be public: `Point`, in the interface of the public trait `OnThePath`, "
      "and the mark of each part, the `Mark` of its `Part`"),

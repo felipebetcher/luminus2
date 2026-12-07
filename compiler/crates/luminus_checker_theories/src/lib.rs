@@ -11,5 +11,5 @@
 pub mod conditional;
 pub mod decided;
 pub mod equality;
-pub mod held;
-pub mod token_facts;
+pub(crate) mod held;
+pub(crate) mod token_facts;

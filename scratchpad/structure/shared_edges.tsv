@@ -1,4 +1,4 @@
-# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
+# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 751f62aac. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
 unit	component	cover_cycles	from	to	cycles_through	pairs	one_type	through_a_type	separate	in_cut
 luminus_checker	1	416	walk::entries	dispatch::forms	65	2	0	0	2	yes
 luminus_checker	1	416	walk::steps	dispatch::taken_up	33	1	0	0	1	yes
@@ -30,26 +30,23 @@ luminus_checker_asking	1	35	token_requests	unify	2	1	0	0	1	yes
 luminus_checker_asking	1	35	library	heads	2	2	0	1	1	yes
 luminus_checker_asking	1	35	token_requests	heads	2	2	0	1	1	yes
 luminus_checker_asking	1	35	view	unify	2	2	0	0	2	yes
+luminus_checker_goals	1	4	goal	in_work	1	1	0	0	1	yes
+luminus_checker_goals	1	4	in_work	goal	1	2	0	0	2	
+luminus_checker_goals	1	4	view	in_work	1	3	0	0	3	yes
+luminus_checker_goals	1	4	answer	goal	1	4	0	0	4	yes
+luminus_checker_goals	1	4	view	goal	1	5	0	0	5	yes
+luminus_checker_goals	1	4	in_work	view	1	10	0	0	10	
+luminus_checker_goals	1	4	goal	answer	1	23	0	0	23	
+luminus_checker_goals	1	4	goal	view	1	24	0	0	24	
+luminus_checker_propositions	1	1	valid	valid::reading	1	13	0	0	13	yes
+luminus_checker_propositions	1	1	valid::reading	valid	1	25	0	0	25	
 luminus_checker_report	1	3	blame	copies	2	1	0	0	1	
 luminus_checker_report	1	3	usage	blame	2	1	0	0	1	yes
 luminus_checker_report	1	3	copies	blame	1	1	0	0	1	yes
 luminus_checker_report	1	3	blame	usage	1	3	0	0	3	
 luminus_checker_report	1	3	copies	usage	1	3	0	0	3	
-luminus_checker_search	1	117	view	driver	45	2	0	0	2	yes
-luminus_checker_search	1	117	driver	table	23	8	0	0	8	
-luminus_checker_search	1	117	answer	decided	19	4	0	0	4	yes
-luminus_checker_search	1	117	view	conditional	12	1	0	1	0	yes
-luminus_checker_search	1	117	decided	view	11	7	0	0	7	
-luminus_checker_search	1	117	goal	view	10	24	0	2	22	
-luminus_checker_search	1	117	conditional	equality::exchange	9	5	0	0	5	yes
-luminus_checker_search	1	117	equality	equality::rounds	8	10	0	0	10	yes
-luminus_checker_search	1	117	conditional	equality	8	11	0	0	11	
-luminus_checker_search	1	117	driver	contradiction	6	1	0	0	1	
-luminus_checker_search	1	117	table	valid	6	1	0	0	1	
-luminus_checker_search	1	117	driver	disjunction	5	1	0	0	1	yes
-luminus_checker_search	1	117	goal	conditional	5	1	0	0	1	yes
-luminus_checker_search	1	117	table	valid::bounded	5	1	0	0	1	
-luminus_checker_search	1	117	table	valid::kept	5	1	0	0	1	
+luminus_checker_search	1	1	driver	cases	1	1	0	0	1	yes
+luminus_checker_search	1	1	cases	driver	1	11	0	0	11	
 luminus_checker_state	1	16	checker	termination	6	2	0	2	0	yes
 luminus_checker_state	1	16	members	attributes	5	1	0	0	1	yes
 luminus_checker_state	1	16	termination	roles	5	1	0	1	0	yes
@@ -65,6 +62,21 @@ luminus_checker_state	1	16	checker	dependents	1	2	0	2	0	yes
 luminus_checker_state	1	16	path_index	holder	1	3	0	0	3	
 luminus_checker_state	1	16	unknowns	holder	1	3	0	0	3	
 luminus_checker_state	1	16	unknowns	path_index	1	3	0	0	3	yes
+luminus_checker_theories	1	33	equality	equality::rounds	8	10	0	0	10	yes
+luminus_checker_theories	1	33	token_facts	equality	5	4	0	0	4	
+luminus_checker_theories	1	33	conditional	equality	5	11	0	0	11	
+luminus_checker_theories	1	33	equality	equality::exchange	5	13	0	0	13	yes
+luminus_checker_theories	1	33	equality	conditional	4	12	0	0	12	yes
+luminus_checker_theories	1	33	equality::given	equality	4	14	0	0	14	
+luminus_checker_theories	1	33	equality::reading	equality	4	121	0	0	121	
+luminus_checker_theories	1	33	equality::exchange	equality::refutation	3	2	0	0	2	
+luminus_checker_theories	1	33	equality::reading	equality::exchange	3	2	0	0	2	yes
+luminus_checker_theories	1	33	held	conditional	3	8	0	0	8	
+luminus_checker_theories	1	33	equality::proof	equality	3	88	0	0	88	
+luminus_checker_theories	1	33	equality	decided	2	1	0	0	1	yes
+luminus_checker_theories	1	33	equality	equality::given	2	1	0	0	1	yes
+luminus_checker_theories	1	33	equality	token_facts	2	1	0	0	1	yes
+luminus_checker_theories	1	33	equality	held	2	2	0	0	2	yes
 luminus_checker_tokens	1	134	call	search	17	1	0	0	1	yes
 luminus_checker_tokens	1	134	search::request	search::address	13	2	0	0	2	yes
 luminus_checker_tokens	1	134	call::checked	search::address	12	1	0	0	1	yes

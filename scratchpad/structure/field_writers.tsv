@@ -1,7 +1,7 @@
-# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
+# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on 751f62aac. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
 package	struct	field	visibility	functions	set	lend	files	modules	crates	within_only	same_name	writing_modules
-luminus_checker_state	checker::Checker	rules	pub	655	0	655	145	146	6	0	12	luminus_checker::blocks::binding,luminus_checker::blocks::block,luminus_checker::calls::call,luminus_checker::calls::entries,luminus_checker::calls::written,luminus_checker::construction::constructors,luminus_checker::construction::some,luminus_checker::construction::tuples,…
-luminus_checker_state	checker::Checker	members	pub	110	0	110	59	59	6	0	20	luminus_checker::blocks::block,luminus_checker::definitions::block,luminus_checker::definitions::expected_types,luminus_checker::definitions::local,luminus_checker::definitions::roles,luminus_checker::definitions::statement,luminus_checker::definitions::types,luminus_checker::loops::entry,…
+luminus_checker_state	checker::Checker	rules	pub	655	0	655	148	149	9	0	12	luminus_checker::blocks::binding,luminus_checker::blocks::block,luminus_checker::calls::call,luminus_checker::calls::entries,luminus_checker::calls::written,luminus_checker::construction::constructors,luminus_checker::construction::some,luminus_checker::construction::tuples,…
+luminus_checker_state	checker::Checker	members	pub	110	0	110	61	61	9	0	20	luminus_checker::blocks::block,luminus_checker::definitions::block,luminus_checker::definitions::expected_types,luminus_checker::definitions::local,luminus_checker::definitions::roles,luminus_checker::definitions::statement,luminus_checker::definitions::types,luminus_checker::loops::entry,…
 luminus_checker_state	checker::Checker	said	pub	30	0	30	21	21	6	0	4	luminus_checker::calls::entries,luminus_checker::definitions::block,luminus_checker::definitions::local,luminus_checker::definitions::root_module,luminus_checker::definitions::statement,luminus_checker::functions::function,luminus_checker::patterns::tags,luminus_checker::statement_end::members_owed,…
 luminus_checker_state	checker::Checker	scope	pub	70	0	70	36	36	4	0	8	luminus_checker::blocks::statement,luminus_checker::construction::some,luminus_checker::construction::tuples,luminus_checker::definitions::definition,luminus_checker::definitions::local,luminus_checker::definitions::logs_declared,luminus_checker::definitions::types,luminus_checker::functions::environment,…
 luminus_checker_state	checker::Checker	here	pub	22	0	22	12	11	3	0	2	luminus_checker::definitions::block,luminus_checker::loops::entry,luminus_checker::names,luminus_checker::places::operand,luminus_checker::termination::walked_again,luminus_checker::writes,luminus_checker_asking::instances,luminus_checker_state::attributes,…
@@ -45,7 +45,7 @@ luminus_values	evaluate::state::State	region	pub(crate)	20	0	20	6	6	1	26	3	lumin
 luminus_checker	walk::root::Walking	searching	pub(crate)	12	0	12	6	6	1	0	3	luminus_checker::dispatch::forms,luminus_checker::loops::join_point,luminus_checker::loops::signature,luminus_checker::patterns::matches,luminus_checker::walk::root,luminus_checker::writes
 luminus_checker_tokens	view::TokensKept	frames	pub(crate)	19	2	17	5	5	1	0	10	luminus_checker_tokens::call,luminus_checker_tokens::call::fuel,luminus_checker_tokens::in_front,luminus_checker_tokens::search,luminus_checker_tokens::view
 luminus_checker	walk::root::Walking	frames	pub(crate)	15	2	13	5	5	1	0	10	luminus_checker::definitions::local,luminus_checker::definitions::types,luminus_checker::loops::join_point,luminus_checker::walk::root,luminus_checker::writes
-luminus_checker_search	equality::Reader	closure	pub(crate)	15	0	15	5	5	1	0	5	luminus_checker_search::conditional,luminus_checker_search::equality::exchange,luminus_checker_search::equality::given,luminus_checker_search::equality::reading,luminus_checker_search::equality::rounds
+luminus_checker_theories	equality::Reader	closure	pub(crate)	15	0	15	5	5	1	0	5	luminus_checker_theories::conditional,luminus_checker_theories::equality::exchange,luminus_checker_theories::equality::given,luminus_checker_theories::equality::reading,luminus_checker_theories::equality::rounds
 luminus_checker	walk::root::Walking	cells	pub(crate)	7	0	7	5	5	1	2	12	luminus_checker::loops::join_point,luminus_checker::loops::signature,luminus_checker::patterns::matches,luminus_checker::walk::root,luminus_checker::writes
 luminus_typing	kernel::scope::Sequence	opened	pub(crate)	6	0	6	5	5	1	0	18	luminus_typing::finished::walk,luminus_typing::forms::join,luminus_typing::forms::matching,luminus_typing::forms::sequence,luminus_typing::kernel::scope
 luminus_rules	admission::check::Check	machine	pub(crate)	65	0	65	4	4	1	0	6	luminus_rules::admission::check,luminus_rules::copies,luminus_rules::known,luminus_rules::positive
@@ -64,7 +64,7 @@ luminus_terms	store::Store	sites	pub(crate)	7	6	1	4	4	1	0	3	luminus_terms::block
 luminus_checker	meetings::meeting::Meeting	crossing	pub(in meetings)	5	1	5	4	4	1	0	1	luminus_checker::meetings::crossing,luminus_checker::meetings::decided_early,luminus_checker::meetings::decision,luminus_checker::meetings::meeting
 luminus_terms	store::Store	names	pub(crate)	5	1	5	4	4	1	0	26	luminus_terms::block,luminus_terms::builder,luminus_terms::bytes,luminus_terms::share
 luminus_terms	store::Store	nodes	pub(crate)	5	2	3	4	4	1	0	12	luminus_terms::block,luminus_terms::builder,luminus_terms::bytes,luminus_terms::share
-luminus_checker_search	equality::Reader	equations	private	4	0	4	4	4	1	0	1	luminus_checker_search::equality::exchange,luminus_checker_search::equality::given,luminus_checker_search::equality::reading,luminus_checker_search::equality::rounds
+luminus_checker_theories	equality::Reader	equations	private	4	0	4	4	4	1	0	1	luminus_checker_theories::equality::exchange,luminus_checker_theories::equality::given,luminus_checker_theories::equality::reading,luminus_checker_theories::equality::rounds
 luminus_conversion	arithmetic::reader::Reader	fractions	pub(in arithmetic)	4	0	4	4	4	1	0	1	luminus_conversion::arithmetic::fractions,luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::polynomials,luminus_conversion::arithmetic::reader
 luminus_values	region::Region	answers	pub(crate)	14	0	14	3	3	1	0	8	luminus_values::evaluate::machine,luminus_values::evaluate::opening,luminus_values::region
 luminus_count	log::CountKept	events	private	12	1	11	3	3	1	0	3	luminus_count::log::counting,luminus_count::log::kept,luminus_count::log::writes
@@ -74,19 +74,18 @@ luminus_count	log::CountKept	writing	private	7	1	6	3	3	1	0	1	luminus_count::log:
 luminus_count	log::CountKept	captures	private	6	0	6	3	3	1	0	3	luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
 luminus_checker	walk::root::Walking	block_owed	pub(crate)	5	0	5	3	3	1	0	2	luminus_checker::definitions::statement,luminus_checker::definitions::types,luminus_checker::walk::root
 luminus_checker	walk::root::Walking	local_members	pub(crate)	5	0	5	3	3	1	1	1	luminus_checker::functions::function,luminus_checker::functions::signatures,luminus_checker::walk::root
-luminus_checker_search	view::SearchKept	in_work	pub(crate)	5	0	5	3	3	1	0	2	luminus_checker_search::conditional,luminus_checker_search::one_constructor,luminus_checker_search::view
 luminus_count	log::CountKept	definition	private	5	2	3	3	3	1	0	1	luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
 luminus_count	log::CountKept	subjects	private	5	1	4	3	3	1	0	2	luminus_count::log::counting,luminus_count::log::kept,luminus_count::log::writes
 luminus_count	log::CountKept	walks_unsaid	private	5	4	1	3	3	1	0	1	luminus_count::log::kept,luminus_count::log::rules,luminus_count::log::writes
 luminus_terms	store::Store	imports	pub(crate)	5	1	5	3	3	1	0	5	luminus_terms::block,luminus_terms::bytes,luminus_terms::share
 luminus_checker	patterns::rows::Rows	taken	pub(in patterns)	4	0	4	3	3	1	0	10	luminus_checker::patterns::rows,luminus_checker::patterns::sides,luminus_checker::patterns::tree
-luminus_checker_search	conditional::Matching	steps	pub(crate)	4	0	4	3	3	1	2	27	luminus_checker_search::conditional,luminus_checker_search::equality,luminus_checker_search::equality::exchange
+luminus_checker_theories	conditional::Matching	steps	pub(crate)	4	0	4	3	3	1	2	27	luminus_checker_theories::conditional,luminus_checker_theories::equality,luminus_checker_theories::equality::exchange
 luminus_conversion	arithmetic::reader::Reader	positive	pub(in arithmetic)	4	0	4	3	3	1	0	3	luminus_conversion::arithmetic::fractions,luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::reader
 luminus_count	log::CountKept	owed_kinds	private	4	0	4	3	3	1	0	1	luminus_count::log::counting,luminus_count::log::kept,luminus_count::log::rules
 luminus_checker	meetings::meeting::Crossing	opened	pub(in meetings)	3	1	3	3	3	1	0	18	luminus_checker::meetings::crossing,luminus_checker::meetings::decision,luminus_checker::meetings::meeting
 luminus_checker_asking	addresses::Address	steps	pub	3	0	3	3	3	1	0	27	luminus_checker_tokens::moves::mend,luminus_checker_tokens::moves::mend::viewed,luminus_checker_tokens::moves::reinterpreted
-luminus_checker_search	conditional::Matching	facts	pub(crate)	3	2	1	3	3	1	0	12	luminus_checker_search::equality,luminus_checker_search::equality::exchange,luminus_checker_search::equality::rounds
-luminus_checker_search	conditional::Steps	undecided	pub(crate)	3	0	3	3	3	1	0	5	luminus_checker_search::conditional,luminus_checker_search::decided,luminus_checker_search::held
+luminus_checker_theories	conditional::Matching	facts	pub(crate)	3	2	1	3	3	1	0	12	luminus_checker_theories::equality,luminus_checker_theories::equality::exchange,luminus_checker_theories::equality::rounds
+luminus_checker_theories	conditional::Steps	undecided	pub(crate)	3	0	3	3	3	1	0	5	luminus_checker_theories::conditional,luminus_checker_theories::decided,luminus_checker_theories::held
 luminus_conversion	arithmetic::reader::Reader	atoms_met	pub(in arithmetic)	3	0	3	3	3	1	0	1	luminus_conversion::arithmetic::fractions,luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::polynomials
 luminus_terms	store::Store	mentioned	pub(crate)	3	2	2	3	3	1	0	3	luminus_terms::bytes,luminus_terms::share,luminus_terms::store
 luminus_terms	store::Store	rules	pub(crate)	3	0	3	3	3	1	0	12	luminus_terms::block,luminus_terms::bytes,luminus_terms::share
@@ -113,8 +112,7 @@ luminus_values	nodes::SuspensionNode	forced	pub(crate)	6	3	3	2	2	1	0	1	luminus_v
 luminus_checker_asking	view::LogsMark	hypotheses	private	5	0	5	2	2	1	1	22	luminus_checker_asking::unify,luminus_checker_asking::view
 luminus_checker_asking	view::LogsMark	late	private	5	0	5	3	2	1	0	0	luminus_checker_asking::actions,luminus_checker_asking::view
 luminus_checker_asking	view::LogsMark	late_comparisons	private	5	0	5	3	2	1	0	0	luminus_checker_asking::actions,luminus_checker_asking::view
-luminus_checker_search	view::LogsMark	kept_decisions	private	5	0	5	3	2	1	0	0	luminus_checker_search::driver,luminus_checker_search::view
-luminus_checker_search	view::SearchKept	question_budget	pub(crate)	5	1	4	3	2	1	0	1	luminus_checker_search::goal,luminus_checker_search::view
+luminus_checker_goals	view::SearchKept	question_budget	pub(crate)	5	1	4	3	2	1	0	1	luminus_checker_goals::goal,luminus_checker_goals::view
 luminus_checker_tokens	view::LogsMark	thawed	private	5	0	5	3	2	1	0	0	luminus_checker_tokens::moves::frozen,luminus_checker_tokens::view
 luminus_checker_tokens	view::TokensKept	reservations_open	pub(crate)	5	0	5	2	2	1	0	1	luminus_checker_tokens::in_front,luminus_checker_tokens::view
 luminus_conversion	arithmetic::reader::Reader	extent	pub(in arithmetic)	5	5	0	2	2	1	0	0	luminus_conversion::arithmetic::polynomials,luminus_conversion::arithmetic::reader
@@ -159,8 +157,7 @@ luminus_values	nodes::tables::Nodes	tuples	private	4	0	4	2	2	1	0	3	luminus_value
 luminus_checker	meetings::meeting::Meeting	inner	pub(in meetings)	3	1	3	2	2	1	0	3	luminus_checker::meetings::decision,luminus_checker::meetings::meeting
 luminus_checker	meetings::meeting::Meeting	over	pub(in meetings)	3	2	2	2	2	1	0	2	luminus_checker::meetings::meeting,luminus_checker::meetings::read_back
 luminus_checker	patterns::rows::Rows	untaken	pub(in patterns)	3	3	0	2	2	1	0	0	luminus_checker::patterns::rows,luminus_checker::patterns::tree
-luminus_checker_search	conditional::Steps	stopped	pub(crate)	3	3	0	2	2	1	0	5	luminus_checker_search::conditional,luminus_checker_search::equality::exchange
-luminus_checker_search	view::QuestionBudget	operations	pub(crate)	3	0	3	2	2	1	0	5	luminus_checker_search::decided,luminus_checker_search::held
+luminus_checker_theories	conditional::Steps	stopped	pub(crate)	3	3	0	2	2	1	0	5	luminus_checker_theories::conditional,luminus_checker_theories::equality::exchange
 luminus_conversion	arithmetic::reader::Reading	facts	pub	3	0	3	2	2	1	0	12	luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::reader
 luminus_count	log::CountKept	acted	private	3	2	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
 luminus_count	log::CountKept	branch_fields	private	3	2	1	2	2	1	0	1	luminus_count::log::kept,luminus_count::log::writes
@@ -179,12 +176,11 @@ luminus_checker	meetings::meeting::Meeting	decided	pub(in meetings)	2	1	1	2	2	1	
 luminus_checker	meetings::meeting::Meeting	read_early	pub(in meetings)	2	1	1	2	2	1	0	0	luminus_checker::meetings::decided_early,luminus_checker::meetings::meeting
 luminus_checker	patterns::rows::Rows	root	pub(in patterns)	2	2	2	2	2	1	0	8	luminus_checker::patterns::rows,luminus_checker::patterns::tree
 luminus_checker	patterns::rows::Test	place	pub(in patterns)	2	2	0	2	2	1	0	51	luminus_checker::patterns::rows,luminus_checker::patterns::shared_bodies
-luminus_checker_search	answer::Refutation	splits	pub(crate)	2	0	2	2	2	1	0	2	luminus_checker_search::answer,luminus_checker_search::driver
-luminus_checker_search	conditional::Steps	shared	pub(crate)	2	1	1	2	2	1	0	6	luminus_checker_search::conditional,luminus_checker_search::held
-luminus_checker_search	equality::proof::Writing	placed	pub(in equality)	2	0	2	2	2	1	0	1	luminus_checker_search::equality::proof,luminus_checker_search::equality::refutation
-luminus_checker_search	equality::proof::Writing	steps	pub(in equality)	2	0	2	2	2	1	0	27	luminus_checker_search::equality::proof,luminus_checker_search::equality::refutation
-luminus_checker_search	held::Held	conditions	pub(crate)	2	0	2	2	2	1	0	1	luminus_checker_search::decided,luminus_checker_search::held
-luminus_checker_search	held::Held	undecided	pub(crate)	2	0	2	2	2	1	0	5	luminus_checker_search::decided,luminus_checker_search::held
+luminus_checker_theories	conditional::Steps	shared	pub(crate)	2	1	1	2	2	1	0	6	luminus_checker_theories::conditional,luminus_checker_theories::held
+luminus_checker_theories	equality::proof::Writing	placed	pub(in equality)	2	0	2	2	2	1	0	1	luminus_checker_theories::equality::proof,luminus_checker_theories::equality::refutation
+luminus_checker_theories	equality::proof::Writing	steps	pub(in equality)	2	0	2	2	2	1	0	27	luminus_checker_theories::equality::proof,luminus_checker_theories::equality::refutation
+luminus_checker_theories	held::Held	conditions	pub(crate)	2	0	2	2	2	1	0	1	luminus_checker_theories::decided,luminus_checker_theories::held
+luminus_checker_theories	held::Held	undecided	pub(crate)	2	0	2	2	2	1	0	5	luminus_checker_theories::decided,luminus_checker_theories::held
 luminus_conversion	arithmetic::reader::Reader	atom_shapes	pub(in arithmetic)	2	0	2	2	2	1	0	0	luminus_conversion::arithmetic::fractions,luminus_conversion::arithmetic::polynomials
 luminus_conversion	arithmetic::reader::Reader	atoms	pub(in arithmetic)	2	0	2	2	2	1	0	4	luminus_conversion::arithmetic::held_reading,luminus_conversion::arithmetic::reader
 luminus_conversion	arithmetic::reader::Reader	bounded	pub(in arithmetic)	2	0	2	2	2	1	0	2	luminus_conversion::arithmetic::depth,luminus_conversion::arithmetic::polynomials
@@ -244,10 +240,10 @@ luminus_typing	kernel::termination::bodies::Bodies	labels	private	7	1	6	1	1	1	0	
 luminus_values	cells::Cells	trail	private	7	0	7	1	1	1	0	16	luminus_values::cells
 luminus_values	nodes::tables::collect::Collection	written	private	7	0	7	1	1	1	0	31	luminus_values::nodes::tables::collect
 luminus_checker	statement_end::members_owed::StatementOwedMark	members_owed	private	6	0	6	2	1	1	0	0	luminus_checker::statement_end::members_owed
-luminus_checker_search	equality::Reader	nodes	private	6	0	6	1	1	1	0	12	luminus_checker_search::equality::reading
 luminus_checker_state	said::Said	diagnostics	private	6	0	6	1	1	1	0	8	luminus_checker_state::said
 luminus_checker_state	said::Said	failed	private	6	0	6	1	1	1	0	3	luminus_checker_state::said
 luminus_checker_state	unknowns::Unknowns	entries	private	6	0	6	1	1	1	0	27	luminus_checker_state::unknowns
+luminus_checker_theories	equality::Reader	nodes	private	6	0	6	1	1	1	0	12	luminus_checker_theories::equality::reading
 luminus_conversion	comparison::machine::Comparisons	levels_aside	private	6	6	0	1	1	1	0	1	luminus_conversion::comparison::machine
 luminus_conversion	memos::ConversionMemos	called	private	6	0	6	1	1	1	0	6	luminus_conversion::memos
 luminus_conversion	memos::ConversionMemos	compared_heads	private	6	0	6	1	1	1	0	2	luminus_conversion::memos
@@ -277,6 +273,7 @@ luminus_checker	places::records::FieldsWrittenMark	written	private	5	0	5	2	1	1	0
 luminus_checker	statement_end::members_owed::StatementOwedMark	bodies	private	5	0	5	2	1	1	0	5	luminus_checker::statement_end::members_owed
 luminus_checker	statement_end::members_owed::StatementOwedMark	known_owed	private	5	0	5	2	1	1	0	0	luminus_checker::statement_end::members_owed
 luminus_checker	walk::statement::StatementWalk	ends_at	private	5	0	5	1	1	1	0	1	luminus_checker::walk::statement
+luminus_checker_goals	view::LogsMark	kept_decisions	private	5	0	5	2	1	1	0	0	luminus_checker_goals::view
 luminus_checker_state	checker::Checker	unknowns	private	5	0	5	1	1	1	0	15	luminus_checker_state::checker
 luminus_checker_state	members::Members	changes	private	5	0	5	1	1	1	0	4	luminus_checker_state::members
 luminus_checker_state	members::Members	reasons	private	5	0	5	1	1	1	0	5	luminus_checker_state::members
@@ -321,12 +318,11 @@ luminus_checker	walk::statement::StatementWalk	body	private	4	1	3	2	1	1	0	24	lum
 luminus_checker	walk::statement::StatementWalk	self_label	private	4	2	2	2	1	1	0	0	luminus_checker::walk::statement
 luminus_checker	walk::statement::StatementWalk	signature_holes	private	4	0	4	1	1	1	0	1	luminus_checker::walk::statement
 luminus_checker_asking	unify::Hypotheses	lowest	private	4	3	1	1	1	1	0	6	luminus_checker_asking::unify
-luminus_checker_search	disjunction::Chain	inner	private	4	4	1	1	1	1	0	3	luminus_checker_search::disjunction
-luminus_checker_search	disjunction::Chain	levels	private	4	0	4	1	1	1	0	10	luminus_checker_search::disjunction
-luminus_checker_search	equality::Reader	callees	private	4	0	4	1	1	1	0	0	luminus_checker_search::equality::reading
-luminus_checker_search	held::Held	reading	private	4	0	4	1	1	1	0	6	luminus_checker_search::held
-luminus_checker_search	view::LogsMark	hole_fails	private	4	0	4	2	1	1	0	0	luminus_checker_search::view
-luminus_checker_search	view::SearchKept	closing	private	4	1	3	2	1	1	0	2	luminus_checker_search::view
+luminus_checker_goals	view::LogsMark	hole_fails	private	4	0	4	2	1	1	0	0	luminus_checker_goals::view
+luminus_checker_goals	view::SearchKept	closing	private	4	1	3	2	1	1	0	2	luminus_checker_goals::view
+luminus_checker_goals	view::SearchKept	in_work	private	4	0	4	1	1	1	0	2	luminus_checker_goals::view
+luminus_checker_propositions	disjunction::Chain	inner	private	4	4	1	1	1	1	0	3	luminus_checker_propositions::disjunction
+luminus_checker_propositions	disjunction::Chain	levels	private	4	0	4	1	1	1	0	10	luminus_checker_propositions::disjunction
 luminus_checker_state	context::Context	frames	private	4	0	4	1	1	1	0	10	luminus_checker_state::context
 luminus_checker_state	context::Context	trail	private	4	0	4	1	1	1	0	16	luminus_checker_state::context
 luminus_checker_state	here::StatementInWork	facts	private	4	2	2	1	1	1	4	12	luminus_checker_state::here
@@ -343,6 +339,8 @@ luminus_checker_state	unknowns::Entry	waiting	private	4	1	3	1	1	1	0	4	luminus_ch
 luminus_checker_state	unknowns::Unknowns	floor	private	4	3	1	1	1	1	0	2	luminus_checker_state::unknowns
 luminus_checker_state	unknowns::Unknowns	unsettled	private	4	0	4	1	1	1	0	4	luminus_checker_state::unknowns
 luminus_checker_state	unknowns::Unknowns	unsettled_walks	private	4	0	4	1	1	1	0	1	luminus_checker_state::unknowns
+luminus_checker_theories	equality::Reader	callees	private	4	0	4	1	1	1	0	0	luminus_checker_theories::equality::reading
+luminus_checker_theories	held::Held	reading	private	4	0	4	1	1	1	0	6	luminus_checker_theories::held
 luminus_checker_tokens	view::LogsMark	held_late	private	4	0	4	2	1	1	0	0	luminus_checker_tokens::view
 luminus_checker_tokens	view::TokensKept	claims	private	4	0	4	1	1	1	0	1	luminus_checker_tokens::view
 luminus_checker_tokens	view::TokensKept	unreached	pub(crate)	4	3	1	1	1	1	0	2	luminus_checker_tokens::view
@@ -412,9 +410,8 @@ luminus_checker	walk::statement::StatementWalk	defining	private	3	2	1	1	1	1	0	1	
 luminus_checker	walk::statement::StatementWalk	self_function	private	3	1	2	2	1	1	0	0	luminus_checker::walk::statement
 luminus_checker	walk::steps::WalksKept	kept	private	3	0	3	1	1	1	0	15	luminus_checker::walk::steps
 luminus_checker_asking	view::AskingKept	logs	pub(crate)	3	0	3	1	1	1	6	8	luminus_checker_asking::view
-luminus_checker_search	conditional::Steps	proof	private	3	0	3	1	1	1	0	10	luminus_checker_search::conditional
-luminus_checker_search	valid::reading::Reading	words	pub(in valid)	3	0	3	1	1	1	0	13	luminus_checker_search::valid::reading
-luminus_checker_search	view::SearchKept	logs	pub(crate)	3	0	3	1	1	1	3	8	luminus_checker_search::view
+luminus_checker_goals	view::SearchKept	logs	private	3	0	3	1	1	1	3	8	luminus_checker_goals::view
+luminus_checker_propositions	valid::reading::Reading	words	pub(in valid)	3	0	3	1	1	1	0	13	luminus_checker_propositions::valid::reading
 luminus_checker_state	context::Context	floors	private	3	0	3	1	1	1	0	2	luminus_checker_state::context
 luminus_checker_state	context::Context	innermost	private	3	0	3	1	1	1	0	1	luminus_checker_state::context
 luminus_checker_state	here::StatementFacts	mentions_untyped	private	3	1	2	1	1	1	0	1	luminus_checker_state::here
@@ -427,6 +424,7 @@ luminus_checker_state	said::Said	errors_said	private	3	0	3	1	1	1	0	2	luminus_che
 luminus_checker_state	scope::Surrounding	self_value	private	3	3	0	1	1	1	0	0	luminus_checker_state::scope
 luminus_checker_state	unknowns::Unknowns	attempts	private	3	3	0	1	1	1	0	0	luminus_checker_state::unknowns
 luminus_checker_state	unknowns::Unknowns	ending	private	3	1	2	2	1	1	0	2	luminus_checker_state::unknowns
+luminus_checker_theories	conditional::Steps	proof	private	3	0	3	1	1	1	0	10	luminus_checker_theories::conditional
 luminus_checker_tokens	view::TokensKept	logs	pub(crate)	3	0	3	1	1	1	8	8	luminus_checker_tokens::view
 luminus_cli	sources::SourceFile	edges	private	3	0	3	1	1	1	0	4	luminus_cli::sources
 luminus_conversion	comparison::machine::Comparisons	comparing	private	3	3	0	1	1	1	0	2	luminus_conversion::comparison::machine
@@ -519,12 +517,9 @@ luminus_checker_asking	unify::Hypotheses	read_refined	private	2	0	2	1	1	1	0	0	lu
 luminus_checker_asking	unify::Hypotheses	stuck	private	2	0	2	1	1	1	0	6	luminus_checker_asking::unify
 luminus_checker_asking	unify::Indexed	stuck	private	2	2	0	1	1	1	0	6	luminus_checker_asking::unify
 luminus_checker_asking	unify::Indexed	waited	private	2	1	1	1	1	1	0	1	luminus_checker_asking::unify
+luminus_checker_goals	answer::Refutation	splits	private	2	0	2	1	1	1	0	2	luminus_checker_goals::answer
+luminus_checker_propositions	disjunction::Level	no	private	2	1	1	1	1	1	0	0	luminus_checker_propositions::disjunction
 luminus_checker_report	printer::Spelling	read	private	2	2	0	1	1	1	0	17	luminus_checker_report::printer
-luminus_checker_search	disjunction::Level	no	private	2	1	1	1	1	1	0	0	luminus_checker_search::disjunction
-luminus_checker_search	equality::exchange::Exchange	known	private	2	0	2	1	1	1	0	3	luminus_checker_search::equality::exchange
-luminus_checker_search	equality::exchange::Exchange	reduced	pub(in equality)	2	0	2	1	1	1	0	0	luminus_checker_search::equality::rounds
-luminus_checker_search	equality::exchange::Exchange	steps	private	2	0	2	1	1	1	0	27	luminus_checker_search::equality::exchange
-luminus_checker_search	token_facts::Facts	tried	private	2	0	2	1	1	1	0	2	luminus_checker_search::token_facts
 luminus_checker_state	checker::Checker	standing_at	pub(crate)	2	0	2	1	1	1	0	0	luminus_checker_state::path_index
 luminus_checker_state	context::Entry	frame	private	2	0	2	1	1	1	0	7	luminus_checker_state::context
 luminus_checker_state	dependents::ByLocalNamed	of	private	2	0	2	1	1	1	0	41	luminus_checker_state::dependents
@@ -545,6 +540,10 @@ luminus_checker_state	termination::Cycles	renamed	private	2	0	2	1	1	1	0	0	luminu
 luminus_checker_state	termination::Cycles	sources	private	2	0	2	1	1	1	0	2	luminus_checker_state::termination
 luminus_checker_state	unknowns::Unknowns	woke	private	2	2	0	1	1	1	0	0	luminus_checker_state::unknowns
 luminus_checker_state	unknowns::Waiting	next	private	2	1	1	1	1	1	0	11	luminus_checker_state::unknowns
+luminus_checker_theories	equality::exchange::Exchange	known	private	2	0	2	1	1	1	0	3	luminus_checker_theories::equality::exchange
+luminus_checker_theories	equality::exchange::Exchange	reduced	pub(in equality)	2	0	2	1	1	1	0	0	luminus_checker_theories::equality::rounds
+luminus_checker_theories	equality::exchange::Exchange	steps	private	2	0	2	1	1	1	0	27	luminus_checker_theories::equality::exchange
+luminus_checker_theories	token_facts::Facts	tried	private	2	0	2	1	1	1	0	2	luminus_checker_theories::token_facts
 luminus_checker_tokens	search::address::Undecided	why	pub(crate)	2	0	2	1	1	1	0	2	luminus_checker_tokens::search::address
 luminus_checker_tokens	view::TokensKept	sequences_ended	pub(crate)	2	0	2	1	1	1	0	0	luminus_checker_tokens::in_front
 luminus_cli	sources::Loader	ready	private	2	0	2	1	1	1	0	3	luminus_cli::sources
@@ -800,55 +799,16 @@ luminus_checker_asking	unify::Hypotheses	never_built	private	1	0	1	1	1	1	0	0	lum
 luminus_checker_asking	unify::Indexed	read	private	1	1	0	1	1	1	0	17	luminus_checker_asking::unify
 luminus_checker_asking	view::AskingFrame::Call	0	pub	1	0	1	1	1	1	0	926	luminus_checker_asking::view
 luminus_checker_asking	view::GivenLast	standing	private	1	0	1	1	1	1	0	6	luminus_checker_asking::view
+luminus_checker_goals	goal::Within	hypotheses	pub	1	0	1	1	1	1	0	22	luminus_checker_goals::goal
+luminus_checker_goals	view::QuestionBudget	operations	private	1	0	1	1	1	1	0	5	luminus_checker_goals::view
+luminus_checker_goals	view::QuestionBudget	splits	private	1	1	0	1	1	1	0	2	luminus_checker_goals::view
+luminus_checker_propositions	disjunction::Chain	more	private	1	0	1	1	1	1	0	0	luminus_checker_propositions::disjunction
+luminus_checker_propositions	disjunction::Level	branches	private	1	0	1	1	1	1	0	15	luminus_checker_propositions::disjunction
+luminus_checker_propositions	disjunction::Level	ended	private	1	1	0	1	1	1	0	9	luminus_checker_propositions::disjunction
 luminus_checker_report	printer::NamesRead	locals	private	1	0	1	1	1	1	0	11	luminus_checker_report::printer
 luminus_checker_report	printer::NamesRead	results	private	1	0	1	1	1	1	0	3	luminus_checker_report::printer
 luminus_checker_report	printer::Printer	opened	private	1	0	1	1	1	1	0	18	luminus_checker_report::printer
 luminus_checker_report	printer::Printer	out	private	1	0	1	1	1	1	0	1	luminus_checker_report::printer
-luminus_checker_search	conditional::Matching	asked	private	1	1	0	1	1	1	0	15	luminus_checker_search::conditional
-luminus_checker_search	conditional::Matching	given	private	1	1	0	1	1	1	0	16	luminus_checker_search::conditional
-luminus_checker_search	conditional::Matching	tried	private	1	0	1	1	1	1	0	2	luminus_checker_search::conditional
-luminus_checker_search	conditional::Stepping	exchange	private	1	0	1	1	1	1	0	1	luminus_checker_search::conditional
-luminus_checker_search	conditional::Stepping	matching	private	1	0	1	1	1	1	1	0	luminus_checker_search::conditional
-luminus_checker_search	conditional::Stepping	reader	private	1	0	1	1	1	1	0	1	luminus_checker_search::conditional
-luminus_checker_search	disjunction::Chain	more	private	1	0	1	1	1	1	0	0	luminus_checker_search::disjunction
-luminus_checker_search	disjunction::Level	branches	private	1	0	1	1	1	1	0	15	luminus_checker_search::disjunction
-luminus_checker_search	disjunction::Level	ended	private	1	1	0	1	1	1	0	9	luminus_checker_search::disjunction
-luminus_checker_search	equality::Read	value	private	1	1	0	1	1	1	0	75	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	cuts	private	1	1	0	1	1	1	0	1	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	differences	private	1	0	1	1	1	1	0	5	luminus_checker_search::equality::given
-luminus_checker_search	equality::Reader	exclusions	private	1	0	1	1	1	1	0	1	luminus_checker_search::equality::given
-luminus_checker_search	equality::Reader	expanding	private	1	0	1	1	1	1	0	0	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	fields	private	1	0	1	1	1	1	0	30	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	formers	private	1	0	1	1	1	1	0	1	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	heads	private	1	0	1	1	1	1	0	7	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	interned	private	1	0	1	1	1	1	0	1	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	locals	private	1	0	1	1	1	1	0	11	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	others	private	1	0	1	1	1	1	0	1	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	seen	private	1	0	1	1	1	1	0	4	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	tuples	private	1	0	1	1	1	1	0	3	luminus_checker_search::equality::reading
-luminus_checker_search	equality::Reader	written	private	1	0	1	1	1	1	0	31	luminus_checker_search::equality::reading
-luminus_checker_search	equality::exchange::Exchange	asked	private	1	0	1	1	1	1	0	15	luminus_checker_search::equality::exchange
-luminus_checker_search	equality::exchange::Exchange	atoms	private	1	0	1	1	1	1	0	4	luminus_checker_search::equality::exchange
-luminus_checker_search	equality::exchange::Exchange	cast	private	1	0	1	1	1	1	0	0	luminus_checker_search::equality::exchange
-luminus_checker_search	equality::exchange::Exchange	interpreted	private	1	0	1	1	1	1	0	0	luminus_checker_search::equality::exchange
-luminus_checker_search	equality::exchange::Exchange	numbers	private	1	0	1	1	1	1	0	14	luminus_checker_search::equality::exchange
-luminus_checker_search	equality::exchange::Exchange	shared	pub(in equality)	1	0	1	1	1	1	0	6	luminus_checker_search::equality::exchange
-luminus_checker_search	equality::exchange::Exchange	undecided	private	1	0	1	1	1	1	0	5	luminus_checker_search::equality::exchange
-luminus_checker_search	equality::exchange::Exchange	views	private	1	0	1	1	1	1	0	0	luminus_checker_search::equality::exchange
-luminus_checker_search	goal::Within	hypotheses	pub(crate)	1	0	1	1	1	1	0	22	luminus_checker_search::goal
-luminus_checker_search	held::Held	bounded	private	1	0	1	1	1	1	0	2	luminus_checker_search::held
-luminus_checker_search	held::Held	facts	private	1	0	1	1	1	1	0	12	luminus_checker_search::held
-luminus_checker_search	held::Held	given	private	1	1	0	1	1	1	0	16	luminus_checker_search::held
-luminus_checker_search	held::Held	hypotheses	private	1	0	1	1	1	1	0	22	luminus_checker_search::held
-luminus_checker_search	held::Held	numbers	private	1	0	1	1	1	1	0	14	luminus_checker_search::held
-luminus_checker_search	held::Held	read	private	1	0	1	1	1	1	0	17	luminus_checker_search::held
-luminus_checker_search	held::Held	solution	private	1	1	0	1	1	1	0	0	luminus_checker_search::held
-luminus_checker_search	held::Held	stated	private	1	1	0	1	1	1	0	10	luminus_checker_search::held
-luminus_checker_search	held::Held	stopped	pub(crate)	1	1	0	1	1	1	0	5	luminus_checker_search::held
-luminus_checker_search	held::Held	told	private	1	1	0	1	1	1	0	4	luminus_checker_search::held
-luminus_checker_search	token_facts::Facts	at_nodes	private	1	0	1	1	1	1	0	0	luminus_checker_search::token_facts
-luminus_checker_search	token_facts::Facts	read	private	1	1	0	1	1	1	0	17	luminus_checker_search::token_facts
-luminus_checker_search	view::QuestionBudget	splits	pub(crate)	1	1	0	1	1	1	0	2	luminus_checker_search::view
 luminus_checker_state	attributes::Ahead	budget	private	1	1	0	1	1	1	0	5	luminus_checker_state::attributes
 luminus_checker_state	attributes::Ahead	only_when_closed	private	1	1	0	1	1	1	0	2	luminus_checker_state::attributes
 luminus_checker_state	attributes::Ahead	tag	pub	1	1	0	1	1	1	0	4	luminus_checker_state::attributes
@@ -882,6 +842,46 @@ luminus_checker_state	scope::Surrounding	aliases	private	1	1	0	1	1	1	0	0	luminus
 luminus_checker_state	termination::Cycles	awaited	private	1	0	1	1	1	1	0	0	luminus_checker_state::termination
 luminus_checker_state	termination::Source	walked	pub	1	1	0	1	1	1	0	4	luminus_checker_state::termination
 luminus_checker_state	unknowns::Entry	entry	private	1	0	1	1	1	1	0	7	luminus_checker_state::unknowns
+luminus_checker_theories	conditional::Matching	asked	private	1	1	0	1	1	1	0	15	luminus_checker_theories::conditional
+luminus_checker_theories	conditional::Matching	given	private	1	1	0	1	1	1	0	16	luminus_checker_theories::conditional
+luminus_checker_theories	conditional::Matching	tried	private	1	0	1	1	1	1	0	2	luminus_checker_theories::conditional
+luminus_checker_theories	conditional::Stepping	exchange	private	1	0	1	1	1	1	0	1	luminus_checker_theories::conditional
+luminus_checker_theories	conditional::Stepping	matching	private	1	0	1	1	1	1	1	0	luminus_checker_theories::conditional
+luminus_checker_theories	conditional::Stepping	reader	private	1	0	1	1	1	1	0	1	luminus_checker_theories::conditional
+luminus_checker_theories	equality::Read	value	private	1	1	0	1	1	1	0	75	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	cuts	private	1	1	0	1	1	1	0	1	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	differences	private	1	0	1	1	1	1	0	5	luminus_checker_theories::equality::given
+luminus_checker_theories	equality::Reader	exclusions	private	1	0	1	1	1	1	0	1	luminus_checker_theories::equality::given
+luminus_checker_theories	equality::Reader	expanding	private	1	0	1	1	1	1	0	0	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	fields	private	1	0	1	1	1	1	0	30	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	formers	private	1	0	1	1	1	1	0	1	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	heads	private	1	0	1	1	1	1	0	7	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	interned	private	1	0	1	1	1	1	0	1	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	locals	private	1	0	1	1	1	1	0	11	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	others	private	1	0	1	1	1	1	0	1	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	seen	private	1	0	1	1	1	1	0	4	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	tuples	private	1	0	1	1	1	1	0	3	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::Reader	written	private	1	0	1	1	1	1	0	31	luminus_checker_theories::equality::reading
+luminus_checker_theories	equality::exchange::Exchange	asked	private	1	0	1	1	1	1	0	15	luminus_checker_theories::equality::exchange
+luminus_checker_theories	equality::exchange::Exchange	atoms	private	1	0	1	1	1	1	0	4	luminus_checker_theories::equality::exchange
+luminus_checker_theories	equality::exchange::Exchange	cast	private	1	0	1	1	1	1	0	0	luminus_checker_theories::equality::exchange
+luminus_checker_theories	equality::exchange::Exchange	interpreted	private	1	0	1	1	1	1	0	0	luminus_checker_theories::equality::exchange
+luminus_checker_theories	equality::exchange::Exchange	numbers	private	1	0	1	1	1	1	0	14	luminus_checker_theories::equality::exchange
+luminus_checker_theories	equality::exchange::Exchange	shared	pub(in equality)	1	0	1	1	1	1	0	6	luminus_checker_theories::equality::exchange
+luminus_checker_theories	equality::exchange::Exchange	undecided	private	1	0	1	1	1	1	0	5	luminus_checker_theories::equality::exchange
+luminus_checker_theories	equality::exchange::Exchange	views	private	1	0	1	1	1	1	0	0	luminus_checker_theories::equality::exchange
+luminus_checker_theories	held::Held	bounded	private	1	0	1	1	1	1	0	2	luminus_checker_theories::held
+luminus_checker_theories	held::Held	facts	private	1	0	1	1	1	1	0	12	luminus_checker_theories::held
+luminus_checker_theories	held::Held	given	private	1	1	0	1	1	1	0	16	luminus_checker_theories::held
+luminus_checker_theories	held::Held	hypotheses	private	1	0	1	1	1	1	0	22	luminus_checker_theories::held
+luminus_checker_theories	held::Held	numbers	private	1	0	1	1	1	1	0	14	luminus_checker_theories::held
+luminus_checker_theories	held::Held	read	private	1	0	1	1	1	1	0	17	luminus_checker_theories::held
+luminus_checker_theories	held::Held	solution	private	1	1	0	1	1	1	0	0	luminus_checker_theories::held
+luminus_checker_theories	held::Held	stated	private	1	1	0	1	1	1	0	10	luminus_checker_theories::held
+luminus_checker_theories	held::Held	stopped	pub(crate)	1	1	0	1	1	1	0	5	luminus_checker_theories::held
+luminus_checker_theories	held::Held	told	private	1	1	0	1	1	1	0	4	luminus_checker_theories::held
+luminus_checker_theories	token_facts::Facts	at_nodes	private	1	0	1	1	1	1	0	0	luminus_checker_theories::token_facts
+luminus_checker_theories	token_facts::Facts	read	private	1	1	0	1	1	1	0	17	luminus_checker_theories::token_facts
 luminus_checker_tokens	call::CallInWork	asked	pub(crate)	1	0	1	1	1	1	0	15	luminus_checker_tokens::call
 luminus_checker_tokens	call::CallInWork	emptied	pub(crate)	1	0	1	1	1	1	0	0	luminus_checker_tokens::call
 luminus_checker_tokens	call::CallInWork	entries	pub(crate)	1	0	1	1	1	1	0	27	luminus_checker_tokens::call
@@ -980,7 +980,7 @@ luminus_conversion	comparison::waiting::EtaRest	answer	pub(in comparison)	1	1	0	
 luminus_conversion	comparison::waiting::EtaRest	cursor	private	1	0	1	1	1	1	0	10	luminus_conversion::comparison::waiting
 luminus_conversion	reduction::rules_of_computation::Classes	class	private	1	0	1	1	1	1	0	7	luminus_conversion::reduction::rules_of_computation
 luminus_conversion	reduction::rules_of_computation::Classes	members	private	1	0	1	1	1	1	0	20	luminus_conversion::reduction::rules_of_computation
-luminus_conversion	reduction::rules_of_computation::Matched	values	pub	1	0	1	1	1	1	0	20	luminus_checker_search::conditional
+luminus_conversion	reduction::rules_of_computation::Matched	values	pub	1	0	1	1	1	1	0	20	luminus_checker_theories::conditional
 luminus_conversion	types::class::TypeClass	in_program	pub	1	1	0	1	1	1	0	0	luminus_conversion::types::class
 luminus_conversion	types::goals::GoalReading	met	private	1	1	1	1	1	1	0	5	luminus_conversion::types::goals
 luminus_conversion	types::goals::GoalReading	result	private	1	1	0	1	1	1	0	31	luminus_conversion::types::goals
@@ -1427,28 +1427,28 @@ luminus_work	run::Limits	steps	pub	1	1	0	1	1	1	0	27	luminus_work::run
 luminus_work	run::Limits	unfoldings	pub	1	1	0	1	1	1	0	0	luminus_work::run
 luminus_writer	applied::RecordFields	given	private	1	0	1	1	1	1	0	16	luminus_writer::applied
 luminus_writer	applied::RecordFields	telescope	private	1	0	1	1	1	1	0	9	luminus_writer::applied
-luminus_writer	proof::ProofPart::Apply	0	pub	1	0	1	1	1	1	0	926	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Apply	1	pub	1	0	1	1	1	1	0	133	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Cases	motive	pub	1	0	1	1	1	1	0	14	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Cases	over	pub	1	0	1	1	1	1	0	2	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Cast	from	pub	1	0	1	1	1	1	0	17	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Cast	proof	pub	1	0	1	1	1	1	0	10	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Cast	to	pub	1	0	1	1	1	1	0	13	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Cast	value	pub	1	0	1	1	1	1	0	75	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Field	0	pub	1	0	1	1	1	1	0	926	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Function	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Function	body	pub	1	0	1	1	1	1	0	24	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::FunctionType	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::FunctionType	result	pub	1	0	1	1	1	1	0	31	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::NoBranch	motive	pub	1	0	1	1	1	1	0	14	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::NoBranch	scrutinee	pub	1	0	1	1	1	1	0	16	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Step	0	pub	1	0	1	1	1	1	0	926	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::Tuple	0	pub	1	0	1	1	1	1	0	926	luminus_checker_search::answer
-luminus_writer	proof::ProofPart::TupleType	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_search::answer
-luminus_writer	proof::ProofStep	type_	pub	1	0	1	1	1	1	0	100	luminus_checker_search::answer
-luminus_writer	proof::ProofStep	value	pub	1	0	1	1	1	1	0	75	luminus_checker_search::answer
-luminus_writer	proof::TakenOver	arguments	pub	1	0	1	1	1	1	0	20	luminus_checker_search::answer
-luminus_writer	proof::TakenOver	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_search::answer
+luminus_writer	proof::ProofPart::Apply	0	pub	1	0	1	1	1	1	0	926	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Apply	1	pub	1	0	1	1	1	1	0	133	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Cases	motive	pub	1	0	1	1	1	1	0	14	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Cases	over	pub	1	0	1	1	1	1	0	2	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Cast	from	pub	1	0	1	1	1	1	0	17	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Cast	proof	pub	1	0	1	1	1	1	0	10	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Cast	to	pub	1	0	1	1	1	1	0	13	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Cast	value	pub	1	0	1	1	1	1	0	75	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Field	0	pub	1	0	1	1	1	1	0	926	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Function	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Function	body	pub	1	0	1	1	1	1	0	24	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::FunctionType	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::FunctionType	result	pub	1	0	1	1	1	1	0	31	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::NoBranch	motive	pub	1	0	1	1	1	1	0	14	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::NoBranch	scrutinee	pub	1	0	1	1	1	1	0	16	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Step	0	pub	1	0	1	1	1	1	0	926	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::Tuple	0	pub	1	0	1	1	1	1	0	926	luminus_checker_goals::answer
+luminus_writer	proof::ProofPart::TupleType	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_goals::answer
+luminus_writer	proof::ProofStep	type_	pub	1	0	1	1	1	1	0	100	luminus_checker_goals::answer
+luminus_writer	proof::ProofStep	value	pub	1	0	1	1	1	1	0	75	luminus_checker_goals::answer
+luminus_writer	proof::TakenOver	arguments	pub	1	0	1	1	1	1	0	20	luminus_checker_goals::answer
+luminus_writer	proof::TakenOver	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_goals::answer
 luminus_writer	rule_stands::Shapes	equal	private	1	0	1	1	1	1	0	2	luminus_writer::rule_stands
 luminus_writer	rule_stands::Shapes	greater	private	1	0	1	1	1	1	0	0	luminus_writer::rule_stands
 luminus_writer	rule_stands::Shapes	nodes	private	1	0	1	1	1	1	0	12	luminus_writer::rule_stands
@@ -1958,6 +1958,120 @@ luminus_checker_asking	view::Mark	premises	private	0	0	0	0	0	0	0	2
 luminus_checker_asking	views::ViewOf	of	private	0	0	0	0	0	0	0	41	
 luminus_checker_asking	views::ViewOf	system	pub	0	0	0	0	0	0	0	1	
 luminus_checker_asking	views::ViewOf	view	pub	0	0	0	0	0	0	0	1	
+luminus_checker_goals	answer::Answer::Fails	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Answer::Proved	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Answer::Waits	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Failure::Refuted	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Failure::Stopped	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::GivenUp::Refuted	code	pub	0	0	0	0	0	0	0	4	
+luminus_checker_goals	answer::GivenUp::Refuted	message	pub	0	0	0	0	0	0	0	2	
+luminus_checker_goals	answer::GivenUp::Refuted	section	pub	0	0	0	0	0	0	0	3	
+luminus_checker_goals	answer::GivenUp::Refuted	values	pub	0	0	0	0	0	0	0	20	
+luminus_checker_goals	answer::GivenUp::Stopped	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Proof	result	pub	0	0	0	0	0	0	0	31	
+luminus_checker_goals	answer::Proof	steps	pub	0	0	0	0	0	0	0	27	
+luminus_checker_goals	answer::Quietly::Proved	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Quietly::Refuted	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Quietly::Stopped	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Refutation	code	private	0	0	0	0	0	0	0	4	
+luminus_checker_goals	answer::Refutation	read	private	0	0	0	0	0	0	0	17	
+luminus_checker_goals	answer::Refutation	said	private	0	0	0	0	0	0	0	4	
+luminus_checker_goals	answer::Refutation	section	private	0	0	0	0	0	0	0	3	
+luminus_checker_goals	answer::Said::Counterexample	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Said::Judged	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Said::Made	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Said::Made	1	pub	0	0	0	0	0	0	0	133	
+luminus_checker_goals	answer::Said::NotEqual	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Unproved::Fails	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	answer::Unproved::Waits	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	case_readers::CaseBound	fields	pub	0	0	0	0	0	0	0	30	
+luminus_checker_goals	case_readers::CaseBound	hypotheses	pub	0	0	0	0	0	0	0	22	
+luminus_checker_goals	decisions::Decides::Field	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	decisions::Decides::Member	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	decisions::Field	binders	pub	0	0	0	0	0	0	0	38	
+luminus_checker_goals	decisions::Field	index	pub	0	0	0	0	0	0	0	6	
+luminus_checker_goals	decisions::Field	instance	pub	0	0	0	0	0	0	0	7	
+luminus_checker_goals	decisions::Head::Decided	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	decisions::Head::Decided	1	pub	0	0	0	0	0	0	0	133	
+luminus_checker_goals	decisions::Head::Not	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	goal::Danger::May	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	goal::DriverAbove	from_hypotheses	pub	0	0	0	0	0	0	0	0	
+luminus_checker_goals	goal::DriverAbove	part	pub	0	0	0	0	0	0	0	14	
+luminus_checker_goals	goal::Goal	aside	private	0	0	0	0	0	0	0	1	
+luminus_checker_goals	goal::Goal	at	private	0	0	0	0	0	0	0	42	
+luminus_checker_goals	goal::Goal	given	private	0	0	0	0	0	0	0	16	
+luminus_checker_goals	goal::Goal	own	private	0	0	0	0	0	0	0	9	
+luminus_checker_goals	goal::Goal	parameters	private	0	0	0	0	0	0	0	30	
+luminus_checker_goals	goal::Goal	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_goals	goal::Goal	within	private	0	0	0	0	0	0	0	1	
+luminus_checker_goals	goal::Split::Condition	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	goal::Split::Equality	left	pub	0	0	0	0	0	0	0	37	
+luminus_checker_goals	goal::Split::Equality	of	pub	0	0	0	0	0	0	0	41	
+luminus_checker_goals	goal::Split::Equality	right	pub	0	0	0	0	0	0	0	33	
+luminus_checker_goals	goal::Split::Inverted	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	goal::Within	bounded	pub	0	0	0	0	0	0	0	2	
+luminus_checker_goals	goal::Within	decided	pub	0	0	0	0	0	0	0	6	
+luminus_checker_goals	goal::Within	made	pub	0	0	0	0	0	0	0	10	
+luminus_checker_goals	goal::Within	taken	pub	0	0	0	0	0	0	0	10	
+luminus_checker_goals	in_work::InWork::Fields	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	in_work::InWork::Rules	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	in_work::Scope	hypotheses	private	0	0	0	0	0	0	0	22	
+luminus_checker_goals	in_work::Scope	refinement	private	0	0	0	0	0	0	0	2	
+luminus_checker_goals	said::Counterexample	goal	private	0	0	0	0	0	0	0	7	
+luminus_checker_goals	said::Counterexample	hole	private	0	0	0	0	0	0	0	0	
+luminus_checker_goals	said::Counterexample	hypotheses	private	0	0	0	0	0	0	0	22	
+luminus_checker_goals	said::Counterexample	template	private	0	0	0	0	0	0	0	2	
+luminus_checker_goals	said::Counterexample	unknowns	private	0	0	0	0	0	0	0	15	
+luminus_checker_goals	said::Counterexample	values	private	0	0	0	0	0	0	0	20	
+luminus_checker_goals	said::Judged	failing	private	0	0	0	0	0	0	0	1	
+luminus_checker_goals	said::Judged	judged	private	0	0	0	0	0	0	0	1	
+luminus_checker_goals	said::Judged	template	private	0	0	0	0	0	0	0	2	
+luminus_checker_goals	said::NotEqual	left	private	0	0	0	0	0	0	0	37	
+luminus_checker_goals	said::NotEqual	place	private	0	0	0	0	0	0	0	51	
+luminus_checker_goals	said::NotEqual	right	private	0	0	0	0	0	0	0	33	
+luminus_checker_goals	said::Place	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_goals	view::BudgetOfTheQuestion	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	view::Closing	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	view::Failing::Cast	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	view::Failing::Cast	1	pub	0	0	0	0	0	0	0	133	
+luminus_checker_goals	view::Failing::Cast	2	pub	0	0	0	0	0	0	0	18	
+luminus_checker_goals	view::Failing::Literal	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	view::Failing::Said	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_goals	view::Failing::Said	1	pub	0	0	0	0	0	0	0	133	
+luminus_checker_goals	view::Failing::Said	2	pub	0	0	0	0	0	0	0	18	
+luminus_checker_goals	view::Kept	hypotheses	private	0	0	0	0	0	0	0	22	
+luminus_checker_goals	view::Mark	closing	private	0	0	0	0	0	0	0	2	
+luminus_checker_goals	view::Mark	in_work	private	0	0	0	0	0	0	0	2	
+luminus_checker_goals	view::Mark	logs	private	0	0	0	0	0	0	0	8	
+luminus_checker_goals	view::Mark	question_budget	private	0	0	0	0	0	0	0	1	
+luminus_checker_goals	view::SearchKept	driver_above	private	0	0	0	0	0	0	0	0	
+luminus_checker_goals	view::Searching	asking	pub	0	0	0	0	0	0	0	9	
+luminus_checker_goals	view::Searching	checker	pub	0	0	0	0	0	0	0	4	
+luminus_checker_goals	view::Searching	searching	pub	0	0	0	0	0	0	0	3	
+luminus_checker_propositions	disjunction::Case	fields	private	0	0	0	0	0	0	0	30	
+luminus_checker_propositions	disjunction::Case	number	private	0	0	0	0	0	0	0	9	
+luminus_checker_propositions	disjunction::Chain	decided	private	0	0	0	0	0	0	0	6	
+luminus_checker_propositions	disjunction::Chain	goal	private	0	0	0	0	0	0	0	7	
+luminus_checker_propositions	disjunction::Chain	last	private	0	0	0	0	0	0	0	10	
+luminus_checker_propositions	disjunction::Chain	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_propositions	disjunction::Level	decision	private	0	0	0	0	0	0	0	0	
+luminus_checker_propositions	disjunction::Level	variable	private	0	0	0	0	0	0	0	8	
+luminus_checker_propositions	valid::Unread::Because	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_propositions	valid::Unread::NotPlayed	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_propositions	valid::Unread::Part	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_propositions	valid::Unread::Part	1	private	0	0	0	0	0	0	0	133	
+luminus_checker_propositions	valid::Unread::Splits	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_propositions	valid::reading::Bytes	after	private	0	0	0	0	0	0	0	7	
+luminus_checker_propositions	valid::reading::Bytes	rest	private	0	0	0	0	0	0	0	18	
+luminus_checker_propositions	valid::reading::Bytes	written	private	0	0	0	0	0	0	0	31	
+luminus_checker_propositions	valid::reading::Reading	bytes	pub(in valid)	0	0	0	0	0	0	0	4	
+luminus_checker_propositions	valid::reading::Reading	goal	pub(in valid)	0	0	0	0	0	0	0	7	
+luminus_checker_propositions	valid::reading::Reading	natural	pub(in valid)	0	0	0	0	0	0	0	4	
+luminus_checker_propositions	valid::reading::Reading	read	pub(in valid)	0	0	0	0	0	0	0	17	
+luminus_checker_propositions	valid::reading::Reading	steps	pub(in valid)	0	0	0	0	0	0	0	27	
+luminus_checker_propositions	valid::reading::Rest::Numbers	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_propositions	valid::reading::Window	stretch	private	0	0	0	0	0	0	0	0	
+luminus_checker_propositions	valid::reading::Window	written	private	0	0	0	0	0	0	0	31	
 luminus_checker_report	printer::Around::Operand	level	private	0	0	0	0	0	0	0	11	
 luminus_checker_report	printer::Around::Operand	right	private	0	0	0	0	0	0	0	33	
 luminus_checker_report	printer::Dumped	block	private	0	0	0	0	0	0	0	13	
@@ -1998,34 +2112,6 @@ luminus_checker_report	printer::Work::Text	0	private	0	0	0	0	0	0	0	926
 luminus_checker_report	printer::Work::Unbind	0	private	0	0	0	0	0	0	0	926	
 luminus_checker_report	usage::Stopped::At	0	pub	0	0	0	0	0	0	0	926	
 luminus_checker_report	usage::Stopped::Operation	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Answer::Fails	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Answer::Proved	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Answer::Waits	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Failure::Refuted	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Failure::Stopped	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::GivenUp::Refuted	code	pub(crate)	0	0	0	0	0	0	0	4	
-luminus_checker_search	answer::GivenUp::Refuted	message	pub(crate)	0	0	0	0	0	0	0	2	
-luminus_checker_search	answer::GivenUp::Refuted	section	pub(crate)	0	0	0	0	0	0	0	3	
-luminus_checker_search	answer::GivenUp::Refuted	values	pub(crate)	0	0	0	0	0	0	0	20	
-luminus_checker_search	answer::GivenUp::Stopped	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Proof	result	pub(crate)	0	0	0	0	0	0	0	31	
-luminus_checker_search	answer::Proof	steps	pub(crate)	0	0	0	0	0	0	0	27	
-luminus_checker_search	answer::Quietly::Proved	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Quietly::Refuted	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Quietly::Stopped	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Refutation	code	private	0	0	0	0	0	0	0	4	
-luminus_checker_search	answer::Refutation	read	pub(crate)	0	0	0	0	0	0	0	17	
-luminus_checker_search	answer::Refutation	said	private	0	0	0	0	0	0	0	4	
-luminus_checker_search	answer::Refutation	section	private	0	0	0	0	0	0	0	3	
-luminus_checker_search	answer::Said::Counterexample	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Said::Judged	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Said::Made	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Said::Made	1	pub(crate)	0	0	0	0	0	0	0	133	
-luminus_checker_search	answer::Said::NotEqual	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Unproved::Fails	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	answer::Unproved::Waits	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	cases::CaseBound	fields	pub	0	0	0	0	0	0	0	30	
-luminus_checker_search	cases::CaseBound	hypotheses	pub	0	0	0	0	0	0	0	22	
 luminus_checker_search	cases::Split	ancestry	private	0	0	0	0	0	0	0	0	
 luminus_checker_search	cases::Split	count	private	0	0	0	0	0	0	0	42	
 luminus_checker_search	cases::Split	former	private	0	0	0	0	0	0	0	16	
@@ -2035,40 +2121,8 @@ luminus_checker_search	cases::Waited::Value	root	pub	0	0	0	0	0	0	0	8
 luminus_checker_search	cases::Waited::Value	through	pub	0	0	0	0	0	0	0	8	
 luminus_checker_search	cases::Waited::Value	value	pub	0	0	0	0	0	0	0	75	
 luminus_checker_search	cases::Waited::Variable	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	conditional::Applied::Lemma	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	conditional::Applied::Lemma	1	private	0	0	0	0	0	0	0	133	
-luminus_checker_search	conditional::Applied::Undecided	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	conditional::Bound::Node	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	conditional::Bound::Value	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	conditional::InWork::Fields	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	conditional::InWork::Rules	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	conditional::Scope	hypotheses	private	0	0	0	0	0	0	0	22	
-luminus_checker_search	conditional::Scope	refinement	private	0	0	0	0	0	0	0	2	
-luminus_checker_search	decided::Counterexample	goal	private	0	0	0	0	0	0	0	7	
-luminus_checker_search	decided::Counterexample	hole	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	decided::Counterexample	hypotheses	private	0	0	0	0	0	0	0	22	
-luminus_checker_search	decided::Counterexample	template	private	0	0	0	0	0	0	0	2	
-luminus_checker_search	decided::Counterexample	unknowns	private	0	0	0	0	0	0	0	15	
-luminus_checker_search	decided::Counterexample	values	private	0	0	0	0	0	0	0	20	
-luminus_checker_search	decisions::Decides::Field	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	decisions::Decides::Member	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	decisions::Field	binders	pub	0	0	0	0	0	0	0	38	
-luminus_checker_search	decisions::Field	index	pub	0	0	0	0	0	0	0	6	
-luminus_checker_search	decisions::Field	instance	pub	0	0	0	0	0	0	0	7	
-luminus_checker_search	decisions::Head::Decided	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	decisions::Head::Decided	1	pub	0	0	0	0	0	0	0	133	
-luminus_checker_search	decisions::Head::Not	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	disjunction::Case	fields	private	0	0	0	0	0	0	0	30	
-luminus_checker_search	disjunction::Case	number	private	0	0	0	0	0	0	0	9	
-luminus_checker_search	disjunction::Chain	decided	private	0	0	0	0	0	0	0	6	
-luminus_checker_search	disjunction::Chain	goal	private	0	0	0	0	0	0	0	7	
-luminus_checker_search	disjunction::Chain	last	private	0	0	0	0	0	0	0	10	
-luminus_checker_search	disjunction::Chain	type_	private	0	0	0	0	0	0	0	100	
-luminus_checker_search	disjunction::Level	decision	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	disjunction::Level	variable	private	0	0	0	0	0	0	0	8	
 luminus_checker_search	driver::Asked	answer	pub(crate)	0	0	0	0	0	0	0	11	
 luminus_checker_search	driver::Asked	of_head	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	driver::Kept	hypotheses	private	0	0	0	0	0	0	0	22	
 luminus_checker_search	driver::Opened::Goal	0	private	0	0	0	0	0	0	0	926	
 luminus_checker_search	driver::Opened::Goal	1	private	0	0	0	0	0	0	0	133	
 luminus_checker_search	driver::Opened::Waits	0	private	0	0	0	0	0	0	0	926	
@@ -2077,118 +2131,6 @@ luminus_checker_search	driver::Outcome::Waits	0	private	0	0	0	0	0	0	0	926
 luminus_checker_search	driver::Unanswered::Refuted	0	private	0	0	0	0	0	0	0	926	
 luminus_checker_search	driver::Unanswered::Stopped	0	private	0	0	0	0	0	0	0	926	
 luminus_checker_search	driver::Written::Waits	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	equality::Callee	dependents	private	0	0	0	0	0	0	0	1	
-luminus_checker_search	equality::Callee	kind	private	0	0	0	0	0	0	0	30	
-luminus_checker_search	equality::Callee	parameters	private	0	0	0	0	0	0	0	30	
-luminus_checker_search	equality::Calls::Constructor	import	private	0	0	0	0	0	0	0	1	
-luminus_checker_search	equality::Calls::Constructor	indexed	private	0	0	0	0	0	0	0	3	
-luminus_checker_search	equality::Calls::Field	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	equality::Calls::Member	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	equality::Calls::Seen	count	private	0	0	0	0	0	0	0	42	
-luminus_checker_search	equality::Calls::Seen	element	private	0	0	0	0	0	0	0	3	
-luminus_checker_search	equality::Given	after_steps	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	equality::Given	proof	private	0	0	0	0	0	0	0	10	
-luminus_checker_search	equality::Given	type_	private	0	0	0	0	0	0	0	100	
-luminus_checker_search	equality::Goal::Equal	left	private	0	0	0	0	0	0	0	37	
-luminus_checker_search	equality::Goal::Equal	of	private	0	0	0	0	0	0	0	41	
-luminus_checker_search	equality::Goal::Equal	right	private	0	0	0	0	0	0	0	33	
-luminus_checker_search	equality::Lemmas	congruence	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	equality::Lemmas	congruence_with	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	equality::Lemmas	empty	private	0	0	0	0	0	0	0	2	
-luminus_checker_search	equality::Lemmas	equal	private	0	0	0	0	0	0	0	2	
-luminus_checker_search	equality::Lemmas	equal_arrays	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	equality::Lemmas	symmetry	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	equality::Lemmas	transitivity	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	equality::Opened	goal	private	0	0	0	0	0	0	0	7	
-luminus_checker_search	equality::Read	callee	private	0	0	0	0	0	0	0	10	
-luminus_checker_search	equality::Read	type_	private	0	0	0	0	0	0	0	100	
-luminus_checker_search	equality::exchange::Pair	asked	private	0	0	0	0	0	0	0	15	
-luminus_checker_search	equality::exchange::Pair	held	private	0	0	0	0	0	0	0	24	
-luminus_checker_search	equality::exchange::Pair	hypotheses	private	0	0	0	0	0	0	0	22	
-luminus_checker_search	equality::exchange::Pair	shared	private	0	0	0	0	0	0	0	6	
-luminus_checker_search	equality::proof::Called	callee	pub(in equality)	0	0	0	0	0	0	0	10	
-luminus_checker_search	equality::proof::Called	import	pub(in equality)	0	0	0	0	0	0	0	1	
-luminus_checker_search	equality::proof::Called	result	pub(in equality)	0	0	0	0	0	0	0	31	
-luminus_checker_search	equality::refutation::NotEqual	left	pub(in equality)	0	0	0	0	0	0	0	37	
-luminus_checker_search	equality::refutation::NotEqual	place	pub(in equality)	0	0	0	0	0	0	0	51	
-luminus_checker_search	equality::refutation::NotEqual	right	pub(in equality)	0	0	0	0	0	0	0	33	
-luminus_checker_search	equality::refutation::Place	0	pub(in equality)	0	0	0	0	0	0	0	926	
-luminus_checker_search	equality::rounds::Constructed::Found	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	equality::rounds::Constructed::Found	1	pub(crate)	0	0	0	0	0	0	0	133	
-luminus_checker_search	equality::rounds::Constructed::Stopped	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	equality::rounds::Scope	closed	pub(in equality)	0	0	0	0	0	0	0	13	
-luminus_checker_search	equality::rounds::Scope	exchange	pub(in equality)	0	0	0	0	0	0	0	1	
-luminus_checker_search	equality::rounds::Scope	held	pub(in equality)	0	0	0	0	0	0	0	24	
-luminus_checker_search	equality::rounds::Searched::Found	0	pub(in equality)	0	0	0	0	0	0	0	926	
-luminus_checker_search	equality::rounds::Searched::Found	1	pub(in equality)	0	0	0	0	0	0	0	133	
-luminus_checker_search	equality::rounds::Searched::Stopped	0	pub(in equality)	0	0	0	0	0	0	0	926	
-luminus_checker_search	equality::rounds::Searched::Unproved	0	pub(in equality)	0	0	0	0	0	0	0	926	
-luminus_checker_search	equality::rounds::Searched::Unproved	1	pub(in equality)	0	0	0	0	0	0	0	133	
-luminus_checker_search	equality::rounds::Searched::Unproved	2	pub(in equality)	0	0	0	0	0	0	0	18	
-luminus_checker_search	goal::Danger::May	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	goal::DriverAbove	from_hypotheses	pub(crate)	0	0	0	0	0	0	0	0	
-luminus_checker_search	goal::DriverAbove	part	pub(crate)	0	0	0	0	0	0	0	14	
-luminus_checker_search	goal::Goal	aside	private	0	0	0	0	0	0	0	1	
-luminus_checker_search	goal::Goal	at	private	0	0	0	0	0	0	0	42	
-luminus_checker_search	goal::Goal	given	private	0	0	0	0	0	0	0	16	
-luminus_checker_search	goal::Goal	own	private	0	0	0	0	0	0	0	9	
-luminus_checker_search	goal::Goal	parameters	private	0	0	0	0	0	0	0	30	
-luminus_checker_search	goal::Goal	type_	private	0	0	0	0	0	0	0	100	
-luminus_checker_search	goal::Goal	within	private	0	0	0	0	0	0	0	1	
-luminus_checker_search	goal::Split::Condition	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	goal::Split::Equality	left	pub(crate)	0	0	0	0	0	0	0	37	
-luminus_checker_search	goal::Split::Equality	of	pub(crate)	0	0	0	0	0	0	0	41	
-luminus_checker_search	goal::Split::Equality	right	pub(crate)	0	0	0	0	0	0	0	33	
-luminus_checker_search	goal::Split::Inverted	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	goal::Within	bounded	pub(crate)	0	0	0	0	0	0	0	2	
-luminus_checker_search	goal::Within	decided	pub(crate)	0	0	0	0	0	0	0	6	
-luminus_checker_search	goal::Within	made	pub(crate)	0	0	0	0	0	0	0	10	
-luminus_checker_search	goal::Within	taken	pub(crate)	0	0	0	0	0	0	0	10	
-luminus_checker_search	held::Asked::Holds	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	held::Asked::Refuted	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_checker_search	held::Solved	broken	pub(crate)	0	0	0	0	0	0	0	0	
-luminus_checker_search	held::Solved	depth	pub(crate)	0	0	0	0	0	0	0	17	
-luminus_checker_search	held::Solved	places	pub(crate)	0	0	0	0	0	0	0	12	
-luminus_checker_search	held::Solved	unknowns	pub(crate)	0	0	0	0	0	0	0	15	
-luminus_checker_search	held::Solved	values	pub(crate)	0	0	0	0	0	0	0	20	
-luminus_checker_search	judgment::Judged	failing	private	0	0	0	0	0	0	0	1	
-luminus_checker_search	judgment::Judged	judged	private	0	0	0	0	0	0	0	1	
-luminus_checker_search	judgment::Judged	template	private	0	0	0	0	0	0	0	2	
-luminus_checker_search	report::Failing::Cast	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	report::Failing::Cast	1	pub	0	0	0	0	0	0	0	133	
-luminus_checker_search	report::Failing::Cast	2	pub	0	0	0	0	0	0	0	18	
-luminus_checker_search	report::Failing::Literal	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	report::Failing::Said	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	report::Failing::Said	1	pub	0	0	0	0	0	0	0	133	
-luminus_checker_search	report::Failing::Said	2	pub	0	0	0	0	0	0	0	18	
-luminus_checker_search	token_facts::Found	parts	private	0	0	0	0	0	0	0	11	
-luminus_checker_search	token_facts::Found	token	private	0	0	0	0	0	0	0	10	
-luminus_checker_search	valid::Unread::Because	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	valid::Unread::NotPlayed	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	valid::Unread::Part	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	valid::Unread::Part	1	private	0	0	0	0	0	0	0	133	
-luminus_checker_search	valid::Unread::Splits	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	valid::reading::Bytes	after	private	0	0	0	0	0	0	0	7	
-luminus_checker_search	valid::reading::Bytes	rest	private	0	0	0	0	0	0	0	18	
-luminus_checker_search	valid::reading::Bytes	written	private	0	0	0	0	0	0	0	31	
-luminus_checker_search	valid::reading::Reading	bytes	pub(in valid)	0	0	0	0	0	0	0	4	
-luminus_checker_search	valid::reading::Reading	goal	pub(in valid)	0	0	0	0	0	0	0	7	
-luminus_checker_search	valid::reading::Reading	natural	pub(in valid)	0	0	0	0	0	0	0	4	
-luminus_checker_search	valid::reading::Reading	read	pub(in valid)	0	0	0	0	0	0	0	17	
-luminus_checker_search	valid::reading::Reading	steps	pub(in valid)	0	0	0	0	0	0	0	27	
-luminus_checker_search	valid::reading::Rest::Numbers	0	private	0	0	0	0	0	0	0	926	
-luminus_checker_search	valid::reading::Window	stretch	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	valid::reading::Window	written	private	0	0	0	0	0	0	0	31	
-luminus_checker_search	view::BudgetOfTheQuestion	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	view::Closing	0	pub	0	0	0	0	0	0	0	926	
-luminus_checker_search	view::Mark	closing	private	0	0	0	0	0	0	0	2	
-luminus_checker_search	view::Mark	in_work	private	0	0	0	0	0	0	0	2	
-luminus_checker_search	view::Mark	logs	private	0	0	0	0	0	0	0	8	
-luminus_checker_search	view::Mark	question_budget	private	0	0	0	0	0	0	0	1	
-luminus_checker_search	view::SearchKept	driver_above	private	0	0	0	0	0	0	0	0	
-luminus_checker_search	view::Searching	asking	pub	0	0	0	0	0	0	0	9	
-luminus_checker_search	view::Searching	checker	pub	0	0	0	0	0	0	0	4	
-luminus_checker_search	view::Searching	searching	pub	0	0	0	0	0	0	0	3	
 luminus_checker_state	attributes::Ahead	class_refused	pub	0	0	0	0	0	0	0	0	
 luminus_checker_state	attributes::Ahead	role	pub	0	0	0	0	0	0	0	5	
 luminus_checker_state	attributes::Argument::Name	0	private	0	0	0	0	0	0	0	926	
@@ -2361,6 +2303,64 @@ luminus_checker_state	unknowns::Waits::Stages	ended	pub	0	0	0	0	0	0	0	9
 luminus_checker_state	unknowns::Waits::Stages	unknown	pub	0	0	0	0	0	0	0	16	
 luminus_checker_state	unknowns::Waits::Tokens	0	pub	0	0	0	0	0	0	0	926	
 luminus_checker_state	unknowns::Waits::Walk	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_theories	conditional::Applied::Lemma	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_theories	conditional::Applied::Lemma	1	private	0	0	0	0	0	0	0	133	
+luminus_checker_theories	conditional::Applied::Undecided	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_theories	conditional::Bound::Node	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_theories	conditional::Bound::Value	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_theories	equality::Callee	dependents	private	0	0	0	0	0	0	0	1	
+luminus_checker_theories	equality::Callee	kind	private	0	0	0	0	0	0	0	30	
+luminus_checker_theories	equality::Callee	parameters	private	0	0	0	0	0	0	0	30	
+luminus_checker_theories	equality::Calls::Constructor	import	private	0	0	0	0	0	0	0	1	
+luminus_checker_theories	equality::Calls::Constructor	indexed	private	0	0	0	0	0	0	0	3	
+luminus_checker_theories	equality::Calls::Field	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_theories	equality::Calls::Member	0	private	0	0	0	0	0	0	0	926	
+luminus_checker_theories	equality::Calls::Seen	count	private	0	0	0	0	0	0	0	42	
+luminus_checker_theories	equality::Calls::Seen	element	private	0	0	0	0	0	0	0	3	
+luminus_checker_theories	equality::Given	after_steps	private	0	0	0	0	0	0	0	0	
+luminus_checker_theories	equality::Given	proof	private	0	0	0	0	0	0	0	10	
+luminus_checker_theories	equality::Given	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_theories	equality::Goal::Equal	left	private	0	0	0	0	0	0	0	37	
+luminus_checker_theories	equality::Goal::Equal	of	private	0	0	0	0	0	0	0	41	
+luminus_checker_theories	equality::Goal::Equal	right	private	0	0	0	0	0	0	0	33	
+luminus_checker_theories	equality::Lemmas	congruence	private	0	0	0	0	0	0	0	0	
+luminus_checker_theories	equality::Lemmas	congruence_with	private	0	0	0	0	0	0	0	0	
+luminus_checker_theories	equality::Lemmas	empty	private	0	0	0	0	0	0	0	2	
+luminus_checker_theories	equality::Lemmas	equal	private	0	0	0	0	0	0	0	2	
+luminus_checker_theories	equality::Lemmas	equal_arrays	private	0	0	0	0	0	0	0	0	
+luminus_checker_theories	equality::Lemmas	symmetry	private	0	0	0	0	0	0	0	0	
+luminus_checker_theories	equality::Lemmas	transitivity	private	0	0	0	0	0	0	0	0	
+luminus_checker_theories	equality::Opened	goal	private	0	0	0	0	0	0	0	7	
+luminus_checker_theories	equality::Read	callee	private	0	0	0	0	0	0	0	10	
+luminus_checker_theories	equality::Read	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_theories	equality::exchange::Pair	asked	private	0	0	0	0	0	0	0	15	
+luminus_checker_theories	equality::exchange::Pair	held	private	0	0	0	0	0	0	0	24	
+luminus_checker_theories	equality::exchange::Pair	hypotheses	private	0	0	0	0	0	0	0	22	
+luminus_checker_theories	equality::exchange::Pair	shared	private	0	0	0	0	0	0	0	6	
+luminus_checker_theories	equality::proof::Called	callee	pub(in equality)	0	0	0	0	0	0	0	10	
+luminus_checker_theories	equality::proof::Called	import	pub(in equality)	0	0	0	0	0	0	0	1	
+luminus_checker_theories	equality::proof::Called	result	pub(in equality)	0	0	0	0	0	0	0	31	
+luminus_checker_theories	equality::rounds::Constructed::Found	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_theories	equality::rounds::Constructed::Found	1	pub	0	0	0	0	0	0	0	133	
+luminus_checker_theories	equality::rounds::Constructed::Stopped	0	pub	0	0	0	0	0	0	0	926	
+luminus_checker_theories	equality::rounds::Scope	closed	pub(in equality)	0	0	0	0	0	0	0	13	
+luminus_checker_theories	equality::rounds::Scope	exchange	pub(in equality)	0	0	0	0	0	0	0	1	
+luminus_checker_theories	equality::rounds::Scope	held	pub(in equality)	0	0	0	0	0	0	0	24	
+luminus_checker_theories	equality::rounds::Searched::Found	0	pub(in equality)	0	0	0	0	0	0	0	926	
+luminus_checker_theories	equality::rounds::Searched::Found	1	pub(in equality)	0	0	0	0	0	0	0	133	
+luminus_checker_theories	equality::rounds::Searched::Stopped	0	pub(in equality)	0	0	0	0	0	0	0	926	
+luminus_checker_theories	equality::rounds::Searched::Unproved	0	pub(in equality)	0	0	0	0	0	0	0	926	
+luminus_checker_theories	equality::rounds::Searched::Unproved	1	pub(in equality)	0	0	0	0	0	0	0	133	
+luminus_checker_theories	equality::rounds::Searched::Unproved	2	pub(in equality)	0	0	0	0	0	0	0	18	
+luminus_checker_theories	held::Asked::Holds	0	pub(crate)	0	0	0	0	0	0	0	926	
+luminus_checker_theories	held::Asked::Refuted	0	pub(crate)	0	0	0	0	0	0	0	926	
+luminus_checker_theories	held::Solved	broken	pub(crate)	0	0	0	0	0	0	0	0	
+luminus_checker_theories	held::Solved	depth	pub(crate)	0	0	0	0	0	0	0	17	
+luminus_checker_theories	held::Solved	places	pub(crate)	0	0	0	0	0	0	0	12	
+luminus_checker_theories	held::Solved	unknowns	pub(crate)	0	0	0	0	0	0	0	15	
+luminus_checker_theories	held::Solved	values	pub(crate)	0	0	0	0	0	0	0	20	
+luminus_checker_theories	token_facts::Found	parts	private	0	0	0	0	0	0	0	11	
+luminus_checker_theories	token_facts::Found	token	private	0	0	0	0	0	0	0	10	
 luminus_checker_tokens	call::Answer::AtItsStatementEnd	moves	pub(crate)	0	0	0	0	0	0	0	2	
 luminus_checker_tokens	call::Answer::Deferred	held	pub(crate)	0	0	0	0	0	0	0	24	
 luminus_checker_tokens	call::Answer::Deferred	on	pub(crate)	0	0	0	0	0	0	0	6	
