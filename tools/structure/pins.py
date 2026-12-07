@@ -119,7 +119,9 @@ PINS = [
     ("item_knot", "luminus_rules", 10, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_terms", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_typing", 39, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_values", 21, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_values", 22,
+     "a recursive data type: the forms of a value (`ValueForm`, named by its alias `Value`) and the "
+     "nodes that hold values (`value.rs`, `nodes/`)"),
     ("item_knot", "luminus_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("items_nobody_names", "luminus_layout", 1,
      "what the layout_nodes! macro writes for each call, which another call reads"),

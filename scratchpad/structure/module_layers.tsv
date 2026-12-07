@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on b06b4bddb+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_cache	store	2	0	0
 luminus_cache	worth	1	0	0
@@ -442,9 +442,9 @@ luminus_values	answers	2	0	0
 luminus_values	nodes::tables	3	0	0
 luminus_values	cells	2	0	0
 luminus_values	levels	2	3	2
-luminus_values	nodes	1	1	33
+luminus_values	nodes	1	1	37
 luminus_values	environment	0	6	0
-luminus_values	value	0	32	0
+luminus_values	value	0	36	0
 luminus_values	reads::kept	0	0	0
 luminus_values	limits	0	0	0
 luminus_work	layer	4	0	0

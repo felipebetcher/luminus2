@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on b06b4bddb+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
@@ -7,7 +7,7 @@ luminus_conversion	comparison::level::Found	luminus_values::levels::Found	struct
 luminus_count	records::Told	luminus_conversion::types::telescope::Told	enum	luminus_conversion	1	luminus_typing	
 luminus_reduced	Mark	luminus_syntax::form::Mark	enum	luminus_syntax	1	luminus_names	luminus_cli
 luminus_rules	terms::ConstructorNumber	luminus_terms::handles::ConstructorNumber	struct	luminus_terms	8	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_decide,luminus_names	luminus_decide
-luminus_rules	Value	luminus_values::value::Value	enum	luminus_values	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	
+luminus_rules	Value	luminus_values::value::Value	type_alias	luminus_values	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	
 luminus_rules	terms::Block	luminus_terms::block::Block	struct	luminus_terms	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	luminus_checker
 luminus_rules	terms::Kind	luminus_terms::declaration::Kind	enum	luminus_terms	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	luminus_checker
 luminus_rules	terms::Member	luminus_terms::handles::Member	struct	luminus_terms	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	

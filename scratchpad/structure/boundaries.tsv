@@ -1,15 +1,15 @@
-# For each package (upper) and each package whose items it names (lower): the distinct items named, by kind, and how many owners of the upper name them. Measured on b06b4bddb+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
+# For each package (upper) and each package whose items it names (lower): the distinct items named, by kind, and how many owners of the upper name them. Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
 upper	lower	view	declared	items	functions	methods	trait_methods	types	traits	fields	variants	constants	macros	owners	unwritten
-luminus_conversion	luminus_values	source	declared	461	0	265	0	78	3	31	78	6	0	836	65
-luminus_typing	luminus_terms	source	declared	424	0	102	10	52	3	127	124	6	0	574	40
+luminus_conversion	luminus_values	source	declared	458	0	265	0	75	3	31	78	6	0	825	70
+luminus_typing	luminus_terms	source	declared	424	0	102	10	52	3	127	124	6	0	574	41
 luminus_rules	luminus_terms	source	declared	358	0	38	6	54	1	90	167	2	0	170	27
 luminus_checker	luminus_checker_state	source	declared	326	53	122	6	37	6	55	45	1	1	760	49
 luminus_checker	luminus_reduced	source	declared	312	1	65	0	25	0	85	136	0	0	565	17
-luminus_typing	luminus_conversion	source	declared	303	1	81	76	32	27	34	52	0	0	312	96
-luminus_conversion	luminus_terms	source	declared	295	0	42	5	35	2	40	169	2	0	373	21
-luminus_values	luminus_terms	source	declared	288	0	56	18	38	2	81	90	3	0	244	52
+luminus_conversion	luminus_terms	source	declared	296	0	42	5	36	2	40	169	2	0	372	21
+luminus_values	luminus_terms	source	declared	289	0	56	18	39	2	81	90	3	0	248	51
+luminus_typing	luminus_conversion	source	declared	284	1	73	76	32	27	34	41	0	0	310	92
 luminus_checker_tokens	luminus_typing	source	through -,luminus_rules	273	1	109	9	42	3	38	71	0	0	240	73
-luminus_typing	luminus_values	source	declared	262	0	159	0	36	0	13	51	3	0	661	57
+luminus_typing	luminus_values	source	declared	264	0	161	0	36	0	13	51	3	0	663	61
 luminus_typing	luminus_count	source	declared	261	1	89	60	29	11	41	29	1	0	245	66
 luminus_checker	luminus_typing	source	through -,luminus_rules	252	1	129	10	32	4	34	42	0	0	477	61
 luminus_reduced	luminus_syntax	source	declared	245	3	28	0	15	0	40	159	0	0	48	15
@@ -21,40 +21,40 @@ luminus_work	luminus_terms	source	declared	199	0	70	15	40	3	28	43	0	0	131	33
 luminus_checker_tokens	luminus_checker_asking	source	declared	195	86	14	1	25	1	41	27	0	0	355	23
 luminus_checker_asking	luminus_typing	source	through -,luminus_rules	189	0	79	13	26	6	19	46	0	0	111	46
 luminus_names	luminus_terms	source	through luminus_rules	189	0	7	2	17	1	42	120	0	0	53	10
+luminus_rules	luminus_values	source	declared	180	2	93	0	35	0	2	40	8	0	157	30
 luminus_checker_asking	luminus_checker_state	source	declared	178	25	62	6	24	6	23	29	1	2	247	37
 luminus_typing	luminus_work	source	declared	177	3	41	6	22	4	22	78	1	0	743	23
-luminus_rules	luminus_values	source	declared	173	2	86	0	35	0	2	40	8	0	156	29
 luminus_checker_tokens	luminus_checker_state	source	declared	170	22	65	6	20	6	26	23	0	2	497	34
 luminus_levels	luminus_terms	source	declared	170	0	35	5	19	1	67	42	1	0	74	32
 luminus_names	luminus_reduced	source	declared	170	0	30	0	15	0	62	63	0	0	39	18
 luminus_rules	luminus_typing	source	declared	157	9	15	23	78	20	12	0	0	0	49	22
-luminus_rules	luminus_conversion	source	declared	154	1	37	36	39	16	3	17	5	0	113	40
-luminus_count	luminus_values	source	declared	144	0	67	0	25	0	6	46	0	0	231	34
+luminus_count	luminus_values	source	declared	146	0	69	0	25	0	6	46	0	0	231	36
+luminus_rules	luminus_conversion	source	declared	146	1	29	36	39	16	3	17	5	0	113	41
 luminus_rules	luminus_work	source	declared	144	5	44	5	42	4	10	33	1	0	222	17
 luminus_writer	luminus_typing	source	declared	140	9	37	37	20	20	4	13	0	0	67	46
 luminus_checker_report	luminus_work	source	through -,luminus_rules	136	0	5	0	5	0	2	124	0	0	23	14
-luminus_checker_search	luminus_conversion	source	through -,luminus_rules	134	0	63	1	16	1	27	26	0	0	142	24
 luminus_count	luminus_work	source	declared	131	1	15	3	19	4	25	64	0	0	294	12
+luminus_checker_search	luminus_conversion	source	through -,luminus_rules	130	0	59	1	16	1	27	26	0	0	142	25
 luminus_writer	luminus_terms	source	declared	127	0	46	6	21	1	21	31	1	0	63	19
 luminus_checker_state	luminus_names	source	declared	120	7	35	0	22	0	12	41	3	0	131	18
-luminus_count	luminus_conversion	source	declared	118	1	35	28	19	14	3	18	0	0	106	35
 luminus_writer	luminus_work	source	declared	118	4	29	2	25	4	28	26	0	0	105	15
+luminus_count	luminus_conversion	source	declared	114	1	31	28	19	14	3	18	0	0	106	36
 luminus_checker	luminus_work	source	through -,luminus_rules	110	0	7	3	11	2	8	78	1	0	246	18
 luminus_conversion	luminus_work	source	declared	107	2	29	3	17	4	29	23	0	0	572	18
 luminus_checker_search	luminus_typing	source	through luminus_rules	103	0	33	11	12	4	13	30	0	0	108	17
-luminus_checker_asking	luminus_conversion	source	through -,luminus_rules	96	0	53	2	9	2	11	19	0	0	69	13
+luminus_checker_asking	luminus_conversion	source	through -,luminus_rules	94	0	51	2	9	2	11	19	0	0	69	14
 luminus_checker_search	luminus_checker_state	source	declared	93	10	29	6	11	5	10	19	2	1	317	25
 luminus_checker_search	luminus_names	source	declared	91	0	2	0	6	0	3	79	1	0	115	7
-luminus_layout	luminus_values	source	declared	90	0	55	0	14	0	0	20	1	0	60	24
-luminus_checker	luminus_conversion	source	through -,luminus_rules	86	0	46	1	9	1	9	20	0	0	195	8
+luminus_layout	luminus_values	source	declared	90	0	55	0	14	0	0	20	1	0	60	26
 luminus_checker_state	luminus_typing	source	through -,luminus_rules	84	4	16	6	15	3	23	17	0	0	47	13
-luminus_checker_tokens	luminus_conversion	source	through -,luminus_rules	78	0	44	1	9	1	12	11	0	0	114	7
+luminus_checker	luminus_conversion	source	through -,luminus_rules	82	0	42	1	9	1	9	20	0	0	195	9
+luminus_writer	luminus_values	source	declared	79	0	52	0	10	0	0	16	1	0	99	18
 luminus_layout	luminus_conversion	source	declared	78	0	11	22	9	12	10	14	0	0	52	26
 luminus_checker_search	luminus_writer	source	through -,luminus_rules	77	0	16	1	9	1	35	15	0	0	117	14
 luminus_checker_search	luminus_checker_asking	source	declared	76	36	5	1	15	1	11	7	0	0	203	12
-luminus_writer	luminus_values	source	declared	76	0	49	0	10	0	0	16	1	0	99	16
-luminus_checker	luminus_terms	source	through luminus_rules	75	0	13	3	22	1	11	23	2	0	219	5
+luminus_checker	luminus_terms	source	through luminus_rules	75	0	13	3	22	1	11	23	2	0	219	6
 luminus_checker	luminus_rules	source	declared	74	0	30	2	7	1	32	2	0	0	94	21
+luminus_checker_tokens	luminus_conversion	source	through -,luminus_rules	74	0	40	1	9	1	12	11	0	0	114	8
 luminus_cli	luminus_names	source	declared	71	5	14	0	13	0	29	10	0	0	24	15
 luminus_checker_search	luminus_decide	source	declared	70	1	23	0	11	0	15	20	0	0	87	14
 luminus_checker_report	luminus_checker_state	source	declared	67	6	22	1	8	2	13	15	0	0	42	11
@@ -62,33 +62,33 @@ luminus_checker	luminus_diagnostics	source	declared	66	0	6	0	5	0	2	53	0	0	139	3
 luminus_checker_report	luminus_diagnostics	source	declared	64	0	7	0	4	0	0	53	0	0	15	1
 luminus_values	luminus_structures	source	declared	64	9	39	3	11	1	0	0	0	1	156	7
 luminus_checker_tokens	luminus_names	source	declared	63	0	3	0	5	0	2	53	0	0	124	1
-luminus_checker_asking	luminus_terms	source	through -,luminus_rules	61	0	9	4	17	1	6	24	0	0	90	6
-luminus_checker_state	luminus_terms	source	through -,luminus_rules	61	0	10	5	17	1	5	22	1	0	111	11
+luminus_checker_asking	luminus_terms	source	through -,luminus_rules	61	0	9	4	17	1	6	24	0	0	90	7
+luminus_checker_state	luminus_terms	source	through -,luminus_rules	61	0	10	5	17	1	5	22	1	0	111	12
 luminus_conversion	luminus_structures	source	declared	61	6	38	3	8	2	0	0	3	1	129	14
+luminus_checker_search	luminus_values	source	through -,luminus_rules	59	0	14	0	14	0	0	30	1	0	290	16
 luminus_checker_state	luminus_work	source	through -,luminus_rules	59	0	8	2	17	1	12	18	1	0	54	16
 luminus_decide	luminus_terms	source	declared	58	0	14	0	8	0	25	11	0	0	51	3
 luminus_rules	luminus_count	source	declared	58	1	13	14	15	10	3	2	0	0	40	11
-luminus_checker_search	luminus_values	source	through -,luminus_rules	57	0	12	0	14	0	0	30	1	0	287	14
 luminus_checker	luminus_count	source	through -,luminus_rules	56	0	34	3	7	3	2	7	0	0	177	7
 luminus_checker_state	luminus_reduced	source	declared	56	1	21	0	9	0	8	17	0	0	50	9
-luminus_writer	luminus_conversion	source	declared	56	1	23	14	5	9	0	3	1	0	31	22
+luminus_writer	luminus_conversion	source	declared	51	1	18	14	5	9	0	3	1	0	31	23
 luminus_checker	luminus_checker_search	source	declared	49	14	4	1	9	1	8	11	1	0	47	17
 luminus_checker	luminus_structures	source	declared	49	4	27	3	10	3	0	0	0	2	174	19
 luminus_checker	luminus_writer	source	through -,luminus_rules	49	0	19	1	4	1	10	14	0	0	99	16
+luminus_checker_tokens	luminus_values	source	through -,luminus_rules	49	0	14	0	11	0	0	24	0	0	346	10
 luminus_cli	luminus_diagnostics	source	declared	48	3	16	1	9	1	9	9	0	0	58	6
-luminus_count	luminus_terms	source	declared	47	0	7	1	14	1	1	23	0	0	116	10
-luminus_checker_state	luminus_conversion	source	through -,luminus_rules	46	0	15	3	9	2	2	15	0	0	19	13
-luminus_checker_tokens	luminus_values	source	through -,luminus_rules	46	0	11	0	11	0	0	24	0	0	345	8
+luminus_count	luminus_terms	source	declared	47	0	7	1	14	1	1	23	0	0	116	11
 luminus_layout	luminus_terms	source	declared	46	0	7	0	11	0	9	18	1	0	31	7
 luminus_terms	luminus_structures	source	declared	46	2	33	0	9	0	0	0	2	0	133	6
-luminus_work	luminus_values	source	declared	46	0	10	0	12	0	0	20	4	0	44	6
-luminus_checker_search	luminus_terms	source	through -,luminus_rules	42	0	7	1	11	1	8	13	1	0	94	7
+luminus_work	luminus_values	source	declared	46	0	10	0	12	0	0	20	4	0	44	9
+luminus_checker_state	luminus_conversion	source	through -,luminus_rules	45	0	14	3	9	2	2	15	0	0	19	14
+luminus_checker_search	luminus_terms	source	through -,luminus_rules	42	0	7	1	11	1	8	13	1	0	94	8
 luminus_checker_state	luminus_structures	source	declared	40	3	23	3	8	2	0	0	0	1	108	10
 luminus_checker_search	luminus_layout	source	through luminus_rules	39	2	0	0	2	0	19	16	0	0	7	0
 luminus_checker_search	luminus_structures	source	declared	39	5	19	3	8	2	0	0	1	1	79	12
+luminus_checker	luminus_values	source	through -,luminus_rules	38	1	14	0	12	0	0	9	2	0	365	9
 luminus_checker_tokens	luminus_checker_search	source	declared	38	7	2	1	9	1	5	13	0	0	45	17
 luminus_decide	luminus_structures	source	declared	38	0	32	0	3	0	0	0	3	0	90	7
-luminus_checker	luminus_values	source	through -,luminus_rules	37	1	13	0	12	0	0	9	2	0	362	8
 luminus_checker_state	luminus_rules	source	declared	36	0	15	4	10	1	3	3	0	0	38	7
 luminus_work	luminus_structures	source	declared	35	2	19	3	8	2	0	0	1	0	53	8
 luminus_checker_report	luminus_names	source	declared	34	1	13	0	8	0	9	3	0	0	15	6
@@ -103,7 +103,7 @@ luminus_names	luminus_values	source	through -,luminus_rules	29	0	0	0	15	0	0	0	14
 luminus_checker_tokens	luminus_diagnostics	source	declared	28	0	5	0	4	0	0	19	0	0	37	2
 luminus_checker_asking	luminus_reduced	source	declared	27	0	14	0	6	0	3	4	0	0	24	8
 luminus_checker_asking	luminus_work	source	through -,luminus_rules	27	0	6	3	4	2	4	7	1	0	69	14
-luminus_checker_tokens	luminus_terms	source	through luminus_rules	27	0	6	1	11	1	0	7	1	0	110	5
+luminus_checker_tokens	luminus_terms	source	through luminus_rules	27	0	6	1	11	1	0	7	1	0	110	6
 luminus_checker_asking	luminus_structures	source	declared	26	1	12	3	8	2	0	0	0	0	45	14
 luminus_checker_report	luminus_rules	source	declared	26	0	3	8	5	1	5	4	0	0	20	7
 luminus_checker_tokens	luminus_count	source	through -,luminus_rules	26	0	14	2	6	2	0	2	0	0	78	4
@@ -115,14 +115,14 @@ luminus_cli	luminus_structures	source	declared	23	1	16	0	4	0	1	1	0	0	52	12
 luminus_rules	luminus_writer	source	declared	23	2	0	0	17	1	2	1	0	0	7	0
 luminus_checker_report	luminus_typing	source	through luminus_rules	22	0	7	5	3	2	3	2	0	0	14	4
 luminus_typing	luminus_structures	source	declared	22	4	8	3	6	1	0	0	0	0	76	7
+luminus_checker_state	luminus_values	source	through -,luminus_rules	21	0	3	0	11	0	0	6	1	0	68	7
 luminus_checker_tokens	luminus_writer	source	through -,luminus_rules	21	0	14	1	2	1	0	3	0	0	71	6
 luminus_checker	luminus_checker_report	source	declared	20	20	0	0	0	0	0	0	0	0	71	0
-luminus_checker_state	luminus_values	source	through luminus_rules	20	0	2	0	11	0	0	6	1	0	68	4
+luminus_checker_asking	luminus_values	source	through -,luminus_rules	19	0	8	0	8	0	0	3	0	0	217	12
 luminus_checker_state	luminus_count	source	through -,luminus_rules	19	0	13	2	2	2	0	0	0	0	17	2
 luminus_checker_tokens	luminus_structures	source	declared	19	3	7	3	5	1	0	0	0	0	28	8
 luminus_names	luminus_work	source	through luminus_rules	18	0	7	0	8	0	1	2	0	0	21	6
 luminus_checker_asking	luminus_rules	source	declared	17	0	7	0	3	0	2	5	0	0	32	10
-luminus_checker_asking	luminus_values	source	through -,luminus_rules	17	0	6	0	8	0	0	3	0	0	217	10
 luminus_checker_report	luminus_count	source	through luminus_rules	16	0	0	0	2	0	8	6	0	0	7	2
 luminus_cli	luminus_reduced	source	declared	16	0	14	0	2	0	0	0	0	0	17	4
 luminus_syntax	luminus_diagnostics	source	declared	16	0	5	0	4	0	0	7	0	0	4	2
@@ -159,7 +159,7 @@ luminus_cli	luminus_values	source	through luminus_rules	4	0	2	0	2	0	0	0	0	0	4	0
 luminus_cli	luminus_work	source	through luminus_rules	4	0	2	0	2	0	0	0	0	0	12	1
 luminus_decide	luminus_work	source	through luminus_rules	4	1	0	0	1	0	2	0	0	0	2	1
 luminus_names	luminus_layout	source	through luminus_rules	4	0	0	0	2	0	0	0	2	0	2	0
-luminus_checker_report	luminus_values	source	through luminus_rules	3	0	0	0	2	0	0	1	0	0	12	4
+luminus_checker_report	luminus_values	source	through -,luminus_rules	3	0	0	0	2	0	0	1	0	0	12	7
 luminus_names	luminus_count	source	through luminus_rules	3	0	2	0	1	0	0	0	0	0	4	0
 luminus_names	luminus_rules	source	declared	3	0	1	0	2	0	0	0	0	0	4	0
 luminus_names	luminus_writer	source	through luminus_rules	3	0	0	0	1	0	2	0	0	0	2	0
@@ -179,7 +179,7 @@ luminus_writer	luminus_levels	source	through 	0	0	0	0	0	0	0	0	0	0	0	1
 luminus_cli	luminus_syntax	test	declared	247	1	24	0	13	0	54	155	0	0	76	17
 luminus_reduced	luminus_syntax	test	declared	198	1	16	0	10	0	72	99	0	0	9	24
 luminus_checker	luminus_terms	test	through -,luminus_rules	138	0	32	7	12	1	46	39	1	0	15	42
-luminus_rules	luminus_terms	test	declared	56	0	23	3	14	1	10	5	0	0	32	11
+luminus_rules	luminus_terms	test	declared	56	0	23	3	14	1	10	5	0	0	32	12
 luminus_values	luminus_terms	test	declared	44	0	16	0	10	0	10	7	1	0	11	6
 luminus_cli	luminus_work	test	through luminus_rules	37	0	0	0	6	0	26	3	2	0	29	3
 luminus_rules	luminus_typing	test	declared	33	1	21	2	3	2	1	3	0	0	14	17
@@ -189,8 +189,8 @@ luminus_checker	luminus_names	test	declared	26	2	7	0	7	0	10	0	0	0	23	5
 luminus_levels	luminus_terms	test	declared	21	0	9	0	8	0	2	2	0	0	6	6
 luminus_cli	luminus_structures	test	declared	18	0	12	0	2	0	3	0	1	0	50	6
 luminus_decide	luminus_terms	test	declared	18	0	4	0	4	0	10	0	0	0	36	2
-luminus_rules	luminus_conversion	test	declared	18	0	9	2	2	2	0	3	0	0	7	7
-luminus_rules	luminus_values	test	declared	12	0	4	0	4	0	0	3	1	0	11	3
+luminus_rules	luminus_conversion	test	declared	16	0	7	2	2	2	0	3	0	0	7	8
+luminus_rules	luminus_values	test	declared	13	0	5	0	4	0	0	3	1	0	12	5
 luminus_checker	luminus_work	test	through luminus_rules	10	0	0	0	3	0	7	0	0	0	20	13
 luminus_cli	luminus_reduced	test	declared	10	0	6	0	3	0	0	1	0	0	1	3
 luminus_decide	luminus_structures	test	declared	8	0	4	0	2	0	0	0	2	0	7	1

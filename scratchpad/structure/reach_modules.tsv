@@ -1,4 +1,4 @@
-# The reach of a change, module by module across the workspace: how many modules a change to this one can affect (VFI, itself included) and how many can affect it (VFO), as counts and shares, its kind against the Core (Baldwin et al. 2014), the lines of its files, and the fixes that landed in it. Measured on b06b4bddb+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Reach is exact for these edges: a dependency is any name or MIR use, whether or not a change would in fact pass through it, so the reach is an upper bound on what a change affects. `fixes`: the 179 fix commits of `history.md` (the classes that fix a defect of the compiler) that changed code in the module, by `history.py`; 88 files they changed are no module at b06b4bddb+changes.
+# The reach of a change, module by module across the workspace: how many modules a change to this one can affect (VFI, itself included) and how many can affect it (VFO), as counts and shares, its kind against the Core (Baldwin et al. 2014), the lines of its files, and the fixes that landed in it. Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Reach is exact for these edges: a dependency is any name or MIR use, whether or not a change would in fact pass through it, so the reach is an upper bound on what a change affects. `fixes`: the 179 fix commits of `history.md` (the classes that fix a defect of the compiler) that changed code in the module, by `history.py`; 88 files they changed are no module at 8148ec8bd+changes.
 module	package	affects	affects_percent	affected_by	affected_by_percent	kind	lines	fixes
 luminus_structures::marks	luminus_structures	412	80.3	1	0.2	shared	104	0
 luminus_structures::id	luminus_structures	411	80.1	2	0.4	shared	178	0
@@ -37,7 +37,7 @@ luminus_values::nodes::tables	luminus_values	360	70.2	38	7.4	shared	732	0
 luminus_values::nodes::tables::collect	luminus_values	360	70.2	38	7.4	shared	1335	0
 luminus_values::readings	luminus_values	360	70.2	38	7.4	shared	1178	0
 luminus_values::region	luminus_values	360	70.2	38	7.4	shared	853	0
-luminus_values::value	luminus_values	360	70.2	38	7.4	shared	495	6
+luminus_values::value	luminus_values	360	70.2	38	7.4	shared	458	6
 luminus_values::enumerations	luminus_values	344	67.1	21	4.1	shared	242	0
 luminus_values::evaluate::eliminate	luminus_values	340	66.3	48	9.4	shared	471	0
 luminus_values::evaluate::machine	luminus_values	340	66.3	48	9.4	shared	1342	0
@@ -108,7 +108,7 @@ luminus_conversion::reduction::held	luminus_conversion	328	63.9	123	24.0	shared	
 luminus_conversion::reduction::operands	luminus_conversion	328	63.9	123	24.0	shared	112	0
 luminus_conversion::reduction::rules_of_computation	luminus_conversion	328	63.9	123	24.0	shared	908	0
 luminus_conversion::reduction::spine	luminus_conversion	328	63.9	123	24.0	shared	275	0
-luminus_conversion::reduction::weak_head	luminus_conversion	328	63.9	123	24.0	shared	347	0
+luminus_conversion::reduction::weak_head	luminus_conversion	328	63.9	123	24.0	shared	248	0
 luminus_conversion::sites	luminus_conversion	328	63.9	123	24.0	shared	29	0
 luminus_conversion::types::built	luminus_conversion	328	63.9	123	24.0	shared	201	0
 luminus_conversion::types::calls	luminus_conversion	328	63.9	123	24.0	shared	83	0
@@ -449,7 +449,7 @@ luminus_tidy::recursions	luminus_tidy	3	0.6	7	1.4	periphery	134	0
 luminus_tidy::roles	luminus_tidy	3	0.6	7	1.4	periphery	159	0
 luminus_tidy::source	luminus_tidy	3	0.6	7	1.4	periphery	49	0
 luminus_tidy::tables	luminus_tidy	3	0.6	7	1.4	periphery	374	0
-luminus_tidy::variants	luminus_tidy	3	0.6	7	1.4	periphery	256	0
+luminus_tidy::variants	luminus_tidy	3	0.6	7	1.4	periphery	285	0
 luminus_tidy::waits	luminus_tidy	3	0.6	7	1.4	periphery	324	0
 luminus_tidy::walls	luminus_tidy	3	0.6	7	1.4	periphery	207	0
 luminus_tidy::drivers	luminus_tidy	3	0.6	8	1.6	periphery	172	0

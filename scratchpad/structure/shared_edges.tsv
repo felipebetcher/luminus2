@@ -1,4 +1,4 @@
-# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on b06b4bddb+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
+# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 8148ec8bd+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
 unit	component	cover_cycles	from	to	cycles_through	pairs	one_type	through_a_type	separate	in_cut
 luminus_checker	1	416	walk::entries	dispatch::forms	65	2	0	0	2	yes
 luminus_checker	1	416	walk::steps	dispatch::taken_up	33	1	0	0	1	yes
@@ -185,17 +185,17 @@ luminus_values	1	27	nodes	readings	15	1	0	0	1	yes
 luminus_values	1	27	readings	nodes::tables::collect	6	11	0	0	11	
 luminus_values	1	27	readings	region	5	14	11	1	2	yes
 luminus_values	1	27	value	region	4	3	0	3	0	yes
-luminus_values	1	27	cells	nodes	4	6	0	0	6	
+luminus_values	1	27	cells	nodes	4	6	0	4	2	
 luminus_values	1	27	environment	nodes	4	6	0	0	6	yes
 luminus_values	1	27	readings	nodes::tables	3	24	0	0	24	
 luminus_values	1	27	value	levels	2	2	0	2	0	yes
 luminus_values	1	27	nodes::tables::collect	readings	2	6	0	0	6	yes
 luminus_values	1	27	region	nodes::tables::collect	2	7	0	6	1	
 luminus_values	1	27	answers	nodes	2	13	0	0	13	
-luminus_values	1	27	value	nodes	2	27	0	25	2	yes
-luminus_values	1	27	nodes	value	2	42	1	36	5	
-luminus_values	1	27	nodes::tables	nodes	2	286	0	128	158	
-luminus_values	1	27	levels	value	1	2	1	1	0	
+luminus_values	1	27	value	nodes	2	31	0	29	2	yes
+luminus_values	1	27	nodes	value	2	42	1	27	14	
+luminus_values	1	27	nodes::tables	nodes	2	286	0	146	140	
+luminus_values	1	27	levels	value	1	2	1	0	1	
 luminus_values	2	25	evaluate::state	evaluate::machine	7	1	0	1	0	yes
 luminus_values	2	25	evaluate::machine	numbers	5	17	14	3	0	
 luminus_values	2	25	evaluate::program	evaluate::machine	4	4	4	0	0	yes
