@@ -986,12 +986,7 @@ impl<'s> State<'s> {
             Some((parent, inner)) => (self.instance_at(work, instance, parent)?, inner),
             None => (instance, site),
         };
-        if let Some(level) = self.region.level_keys.get((instance, site)) {
-            return Ok(level);
-        }
-        let level = Level(self.region.levels.push(LevelNode { instance, site }));
-        self.region.level_keys.insert((instance, site), level);
-        Ok(level)
+        Ok(self.region.levels.level(instance, site))
     }
 
     /// The level a sort stands at. A sort its block defines as a `max`
@@ -1016,7 +1011,7 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         level: Level,
     ) -> Result<Option<Parts>, Wrong> {
-        let LevelNode { instance, site } = self.region.levels[level.0];
+        let LevelNode { instance, site } = self.region[level];
         let atoms = match self.block(instance) {
             None => work.defined(site).map(<[Atom]>::to_vec),
             Some(block) => block.defined(site).map(<[Atom]>::to_vec),
@@ -1054,7 +1049,7 @@ impl<'s> State<'s> {
 
     #[inline]
     pub fn level_sites(&self, level: Level) -> Option<Vec<Site>> {
-        let node = self.region.levels[level.0];
+        let node = self.region[level];
         let mut sites = self.instance_sites(node.instance)?;
         sites.push(node.site);
         Some(sites)

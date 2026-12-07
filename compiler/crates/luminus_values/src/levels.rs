@@ -21,7 +21,7 @@
 //! `max` found.
 
 use luminus_levels::up;
-use luminus_structures::Id;
+use luminus_structures::{Id, Memo, Table};
 use luminus_terms::Site;
 
 use crate::limits::Wrong;
@@ -43,7 +43,99 @@ impl std::ops::Index<Level> for Region {
 
     #[inline]
     fn index(&self, level: Level) -> &LevelNode {
+        &self.levels[level]
+    }
+}
+
+/// The levels of the region and the parts of each `max` found. A level
+/// is made once for its path (`level`), and a found `max` names a run of
+/// `atoms`.
+pub(crate) struct LevelTables {
+    levels: Table<LevelNode>,
+    /// The level of each sort of a block read under an instance.
+    keys: Memo<(Instance, Site), Level>,
+    /// The levels that are a `max`: a range of `atoms` each.
+    maxes: Vec<(u32, u32)>,
+    /// The parts of the levels that are a `max`: a level, or the lowest
+    /// one, and how far above it.
+    atoms: Vec<(Option<Level>, u32)>,
+}
+
+impl std::ops::Index<Level> for LevelTables {
+    type Output = LevelNode;
+
+    #[inline]
+    fn index(&self, level: Level) -> &LevelNode {
         &self.levels[level.0]
+    }
+}
+
+/// Where the levels stood at a mark (`LevelTables::mark`).
+pub(crate) struct LevelsMark {
+    levels: usize,
+    keys: usize,
+}
+
+/// A level made in an attempt given up goes with it. The parts of a
+/// `max` stay: a found level is a word that names them, and is never
+/// made again for another.
+impl luminus_structures::Part for LevelTables {
+    type Mark = LevelsMark;
+
+    fn mark(&mut self) -> LevelsMark {
+        let Self {
+            levels,
+            keys,
+            maxes: _,
+            atoms: _,
+        } = self;
+        LevelsMark {
+            levels: levels.len(),
+            keys: keys.len(),
+        }
+    }
+
+    fn keep(&mut self, _: LevelsMark) {}
+
+    fn back(&mut self, mark: LevelsMark) {
+        self.levels.truncate(mark.levels);
+        self.keys.truncate(mark.keys);
+    }
+}
+
+impl LevelTables {
+    pub(crate) fn new() -> Self {
+        Self {
+            levels: Table::new(),
+            keys: Memo::new(),
+            maxes: Vec::new(),
+            atoms: Vec::new(),
+        }
+    }
+
+    /// Drops every level and every part. O(1) beside what was held.
+    pub(crate) fn clear(&mut self) {
+        let Self {
+            levels,
+            keys,
+            maxes,
+            atoms,
+        } = self;
+        levels.truncate(0);
+        keys.truncate(0);
+        maxes.clear();
+        atoms.clear();
+    }
+
+    /// The one level of the sort at a site of the block of an instance.
+    /// O(1) expected.
+    pub(crate) fn level(&mut self, instance: Instance, site: Site) -> Level {
+        if let Some(level) = self.keys.get((instance, site)) {
+            return level;
+        }
+        let level = Level(self.levels.push(LevelNode { instance, site }));
+        self.keys.insert((instance, site), level);
+        level
     }
 }
 
@@ -81,7 +173,16 @@ pub type Parts = Vec<(Option<Level>, u32)>;
 impl Region {
     /// The parts of a found level: a level, or the lowest one, and how
     /// far above it. The lowest level has none.
+    #[must_use]
     pub fn parts(&self, found: Found) -> Vec<(Option<Level>, u32)> {
+        self.levels.parts(found)
+    }
+}
+
+impl LevelTables {
+    /// The parts of a found level: a level, or the lowest one, and how
+    /// far above it. The lowest level has none.
+    pub(crate) fn parts(&self, found: Found) -> Vec<(Option<Level>, u32)> {
         match found.0 {
             0 => Vec::new(),
             word if word & 1 == 1 => {

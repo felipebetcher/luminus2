@@ -26,7 +26,7 @@
 use crate::answers::{Answers, AnswersMark, Kept, Stable, Waiting};
 use crate::collect::{Collecting, Written, Young};
 use crate::environment::{Arguments, Environment, Mention};
-use crate::levels::{Found, Level, LevelNode};
+use crate::levels::{Found, Level, LevelTables, LevelsMark};
 use crate::nodes::{
     Ap, ApNode, Cast, CastNode, Closure, ClosureNode, Constructed, ConstructedNode, Elimination,
     Flexible, FlexibleNode, Frame, FrameNode, Head, Instance, InstanceNode, Literal, LiteralNode,
@@ -39,9 +39,10 @@ use crate::readings::{
 };
 use crate::reads::TermReadsKept;
 use crate::value::Value;
+use luminus_structures::Part as _;
 use luminus_structures::{Memo, Table};
 use luminus_terms::Unknown;
-use luminus_terms::{Member, Site, Term};
+use luminus_terms::{Member, Term};
 
 /// A cell of the region that was written after a checkpoint.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -74,13 +75,8 @@ pub struct Region {
     /// of the site of the mention, and, for a mention with no site, one
     /// more than its block.
     pub(crate) instance_keys: Memo<(Instance, u32, u32), Instance>,
-    pub(crate) levels: Table<LevelNode>,
-    pub(crate) level_keys: Memo<(Instance, Site), Level>,
-    /// The levels that are a `max`: a range of `atoms` each.
-    pub(crate) maxes: Vec<(u32, u32)>,
-    /// The parts of the levels that are a `max`: a level, or the lowest
-    /// one, and how far above it.
-    pub(crate) atoms: Vec<(Option<Level>, u32)>,
+    /// The levels read and the `max`es found (`levels.rs`).
+    pub(crate) levels: LevelTables,
     /// The arguments of calls and the values of frames; none where a
     /// telescope has not given the value yet.
     pub(crate) values: Vec<Option<Value>>,
@@ -226,7 +222,8 @@ read_by_handle!(
 /// into the one `rollback` or `commit` that ends it.
 #[must_use]
 pub struct RegionMark {
-    lengths: [usize; 21],
+    lengths: [usize; 19],
+    levels: LevelsMark,
     answers: [AnswersMark; 2],
     refined_reads: usize,
     trail: usize,
@@ -379,7 +376,7 @@ impl Values<'_> {
     /// `Bound` where the steps of a part pass what a count holds.
     #[inline]
     pub fn raised(&mut self, found: Found, steps: u32) -> Result<Found, crate::limits::Wrong> {
-        self.0.raised(found, steps)
+        self.0.levels.raised(found, steps)
     }
 
     #[inline]
@@ -390,7 +387,7 @@ impl Values<'_> {
     /// The `max` of found levels.
     #[inline]
     pub fn highest(&mut self, founds: &[Found]) -> Found {
-        self.0.highest(founds)
+        self.0.levels.highest(founds)
     }
 
     /// Says which binder the writer opened for a local. O(1).
@@ -409,7 +406,7 @@ impl Values<'_> {
     /// that is highest, and no part the others stand above.
     #[inline]
     pub fn found(&mut self, parts: Vec<(Option<Level>, u32)>) -> Found {
-        self.0.found(parts)
+        self.0.levels.found(parts)
     }
 
     /// Forgets what was met: no reading is open, as at the head of a
@@ -574,10 +571,7 @@ impl Region {
             frames: Table::new(),
             instances: Table::new(),
             instance_keys: Memo::new(),
-            levels: Table::new(),
-            level_keys: Memo::new(),
-            maxes: Vec::new(),
-            atoms: Vec::new(),
+            levels: LevelTables::new(),
             values: Vec::new(),
             through: Answers::new(),
             stuck: Answers::new(),
@@ -605,11 +599,10 @@ impl Region {
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
         self.dropped += 1;
-        self.release(&[0; 21]);
+        self.release(&[0; 19]);
         self.through.clear();
         self.stuck.clear();
-        self.maxes.clear();
-        self.atoms.clear();
+        self.levels.clear();
         self.term_reads.clear();
         self.trail.clear();
         self.checkpoints = 0;
@@ -627,7 +620,7 @@ impl Region {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 21] {
+    fn lengths(&self) -> [usize; 19] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -640,8 +633,6 @@ impl Region {
             self.flexibles.len(),
             self.tuples.len(),
             self.instance_keys.len(),
-            self.levels.len(),
-            self.level_keys.len(),
             self.casts.len(),
             self.aps.len(),
             self.rows.len(),
@@ -653,7 +644,7 @@ impl Region {
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 21]) {
+    fn release(&mut self, lengths: &[usize; 19]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -665,16 +656,14 @@ impl Region {
         self.flexibles.truncate(lengths[8]);
         self.tuples.truncate(lengths[9]);
         self.instance_keys.truncate(lengths[10]);
-        self.levels.truncate(lengths[11]);
-        self.level_keys.truncate(lengths[12]);
-        self.casts.truncate(lengths[13]);
-        self.aps.truncate(lengths[14]);
-        self.rows.truncate(lengths[15]);
-        self.mentions.truncate(lengths[16]);
-        self.literals.truncate(lengths[17]);
-        self.words.truncate(lengths[18]);
-        self.suspended.truncate(lengths[19]);
-        self.constructeds.truncate(lengths[20]);
+        self.casts.truncate(lengths[11]);
+        self.aps.truncate(lengths[12]);
+        self.rows.truncate(lengths[13]);
+        self.mentions.truncate(lengths[14]);
+        self.literals.truncate(lengths[15]);
+        self.words.truncate(lengths[16]);
+        self.suspended.truncate(lengths[17]);
+        self.constructeds.truncate(lengths[18]);
     }
 
     fn answers_marks(&self) -> [AnswersMark; 2] {
@@ -715,10 +704,7 @@ impl Region {
             frames: _,
             instances: _,
             instance_keys: _,
-            levels: _,
-            level_keys: _,
-            maxes: _,
-            atoms: _,
+            levels,
             values: _,
             through: _,
             mentions: _,
@@ -743,6 +729,7 @@ impl Region {
         } = self;
         RegionMark {
             lengths,
+            levels: levels.mark(),
             answers,
             refined_reads: refined_reads.len(),
             trail: trail.len(),
@@ -786,6 +773,7 @@ impl Region {
             }
         }
         self.release(&mark.lengths);
+        self.levels.back(mark.levels);
         self.answers_back(mark.answers);
         self.dependent = mark.dependent;
         self.passed = mark.passed;
