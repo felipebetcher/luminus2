@@ -52,6 +52,62 @@ impl TermReads {
     }
 }
 
+/// A term whose reads are kept: its block, the term, and the cursor of
+/// the case of a sequence the reads are from, or none for the whole term.
+type ReadsOf = (u32, Term, Option<u32>);
+
+/// What each term asked reads of its environment, kept for the check:
+/// a range of its entries, or none where it may read all it sees. A
+/// term's key alone says what it reads, so nothing here is taken back
+/// by a rollback; the region drops it whole when it is cleared.
+pub(crate) struct TermReadsKept {
+    /// By the block of the term, the term, and whether the scrutinee of
+    /// a `match` is passed over.
+    reads: luminus_structures::Map<ReadsOf, Option<(u32, u32)>>,
+    /// The variables those terms read, each with a field or `WHOLE`.
+    entries: Vec<(Index, u32)>,
+}
+
+impl TermReadsKept {
+    pub(crate) fn new() -> Self {
+        Self {
+            reads: luminus_structures::Map::default(),
+            entries: Vec::new(),
+        }
+    }
+
+    /// What a term was found to read, where it was kept. O(1) expected.
+    #[inline]
+    fn get(&self, key: &ReadsOf) -> Option<Option<(u32, u32)>> {
+        self.reads.get(key).copied()
+    }
+
+    /// An entry of what a term reads. O(1).
+    #[inline]
+    fn entry(&self, at: u32) -> (Index, u32) {
+        self.entries[at as usize]
+    }
+
+    /// Notes what a term reads, and keeps it for the term where `keeps`
+    /// says it is the term's alone. O(the entries).
+    fn found(&mut self, key: ReadsOf, found: Vec<(Index, u32)>, keeps: bool) -> (u32, u32) {
+        let start = self.entries.len() as u32;
+        let range = (start, found.len() as u32);
+        self.entries.extend(found);
+        if keeps {
+            self.reads.insert(key, Some(range));
+        }
+        range
+    }
+
+    /// Forgets every term's reads. O(what was kept).
+    pub(crate) fn clear(&mut self) {
+        let Self { reads, entries } = self;
+        reads.clear();
+        entries.clear();
+    }
+}
+
 impl<'s> State<'s> {
     /// Each part of a term, one level deep, with how many binders of the
     /// term stand around it. A variable, a mention, a sort and an unknown
@@ -107,7 +163,7 @@ impl<'s> State<'s> {
             return Ok((value, WHOLE));
         }
         let entry = reads.entries.0 + (at - reads.whole);
-        let (variable, field) = self.region.read_entries[entry as usize];
+        let (variable, field) = self.region.term_reads.entry(entry);
         let value = self.lookup(environment, variable.under(reads.inner))?;
         Ok((value, field))
     }
@@ -130,9 +186,9 @@ impl<'s> State<'s> {
         let source = self.region.instances[closure.instance.0].source.0;
         let key = (source, closure.term, from);
         if self.takes(crate::limits::Shortcut::Kept)
-            && let Some(kept) = self.region.reads.get(&key)
+            && let Some(kept) = self.region.term_reads.get(&key)
         {
-            return Ok(*kept);
+            return Ok(kept);
         }
         let instance = closure.instance;
         let mut found: Vec<(Index, u32)> = Vec::new();
@@ -241,12 +297,6 @@ impl<'s> State<'s> {
             .map(|(index, _)| *index)
             .collect();
         found.retain(|(index, field)| *field == WHOLE || whole.binary_search(index).is_err());
-        let start = self.region.read_entries.len() as u32;
-        let range = (start, found.len() as u32);
-        self.region.read_entries.extend(found);
-        if keeps {
-            self.region.reads.insert(key, Some(range));
-        }
-        Ok(Some(range))
+        Ok(Some(self.region.term_reads.found(key, found, keeps)))
     }
 }

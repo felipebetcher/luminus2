@@ -37,8 +37,8 @@ use crate::readings::{
     FinalityMark, Follows, InForce, MetMark, ReadingStart, RefinementNode, RestedOn, RuleInForce,
     Since,
 };
+use crate::reads::TermReadsKept;
 use crate::value::Value;
-use luminus_structures::Map;
 use luminus_structures::{Memo, Table};
 use luminus_terms::Unknown;
 use luminus_terms::{Member, Site, Term};
@@ -50,10 +50,6 @@ pub(crate) enum Cell {
     Forced(Suspended),
     Solved(Flexible),
 }
-
-/// A term whose reads are kept: its block, the term, and the cursor of
-/// the case of a sequence the reads are from, or none for the whole term.
-type ReadsOf = (u32, Term, Option<u32>);
 
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
@@ -119,13 +115,8 @@ pub struct Region {
     /// value kept outside the region since an earlier count may name a
     /// node that is gone (`typed.rs`, `Typed`).
     dropped: u64,
-    /// What each term asked reads of its environment: a range of
-    /// `read_entries`, or none where it may read all it sees
-    /// (`reads.rs`). By the block of the term, the term, and whether the
-    /// scrutinee of a `match` is passed over.
-    pub(crate) reads: Map<ReadsOf, Option<(u32, u32)>>,
-    /// The variables those terms read, each with a field or `WHOLE`.
-    pub(crate) read_entries: Vec<(luminus_terms::Index, u32)>,
+    /// What each term asked reads of its environment (`reads.rs`).
+    pub(crate) term_reads: TermReadsKept,
     pub(crate) trail: Vec<Cell>,
     pub(crate) checkpoints: u32,
     /// Where the region stood when the run of the machine in work
@@ -522,8 +513,8 @@ impl Values<'_> {
     /// bindings in work lean on). Every field is named: what grows is
     /// kept by its length and the trail, the answers by their marks
     /// (`answers.rs`), a count by its value, and what each term reads of
-    /// its environment (`reads`, and `read_entries` its answers point
-    /// into), which its key alone says, is left to grow.
+    /// its environment (`term_reads`), which its key alone says, is left
+    /// to grow.
     #[inline]
     pub fn checkpoint(&mut self) -> RegionMark {
         self.0.checkpoint()
@@ -593,8 +584,7 @@ impl Region {
             mentions: Memo::new(),
             suspended: Memo::new(),
             dropped: 0,
-            reads: Map::default(),
-            read_entries: Vec::new(),
+            term_reads: TermReadsKept::new(),
             trail: Vec::new(),
             checkpoints: 0,
             young: None,
@@ -620,8 +610,7 @@ impl Region {
         self.stuck.clear();
         self.maxes.clear();
         self.atoms.clear();
-        self.reads.clear();
-        self.read_entries.clear();
+        self.term_reads.clear();
         self.trail.clear();
         self.checkpoints = 0;
         self.young = None;
@@ -703,8 +692,8 @@ impl Region {
     /// bindings in work lean on). Every field is named: what grows is
     /// kept by its length and the trail, the answers by their marks
     /// (`answers.rs`), a count by its value, and what each term reads of
-    /// its environment (`reads`, and `read_entries` its answers point
-    /// into), which its key alone says, is left to grow.
+    /// its environment (`term_reads`), which its key alone says, is left
+    /// to grow.
     fn checkpoint(&mut self) -> RegionMark {
         self.checkpoints += 1;
         let lengths = self.lengths();
@@ -736,8 +725,7 @@ impl Region {
             suspended: _,
             stuck: _,
             dropped: _,
-            reads: _,
-            read_entries: _,
+            term_reads: _,
             trail,
             checkpoints: _,
             young,
