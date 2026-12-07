@@ -49,6 +49,7 @@ use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::TypingReads;
 use luminus_rules::Value;
 
 /// The signals a loop names, of the type of its invariant that plays

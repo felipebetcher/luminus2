@@ -11,8 +11,11 @@
 //! former at the type declared for it, O(its binders) beside conversion.
 //! Space: what the check holds while the rule runs.
 
+use crate::forms::proposition::PropositionForRules;
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::in_attempt::InAttempt;
+use crate::kernel::typed::TypedPartsForRules;
+use crate::kernel::types::TypesForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::ClassForRules;
 use luminus_conversion::rules_only::LevelForRules;
@@ -33,14 +36,14 @@ use luminus_count::log::Obligation;
 use luminus_work::run::FaultKind;
 use luminus_work::run::{Refusal, Rule, Wrong};
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of a type a declaration writes: it stands where nothing
     /// is counted, and it is a type. Its first step: the erased position
     /// is entered, and the driver walks the type there and keeps it
     /// (`DeclaringType::answer`).
     pub fn declared_type(&mut self) -> InAttempt<DeclaringType> {
         self.count_kept_mut().enter_erased();
-        InAttempt::made(self, DeclaringType { entered: () })
+        InAttempt::made(&*self.work, DeclaringType { entered: () })
     }
 
     /// What the class of its type asks of a declared member or of a
@@ -72,7 +75,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Declared, Refusal> {
         let declared = self.class_asked(type_, external, mark);
         if let Err(refusal) = &declared {
-            self.declaration_refuses(None, refusal);
+            self.kept.declaration_refuses(None, refusal);
         }
         declared
     }
@@ -206,39 +209,6 @@ impl<'s> Typing<'s> {
         })
     }
 
-    /// Checks that a `type` that states a class may have it: one written
-    /// `free` has no field used once
-    /// (`language/syntax.md`, Inductive types). It is asked once every
-    /// constructor of the type is declared.
-    ///
-    /// # Errors
-    ///
-    /// `FreeTypeFieldUsedOnce`, and what `class_of` refuses.
-    pub(crate) fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
-        let Some((type_, _, _)) = self
-            .work()
-            .declaration(former)
-            .and_then(Declaration::former)
-        else {
-            return Ok(());
-        };
-        let type_ = self.evaluate(type_, Environment::EMPTY)?;
-        let (result, telescope) = self.under_binders(type_)?;
-        if !matches!(result.sort_parts(), Some((Some(Class::Free), _))) {
-            return Ok(());
-        }
-        let root = self.state().root();
-        let global =
-            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
-        if self
-            .converting()
-            .fields_used_once(global, telescope.as_ref())?
-        {
-            return Err(Wrong::Fault(FaultKind::FreeTypeFieldUsedOnce).into());
-        }
-        Ok(())
-    }
-
     /// A type at its weak head, or the result of a function type under a
     /// variable of each of its binders, with them. O(its binders).
     fn under_binders(
@@ -298,15 +268,15 @@ impl<'s> Typing<'s> {
     ///
     /// `Undeclared`.
     pub fn body_of(&mut self, member: Member) -> Result<InAttempt<DefiningBody>, Refusal> {
-        let type_ = match self.work().declaration(member) {
+        let type_ = match self.writer.declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
             _ => return Err(Wrong::Undeclared.into()),
         };
-        let expected = self.evaluate(type_, Environment::EMPTY)?;
+        let expected = self.working().evaluate(type_, Environment::EMPTY)?;
         let begun = self.counting().definition_begins(expected);
         let expected = self.expected(expected);
         Ok(InAttempt::made(
-            self,
+            &*self.work,
             DefiningBody {
                 member,
                 expected,
@@ -327,12 +297,12 @@ impl<'s> Typing<'s> {
     /// the body was made in an attempt given up, and the two types where
     /// they do not fit.
     pub fn body_at_declared(&mut self, member: Member, body: Typed) -> Result<Defined, Refusal> {
-        self.work_kept().alive(body.made.attempt)?;
-        let type_ = match self.work().declaration(member) {
+        self.work.alive(body.made.attempt)?;
+        let type_ = match self.writer.declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
             _ => return Err(Wrong::Undeclared.into()),
         };
-        let declared = self.evaluate(type_, Environment::EMPTY)?;
+        let declared = self.working().evaluate(type_, Environment::EMPTY)?;
         self.body_fits(&body, declared)?;
         Ok(Defined { member, body })
     }
@@ -409,13 +379,13 @@ impl<'s> Typing<'s> {
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) -> Result<Fitted<InAttempt<Forming>>, Refusal> {
-        let declared = match self.work().declaration(member) {
+        let declared = match self.writer.declaration(member) {
             None => None,
             Some(Declaration::Declared { type_ }) => Some(type_),
             Some(_) => return Err(Wrong::malformed().into()),
         };
         let declared = match declared {
-            Some(declared) => Some(self.evaluate(declared, Environment::EMPTY)?),
+            Some(declared) => Some(self.working().evaluate(declared, Environment::EMPTY)?),
             None => None,
         };
         self.write_former(member, type_, parameters, tag);
@@ -423,13 +393,13 @@ impl<'s> Typing<'s> {
         self.count_kept_mut().declares(true);
         let waiting = match declared {
             Some(declared) => {
-                let type_ = self.evaluate(type_.term, Environment::EMPTY)?;
+                let type_ = self.working().evaluate(type_.term, Environment::EMPTY)?;
                 self.stands_at_declared(member, type_, declared)?
             }
             None => Vec::new(),
         };
-        self.state_mut().forming(Some(member));
-        let forming = InAttempt::made(self, Forming { former: member });
+        self.machine.forming(Some(member));
+        let forming = InAttempt::made(&*self.work, Forming { former: member });
         Ok(Fitted::new(forming, waiting, false))
     }
 
@@ -469,10 +439,9 @@ impl<'s> Typing<'s> {
             true => differ(),
             false => refusal,
         };
-        let root = self.state().root();
-        let global =
-            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
-        let mention = self.state_mut().by_rule(global)?;
+        let root = self.machine.root();
+        let global = self.machine.resolve(self.writer, root, Target::Own(former));
+        let mention = self.machine.by_rule(global)?;
         let mut waiting = Vec::new();
         let (found, expected) = (
             self.converting().weak_head(type_)?,
@@ -523,9 +492,10 @@ impl<'s> Typing<'s> {
             }
             (Some(_), None) | (None, Some(_) | None) => (found, expected, None),
         };
-        let value = self.evaluating(|machine, work| {
-            machine.member_at(work, crate::value::RigidNode::new(mention, arguments))
-        })?;
+        let value = self.machine.member_at(
+            self.writer,
+            crate::value::RigidNode::new(mention, arguments),
+        )?;
         match self
             .has_type_or_waits(found, expected, |_| Ok::<_, Refusal>(value))
             .map_err(whole)?
@@ -559,7 +529,7 @@ impl<'s> Typing<'s> {
     /// The rule of a former: its type ends in a sort, under binders of
     /// which the first `parameters` are its parameters.
     fn former(&mut self, type_: Term, parameters: u32) -> Result<(), Refusal> {
-        let type_ = self.evaluate(type_, Environment::EMPTY)?;
+        let type_ = self.working().evaluate(type_, Environment::EMPTY)?;
         let settled = self.converting().settled_head(type_)?;
         let result = if settled.function_type().is_some() {
             let mut telescope = self.converting().telescope(type_)?;
@@ -600,12 +570,11 @@ impl<'s> Typing<'s> {
         former: Member,
         levels: &[luminus_conversion::level::Found],
     ) -> Result<(), Refusal> {
-        let root = self.state().root();
-        let former =
-            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
-        let stated = self.state().parameters(self.work(), former)?;
-        let former_type = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
-        let type_ = self.evaluate(type_, Environment::EMPTY)?;
+        let root = self.machine.root();
+        let former = self.machine.resolve(self.writer, root, Target::Own(former));
+        let stated = self.machine.parameters(self.writer, former)?;
+        let former_type = self.machine.type_by_rule(self.writer, former)?;
+        let type_ = self.working().evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
         let mut of_former = match self.converting().settled_head(former_type)?.function_type() {
             Some(_) => Some(self.converting().telescope(former_type)?),
@@ -643,14 +612,14 @@ impl<'s> Typing<'s> {
         if !self.is_former_at(result, former, &parameters, binders)? {
             // The result written is not the `type` at its parameters: the
             // two, the former at the parameters expected.
-            let mention = self.state_mut().by_rule(former)?;
+            let mention = self.machine.by_rule(former)?;
             let given = of_former
                 .as_ref()
                 .filter(|_| stated > 0)
                 .map(|of_former| self.converting().given(of_former));
-            let expected = self.evaluating(|machine, work| {
-                machine.member_at(work, crate::value::RigidNode::new(mention, given))
-            })?;
+            let expected = self
+                .machine
+                .member_at(self.writer, crate::value::RigidNode::new(mention, given))?;
             return Err(Refusal::Differs(
                 Wrong::ConstructorResult,
                 luminus_work::run::Differ {
@@ -659,10 +628,11 @@ impl<'s> Typing<'s> {
                 },
             ));
         }
-        let constructor =
-            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(constructor)));
-        let mention = self.state_mut().by_rule(constructor)?;
-        match self.evaluating(|machine, work| machine.constructor_shape(work, mention)) {
+        let constructor = self
+            .machine
+            .resolve(self.writer, root, Target::Own(constructor));
+        let mention = self.machine.by_rule(constructor)?;
+        match self.machine.constructor_shape(self.writer, mention) {
             Ok(Some(shape)) if shape.parameters() + shape.fields() == takes => {}
             Ok(_) | Err(luminus_values::limits::Wrong::Malformed(_)) => {
                 return Err(Wrong::malformed().into());
@@ -695,19 +665,19 @@ impl<'s> Typing<'s> {
         let Some(rigid) = self
             .converting()
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(false);
         };
         let given = rigid.given();
         let count = given.count();
-        if !self.state().same_global(rigid.global(), former) || count != binders {
+        if !self.machine.same_global(rigid.global(), former) || count != binders {
             return Ok(false);
         }
         for (position, parameter) in parameters.iter().enumerate() {
-            let argument = self.state().region().argument(given, position as u32);
+            let argument = self.machine.region().argument(given, position as u32);
             let argument = argument.ok_or(Wrong::malformed())?;
-            if self.evaluating(|machine, work| machine.force(work, argument))? != *parameter {
+            if self.machine.force(self.writer, argument)? != *parameter {
                 return Ok(false);
             }
         }
@@ -734,14 +704,14 @@ impl InAttempt<Forming> {
     /// What the rule of a constructor refuses.
     pub fn declare_constructor<'s>(
         &self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         member: Member,
         type_: &Typed,
         name: Option<&str>,
     ) -> Result<(), Refusal> {
-        let former = self.read(check)?.former;
+        let former = self.read(&*check.work)?.former;
         check.write_constructor(member, former, type_, name);
-        let levels = check.field_levels_of(type_.term);
+        let levels = check.kept.field_levels_of(type_.term);
         check.constructor(member, type_.term, former, &levels)
     }
 
@@ -754,12 +724,12 @@ impl InAttempt<Forming> {
     /// # Errors
     ///
     /// What finding the kinds refuses.
-    pub fn ends<'s>(self, check: &mut Typing<'s>) -> Result<InAttempt<Formed>, Refusal> {
-        let former = self.taken(check)?.former;
-        check.state_mut().forming(None);
-        check.judging = Some(former);
+    pub fn ends<'s>(self, check: &mut Typing<'_, 's>) -> Result<InAttempt<Formed>, Refusal> {
+        let former = self.taken(&*check.work)?.former;
+        check.machine.forming(None);
+        check.kept.judging = Some(former);
         check.counting().kinds_owed()?;
-        Ok(InAttempt::made(check, Formed { former }))
+        Ok(InAttempt::made(&*check.work, Formed { former }))
     }
 }
 
@@ -780,12 +750,12 @@ impl InAttempt<Formed> {
     /// # Errors
     ///
     /// `MarkDoesNotFit`, `FieldNotObjective`, and what the classes refuse.
-    pub fn judged<'s>(self, check: &mut Typing<'s>) -> Result<(), Refusal> {
-        let former = self.taken(check)?.former;
-        check.judging = None;
+    pub fn judged<'s>(self, check: &mut Typing<'_, 's>) -> Result<(), Refusal> {
+        let former = self.taken(&*check.work)?.former;
+        check.kept.judging = None;
         let judged = check.former_ends(former);
         if let Err(refusal) = &judged {
-            check.declaration_refuses(Some(former), refusal);
+            check.kept.declaration_refuses(Some(former), refusal);
         }
         judged
     }
@@ -822,8 +792,8 @@ impl InAttempt<DeclaringType> {
     /// # Errors
     ///
     /// `NotAType`, and the unknown its type waits on.
-    pub fn answer<'s>(self, check: &mut Typing<'s>, type_: Typed) -> Result<Typed, Refusal> {
-        let DeclaringType { entered: () } = self.taken(check)?;
+    pub fn answer<'s>(self, check: &mut Typing<'_, 's>, type_: Typed) -> Result<Typed, Refusal> {
+        let DeclaringType { entered: () } = self.taken(&*check.work)?;
         check.take(&type_)?;
         check.count_kept_mut().leave();
         check.is_sort(type_.type_())?;
@@ -857,10 +827,10 @@ impl InAttempt<DefiningBody> {
     ///
     /// `Misplaced`, also where the step was made in an attempt given up,
     /// and the two types where the body is not of the type asked.
-    pub fn answer<'s>(self, check: &mut Typing<'s>, body: Typed) -> Result<Defined, Refusal> {
-        let defining = self.taken(check)?;
+    pub fn answer<'s>(self, check: &mut Typing<'_, 's>, body: Typed) -> Result<Defined, Refusal> {
+        let defining = self.taken(&*check.work)?;
         let asked = check.asked_at(defining.expected)?;
-        check.work_kept().alive(body.made.attempt)?;
+        check.work.alive(body.made.attempt)?;
         check.body_fits(&body, asked)?;
         check.definition_ends(defining.begun, &body)?;
         Ok(Defined {
@@ -893,7 +863,7 @@ impl Defined {
     }
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// Asks of a `type` that has its last constructor what its stated
     /// class and a `proposition` it states ask of its fields. Where what
     /// was read is not final, a `type` of the block that lacks
@@ -910,10 +880,51 @@ impl<'s> Typing<'s> {
         });
         match asked {
             luminus_conversion::class::Answered::NotFinal(_) => {
-                self.formers_owed.push(former);
+                self.kept.formers_owed.push(former);
                 Ok(())
             }
             luminus_conversion::class::Answered::Final(asked) => asked,
         }
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait DeclarationsForRules<'s> {
+    /// Checks that a `type` that states a class may have it: one written
+    /// `free` has no field used once
+    /// (`language/syntax.md`, Inductive types). It is asked once every
+    /// constructor of the type is declared.
+    ///
+    /// # Errors
+    ///
+    /// `FreeTypeFieldUsedOnce`, and what `class_of` refuses.
+    fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal>;
+}
+
+impl<'s> DeclarationsForRules<'s> for Typing<'_, 's> {
+    fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
+        let Some((type_, _, _)) = self
+            .writer
+            .declaration(former)
+            .and_then(Declaration::former)
+        else {
+            return Ok(());
+        };
+        let type_ = self.working().evaluate(type_, Environment::EMPTY)?;
+        let (result, telescope) = self.under_binders(type_)?;
+        if !matches!(result.sort_parts(), Some((Some(Class::Free), _))) {
+            return Ok(());
+        }
+        let root = self.machine.root();
+        let global = self.machine.resolve(self.writer, root, Target::Own(former));
+        if self
+            .converting()
+            .fields_used_once(global, telescope.as_ref())?
+        {
+            return Err(Wrong::Fault(FaultKind::FreeTypeFieldUsedOnce).into());
+        }
+        Ok(())
     }
 }

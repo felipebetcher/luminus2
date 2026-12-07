@@ -4,6 +4,7 @@
 use luminus_levels::LeastRanks;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{
     Admissions, Blocked, Check, Conversion, End, Environment, Fault, Fresh, Given, Levels, Limits,
     Refusal, Region, Value, Wrong, attempt,
@@ -13,7 +14,7 @@ use luminus_terms::{
     Binder, Block, Declaration, Default, Inferable, Kind, Measure, Member, Read, Target, Term,
     TermBuilder, Variable,
 };
-use luminus_typing::for_rules::TypingForRules;
+use luminus_typing::rules_only::OpenEntriesForRules;
 use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
@@ -168,7 +169,7 @@ fn solved(check: &mut Check<'_>, terms: &Terms, blocked: Blocked) -> Conversion 
             .and_then(|(_, _, other)| terms.get(&other).copied());
         match (pair.headed(), solution) {
             (Some((unknown, Value::Unknown(_), _)), Some(solution)) => {
-                check.give_checked(unknown, solution).unwrap();
+                check.typing().give_checked(unknown, solution).unwrap();
             }
             _ => left.push(pair),
         }
@@ -342,7 +343,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
             .neutral()
             .is_some()
     );
-    check.give_checked(unknown, zero).unwrap();
+    check.typing().give_checked(unknown, zero).unwrap();
     let opened = check.converting().weak_head(chosen).unwrap();
     assert!(
         check
@@ -393,7 +394,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held = value_of(&mut check, held);
 
     given_up(&mut check, |check| {
-        check.give_checked(unknown, one).unwrap();
+        check.typing().give_checked(unknown, one).unwrap();
         let inside = value_of(check, unknown_term.term());
         assert_eq!(
             check.converting().conversion_asked(inside, one_value),
@@ -405,7 +406,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
         );
     });
 
-    check.give_checked(unknown, zero).unwrap();
+    check.typing().give_checked(unknown, zero).unwrap();
     let after = value_of(&mut check, unknown_term.term());
     assert_eq!(
         check.converting().conversion_asked(after, zero_value),
@@ -443,11 +444,11 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     let natural_value = value_of(&mut check, natural.term());
     check.declare_entry(entry, natural_value).unwrap();
     check.declare_entry(other, natural_value).unwrap();
-    assert_eq!(check.entries_open(), 2);
+    assert_eq!(check.entries().open, 2);
 
     // An unknown with no row is no open entry; a row is made once.
     let not_open = Err(Wrong::Given(Given::NotOpen).into());
-    assert_eq!(check.give_checked(no_row, zero), not_open);
+    assert_eq!(check.typing().give_checked(no_row, zero), not_open);
     assert!(matches!(
         check.declare_entry(entry, natural_value),
         Err(Wrong::Malformed(_))
@@ -456,41 +457,44 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     // A value of another type, and one that reads a binder opened after
     // the entry, are refused, and the entry stays open.
     assert_eq!(
-        check.give_checked(entry, natural),
+        check.typing().give_checked(entry, natural),
         Err(Wrong::Given(Given::Type).into())
     );
     assert_eq!(
-        check.give_checked(entry, deeper),
+        check.typing().give_checked(entry, deeper),
         Err(Wrong::Given(Given::OutOfScope).into())
     );
-    assert_eq!(check.entries_open(), 2);
+    assert_eq!(check.entries().open, 2);
 
     // Given once, and refused a second value.
-    assert_eq!(check.give_checked(entry, zero), Ok(()));
+    assert_eq!(check.typing().give_checked(entry, zero), Ok(()));
     assert_eq!(check.writer().solution(entry), Some(zero.term()));
     assert_eq!(
-        check.give_checked(entry, one),
+        check.typing().give_checked(entry, one),
         Err(Wrong::Given(Given::Twice).into())
     );
-    assert_eq!(check.entries_open(), 1);
+    assert_eq!(check.entries().open, 1);
 
     // An attempt given up takes back what it gave, and gives up the
     // entries it made, which nothing may give a value then.
     given_up(&mut check, |check| {
-        assert_eq!(check.give_checked(other, one), Ok(()));
+        assert_eq!(check.typing().give_checked(other, one), Ok(()));
         check.declare_entry(made_given_up, natural_value).unwrap();
-        assert_eq!(check.entries_open(), 1);
+        assert_eq!(check.entries().open, 1);
     });
     assert_eq!(check.writer().solution(other), None);
-    assert_eq!(check.entries_open(), 1);
-    assert_eq!(check.give_checked(made_given_up, zero), not_open);
+    assert_eq!(check.entries().open, 1);
+    assert_eq!(check.typing().give_checked(made_given_up, zero), not_open);
 
     // An entry given up outside an attempt is open no more, and may be
     // given nothing; one with a value is not given up.
-    assert_eq!(check.give_up_entry(entry), Err(Wrong::Given(Given::Twice)));
-    assert_eq!(check.give_up_entry(other), Ok(()));
-    assert_eq!(check.entries_open(), 0);
-    assert_eq!(check.give_checked(other, zero), not_open);
+    assert_eq!(
+        check.typing().give_up_entry(entry),
+        Err(Wrong::Given(Given::Twice))
+    );
+    assert_eq!(check.typing().give_up_entry(other), Ok(()));
+    assert_eq!(check.entries().open, 0);
+    assert_eq!(check.typing().give_checked(other, zero), not_open);
 
     // A value whose type is not known while another entry is open is
     // given nothing: the answer is what its check waits on.
@@ -498,16 +502,16 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     check.declare_entry(of_a_type, sort_value).unwrap();
     let open_type = value_of(&mut check, of_a_type_term.term());
     check.declare_entry(waiting, open_type).unwrap();
-    assert_eq!(check.entries_open(), 2);
+    assert_eq!(check.entries().open, 2);
     assert_eq!(
-        check.give_checked(waiting, zero),
+        check.typing().give_checked(waiting, zero),
         Err(Refusal::Stuck(of_a_type))
     );
     assert_eq!(check.writer().solution(waiting), None);
-    assert_eq!(check.entries_open(), 2);
-    assert_eq!(check.give_checked(of_a_type, natural), Ok(()));
-    assert_eq!(check.give_checked(waiting, zero), Ok(()));
-    assert_eq!(check.entries_open(), 0);
+    assert_eq!(check.entries().open, 2);
+    assert_eq!(check.typing().give_checked(of_a_type, natural), Ok(()));
+    assert_eq!(check.typing().give_checked(waiting, zero), Ok(()));
+    assert_eq!(check.entries().open, 0);
 }
 
 /// The writer leaves a check only frozen, and a block with an entry
@@ -599,20 +603,27 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     let mut check = checked(TermBuilder::new());
 
     // Walked where its uses count, a part stands once.
-    let counted = check.sort(Fresh::NEW, None, false).unwrap();
-    assert!(matches!(check.again(&counted), Err(Wrong::Misplaced)));
+    let counted = check.typing().sort(Fresh::NEW, None, false).unwrap();
+    assert!(matches!(
+        check.typing().again(&counted),
+        Err(Wrong::Misplaced)
+    ));
 
     // Walked as a part, its events stand where it is taken, once.
-    let apart =
-        luminus_rules::Typing::part(&mut check, |check| check.sort(Fresh::NEW, None, false))
-            .unwrap();
-    assert!(matches!(check.again(&apart), Err(Wrong::Misplaced)));
+    let apart = luminus_rules::Typing::part(&mut check, |check| {
+        check.typing().sort(Fresh::NEW, None, false)
+    })
+    .unwrap();
+    assert!(matches!(
+        check.typing().again(&apart),
+        Err(Wrong::Misplaced)
+    ));
 
     // Walked where nothing is counted, it has no events, and stands again.
-    let declaring = check.declared_type();
-    let erased = check.sort(Fresh::NEW, None, false).unwrap();
-    let erased = declaring.answer(&mut check, erased).unwrap();
-    assert!(check.again(&erased).is_ok());
+    let declaring = check.typing().declared_type();
+    let erased = check.typing().sort(Fresh::NEW, None, false).unwrap();
+    let erased = declaring.answer(&mut check.typing(), erased).unwrap();
+    assert!(check.typing().again(&erased).is_ok());
 }
 
 /// Dropped with neither, a walked part would leave its events counted
@@ -624,7 +635,7 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
     let dropped = luminus_rules::Typing::part(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
         let _subject = check.counting().subject();
-        check.sort(Fresh::NEW, None, false)
+        check.typing().sort(Fresh::NEW, None, false)
     })
     .unwrap();
     drop(dropped);
@@ -638,10 +649,10 @@ fn a_part_walked_is_taken_or_given_up() {
     let given_up = luminus_rules::Typing::part(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
         let _subject = check.counting().subject();
-        check.sort(Fresh::NEW, None, false)
+        check.typing().sort(Fresh::NEW, None, false)
     })
     .unwrap();
-    check.given_up(given_up);
+    check.typing().given_up(given_up);
     assert!(settled(&mut check).is_ok());
 
     // Walked aside, they stand nowhere at once, and the answer is the
@@ -650,6 +661,7 @@ fn a_part_walked_is_taken_or_given_up() {
         // An event logged: a subject no rule takes stands as nothing.
         let _subject = check.counting().subject();
         check
+            .typing()
             .sort(Fresh::NEW, None, false)
             .map(|typed| typed.type_())
     })
@@ -765,24 +777,24 @@ fn a_comparison_gone_on_past_is_owed_until_conversion_finds_it_equal() {
             value_of(&mut check, zero.term()),
         );
         // Gone on past while it is blocked: owed.
-        let fitted = check.fits(entry_value, zero_value).unwrap();
+        let fitted = check.typing().fits(entry_value, zero_value).unwrap();
         assert_eq!(fitted.waiting().len(), 1);
-        let ((), owed) = fitted.answered(&mut check).unwrap();
+        let ((), owed) = fitted.answered(&mut check.typing()).unwrap();
         let Some(Some(owed)) = owed.first().copied() else {
             panic!("a comparison still blocked is not owed");
         };
-        assert!(check.still_owed(&owed));
+        assert!(check.typing().still_owed(&owed));
         // An attempt that solves the entry to `0` discharges it, and
         // given up, owes it again.
         given_up(&mut check, |check| {
-            check.give_checked(entry, zero).unwrap();
-            let asked = check.owed_asked(owed).unwrap();
+            check.typing().give_checked(entry, zero).unwrap();
+            let asked = check.typing().owed_asked(owed).unwrap();
             assert!(asked.waiting().is_empty());
-            assert!(!check.still_owed(&owed));
+            assert!(!check.typing().still_owed(&owed));
         });
-        assert!(check.still_owed(&owed));
+        assert!(check.typing().still_owed(&owed));
         // Given a value and never asked again: the end of the block asks.
-        check.give_checked(entry, given).unwrap();
+        check.typing().give_checked(entry, given).unwrap();
         let said = check.errors_said().unwrap();
         (check.block_ends(), said)
     };
@@ -814,13 +826,13 @@ fn a_type_asked_in_an_attempt_given_up_is_refused() {
     let natural = naturals.type_(&mut builder);
     let mut check = with_a_type(builder);
     let natural = value_of(&mut check, natural.term());
-    let expected = given_up(&mut check, |check| check.as_type(natural).unwrap());
+    let expected = given_up(&mut check, |check| check.typing().as_type(natural).unwrap());
     assert!(matches!(
-        check.hole(expected),
+        check.typing().hole(expected),
         Err(Refusal::Wrong(Wrong::Misplaced))
     ));
-    let expected = check.as_type(natural).unwrap();
-    assert!(check.hole(expected).is_ok());
+    let expected = check.typing().as_type(natural).unwrap();
+    assert!(check.typing().hole(expected).is_ok());
 }
 
 /// A step a rule hands its driver holds the attempt it was made in
@@ -833,17 +845,17 @@ fn a_step_of_an_attempt_given_up_is_refused() {
     let mut check = checked(TermBuilder::new());
     let (declaring, sequence) = given_up(&mut check, |check| {
         (
-            check.bind_type(Fresh::NEW, None, false),
-            check.sequence(Fresh::NEW, None, 1),
+            check.typing().bind_type(Fresh::NEW, None, false),
+            check.typing().sequence(Fresh::NEW, None, 1),
         )
     });
     assert!(matches!(
-        declaring.answer(&mut check, None),
+        declaring.answer(&mut check.typing(), None),
         Err(Refusal::Wrong(Wrong::Misplaced))
     ));
-    let result = check.sort(Fresh::NEW, None, false).unwrap();
+    let result = check.typing().sort(Fresh::NEW, None, false).unwrap();
     assert!(matches!(
-        check.sequence_ends(Fresh::NEW, sequence, result),
+        check.typing().sequence_ends(Fresh::NEW, sequence, result),
         Err(Refusal::Wrong(Wrong::Misplaced))
     ));
 }

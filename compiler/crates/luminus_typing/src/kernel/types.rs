@@ -23,7 +23,6 @@ use crate::kernel::steps::waiting::Fitted;
 use crate::kernel::typed::Expected;
 use crate::value::Value;
 use luminus_conversion::class::Held;
-use luminus_conversion::layer::HoldsConversionKept;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::level::Found;
 use luminus_conversion::rules_only::KindsForRules;
@@ -42,7 +41,6 @@ use luminus_count::rules_only::LogForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Inferable, Kind, Read, Site, Target, Term};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -66,7 +64,7 @@ fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
     Refusal::Wrong(wrong).into()
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The fields of the constructor of that number of a type: a field of
     /// a variant in a cell is a field of the constructor its address
     /// names (`language/memory.md`, A variant in a cell). A record has
@@ -118,7 +116,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Telescope, Wrong> {
         let mut again = Telescope {
             frame: self
-                .state_mut()
+                .machine
                 .values()
                 .frame(other.outside, other.count as usize),
             given: 0,
@@ -126,7 +124,7 @@ impl<'s> Typing<'s> {
         };
         for at in 0..given.min(other.given) {
             let value = self
-                .state()
+                .machine
                 .region()
                 .frame_value(other.frame, at)
                 .ok_or(Wrong::malformed())?;
@@ -169,63 +167,17 @@ impl<'s> Typing<'s> {
     /// comparison is not blocked; where it is, the pairs and the two
     /// types, for whoever goes on from them (`fitted_after`).
     pub(crate) fn fit_or_waits(&mut self, found: Value, expected: Value) -> Rule<Compared> {
-        let levels = self.conversion_kept().levels_mark();
+        let levels = self.conversion.levels_mark();
         let comparison = self.converting().comparison_to_fit(found, expected);
         match self.converting().conversion_fit(found, expected)? {
             Conversion::Blocked(blocked) => Ok(Compared::Waits(blocked, comparison)),
             answer @ (Conversion::Equal | Conversion::Apart(_)) => {
-                let refused = self.conversion_kept().levels_refused_since(levels);
+                let refused = self.conversion.levels_refused_since(levels);
                 self.converting()
                     .fitted_after(comparison, answer, refused)?;
                 Ok(Compared::Holds)
             }
         }
-    }
-
-    /// Whether a value of a type found stands where a type is expected.
-    /// Where a marked sort is expected of a type, the type belongs to it
-    /// by its class, which is no conversion (`language/theory.md`, rule 2
-    /// of Rules): `value` answers the type. Any other pair is compared as
-    /// `fits` compares it. Where the comparison is blocked, the answer is
-    /// the pairs and the two types, which a rule that is a value hands to
-    /// its driver (`Waiting`) with nothing done that it must undo.
-    ///
-    /// # Errors
-    ///
-    /// `Mismatch`, `Level` where the levels refuse, and what `value`
-    /// refuses.
-    // tidy(as_it_stands): a sort found at a sort expected is read by its levels; any other pair, an
-    // unknown among them, goes to the comparison, which waits on it (`fit_or_waits`)
-    pub(crate) fn has_type_or_waits<E: From<Refusal>>(
-        &mut self,
-        found: Value,
-        expected: Value,
-        value: impl FnOnce(&mut Self) -> Result<Value, E>,
-    ) -> Result<Compared, E> {
-        let sorts = (
-            self.converting().weak_head(found).map_err(refusal)?,
-            self.converting().weak_head(expected).map_err(refusal)?,
-        );
-        let (Some((_, found_level)), Some((sort, expected_level))) = (
-            sorts.0.as_it_stands().sort_parts(),
-            sorts.1.as_it_stands().sort_parts(),
-        ) else {
-            return Ok(self.fit_or_waits(found, expected)?);
-        };
-        if !self
-            .converting()
-            .levels_at_most(found_level, 0, expected_level)
-            .map_err(refusal)?
-        {
-            return Err(refusal(Wrong::Level));
-        }
-        if let Some(sort) = sort {
-            let type_ = value(self)?;
-            self.counting()
-                .oblige(Obligation::Belongs { type_, sort })
-                .map_err(refusal)?;
-        }
-        Ok(Compared::Holds)
     }
 
     /// The rule of a type: the type of what stands as a type is a sort.
@@ -256,56 +208,6 @@ impl<'s> Typing<'s> {
             .oblige(luminus_count::log::Obligation::Computed { type_ })
     }
 
-    /// The type of a mention of a member at a site of the block in work.
-    ///
-    /// # Errors
-    ///
-    /// `Undeclared` where the member has no type yet.
-    pub(crate) fn mention_type(&mut self, target: Target, site: Option<Site>) -> Rule<Value> {
-        let root = self.state().root();
-        let mention =
-            self.evaluating(|machine, work| machine.mention_of(work, root, target, site))?;
-        let global = mention.global();
-        let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        if !self.count_kept().position_here().erased()
-            && let Some(closure) = self.converting().settled_head(type_)?.function_type()
-        {
-            let node = self.state().region()[closure];
-            // A declared type is closed before it is mentioned, so its
-            // kind waits on no unknown.
-            match self.converting().kind_read(node) {
-                Ok(Kind::Erased) => self.count_kept_mut().erased_mention(),
-                Ok(_) | Err(Refusal::Stuck(_)) => {}
-                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
-            }
-        }
-        // A declared value whose name holds it erased is mentioned where
-        // nothing runs.
-        if !self.count_kept().position_here().erased()
-            && let Some((_, Some(mark), _, _, _, _)) = self
-                .state()
-                .declaration(self.work(), global)
-                .and_then(Declaration::external)
-            && matches!(
-                self.converting().held(Some(mark), type_, Held::Linear),
-                Ok(Held::Ghost) | Err(Refusal::Stuck(_))
-            )
-        {
-            self.count_kept_mut().erased_mention();
-        }
-        // The static cell stands only as the whole value of a definition
-        // at the top level, called or not.
-        if self.converting().known_name(global) == Some(luminus_terms::Known::StaticCell) {
-            self.count_kept_mut().static_mentioned();
-        }
-        match self.mention_runs(global) {
-            Ok(()) | Err(Refusal::Stuck(_)) => {}
-            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
-        }
-        self.mention_in_cycle(global);
-        Ok(type_)
-    }
-
     /// What a sequence that opened a proof with a field of data owes,
     /// once its type is known: the type is a proposition (rule 4 of
     /// Rules).
@@ -331,7 +233,7 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
-        Ok(self.evaluating(|machine, work| machine.project(work, value, field))?)
+        Ok(self.machine.project(self.writer, value, field)?)
     }
 
     /// The fields of a type, where it is a record.
@@ -424,6 +326,37 @@ impl<'s> Typing<'s> {
             | Form::Unknown { .. } => None,
         }
     }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait TypesForRules<'s> {
+    /// Whether a value of a type found stands where a type is expected.
+    /// Where a marked sort is expected of a type, the type belongs to it
+    /// by its class, which is no conversion (`language/theory.md`, rule 2
+    /// of Rules): `value` answers the type. Any other pair is compared as
+    /// `fits` compares it. Where the comparison is blocked, the answer is
+    /// the pairs and the two types, which a rule that is a value hands to
+    /// its driver (`Waiting`) with nothing done that it must undo.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch`, `Level` where the levels refuse, and what `value`
+    /// refuses.
+    fn has_type_or_waits<E: From<Refusal>>(
+        &mut self,
+        found: Value,
+        expected: Value,
+        value: impl FnOnce(&mut Self) -> Result<Value, E>,
+    ) -> Result<Compared, E>;
+
+    /// The type of a mention of a member at a site of the block in work.
+    ///
+    /// # Errors
+    ///
+    /// `Undeclared` where the member has no type yet.
+    fn mention_type(&mut self, target: Target, site: Option<Site>) -> Rule<Value>;
 
     /// A term written where the rules infer, of that class (`luminus_terms`,
     /// `inferable.rs`), for a writer that has no type at hand to bind one
@@ -435,11 +368,93 @@ impl<'s> Typing<'s> {
     /// Where it only checks, as `infer` refuses it: `FunctionUnexpected`
     /// and `TupleUnexpected` for a function and a tuple at its top, and
     /// `SequenceUnexpected` for a sequence that takes a value apart.
+    fn inferring_term(&self, term: Term) -> Result<Inferable, Wrong>;
+}
+
+impl<'s> TypesForRules<'s> for Typing<'_, 's> {
+    // tidy(as_it_stands): a sort found at a sort expected is read by its levels; any other pair, an
+    // unknown among them, goes to the comparison, which waits on it (`fit_or_waits`)
+    fn has_type_or_waits<E: From<Refusal>>(
+        &mut self,
+        found: Value,
+        expected: Value,
+        value: impl FnOnce(&mut Self) -> Result<Value, E>,
+    ) -> Result<Compared, E> {
+        let sorts = (
+            self.converting().weak_head(found).map_err(refusal)?,
+            self.converting().weak_head(expected).map_err(refusal)?,
+        );
+        let (Some((_, found_level)), Some((sort, expected_level))) = (
+            sorts.0.as_it_stands().sort_parts(),
+            sorts.1.as_it_stands().sort_parts(),
+        ) else {
+            return Ok(self.fit_or_waits(found, expected)?);
+        };
+        if !self
+            .converting()
+            .levels_at_most(found_level, 0, expected_level)
+            .map_err(refusal)?
+        {
+            return Err(refusal(Wrong::Level));
+        }
+        if let Some(sort) = sort {
+            let type_ = value(self)?;
+            self.counting()
+                .oblige(Obligation::Belongs { type_, sort })
+                .map_err(refusal)?;
+        }
+        Ok(Compared::Holds)
+    }
+
+    fn mention_type(&mut self, target: Target, site: Option<Site>) -> Rule<Value> {
+        let root = self.machine.root();
+        let mention = self.machine.mention_of(self.writer, root, target, site)?;
+        let global = mention.global();
+        let type_ = self.machine.declared_type(self.writer, mention)?;
+        if !self.count_kept().position_here().erased()
+            && let Some(closure) = self.converting().settled_head(type_)?.function_type()
+        {
+            let node = self.machine.region()[closure];
+            // A declared type is closed before it is mentioned, so its
+            // kind waits on no unknown.
+            match self.converting().kind_read(node) {
+                Ok(Kind::Erased) => self.count_kept_mut().erased_mention(),
+                Ok(_) | Err(Refusal::Stuck(_)) => {}
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
+            }
+        }
+        // A declared value whose name holds it erased is mentioned where
+        // nothing runs.
+        if !self.count_kept().position_here().erased()
+            && let Some((_, Some(mark), _, _, _, _)) = self
+                .machine
+                .declaration(self.writer, global)
+                .and_then(Declaration::external)
+            && matches!(
+                self.converting().held(Some(mark), type_, Held::Linear),
+                Ok(Held::Ghost) | Err(Refusal::Stuck(_))
+            )
+        {
+            self.count_kept_mut().erased_mention();
+        }
+        // The static cell stands only as the whole value of a definition
+        // at the top level, called or not.
+        if self.converting().known_name(global) == Some(luminus_terms::Known::StaticCell) {
+            self.count_kept_mut().static_mentioned();
+        }
+        match self.mention_runs(global) {
+            Ok(()) | Err(Refusal::Stuck(_)) => {}
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
+        }
+        self.mention_in_cycle(global);
+        Ok(type_)
+    }
+
     // tidy(decides inferable): the class of a term a writer wrote where the rules infer, refused as
     // `infer` refuses it where no type is at hand to bind it with
-    pub(crate) fn inferring_term(&self, term: Term) -> Result<Inferable, Wrong> {
-        self.work().inferable(term).map_err(|term| {
-            Self::checked_only(&self.work().form(term)).unwrap_or(Wrong::SequenceUnexpected)
+    fn inferring_term(&self, term: Term) -> Result<Inferable, Wrong> {
+        self.writer.inferable(term).map_err(|term| {
+            Self::checked_only(&self.writer.form(term)).unwrap_or(Wrong::SequenceUnexpected)
         })
     }
 }

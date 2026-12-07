@@ -18,11 +18,10 @@ use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Known, Memory};
 use luminus_values::enumerations::{ContentForm, ListForm, OptionForm};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The cell type, the address, the content and the part of an
     /// access; none for any other type.
     pub fn access_parts(&mut self, type_: Value) -> Rule<Option<[Value; 4]>> {
@@ -109,15 +108,14 @@ impl<'s> Typing<'s> {
     /// where it is no constructor.
     fn number_and_fields(&mut self, value: Value) -> Result<Option<Constructed>, Wrong> {
         let value = self.converting().weak_head(value)?;
-        let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
-        else {
+        let Some(node) = self.machine.constructor_of(self.writer, value)? else {
             return Ok(None);
         };
         let given = node.fields();
         let mut fields = Vec::with_capacity(given.count() as usize);
         for at in 0..given.count() {
             fields.push(
-                self.state()
+                self.machine
                     .region()
                     .argument(given, at)
                     .ok_or(Wrong::malformed())?,
@@ -139,15 +137,14 @@ impl<'s> Typing<'s> {
         let Some(rigid) = self
             .converting()
             .settled_head(token)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(false);
         };
         let Some(arguments) = rigid.arguments() else {
             return Ok(false);
         };
-        let declared =
-            self.evaluating(|machine, work| machine.type_by_rule(work, rigid.global()))?;
+        let declared = self.machine.type_by_rule(self.writer, rigid.global())?;
         let Some((place, _)) = self.converting().part_binder(declared)? else {
             return Ok(false);
         };
@@ -157,7 +154,7 @@ impl<'s> Typing<'s> {
         let mut telescope = self.converting().telescope(declared)?;
         for at in 0..place {
             let given = self
-                .state()
+                .machine
                 .region()
                 .argument(arguments, at)
                 .ok_or(Wrong::malformed())?;

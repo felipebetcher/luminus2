@@ -8,12 +8,11 @@ use crate::kernel::layer::Typing;
 use crate::value::Value;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::CheckedForRules;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// Whether a type is a function type with what is chosen at compile
     /// time (`chooses_at_compile_time`), for a driver that decides where
     /// a function is compiled. The driver makes a lasting choice by the
@@ -41,12 +40,12 @@ impl<'s> Typing<'s> {
         &self,
         telescope: &luminus_conversion::telescope::Telescope,
     ) -> Result<Vec<u32>, Wrong> {
-        let node = self.state().region()[telescope.closure()];
+        let node = self.machine.region()[telescope.closure()];
         let mut keys = Vec::new();
         for position in telescope.given()..telescope.count() {
             if self
-                .state()
-                .binder(self.work(), node, position as usize)?
+                .machine
+                .binder(self.writer, node, position as usize)?
                 .constant
             {
                 keys.push(position - telescope.given());

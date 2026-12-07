@@ -16,6 +16,7 @@ use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Member, Read, Term};
 use luminus_rules::{Conversion, Environment, Typed, Value, Wrong};
 
@@ -219,7 +220,7 @@ fn compared(
         Err(Stop::Refusal(refused)) if refused.is_bound() => return Err(refused.into()),
         Err(Stop::Reported | Stop::Refusal(_)) => return Ok(Fit::TextUnread),
     };
-    let expected = check.value(&typed)?;
+    let expected = check.typing().value(&typed)?;
     let declared = check.evaluate(declared, Environment::EMPTY)?;
     let compare = |check: &mut Walking<'_>| -> Stopping<Conversion> {
         if constructor {

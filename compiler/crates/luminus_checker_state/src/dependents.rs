@@ -6,6 +6,7 @@
 use crate::checker::{Checker, Stopping};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::TypingReads;
 use luminus_rules::Value;
 use luminus_structures::Map;
 

@@ -102,7 +102,10 @@
 use luminus_checker_asking::shapes::ConstructorHead;
 use luminus_checker_asking::shapes::Former;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
+use luminus_rules::Reads;
+use luminus_rules::TypingReads;
 use luminus_rules::enumerations::DecisionForm;
 use luminus_rules::terms::ConstructorNumber;
 use std::rc::Rc;
@@ -163,9 +166,10 @@ pub(crate) fn split(
                     continue;
                 }
                 let type_ = check.local_type(variable);
-                let (Some(former), Some(count)) =
-                    (former_of(check, type_)?, check.constructors_split(type_)?)
-                else {
+                let (Some(former), Some(count)) = (
+                    former_of(check, type_)?,
+                    check.typing().constructors_split(type_)?,
+                ) else {
                     continue;
                 };
                 let ancestry: Rc<[Former]> = made
@@ -304,7 +308,7 @@ fn split_found(
         if ancestry.contains(&former) {
             continue;
         }
-        let Some(count) = check.constructors_split(type_)? else {
+        let Some(count) = check.typing().constructors_split(type_)? else {
             continue;
         };
         let split = Split {
@@ -329,7 +333,7 @@ fn split_found(
             } => (*value, Some((*root, through.as_slice()))),
             &Waited::Variable(variable) => {
                 let own = check.local_type(variable);
-                if check.constructors_split(own)?.is_some() {
+                if check.typing().constructors_split(own)?.is_some() {
                     continue;
                 }
                 (Value::Local(variable), None)
@@ -351,7 +355,7 @@ fn split_found(
         let Some(former) = former_of(check, type_)? else {
             continue;
         };
-        let Some(count) = check.constructors_split(type_)? else {
+        let Some(count) = check.typing().constructors_split(type_)? else {
             continue;
         };
         if let Some(answer) = generalized(
@@ -527,6 +531,7 @@ fn waited_variable(
     }
     let type_ = check.local_type(variable);
     Ok(check
+        .typing()
         .constructors_split(type_)?
         .map(|count| (variable, type_, count)))
 }
@@ -576,7 +581,7 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
             (root, through)
         };
         let mut next = Vec::new();
-        match check.shape(weak)?.0 {
+        match check.typing().shape(weak)?.0 {
             Shape::Neutral(neutral) => {
                 let shape = check.neutral(neutral);
                 match shape.elimination {
@@ -605,12 +610,12 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                                 through,
                             });
                             if let Some((_, Some(arguments))) =
-                                check.shape(given)?.0.member_applied()
+                                check.typing().shape(given)?.0.member_applied()
                             {
                                 for position in 0..arguments.count() {
                                     let argument =
                                         check.converting().argument_at(arguments, position)?;
-                                    if let Some(local) = check.shape(argument)?.0.local()
+                                    if let Some(local) = check.typing().shape(argument)?.0.local()
                                         && check.converting().local_value(local).is_none()
                                     {
                                         found.push(Waited::Variable(local));
@@ -1142,7 +1147,7 @@ fn generalized(
     // the list of its cells, is no scrutinee of the rule of a `match`:
     // the proof is the function of the variable, its equation and the
     // hypotheses, called on the value, `.Reflexivity` and their proofs.
-    let own_type = match check.type_of_value(scrutinee)? {
+    let own_type = match check.typing().type_of_value(scrutinee)? {
         Some(of) => check.converts_where_it_stands(of, type_)?,
         None => true,
     };

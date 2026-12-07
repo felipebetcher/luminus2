@@ -15,6 +15,7 @@ use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{
     BinderPart, DefaultPart, Equation, Exclusion, Expected, Hypothesis, Motive, Stated, Typed,
     Value, Wrong,
@@ -58,14 +59,20 @@ pub fn motive_read_off(
         .ok_or(Wrong::malformed())?;
     // A type expected that holds what is not known yet is read as it
     // stands: the motive is constant, and the rules fit each branch to it.
-    let read =
-        match luminus_rules::quote_abstracting(check, expected.type_(), value, level, &[], &[])
-            .refused_as_none()
-        {
-            Ok(read) => read,
-            Err(Stop::Waits(_)) => None,
-            Err(stop) => return Err(stop),
-        };
+    let read = match luminus_rules::quote_abstracting(
+        &mut check.typing(),
+        expected.type_(),
+        value,
+        level,
+        &[],
+        &[],
+    )
+    .refused_as_none()
+    {
+        Ok(read) => read,
+        Err(Stop::Waits(_)) => None,
+        Err(stop) => return Err(stop),
+    };
     Ok(match read {
         Some(read) if read.occurs => family_motive(check, read.family, inside)?.unwrap_or(constant),
         _ => constant,
@@ -81,7 +88,10 @@ fn family_motive(
     inside: luminus_rules::Environment,
 ) -> Stopping<Option<Motive>> {
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        check.infer_written(family, inside).given_up_where_refused()
+        check
+            .typing()
+            .infer_written(family, inside)
+            .given_up_where_refused()
     })?;
     Ok(match tried {
         Tried::Kept(family) => Some(Motive::Family(family)),
@@ -131,7 +141,7 @@ pub fn stated(
 // tidy(drops_error): a field given its value where the driver enters it, which has no way to stop:
 // the rule reads it again, and refuses or waits where it does not fit
 fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stopping<Value> {
-    let fields = check.excluded_fields(exclusion)?;
+    let fields = check.typing().excluded_fields(exclusion)?;
     let count = fields
         .as_ref()
         .map_or(0, |fields| (fields.count() - fields.given()) as usize);
@@ -152,8 +162,8 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
                         .converting()
                         .parameter(fields.as_ref().ok_or(Wrong::malformed())?)?
                 } else {
-                    let value = check.excluded_value(&exclusion, bound)?;
-                    let sides = match check.exclusion_indices(&exclusion)? {
+                    let value = check.typing().excluded_value(&exclusion, bound)?;
+                    let sides = match check.typing().exclusion_indices(&exclusion)? {
                         None => [exclusion.scrutinee_type, exclusion.scrutinee, value],
                         Some((family, indices)) => {
                             indexed_sides(check, &exclusion, family, indices, bound, value)?
@@ -189,7 +199,7 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
         |check, _| empty(check, node),
     );
     let (typed, _) = typed?;
-    Ok(check.value(&typed)?)
+    Ok(check.typing().value(&typed)?)
 }
 
 /// The sides of the `Equal` an exclusion of a `type` with an index
@@ -218,7 +228,7 @@ fn indexed_sides(
                 if position < count {
                     check.converting().parameter(family)?
                 } else {
-                    check.excluded_family(exclusion, bound)?
+                    check.typing().excluded_family(exclusion, bound)?
                 }
             };
             Ok::<_, Stop>(BinderPart {
@@ -242,10 +252,10 @@ fn indexed_sides(
             check.state.enter(None, local);
         },
     );
-    let of = check.value(&typed?)?;
+    let of = check.typing().value(&typed?)?;
     let mut left = indices;
     left.push(exclusion.scrutinee);
-    let mut right = check.excluded_indices(exclusion, fields)?;
+    let mut right = check.typing().excluded_indices(exclusion, fields)?;
     right.push(value);
     Ok([
         of,

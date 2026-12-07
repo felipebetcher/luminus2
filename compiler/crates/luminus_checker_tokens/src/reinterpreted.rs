@@ -48,6 +48,7 @@ use super::*;
 use crate::layer::Tokens;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Value;
 
 /// What a narrower cell seen over the bytes of a wider one reads.
@@ -62,7 +63,7 @@ struct Cell {
 }
 
 fn cell(check: &mut Tokens<'_>, held: &Held) -> Stopping<Cell> {
-    let Some([of, at, content, part]) = check.access_parts(held.type_)? else {
+    let Some([of, at, content, part]) = check.typing().access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(Cell {
@@ -447,7 +448,7 @@ fn at_address(check: &mut Tokens<'_>, node: Node, held: Held, address: Value) ->
     let Some(position) = asked.roles.address else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let expected = check.replaced(
+    let expected = check.typing().replaced(
         held.type_,
         &[
             luminus_rules::Step::Unfold,

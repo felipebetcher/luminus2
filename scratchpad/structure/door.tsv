@@ -1,4 +1,4 @@
-# The door of each layer as it really is: for each crate and each of its types, every type of another crate its chain of `Deref` reaches, at what depth, whether every step is `DerefMut`, whether the crate declares that crate, the crates that re-export the type, and the `pub` methods it can call there and those it calls, and the `pub` fields it reaches and names. Measured on 35a1074c4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
+# The door of each layer as it really is: for each crate and each of its types, every type of another crate its chain of `Deref` reaches, at what depth, whether every step is `DerefMut`, whether the crate declares that crate, the crates that re-export the type, and the `pub` methods it can call there and those it calls, and the `pub` fields it reaches and names. Measured on 84f357efc+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
 package	through	layer_package	layer	depth	mutable	declared	reexported_by	callable	called	called_percent	pub_fields	fields_named
 luminus_checker	walk::layer::Walking	luminus_checker_tokens	layer::Tokens	1	yes	yes	-	19	19	100.0	0	0
 luminus_checker	walk::layer::Walking	luminus_checker_search	layer::Searching	2	yes	yes	-	2	2	100.0	0	0
@@ -6,14 +6,14 @@ luminus_checker	walk::layer::Walking	luminus_checker_asking	layer::Asking	3	yes	
 luminus_checker	walk::layer::Walking	luminus_checker_state	checker::Checker	4	yes	yes	-	1	1	100.0	2	2
 luminus_checker	walk::layer::Walking	luminus_rules	admission::check::Check	5	yes	yes	-	29	22	75.9	0	0
 luminus_checker	walk::layer::Walking	luminus_writer	layer::Writing	6	yes	no	-	36	17	47.2	0	0
-luminus_checker	walk::layer::Walking	luminus_typing	kernel::layer::Typing	7	yes	no	luminus_rules	162	88	54.3	0	0
+luminus_checker	walk::layer::Walking	luminus_typing	kernel::layer::TypingLayer	7	yes	no	-	0	0		0	0
 luminus_checker	walk::layer::Walking	luminus_count	layer::CountLayer	8	yes	no	-	0	0		0	0
 luminus_checker	walk::layer::Walking	luminus_conversion	layer::ConversionLayer	9	yes	no	-	0	0		0	0
-luminus_checker	walk::layer::Walking	luminus_work	layer::Work	10	yes	no	-	4	4	100.0	0	0
+luminus_checker	walk::layer::Walking	luminus_work	layer::Work	10	yes	no	-	4	3	75.0	0	0
 luminus_checker_asking	layer::Asking	luminus_checker_state	checker::Checker	1	yes	yes	-	1	1	100.0	2	2
 luminus_checker_asking	layer::Asking	luminus_rules	admission::check::Check	2	yes	yes	-	29	5	17.2	0	0
 luminus_checker_asking	layer::Asking	luminus_writer	layer::Writing	3	yes	no	-	36	19	52.8	0	0
-luminus_checker_asking	layer::Asking	luminus_typing	kernel::layer::Typing	4	yes	no	luminus_rules	162	45	27.8	0	0
+luminus_checker_asking	layer::Asking	luminus_typing	kernel::layer::TypingLayer	4	yes	no	-	0	0		0	0
 luminus_checker_asking	layer::Asking	luminus_count	layer::CountLayer	5	yes	no	-	0	0		0	0
 luminus_checker_asking	layer::Asking	luminus_conversion	layer::ConversionLayer	6	yes	no	-	0	0		0	0
 luminus_checker_asking	layer::Asking	luminus_work	layer::Work	7	yes	no	-	4	1	25.0	0	0
@@ -21,13 +21,13 @@ luminus_checker_search	layer::Searching	luminus_checker_asking	layer::Asking	1	y
 luminus_checker_search	layer::Searching	luminus_checker_state	checker::Checker	2	yes	yes	-	1	0	0.0	2	2
 luminus_checker_search	layer::Searching	luminus_rules	admission::check::Check	3	yes	yes	-	29	2	6.9	0	0
 luminus_checker_search	layer::Searching	luminus_writer	layer::Writing	4	yes	no	-	36	12	33.3	0	0
-luminus_checker_search	layer::Searching	luminus_typing	kernel::layer::Typing	5	yes	no	luminus_rules	162	27	16.7	0	0
+luminus_checker_search	layer::Searching	luminus_typing	kernel::layer::TypingLayer	5	yes	no	-	0	0		0	0
 luminus_checker_search	layer::Searching	luminus_count	layer::CountLayer	6	yes	no	-	0	0		0	0
 luminus_checker_search	layer::Searching	luminus_conversion	layer::ConversionLayer	7	yes	no	-	0	0		0	0
 luminus_checker_search	layer::Searching	luminus_work	layer::Work	8	yes	no	-	4	1	25.0	0	0
 luminus_checker_state	checker::Checker	luminus_rules	admission::check::Check	1	yes	yes	-	29	7	24.1	0	0
 luminus_checker_state	checker::Checker	luminus_writer	layer::Writing	2	yes	no	-	36	0	0.0	0	0
-luminus_checker_state	checker::Checker	luminus_typing	kernel::layer::Typing	3	yes	no	luminus_rules	162	16	9.9	0	0
+luminus_checker_state	checker::Checker	luminus_typing	kernel::layer::TypingLayer	3	yes	no	-	0	0		0	0
 luminus_checker_state	checker::Checker	luminus_count	layer::CountLayer	4	yes	no	-	0	0		0	0
 luminus_checker_state	checker::Checker	luminus_conversion	layer::ConversionLayer	5	yes	no	-	0	0		0	0
 luminus_checker_state	checker::Checker	luminus_work	layer::Work	6	yes	no	-	4	2	50.0	0	0
@@ -36,7 +36,7 @@ luminus_checker_tokens	layer::Tokens	luminus_checker_asking	layer::Asking	2	yes	
 luminus_checker_tokens	layer::Tokens	luminus_checker_state	checker::Checker	3	yes	yes	-	1	0	0.0	2	2
 luminus_checker_tokens	layer::Tokens	luminus_rules	admission::check::Check	4	yes	yes	-	29	3	10.3	0	0
 luminus_checker_tokens	layer::Tokens	luminus_writer	layer::Writing	5	yes	no	-	36	12	33.3	0	0
-luminus_checker_tokens	layer::Tokens	luminus_typing	kernel::layer::Typing	6	yes	no	luminus_rules	162	75	46.3	0	0
+luminus_checker_tokens	layer::Tokens	luminus_typing	kernel::layer::TypingLayer	6	yes	no	-	0	0		0	0
 luminus_checker_tokens	layer::Tokens	luminus_count	layer::CountLayer	7	yes	no	-	0	0		0	0
 luminus_checker_tokens	layer::Tokens	luminus_conversion	layer::ConversionLayer	8	yes	no	-	0	0		0	0
 luminus_checker_tokens	layer::Tokens	luminus_work	layer::Work	9	yes	no	-	4	1	25.0	0	0
@@ -44,15 +44,15 @@ luminus_conversion	layer::ConversionLayer	luminus_work	layer::Work	1	yes	yes	-	4
 luminus_count	layer::CountLayer	luminus_conversion	layer::ConversionLayer	1	yes	yes	-	0	0		0	0
 luminus_count	layer::CountLayer	luminus_work	layer::Work	2	yes	yes	-	4	0	0.0	0	0
 luminus_rules	admission::check::Check	luminus_writer	layer::Writing	1	yes	yes	-	36	0	0.0	0	0
-luminus_rules	admission::check::Check	luminus_typing	kernel::layer::Typing	2	yes	yes	luminus_rules	162	7	4.3	0	0
+luminus_rules	admission::check::Check	luminus_typing	kernel::layer::TypingLayer	2	yes	yes	-	0	0		0	0
 luminus_rules	admission::check::Check	luminus_count	layer::CountLayer	3	yes	yes	-	0	0		0	0
 luminus_rules	admission::check::Check	luminus_conversion	layer::ConversionLayer	4	yes	yes	-	0	0		0	0
 luminus_rules	admission::check::Check	luminus_work	layer::Work	5	yes	yes	-	4	3	75.0	0	0
-luminus_typing	kernel::layer::Typing	luminus_count	layer::CountLayer	1	yes	yes	-	0	0		0	0
-luminus_typing	kernel::layer::Typing	luminus_conversion	layer::ConversionLayer	2	yes	yes	-	0	0		0	0
-luminus_typing	kernel::layer::Typing	luminus_work	layer::Work	3	yes	yes	-	4	2	50.0	0	0
+luminus_typing	kernel::layer::TypingLayer	luminus_count	layer::CountLayer	1	yes	yes	-	0	0		0	0
+luminus_typing	kernel::layer::TypingLayer	luminus_conversion	layer::ConversionLayer	2	yes	yes	-	0	0		0	0
+luminus_typing	kernel::layer::TypingLayer	luminus_work	layer::Work	3	yes	yes	-	4	0	0.0	0	0
 luminus_work	builder::Writer	luminus_terms	builder::TermBuilder	1	no	yes	-	78	42	53.8	0	0
-luminus_writer	layer::Writing	luminus_typing	kernel::layer::Typing	1	yes	yes	luminus_rules	162	14	8.6	0	0
+luminus_writer	layer::Writing	luminus_typing	kernel::layer::TypingLayer	1	yes	yes	-	0	0		0	0
 luminus_writer	layer::Writing	luminus_count	layer::CountLayer	2	yes	yes	-	0	0		0	0
 luminus_writer	layer::Writing	luminus_conversion	layer::ConversionLayer	3	yes	yes	-	0	0		0	0
 luminus_writer	layer::Writing	luminus_work	layer::Work	4	yes	yes	-	4	1	25.0	0	0

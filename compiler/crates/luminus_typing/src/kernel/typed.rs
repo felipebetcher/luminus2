@@ -73,12 +73,14 @@
 //! refinements in force), raising it O(1), and reading its class O(the
 //! statements down the results of its sequences).
 
+use crate::kernel::entries::OpenEntriesForRules;
+use crate::kernel::readback::writes::WritesForRules;
+use crate::kernel::types::TypesForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
 use luminus_count::rules_only::EntriesForRules;
 use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::{Checkable, Form, Inferable, Read, Term, TermBuilder, Unknown};
-use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::waiting::Compared;
@@ -264,17 +266,148 @@ impl<C: Checkable> Typed<C> {
         }
         Ok(self)
     }
+}
 
+/// What a part offers the layers above typing and no one else: what it
+/// holds that may not end leaves it only to the part or the name a rule
+/// makes of it (`Typed::holding`).
+pub trait TypedForRules {
     /// The unknown that stands for a part whose walk waits, holding what
     /// that part will hold (`holds.rs`, `Pending`).
-    pub(crate) fn standing_for_walk(mut self, unknown: Unknown) -> Self {
+    #[must_use]
+    fn standing_for_walk(self, unknown: Unknown) -> Self;
+    /// What it holds, taken to be given to the part a rule makes of it,
+    /// or to the name it is bound to.
+    fn holding_taken(&mut self) -> Option<Box<Holding>>;
+}
+
+/// What the view of typing does with a part, for the layers above
+/// typing and no one else: `luminus_rules` does not re-export it.
+pub trait TypedPartsForRules<'s> {
+    /// A part a rule takes: it was walked in the position the rule
+    /// entered for it, or apart, and then its events are placed here.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it was walked in another position.
+    fn take<C: Checkable>(&mut self, part: &Typed<C>) -> Result<(), Wrong>;
+
+    /// The term of a part as it stands under the binders open now, for
+    /// the node of the rule that takes it, of the part's class. O(1).
+    fn here<C: Checkable>(&mut self, typed: &Typed<C>) -> C;
+
+    /// The part as one whose type the rules find, where its term is of
+    /// that class (`luminus_terms`, `inferable.rs`), to give where a rule
+    /// infers; given back where it only checks, to be bound with its
+    /// type (`Check::with_its_type`). O(the statements of the sequences
+    /// down its results).
+    ///
+    /// # Errors
+    ///
+    /// The part, where it only checks.
+    fn inferred(&self, part: Typed) -> Result<Typed<Inferable>, Typed>;
+
+    /// Places the record of a part here, inside the position a rule
+    /// entered for it, where the rule leaves the position before it
+    /// gives the part on: whoever takes it later places nothing. O(1).
+    fn stands_inside<C: Checkable>(&mut self, part: &Typed<C>);
+
+    /// Declares a member ahead of its body, of a type a rule typed.
+    fn write_declared(&mut self, member: Member, type_: &Typed);
+
+    /// The body of a member declared ahead, a term a rule typed; or the
+    /// new body of a definition, at its type (`TermBuilder::rewrite_body`).
+    /// A body that is a call of the static cell makes the member a cell
+    /// of static memory (`language/values.md`, `memory.static`): its name
+    /// is its address and does not unfold to the call, so each definition
+    /// is a cell of its own. Only the whole value of a definition at the
+    /// top level is one: the count refuses a mention of the static cell
+    /// anywhere else (`static_mentioned`).
+    fn write_defined(&mut self, member: Member, body: &Typed);
+
+    /// A member declared with no body, of a type a rule typed, held as a
+    /// mark says, with the polarity of each binder and the binder of its
+    /// depth where it is a former, and whether it is a machine operation
+    /// on values.
+    fn write_external(
+        &mut self,
+        member: Member,
+        type_: &Typed,
+        mark: Option<Class>,
+        variadic: Option<u32>,
+        stated: (luminus_terms::Polarities, Option<u8>, bool),
+    );
+}
+
+impl<'s> TypedPartsForRules<'s> for Typing<'_, 's> {
+    fn take<C: Checkable>(&mut self, part: &Typed<C>) -> Result<(), Wrong> {
+        self.take_frame(part, false)
+    }
+
+    fn here<C: Checkable>(&mut self, typed: &Typed<C>) -> C {
+        self.raised_from(typed.term, typed)
+    }
+
+    // tidy(decides inferable): the one reader of the class of a part, for the rule that binds it
+    // with its type where it only checks (`Check::with_its_type`)
+    fn inferred(&self, part: Typed) -> Result<Typed<Inferable>, Typed> {
+        match self.writer.inferable(part.term) {
+            Ok(term) => Ok(part.with_class(term)),
+            Err(_) => Err(part),
+        }
+    }
+
+    fn stands_inside<C: Checkable>(&mut self, part: &Typed<C>) {
+        if let Some(logged) = part.made.logged {
+            self.count_kept_mut().stands(logged);
+        }
+    }
+
+    fn write_declared(&mut self, member: Member, type_: &Typed) {
+        self.writer.builder.declare_ahead(member, type_.term);
+    }
+
+    fn write_defined(&mut self, member: Member, body: &Typed) {
+        // Read only where a mention of the static cell stood at the value
+        // of a definition of the statement.
+        let static_cell = self.count_kept().static_at_value()
+            && match self.value(body) {
+                Ok(value) => matches!(self.converting().static_called(value), Ok(Some(_))),
+                Err(_) => false,
+            };
+        match self.writer.builder.declaration(member) {
+            Some(Declaration::Declared { type_ }) if static_cell => self
+                .writer
+                .builder
+                .define_static_cell(member, type_, body.term),
+            Some(Declaration::Declared { type_ }) => {
+                self.writer.builder.define(member, type_, body.term)
+            }
+            _ => self.writer.builder.rewrite_body(member, body.term),
+        }
+    }
+
+    fn write_external(
+        &mut self,
+        member: Member,
+        type_: &Typed,
+        mark: Option<Class>,
+        variadic: Option<u32>,
+        stated: (luminus_terms::Polarities, Option<u8>, bool),
+    ) {
+        self.writer
+            .builder
+            .external_held(member, type_.term, mark, variadic, stated);
+    }
+}
+
+impl TypedForRules for Typed {
+    fn standing_for_walk(mut self, unknown: Unknown) -> Self {
         self.holding = Some(Holding::of_walk(unknown));
         self
     }
 
-    /// What it holds, taken to be given to the part a rule makes of it,
-    /// or to the name it is bound to.
-    pub(crate) fn holding_taken(&mut self) -> Option<Box<Holding>> {
+    fn holding_taken(&mut self) -> Option<Box<Holding>> {
         self.holding.take()
     }
 }
@@ -322,14 +455,14 @@ pub struct CheckedWaits {
 impl CheckedWaits {
     /// The part, at the type asked: true where the comparison held, so
     /// made under the refinement in force there.
-    fn at_type(self, check: &Typing<'_>) -> Typed {
+    fn at_type(self, check: &Typing<'_, '_>) -> Typed {
         let Self { found, expected } = self;
         Typed {
             term: found.term,
             type_: expected.type_,
             made: Made {
-                refined: check.state().region().refined(),
-                attempt: check.work_kept().attempt_now(),
+                refined: check.machine.region().refined(),
+                attempt: check.work.attempt_now(),
                 ..found.made
             },
             value: found.value,
@@ -341,13 +474,13 @@ impl CheckedWaits {
 impl GoesOn for CheckedWaits {
     type Step = Checked;
 
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Result<Checked, Refusal> {
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Result<Checked, Refusal> {
         Ok(Ok(self.at_type(check)))
     }
 
     /// Two types found apart once the driver answered: the part given
     /// back, as where they are apart at once.
-    fn refused<'s>(self, _: &mut Typing<'s>, refusal: Refusal) -> Result<Checked, Refusal> {
+    fn refused<'s>(self, _: &mut Typing<'_, 's>, refusal: Refusal) -> Result<Checked, Refusal> {
         match refusal {
             refusal if refusal.is_mismatch() => {
                 Ok(Err(Mismatched(self.found, self.expected.type_)))
@@ -380,7 +513,7 @@ impl Expected {
     }
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// A value a node states: the type of a number or of a list, of a
     /// statement, of a hypothesis, a motive. Where the rule writes its
     /// node it is written back (`Check::write_back`); where it reads one,
@@ -399,7 +532,7 @@ impl<'s> Typing<'s> {
         slot: impl FnOnce(Form<'_, Unknown>) -> Option<Term>,
     ) -> Result<Term, Refusal> {
         match Self::existing(node) {
-            Some((term, _)) => Ok(slot(self.work().form(term)).ok_or(Wrong::malformed())?),
+            Some((term, _)) => Ok(slot(self.writer.form(term)).ok_or(Wrong::malformed())?),
             None => self.write_back(value, type_, &[]),
         }
     }
@@ -438,7 +571,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn expected(&self, type_: Value) -> Expected {
         Expected {
             type_,
-            attempt: self.work_kept().attempt_now(),
+            attempt: self.work.attempt_now(),
         }
     }
 
@@ -448,7 +581,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Misplaced` where it was made in an attempt given up.
     pub(crate) fn asked_at(&self, expected: Expected) -> Result<Value, Wrong> {
-        self.work_kept().alive(expected.attempt)?;
+        self.work.alive(expected.attempt)?;
         Ok(expected.type_)
     }
 
@@ -462,7 +595,7 @@ impl<'s> Typing<'s> {
         holding: Option<Box<Holding>>,
         make: impl FnOnce(&mut TermBuilder<'_>) -> Term,
     ) -> Typed {
-        let writing = self.work_mut();
+        let writing = &mut *self.writer;
         let environment = writing.environment(node);
         let term = writing.write(node, make);
         let depth = writing.depth();
@@ -474,25 +607,15 @@ impl<'s> Typing<'s> {
                 depth,
                 position: self.count_kept().position(),
                 logged: None,
-                check: self.work_kept().identity(),
+                check: self.work.identity(),
                 frame: false,
                 refined: self.converting().refinement(),
-                attempt: self.work_kept().attempt_now(),
+                attempt: self.work.attempt_now(),
                 binder: self.innermost_binder(),
             },
             value: std::cell::Cell::new(None),
             holding,
         }
-    }
-
-    /// A part a rule takes: it was walked in the position the rule
-    /// entered for it, or apart, and then its events are placed here.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced` where it was walked in another position.
-    pub(crate) fn take<C: Checkable>(&mut self, part: &Typed<C>) -> Result<(), Wrong> {
-        self.take_frame(part, false)
     }
 
     /// A part a rule takes as `take` does, where `takes_frame` says
@@ -533,10 +656,10 @@ impl<'s> Typing<'s> {
         part: &Typed<C>,
         takes_frame: bool,
     ) -> Result<(), Wrong> {
-        if part.made.check != self.work_kept().identity() {
+        if part.made.check != self.work.identity() {
             return Err(Wrong::Misplaced);
         }
-        self.work_kept().alive(part.made.attempt)?;
+        self.work.alive(part.made.attempt)?;
         // What a branch learned holds of a part made under it, and only
         // where the branch's refinement is in force.
         if !self.converting().in_force(part.made.refined) {
@@ -573,15 +696,15 @@ impl<'s> Typing<'s> {
     // tidy(as_it_stands): whether the value kept of a part is still the suspension of its term: a
     // question of the value as kept, not of its head
     pub fn value<C: Checkable>(&mut self, typed: &Typed<C>) -> Result<Value, Wrong> {
-        let now = self.state().region().dropped();
-        let root = self.state().root();
+        let now = self.machine.region().dropped();
+        let root = self.machine.root();
         if let Some((value, found)) = typed.value.get() {
             // A value is still the one kept where nothing was dropped
             // since, and a suspension where its node is still the closure
             // of the term.
             let kept = found == now
                 || value.as_it_stands().suspended().is_some_and(|suspended| {
-                    self.state().region().still(suspended).is_some_and(|node| {
+                    self.machine.region().still(suspended).is_some_and(|node| {
                         let closure = node.closure();
                         closure.term() == typed.term.into()
                             && closure.environment() == typed.made.environment
@@ -592,17 +715,11 @@ impl<'s> Typing<'s> {
                 return Ok(value);
             }
         }
-        let value = self.evaluating(|machine, work| {
-            machine.argument(work, root, typed.term.into(), typed.made.environment)
-        })?;
+        let value =
+            self.machine
+                .argument(self.writer, root, typed.term.into(), typed.made.environment)?;
         typed.value.set(Some((value, now)));
         Ok(value)
-    }
-
-    /// The term of a part as it stands under the binders open now, for
-    /// the node of the rule that takes it, of the part's class. O(1).
-    pub(crate) fn here<C: Checkable>(&mut self, typed: &Typed<C>) -> C {
-        self.raised_from(typed.term, typed)
     }
 
     /// The term of a part a rule writes where the rules find its type, as
@@ -626,40 +743,13 @@ impl<'s> Typing<'s> {
     /// made to the binders open now; where that makes an unknown, its row
     /// is the part's (`Check::give_part`). O(1).
     fn raised_from<C: Checkable, D: Checkable>(&mut self, term: C, part: &Typed<D>) -> C {
-        let (term, made) = self.work_mut().raise(term, part.made.depth);
+        let (term, made) = self.writer.raise(term, part.made.depth);
         if let Some(unknown) = made {
             self.give_part(unknown, part.type_, part.made.environment);
             self.counting()
                 .made_as(unknown, luminus_work::entries::MadeAs::Raised);
         }
         term
-    }
-
-    /// The part as one whose type the rules find, where its term is of
-    /// that class (`luminus_terms`, `inferable.rs`), to give where a rule
-    /// infers; given back where it only checks, to be bound with its
-    /// type (`Check::with_its_type`). O(the statements of the sequences
-    /// down its results).
-    ///
-    /// # Errors
-    ///
-    /// The part, where it only checks.
-    // tidy(decides inferable): the one reader of the class of a part, for the rule that binds it
-    // with its type where it only checks (`Check::with_its_type`)
-    pub(crate) fn inferred(&self, part: Typed) -> Result<Typed<Inferable>, Typed> {
-        match self.work().inferable(part.term) {
-            Ok(term) => Ok(part.with_class(term)),
-            Err(_) => Err(part),
-        }
-    }
-
-    /// Places the record of a part here, inside the position a rule
-    /// entered for it, where the rule leaves the position before it
-    /// gives the part on: whoever takes it later places nothing. O(1).
-    pub(crate) fn stands_inside<C: Checkable>(&mut self, part: &Typed<C>) {
-        if let Some(logged) = part.made.logged {
-            self.count_kept_mut().stands(logged);
-        }
     }
 
     /// A part a walk taken up gives, inside `resume`: it stands where the
@@ -711,7 +801,7 @@ impl<'s> Typing<'s> {
     ///
     /// What the comparison refuses other than a mismatch.
     pub fn checked(&mut self, found: Typed, expected: Expected) -> Result<Checking<'s>, Refusal> {
-        self.work_kept().alive(found.made.attempt)?;
+        self.work.alive(found.made.attempt)?;
         let asked = self.asked_at(expected)?;
         let waits = CheckedWaits { found, expected };
         if waits.found.type_ == asked {
@@ -774,10 +864,10 @@ impl<'s> Typing<'s> {
     /// in, open or set aside (`TermBuilder::binder_serial`); 0 at the
     /// outermost. O(1) beside the levels set aside it walks.
     fn innermost_binder(&self) -> u32 {
-        self.work()
+        self.writer
             .depth()
             .innermost()
-            .and_then(|level| self.work().binder_serial(level))
+            .and_then(|level| self.writer.binder_serial(level))
             .unwrap_or(0)
     }
 
@@ -788,13 +878,13 @@ impl<'s> Typing<'s> {
     /// under a binder closed since, or at a level past the scope now, is
     /// not. O(1) beside the levels set aside it walks.
     fn in_its_scope<C: Checkable>(&self, part: &Typed<C>) -> bool {
-        if self.work().is_closed(part.term.into()) {
+        if self.writer.is_closed(part.term.into()) {
             return true;
         }
         let Some(level) = part.made.depth.innermost() else {
             return true;
         };
-        self.work().binder_serial(level) == Some(part.made.binder)
+        self.writer.binder_serial(level) == Some(part.made.binder)
     }
 
     /// A part of a term a rule wrote under the binders open now, read in
@@ -806,7 +896,7 @@ impl<'s> Typing<'s> {
         type_: Value,
         environment: Environment,
     ) -> Typed<C> {
-        let depth = self.work().depth();
+        let depth = self.writer.depth();
         Typed {
             term,
             type_,
@@ -815,10 +905,10 @@ impl<'s> Typing<'s> {
                 depth,
                 position: self.count_kept().position(),
                 logged: None,
-                check: self.work_kept().identity(),
+                check: self.work.identity(),
                 frame: false,
                 refined: self.converting().refinement(),
-                attempt: self.work_kept().attempt_now(),
+                attempt: self.work.attempt_now(),
                 binder: self.innermost_binder(),
             },
             value: std::cell::Cell::new(None),
@@ -827,57 +917,7 @@ impl<'s> Typing<'s> {
     }
 }
 
-impl<'s> Typing<'s> {
-    /// Declares a member ahead of its body, of a type a rule typed.
-    pub(crate) fn write_declared(&mut self, member: Member, type_: &Typed) {
-        self.work_mut().builder.declare_ahead(member, type_.term);
-    }
-
-    /// The body of a member declared ahead, a term a rule typed; or the
-    /// new body of a definition, at its type (`TermBuilder::rewrite_body`).
-    /// A body that is a call of the static cell makes the member a cell
-    /// of static memory (`language/values.md`, `memory.static`): its name
-    /// is its address and does not unfold to the call, so each definition
-    /// is a cell of its own. Only the whole value of a definition at the
-    /// top level is one: the count refuses a mention of the static cell
-    /// anywhere else (`static_mentioned`).
-    pub(crate) fn write_defined(&mut self, member: Member, body: &Typed) {
-        // Read only where a mention of the static cell stood at the value
-        // of a definition of the statement.
-        let static_cell = self.count_kept().static_at_value()
-            && match self.value(body) {
-                Ok(value) => matches!(self.converting().static_called(value), Ok(Some(_))),
-                Err(_) => false,
-            };
-        match self.work().builder.declaration(member) {
-            Some(Declaration::Declared { type_ }) if static_cell => self
-                .work_mut()
-                .builder
-                .define_static_cell(member, type_, body.term),
-            Some(Declaration::Declared { type_ }) => {
-                self.work_mut().builder.define(member, type_, body.term)
-            }
-            _ => self.work_mut().builder.rewrite_body(member, body.term),
-        }
-    }
-
-    /// A member declared with no body, of a type a rule typed, held as a
-    /// mark says, with the polarity of each binder and the binder of its
-    /// depth where it is a former, and whether it is a machine operation
-    /// on values.
-    pub(crate) fn write_external(
-        &mut self,
-        member: Member,
-        type_: &Typed,
-        mark: Option<Class>,
-        variadic: Option<u32>,
-        stated: (luminus_terms::Polarities, Option<u8>, bool),
-    ) {
-        self.work_mut()
-            .builder
-            .external_held(member, type_.term, mark, variadic, stated);
-    }
-
+impl<'s> Typing<'_, 's> {
     /// A former, of a type a rule typed, with `parameters` parameters
     /// and the bytes of the tag an attribute fixes.
     pub(crate) fn write_former(
@@ -887,7 +927,7 @@ impl<'s> Typing<'s> {
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) {
-        self.work_mut()
+        self.writer
             .builder
             .former(member, type_.term, parameters, tag);
     }
@@ -901,13 +941,13 @@ impl<'s> Typing<'s> {
         type_: &Typed,
         name: Option<&str>,
     ) {
-        self.work_mut()
+        self.writer
             .builder
             .constructor(member, former, type_.term, name);
     }
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// A value that is a type, as the type a rule asks a part at: a goal.
     ///
     /// # Errors

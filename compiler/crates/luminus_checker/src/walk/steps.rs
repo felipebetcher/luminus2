@@ -78,6 +78,7 @@ use luminus_names::names::{At, Place};
 use luminus_reduced::{Children, LiteralKind, Name, Node, TypeSource};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Nesting, Refusal, Subject, Typed};
 
@@ -375,7 +376,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
                     | Taken::Walk(Step::Turn { .. } | Step::Jump { .. })
             );
             let take_up = |check: &mut Walking<'s>| {
-                in_its_place(check, step, chosen, place).map(|typed| check.taken_up(typed))
+                in_its_place(check, step, chosen, place).map(|typed| check.typing().taken_up(typed))
             };
             let standing = luminus_checker_state::path_index::StandingAt(stands_at);
             luminus_structures::setting::with(check, where_requested.then_some(standing), take_up)

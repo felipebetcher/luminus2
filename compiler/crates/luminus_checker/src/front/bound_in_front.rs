@@ -56,6 +56,7 @@ use luminus_checker_tokens::in_front::{
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Began, Fresh, Typed, Verdict};
 
@@ -166,7 +167,9 @@ fn named_or_kept(
     crate::front::refreezing::frozen_in_front(check, node, depth)?;
     stand_at(check, at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
-    let name = luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
+    let name = luminus_rules::Typing::part_apart(check, |check| {
+        check.typing().variable(Fresh::NEW, local)
+    })?;
     Ok((name, None))
 }
 
@@ -263,7 +266,7 @@ pub(crate) fn constant(
     };
     let local = bound?;
     stand_at(check, at_node(node));
-    Ok(Ok(check.variable(Fresh::NEW, local)?))
+    Ok(Ok(check.typing().variable(Fresh::NEW, local)?))
 }
 
 /// Binds a part the checker computes in front of the statement in work,

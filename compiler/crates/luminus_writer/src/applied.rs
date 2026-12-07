@@ -48,7 +48,10 @@ use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::layer::{HoldsCountKept, HoldsCounting};
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Target as Import;
-use luminus_typing::for_rules::TypingForRules;
+use luminus_typing::layer::HoldsTyping;
+use luminus_typing::rules_only::TypesForRules;
+use luminus_typing::rules_only::WalkForRules;
+use luminus_typing::rules_only::WritesForRules;
 use luminus_work::layer::HoldsWork;
 
 use crate::layer::Writing;
@@ -167,7 +170,10 @@ impl<'s> Writing<'s> {
         let (function, type_) = match callee {
             Callee::Member(target) => self.member_typed(target)?,
             Callee::Value(function) => {
-                let type_ = self.type_of_value(function)?.ok_or(Wrong::malformed())?;
+                let type_ = self
+                    .typing()
+                    .type_of_value(function)?
+                    .ok_or(Wrong::malformed())?;
                 (function, type_)
             }
             Callee::Typed(function, type_) => {
@@ -175,9 +181,12 @@ impl<'s> Writing<'s> {
                 (function, type_)
             }
             Callee::Field(record, field) => {
-                let record_type = self.type_of_value(record)?.ok_or(Wrong::malformed())?;
+                let record_type = self
+                    .typing()
+                    .type_of_value(record)?
+                    .ok_or(Wrong::malformed())?;
                 let (_, type_) = self.counting().field_type(record_type, record, field)?;
-                (self.field_of(record, field)?, type_)
+                (self.typing().field_of(record, field)?, type_)
             }
         };
         if !call {
@@ -464,8 +473,8 @@ impl<'s> Writing<'s> {
             | Value::Suspended(_)
             | Value::Literal(_) => {}
         }
-        match self.type_of_value(forced)? {
-            Some(found) => self.type_fitted(value, found, binder, waits),
+        match self.typing().type_of_value(forced)? {
+            Some(found) => self.typing().type_fitted(value, found, binder, waits),
             None => self.written_fitted(forced, binder),
         }
     }
@@ -494,7 +503,7 @@ impl<'s> Writing<'s> {
         };
         let mut telescope = self.converting().telescope_of(closure)?;
         for field in 0..telescope.count() {
-            let value = self.field_of(tuple, field)?;
+            let value = self.typing().field_of(tuple, field)?;
             self.given_waiting(&mut telescope, value, waits)?;
         }
         Ok(())
@@ -505,14 +514,14 @@ impl<'s> Writing<'s> {
     /// counted, as a proof is checked where it is solved. The part is
     /// read for its verdict alone and stands nowhere: it is given up.
     fn written_fitted(&mut self, value: Value, binder: Value) -> Result<(), Refusal> {
-        let term = self.stated_value(value, binder, &[])?;
+        let term = self.typing().stated_value(value, binder, &[])?;
         let environment = self.work().environment_now();
         self.count_kept_mut().enter_erased();
-        let checked = TypingForRules::check_term(&mut **self, term, environment, binder);
+        let checked = self.typing().check_term(term, environment, binder);
         self.count_kept_mut().leave();
         match checked {
             Ok(part) => {
-                self.given_up(part);
+                self.typing().given_up(part);
                 Ok(())
             }
             Err(refusal) if refusal.is_mismatch() => Err(refusal.unfitted()),
@@ -530,11 +539,11 @@ impl<'s> Writing<'s> {
     /// A member of another block and its declared type, mentioned at a
     /// site of its own where its block has levels.
     fn member_typed(&mut self, target: Import) -> Result<(Value, Value), Refusal> {
-        let site = self.member_site(target)?;
+        let site = self.typing().member_site(target)?;
         let root = self.state().root();
         let member = self.evaluating(|machine, work| machine.mention(work, root, target, site))?;
         self.count_kept_mut().enter_erased();
-        let type_ = self.mention_type(target, site);
+        let type_ = self.typing().mention_type(target, site);
         self.count_kept_mut().leave();
         Ok((member, type_?))
     }

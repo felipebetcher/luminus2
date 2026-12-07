@@ -31,6 +31,7 @@
 //! Time: the goal, the reading and the check of the certificate. Space:
 //! the problem read.
 
+use crate::kernel::typed::TypedPartsForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::layer::HoldsCountKept;
@@ -71,7 +72,7 @@ enum ClosedRead {
     },
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of a decided hole: its one part is the goal, a function
     /// type whose first `locals` binders are locals and whose others are
     /// the hypotheses, typed where no local is visible and nothing runs
@@ -183,23 +184,6 @@ impl<'s> Typing<'s> {
         })
     }
 
-    /// The value of the goal of a decided term, `term`, typed as the rule
-    /// types it: where no local is visible and nothing runs, a type. The
-    /// checker writes a goal so before it searches it, and the rule's part
-    /// is taken so (`Decided::taken`).
-    ///
-    /// # Errors
-    ///
-    /// What the rules refuse of the term, and `NotAType` where it is none.
-    pub(crate) fn decided_goal(&mut self, term: Term) -> Result<Value, Refusal> {
-        self.count_kept_mut().enter_erased();
-        let typed = self
-            .infer_written(term, Environment::EMPTY)
-            .and_then(|goal| self.goal_typed(&goal).map(|()| goal));
-        self.count_kept_mut().leave();
-        Ok(self.value(&typed?)?)
-    }
-
     /// The goal of a decided term, typed where nothing runs, taken: a
     /// type.
     fn goal_typed(&mut self, goal: &Typed) -> Result<(), Refusal> {
@@ -273,7 +257,7 @@ impl<'s> Typing<'s> {
 }
 
 /// The rule of a decided hole in work: it asks the goal.
-pub struct Decided {
+pub(crate) struct Decided {
     node: Fresh,
     locals: u32,
     certificate: Vec<u32>,
@@ -281,7 +265,7 @@ pub struct Decided {
 
 /// The one part the rule of a decided hole asks: its goal.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Goal;
+pub(crate) struct Goal;
 
 impl crate::kernel::steps::waiting::sealed::Sealed for Decided {}
 
@@ -293,7 +277,7 @@ impl Parts for Decided {
         Goal
     }
 
-    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Result<(), Refusal> {
+    fn reads<'s>(&self, _check: &mut Typing<'_, 's>, _part: &Typed) -> Result<(), Refusal> {
         Ok(())
     }
 
@@ -308,7 +292,7 @@ impl Parts for Decided {
     // tidy(decides builder_decided): the rule, which read it
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         goal: Typed,
         (): (),
     ) -> Result<PartStep<Self>, Refusal> {
@@ -328,5 +312,31 @@ impl Parts for Decided {
             None,
             |builder| builder.decided(goal_term, locals, &certificate).term(),
         )))
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait DecidedForRules<'s> {
+    /// The value of the goal of a decided term, `term`, typed as the rule
+    /// types it: where no local is visible and nothing runs, a type. The
+    /// checker writes a goal so before it searches it, and the rule's part
+    /// is taken so (`Decided::taken`).
+    ///
+    /// # Errors
+    ///
+    /// What the rules refuse of the term, and `NotAType` where it is none.
+    fn decided_goal(&mut self, term: Term) -> Result<Value, Refusal>;
+}
+
+impl<'s> DecidedForRules<'s> for Typing<'_, 's> {
+    fn decided_goal(&mut self, term: Term) -> Result<Value, Refusal> {
+        self.count_kept_mut().enter_erased();
+        let typed = self
+            .infer_written(term, Environment::EMPTY)
+            .and_then(|goal| self.goal_typed(&goal).map(|()| goal));
+        self.count_kept_mut().leave();
+        Ok(self.value(&typed?)?)
     }
 }

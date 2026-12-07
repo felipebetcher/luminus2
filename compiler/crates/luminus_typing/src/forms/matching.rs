@@ -104,6 +104,10 @@
 //! walk of rule 5 over its fields (`luminus_conversion/src/built.rs`).
 //! Space: the fields of each branch.
 
+use crate::kernel::scope::ScopeForRules;
+use crate::kernel::typed::TypedForRules;
+use crate::kernel::typed::TypedPartsForRules;
+use crate::kernel::types::TypesForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::BuiltForRules;
 use luminus_conversion::rules_only::CastForRules;
@@ -120,7 +124,6 @@ use luminus_count::layer::{HoldsCountKept, HoldsCounting};
 use luminus_count::rules_only::LogForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Read, Term, Variable};
-use luminus_work::layer::HoldsWork;
 
 use crate::evaluate::Arm;
 use crate::kernel::layer::Typing;
@@ -188,7 +191,12 @@ impl Motive {
     /// # Errors
     ///
     /// What reading the family refuses.
-    fn at<'s>(&self, check: &mut Typing<'s>, environment: Environment, at: Value) -> Rule<Value> {
+    fn at<'s>(
+        &self,
+        check: &mut Typing<'_, 's>,
+        environment: Environment,
+        at: Value,
+    ) -> Rule<Value> {
         match self {
             Motive::Constant(expected) => Ok(expected.type_()),
             Motive::Family(family) => Ok(check.under(family.term(), environment, at)?),
@@ -412,7 +420,7 @@ pub trait SplitKind: crate::kernel::steps::waiting::sealed::Sealed + Sized {
     /// What reading the motive refuses.
     fn branch_type<'s>(
         &self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         environment: Environment,
         at: Value,
     ) -> Rule<Value>;
@@ -422,7 +430,7 @@ pub trait SplitKind: crate::kernel::steps::waiting::sealed::Sealed + Sized {
     /// # Errors
     ///
     /// What the rule refuses there.
-    fn ends<'s>(split: Box<Split<Self>>, check: &mut Typing<'s>) -> Rule<Self::Ends>;
+    fn ends<'s>(split: Box<Split<Self>>, check: &mut Typing<'_, 's>) -> Rule<Self::Ends>;
 }
 
 /// A `match` whose motive is answered: the motive, the branch it is
@@ -589,7 +597,7 @@ struct BindingRest {
     names: Vec<Option<Name>>,
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// Opens, in a writer, a binder for each field and each hypothesis of
     /// a branch, the type of each hypothesis written back first.
     fn open_branch<E: From<Refusal>>(
@@ -598,7 +606,7 @@ impl<'s> Typing<'s> {
         fields: &[Local],
         hypotheses: &[Local],
     ) -> Result<Option<Opened>, E> {
-        if Typing::<'s>::existing(node).is_some() {
+        if Typing::<'_, 's>::existing(node).is_some() {
             return Ok(None);
         }
         let mut opened = Opened::default();
@@ -609,17 +617,17 @@ impl<'s> Typing<'s> {
             opened.variables.extend(self.bind_local(node, Some(local)));
             naming.push((
                 local,
-                self.work().depth().innermost().expect("a binder is open"),
+                self.writer.depth().innermost().expect("a binder is open"),
             ));
         }
         for &local in hypotheses {
-            let type_ = self.state().region()[local].type_();
+            let type_ = self.machine.region()[local].type_();
             let written = self.write_back(type_, Value::sort(None), &naming);
             opened.hypotheses.push(written.map_err(E::from)?);
             opened.variables.extend(self.bind_local(node, Some(local)));
             naming.push((
                 local,
-                self.work().depth().innermost().expect("a binder is open"),
+                self.writer.depth().innermost().expect("a binder is open"),
             ));
         }
         Ok(Some(opened))
@@ -640,10 +648,7 @@ impl<'s> Typing<'s> {
             .enumerate()
             .map(|(at, variable)| (*variable, names.get(at).copied().flatten()))
             .collect();
-        Some(
-            self.work_mut()
-                .write_branch(&named, &opened.hypotheses, body),
-        )
+        Some(self.writer.write_branch(&named, &opened.hypotheses, body))
     }
 
     /// Tries a constructor of a split. Where it fits and has a branch,
@@ -661,7 +666,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
     ) -> Rule<Entry> {
         let arm = Arm::Constructor(number);
-        let before = self.state().region().refined();
+        let before = self.machine.region().refined();
         let fits = self.converting().fit::<Refusal>(
             former,
             constructor,
@@ -850,8 +855,8 @@ impl<'s> Typing<'s> {
                 let left = self.converting().values(&left);
                 let right = self.converting().values(&right);
                 let (left, right) = (
-                    self.state_mut().values().tuple(left),
-                    self.state_mut().values().tuple(right),
+                    self.machine.values().tuple(left),
+                    self.machine.values().tuple(right),
                 );
                 [equality.of, left, right]
             }
@@ -869,7 +874,7 @@ impl<'s> Typing<'s> {
         let empty = match self
             .converting()
             .settled_head(result)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         {
             Some(rigid) => {
                 rigid.arguments().is_none()
@@ -913,21 +918,22 @@ impl<'s> Typing<'s> {
         let [mut arguments, _] = self.exclusion_arguments(exclusion)?;
         arguments.extend_from_slice(fields);
         let arguments = (!arguments.is_empty()).then(|| self.converting().values(&arguments));
-        Ok(self.evaluating(|machine, work| {
-            machine.member_at(work, RigidNode::new(exclusion.constructor, arguments))
-        })?)
+        Ok(self.machine.member_at(
+            self.writer,
+            RigidNode::new(exclusion.constructor, arguments),
+        )?)
     }
 
     /// The parameters of the type of the scrutinee of an exclusion, and
     /// its indices.
     fn exclusion_arguments(&mut self, exclusion: &Exclusion) -> Result<[Vec<Value>; 2], Wrong> {
         let parameters = self
-            .state()
-            .parameters(self.work(), exclusion.former.global())?;
+            .machine
+            .parameters(self.writer, exclusion.former.global())?;
         let given = exclusion.former.given();
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
-            let argument = self.state().region().argument(given, position);
+            let argument = self.machine.region().argument(given, position);
             arguments.push(argument.ok_or(Wrong::malformed())?);
         }
         if arguments.len() < parameters as usize {
@@ -950,8 +956,7 @@ impl<'s> Typing<'s> {
             return Ok(None);
         }
         let former = exclusion.former;
-        let declared =
-            self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
+        let declared = self.machine.declared_type(self.writer, former.mention())?;
         let Some(closure) = self.converting().settled_head(declared)?.function_type() else {
             return Err(Wrong::malformed().into());
         };
@@ -978,7 +983,8 @@ impl<'s> Typing<'s> {
         arguments.extend_from_slice(indices);
         let arguments = (!arguments.is_empty()).then(|| self.converting().values(&arguments));
         Ok(self
-            .evaluating(|machine, work| machine.member_at(work, exclusion.former.at(arguments)))?)
+            .machine
+            .member_at(self.writer, exclusion.former.at(arguments))?)
     }
 
     /// The indices the constructor of an exclusion gives its value at
@@ -994,8 +1000,8 @@ impl<'s> Typing<'s> {
         fields: &[Value],
     ) -> Rule<Vec<Value>> {
         let parameters = self
-            .state()
-            .parameters(self.work(), exclusion.former.global())?;
+            .machine
+            .parameters(self.writer, exclusion.former.global())?;
         let (telescope, declared) = self
             .converting()
             .fields_of(exclusion.former, exclusion.constructor)?;
@@ -1015,14 +1021,14 @@ impl<'s> Typing<'s> {
         let Some(rigid) = self
             .converting()
             .settled_head(result)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Err(Wrong::malformed().into());
         };
         let given = rigid.given();
         (parameters..given.count())
             .map(|position| {
-                self.state()
+                self.machine
                     .region()
                     .argument(given, position)
                     .ok_or(Wrong::malformed().into())
@@ -1091,17 +1097,17 @@ impl<'s> Typing<'s> {
         else {
             return Err(Refusal::from(Wrong::NotAnInductive).into());
         };
-        let former = self.state().region()[former];
+        let former = self.machine.region()[former];
         let Some((_, parameters, _)) = self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(self.writer, former.global())
             .and_then(Declaration::former)
         else {
             return Err(refusal(Wrong::NotAnInductive));
         };
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
+            .machine
+            .constructor_mentions(self.writer, former.mention());
         let given = former.given().count();
         // A record is read by its fields, and a `match` with no branch
         // looks at it only to say that its constructor is never built.
@@ -1132,7 +1138,7 @@ impl<'s> Typing<'s> {
         let Some(former) = self
             .converting()
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(self.converting().is_proposition(type_)?);
         };
@@ -1145,10 +1151,10 @@ impl<'s> Typing<'s> {
     ///
     /// What the unification of its indices refuses.
     pub fn own_needs_tag(&mut self, former: luminus_terms::Member) -> Result<bool, Refusal> {
-        let root = self.state().root();
-        let global = self.evaluating(|machine, work| {
-            machine.resolve(work, root, luminus_terms::Target::Own(former))
-        });
+        let root = self.machine.root();
+        let global = self
+            .machine
+            .resolve(self.writer, root, luminus_terms::Target::Own(former));
         self.converting().needs_tag(global)
     }
 
@@ -1162,13 +1168,13 @@ impl<'s> Typing<'s> {
         let Some(former) = self
             .converting()
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(false);
         };
         Ok(self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(self.writer, former.global())
             .and_then(Declaration::former)
             .is_some())
     }
@@ -1186,13 +1192,13 @@ impl<'s> Typing<'s> {
         let Some(former) = self
             .converting()
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
         let Some((_, parameters, _)) = self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(self.writer, former.global())
             .and_then(Declaration::former)
         else {
             return Ok(None);
@@ -1207,8 +1213,8 @@ impl<'s> Typing<'s> {
         }
         let indexed = former.given().count() != parameters;
         let count = self
-            .state()
-            .constructors(self.work(), former.global())
+            .machine
+            .constructors(self.writer, former.global())
             .len();
         Ok((count > 1 || (indexed && count == 1)).then_some(count))
     }
@@ -1230,20 +1236,20 @@ impl<'s> Typing<'s> {
         let Some(former) = self
             .converting()
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
         let Some(_) = self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(self.writer, former.global())
             .and_then(Declaration::former)
         else {
             return Ok(None);
         };
         let Some(constructor) =
-            self.state()
-                .constructor_mention(self.work(), former.mention(), number)
+            self.machine
+                .constructor_mention(self.writer, former.mention(), number)
         else {
             return Ok(None);
         };
@@ -1263,7 +1269,7 @@ impl<'s> Typing<'s> {
         value: Value,
         since: Option<Refinement>,
     ) -> Result<bool, Refusal> {
-        let refined = self.state().region().refined_under(since);
+        let refined = self.machine.region().refined_under(since);
         if refined.is_empty() {
             return Ok(false);
         }
@@ -1288,7 +1294,11 @@ impl<'s> Typing<'s> {
         self.converting().refine_to(taking.before);
         self.count_kept_mut().branch_ends();
         self.count_kept_mut().branches_end();
-        let held = self.recursion.branch_held.split_off(taking.held_before);
+        let held = self
+            .kept
+            .recursion
+            .branch_held
+            .split_off(taking.held_before);
         crate::kernel::termination::holds::Holding::joined(held)
     }
 }
@@ -1322,7 +1332,7 @@ fn branches_stand(
     Ok(())
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of a `match`. The type of the scrutinee is a `type` that
     /// is no record. `own` holds the numbers of the constructors that
     /// have a branch, in order, and `default` says there is a branch for
@@ -1352,7 +1362,7 @@ impl<'s> Typing<'s> {
         own: Vec<ConstructorNumber>,
         default: bool,
     ) -> Rule<InAttempt<AskingMotive>> {
-        let environment = self.work().environment(node);
+        let environment = self.writer.environment(node);
         self.take(&scrutinee)?;
         let scrutinee_term = self.here(&scrutinee);
         let arms = (own, default, None);
@@ -1362,7 +1372,7 @@ impl<'s> Typing<'s> {
         split.taken = self.count_kept_mut().take_subject(subject, split.subject());
         // The motive, under one binder of the type of the scrutinee.
         let motive_variable = self.bind_local(node, Some(under.variable));
-        self.work_mut().stand_in(node, under.inside);
+        self.writer.stand_in(node, under.inside);
         self.count_kept_mut().enter_type();
         let asking = AskingMotive {
             split: Box::new(split),
@@ -1370,7 +1380,7 @@ impl<'s> Typing<'s> {
             variable: under.variable,
             motive_variable,
         };
-        Ok(InAttempt::made(self, asking))
+        Ok(InAttempt::made(&*self.work, asking))
     }
 
     /// What a `match` and a statement that takes a value apart ask of the
@@ -1395,14 +1405,14 @@ impl<'s> Typing<'s> {
         (own, default, but): (Vec<ConstructorNumber>, bool, Option<ConstructorNumber>),
     ) -> Rule<(Split<()>, UnderMotive)> {
         let scrutinee_type = scrutinee.type_();
-        let in_cell = InCell::of(self.work().form(scrutinee_term.term()));
+        let in_cell = InCell::of(self.writer.form(scrutinee_term.term()));
         let scrutinee = self.value(scrutinee)?;
         let branches = !own.is_empty() || default || but.is_some();
         let (former, constructors) = self.taken_apart::<Refusal>(scrutinee_type, branches)?;
         branches_stand(&own, but, constructors.len())?;
-        let variable = self.state_mut().values().local(scrutinee_type);
-        let frame = self.state_mut().values().frame(environment, 1);
-        self.state_mut().values().give_in_frame(frame, 0, variable);
+        let variable = self.machine.values().local(scrutinee_type);
+        let frame = self.machine.values().frame(environment, 1);
+        self.machine.values().give_in_frame(frame, 0, variable);
         let inside = Environment::of(environment, frame, 1);
         let numbers = asked_in_turn(&own, default, constructors.len());
         let split = Split {
@@ -1471,7 +1481,7 @@ impl<'s> Typing<'s> {
         // The motive, under one binder of the type of the value.
         let motive_variable = node.and_then(|node| {
             let variable = self.bind_local(node, Some(under.variable));
-            self.work_mut().stand_in(node, under.inside);
+            self.writer.stand_in(node, under.inside);
             variable
         });
         self.count_kept_mut().enter_type();
@@ -1486,7 +1496,7 @@ impl<'s> Typing<'s> {
             variable: under.variable,
             motive_variable,
         };
-        Ok(InAttempt::made(self, asking))
+        Ok(InAttempt::made(&*self.work, asking))
     }
 
     /// The hypotheses of a default branch: for each constructor that has
@@ -1500,7 +1510,7 @@ impl<'s> Typing<'s> {
         numbers: &[ConstructorNumber],
         (scrutinee, scrutinee_type): (Value, Value),
     ) -> Result<Vec<Exclusion>, Wrong> {
-        let parameters = self.state().parameters(self.work(), former.global())?;
+        let parameters = self.machine.parameters(self.writer, former.global())?;
         if numbers.is_empty() || former.given().count() < parameters {
             return Ok(Vec::new());
         }
@@ -1528,7 +1538,7 @@ impl<'s> Typing<'s> {
         expected: Expected,
         variable: Local,
     ) -> Result<Term, Refusal> {
-        let naming: Vec<_> = self.state().region()[variable]
+        let naming: Vec<_> = self.machine.region()[variable]
             .level()
             .map(|level| (variable, level))
             .into_iter()
@@ -1537,7 +1547,7 @@ impl<'s> Typing<'s> {
     }
 
     fn hypothesis_bound(&mut self, stated: Value) -> Local {
-        let variable = self.state_mut().values().local(stated);
+        let variable = self.machine.values().local(stated);
         self.counting().bound(variable, Some(Class::Ghost), None, 0);
         variable
     }
@@ -1560,20 +1570,20 @@ impl<'s> InAttempt<AskingMotive> {
     ///
     /// `Misplaced`, `NotAType`, what is read of the motive, and what the
     /// first branch refuses.
-    pub fn answer(self, check: &mut Typing<'s>, motive: Motive) -> Rule<SplitStep<OfMatch>> {
+    pub fn answer(self, check: &mut Typing<'_, 's>, motive: Motive) -> Rule<SplitStep<OfMatch>> {
         let AskingMotive {
             split,
             variable,
             motive_variable,
             ..
-        } = self.taken(check)?;
+        } = self.taken(&*check.work)?;
         let node = split.node.ok_or(Wrong::malformed())?;
         match &motive {
             Motive::Family(family) => check.take(family)?,
             Motive::Constant(expected) => _ = check.asked_at(*expected)?,
         }
         check.count_kept_mut().leave();
-        check.work_mut().stand_in(node, split.environment);
+        check.writer.stand_in(node, split.environment);
         let motive_term = match &motive {
             Motive::Constant(expected) => match motive_variable {
                 Some(_) => Some(check.constant_motive_written(*expected, variable)?),
@@ -1585,11 +1595,9 @@ impl<'s> InAttempt<AskingMotive> {
             }
         };
         let motive_branch = match (motive_variable, motive_term) {
-            (Some(variable), Some(body)) => Some(check.work_mut().write_branch(
-                &[(variable, None)],
-                &[],
-                body,
-            )),
+            (Some(variable), Some(body)) => {
+                Some(check.writer.write_branch(&[(variable, None)], &[], body))
+            }
             _ => None,
         };
         let kind = OfMatch {
@@ -1605,7 +1613,7 @@ impl<'s> InAttempt<AskingMotive> {
         // What the branches hold that may not end is the value's.
         let kind = OfMatch {
             owes,
-            held_before: check.recursion.branch_held.len(),
+            held_before: check.kept.recursion.branch_held.len(),
             ..kind
         };
         (*split).with_kind(kind).next_branch(check)
@@ -1636,13 +1644,13 @@ impl<'s> InAttempt<AskingStated> {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`, `Mismatch`, and what comes after.
-    pub fn answer(self, check: &mut Typing<'s>, motive: Motive) -> Rule<Next<StatedWaits>> {
+    pub fn answer(self, check: &mut Typing<'_, 's>, motive: Motive) -> Rule<Next<StatedWaits>> {
         let AskingStated {
             split,
             variable,
             motive_variable,
             ..
-        } = self.taken(check)?;
+        } = self.taken(&*check.work)?;
         match &motive {
             Motive::Family(family) => check.take(family)?,
             Motive::Constant(expected) => _ = check.asked_at(*expected)?,
@@ -1667,14 +1675,14 @@ impl<'s> InAttempt<AskingStated> {
                 };
                 Some(
                     check
-                        .work_mut()
+                        .writer
                         .write_branch(&[(motive_variable, None)], &[], body),
                 )
             }
             None => None,
         };
         if let Some(node) = split.node {
-            check.work_mut().stand_in(node, split.environment);
+            check.writer.stand_in(node, split.environment);
         }
         let at_value = motive.at(check, split.environment, split.scrutinee)?;
         let motive = StatedMotive {
@@ -1696,7 +1704,11 @@ impl<'s> InAttempt<AskingStated> {
 impl<'s> Split<Stating> {
     /// The motive at the value fits the type expected: the statement
     /// takes its value apart, and its other branches are asked.
-    fn stated_holds(self, check: &mut Typing<'s>, motive: StatedMotive) -> Rule<SplitStep<OfTake>> {
+    fn stated_holds(
+        self,
+        check: &mut Typing<'_, 's>,
+        motive: StatedMotive,
+    ) -> Rule<SplitStep<OfTake>> {
         // The rest of a block is no branch that could show it gives one
         // value for related values: a class is read by a `match`.
         let at_variable = motive
@@ -1714,7 +1726,7 @@ impl<'s> Split<Stating> {
             constructor: self.kind.constructor,
             motive: motive.motive,
             motive_branch: motive.written,
-            held_before: check.recursion.branch_held.len(),
+            held_before: check.kept.recursion.branch_held.len(),
         };
         let mut split = self.with_kind(kind);
         split.taken = taken;
@@ -1725,7 +1737,7 @@ impl<'s> Split<Stating> {
 impl GoesOn for StatedWaits {
     type Step = SplitStep<OfTake>;
 
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<Self::Step> {
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Rule<Self::Step> {
         (*self.split).stated_holds(check, self.motive)
     }
 }
@@ -1800,7 +1812,7 @@ impl<'s, K: SplitKind> Split<K> {
     /// The next branch: of the next constructor that fits and has one,
     /// then the default branch; once each is checked, what the rule ends
     /// with.
-    fn next_branch(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<SplitStep<K>> {
+    fn next_branch(mut self: Box<Self>, check: &mut Typing<'_, 's>) -> Rule<SplitStep<K>> {
         while let Some(&number) = self.numbers.get(self.next) {
             self.next += 1;
             if Some(number) == self.but {
@@ -1840,7 +1852,7 @@ impl<'s, K: SplitKind> Split<K> {
     /// where rule 5 needs the number (`fitting`). With none left the
     /// branch is no code. Its hypotheses exclude the constructors with a
     /// branch of their own and the one a statement takes.
-    fn default_branch(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<SplitStep<K>> {
+    fn default_branch(mut self: Box<Self>, check: &mut Typing<'_, 's>) -> Rule<SplitStep<K>> {
         let mut excluded = self.own.clone();
         if let Some(but) = self.but {
             let at = excluded.partition_point(|&number| number < but);
@@ -1875,7 +1887,7 @@ impl<'s, K: SplitKind> Split<K> {
     // tidy(decides bound_equations): the rule, at a branch of a `match`
     fn hypotheses(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         entering: Entering,
         says: Says,
     ) -> Rule<SplitStep<K>> {
@@ -1888,12 +1900,12 @@ impl<'s, K: SplitKind> Split<K> {
         }
         let offset = entering.fields.len() as u32;
         let frame = check
-            .state_mut()
+            .machine
             .values()
             .frame(self.environment, offset as usize + says.len());
         for (field, variable) in entering.fields.iter().enumerate() {
             check
-                .state_mut()
+                .machine
                 .values()
                 .give_in_frame(frame, field as u32, *variable);
         }
@@ -1908,7 +1920,7 @@ impl<'s, K: SplitKind> Split<K> {
 
     fn asks_hypothesis(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         binding: Box<Binding>,
     ) -> Rule<SplitStep<K>> {
         check.count_kept_mut().enter_type();
@@ -1916,7 +1928,10 @@ impl<'s, K: SplitKind> Split<K> {
             split: self,
             binding,
         };
-        Ok(SplitStep::AsksHypothesis(InAttempt::made(check, asking)))
+        Ok(SplitStep::AsksHypothesis(InAttempt::made(
+            &*check.work,
+            asking,
+        )))
     }
 
     /// Asks a branch, its fields and its hypotheses bound: a rule that
@@ -1924,7 +1939,11 @@ impl<'s, K: SplitKind> Split<K> {
     /// answers, which stands in the environment of the branch. The
     /// default branch of a statement is written where the statement
     /// stands, as a `match`'s.
-    fn offers(self: Box<Self>, check: &mut Typing<'s>, entering: Entering) -> Rule<SplitStep<K>> {
+    fn offers(
+        self: Box<Self>,
+        check: &mut Typing<'_, 's>,
+        entering: Entering,
+    ) -> Rule<SplitStep<K>> {
         let expected = self
             .kind
             .branch_type(check, self.environment, entering.at)?;
@@ -1934,7 +1953,7 @@ impl<'s, K: SplitKind> Split<K> {
             .then(|| check.given_back(self.scrutinee_term, self.scrutinee_type, self.environment));
         let node = match self.node {
             Some(node) => Some(node),
-            None if default => Some(<Typing<'s>>::read_node(
+            None if default => Some(<Typing<'_, 's>>::read_node(
                 self.scrutinee_term.term(),
                 self.environment,
             )),
@@ -1944,7 +1963,7 @@ impl<'s, K: SplitKind> Split<K> {
             Some(node) => {
                 let opened =
                     check.open_branch::<Refusal>(node, &entering.fields, &entering.hypotheses)?;
-                check.work_mut().stand_in(node, entering.inside);
+                check.writer.stand_in(node, entering.inside);
                 opened
             }
             None => None,
@@ -1960,7 +1979,7 @@ impl<'s, K: SplitKind> Split<K> {
             split: self,
             offered: Box::new(offered),
         };
-        Ok(SplitStep::AsksBranch(InAttempt::made(check, asking)))
+        Ok(SplitStep::AsksBranch(InAttempt::made(&*check.work, asking)))
     }
 }
 
@@ -1998,8 +2017,8 @@ impl<'s, K: SplitKind> InAttempt<AskingHypothesis<K>> {
     ///
     /// `FieldCount` where the branch states none, `HypothesisType` where
     /// it states another, and what comes after.
-    pub fn answer(self, check: &mut Typing<'s>, stated: Option<Value>) -> Rule<SplitStep<K>> {
-        let AskingHypothesis { split, mut binding } = self.taken(check)?;
+    pub fn answer(self, check: &mut Typing<'_, 's>, stated: Option<Value>) -> Rule<SplitStep<K>> {
+        let AskingHypothesis { split, mut binding } = self.taken(&*check.work)?;
         check.count_kept_mut().leave();
         let position = binding.entering.hypotheses.len();
         let stated = match (&binding.says, stated) {
@@ -2035,7 +2054,7 @@ impl<'s, K: SplitKind> InAttempt<AskingHypothesis<K>> {
         let variable = check.hypothesis_bound(stated);
         let at = binding.offset + position as u32;
         check
-            .state_mut()
+            .machine
             .values()
             .give_in_frame(binding.frame, at, variable);
         binding.entering.hypotheses.push(variable);
@@ -2058,8 +2077,8 @@ impl<'s, K: SplitKind> InAttempt<AskingBranch<K>> {
     /// `Misplaced` where the attempt the step was made in was given up:
     /// the environment and the fields offered name values of that
     /// attempt, which no longer are.
-    pub fn offer<'a>(&'a mut self, check: &Typing<'s>) -> Result<Offer<'a>, Wrong> {
-        let offered = &mut *self.open(check)?.offered;
+    pub fn offer<'a>(&'a mut self, check: &Typing<'_, 's>) -> Result<Offer<'a>, Wrong> {
+        let offered = &mut *self.open(&*check.work)?.offered;
         Ok(Offer {
             arm: offered.entering.arm,
             inside: offered.entering.inside,
@@ -2077,8 +2096,8 @@ impl<'s, K: SplitKind> InAttempt<AskingBranch<K>> {
     /// # Errors
     ///
     /// `Misplaced`, `Mismatch`, and what comes after.
-    pub fn answer(self, check: &mut Typing<'s>, answered: BranchPart) -> Rule<SplitStep<K>> {
-        let asking = self.taken(check)?;
+    pub fn answer(self, check: &mut Typing<'_, 's>, answered: BranchPart) -> Rule<SplitStep<K>> {
+        let asking = self.taken(&*check.work)?;
         let found = answered.body.type_();
         let expected = check.asked_at(asking.offered.expected)?;
         if found != expected {
@@ -2099,7 +2118,7 @@ impl<'s, K: SplitKind> InAttempt<AskingBranch<K>> {
 impl<'s, K: SplitKind> AskingBranch<K> {
     /// The branch, once its type is the one it has: taken, written, and
     /// its refinement ended.
-    fn taken(self, check: &mut Typing<'s>, mut answered: BranchPart) -> Rule<SplitStep<K>> {
+    fn taken(self, check: &mut Typing<'_, 's>, mut answered: BranchPart) -> Rule<SplitStep<K>> {
         let Self { mut split, offered } = self;
         let Offered {
             entering,
@@ -2112,11 +2131,15 @@ impl<'s, K: SplitKind> AskingBranch<K> {
         // rule's whatever its run writes.
         let held = answered.body.holding_taken();
         check.take(&answered.body)?;
-        check.recursion.branch_held.extend(held.map(|held| *held));
+        check
+            .kept
+            .recursion
+            .branch_held
+            .extend(held.map(|held| *held));
         check.counting().value_ends_path(expected.type_());
         let written = match node {
             Some(node) => {
-                check.work_mut().stand_in(node, split.environment);
+                check.writer.stand_in(node, split.environment);
                 check.close_branch(opened, &answered.names, &answered.body)
             }
             None => None,
@@ -2135,7 +2158,7 @@ impl<'s, K: SplitKind> AskingBranch<K> {
 impl<K: SplitKind> GoesOn for BranchWaits<K> {
     type Step = SplitStep<K>;
 
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<Self::Step> {
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Rule<Self::Step> {
         self.asking.taken(check, self.answered)
     }
 }
@@ -2149,14 +2172,14 @@ impl SplitKind for OfMatch {
 
     fn branch_type<'s>(
         &self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         environment: Environment,
         at: Value,
     ) -> Rule<Value> {
         self.motive.at(check, environment, at)
     }
 
-    fn ends<'s>(split: Box<Split<Self>>, check: &mut Typing<'s>) -> Rule<MatchEnds> {
+    fn ends<'s>(split: Box<Split<Self>>, check: &mut Typing<'_, 's>) -> Rule<MatchEnds> {
         check.count_kept_mut().branches_end();
         check
             .count_kept_mut()
@@ -2174,13 +2197,17 @@ impl<'s> Split<OfMatch> {
     /// class and the proof, where it owes one.
     fn typed_match(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         respecting: Option<(Branch, Branch)>,
     ) -> Rule<Typed> {
         let type_ = self
             .kind
             .branch_type(check, self.environment, self.scrutinee)?;
-        let held = check.recursion.branch_held.split_off(self.kind.held_before);
+        let held = check
+            .kept
+            .recursion
+            .branch_held
+            .split_off(self.kind.held_before);
         let holding = crate::kernel::termination::holds::Holding::joined(held);
         let node = self.node.ok_or(Wrong::malformed())?;
         let Split {
@@ -2226,15 +2253,15 @@ impl<'s> Respecting {
     /// Where the type of the `match` does not depend on the class, the
     /// cast is between two types that convert and is its value, which
     /// gives the plain form of the rule.
-    fn begin(split: Box<Split<OfMatch>>, check: &mut Typing<'s>) -> Rule<MatchEnds> {
+    fn begin(split: Box<Split<OfMatch>>, check: &mut Typing<'_, 's>) -> Rule<MatchEnds> {
         let [class] = split.constructors[..] else {
             return Err(Wrong::malformed().into());
         };
         let first = split.written.first().map(|(_, branch)| *branch);
         let given = split.former.given();
-        let argument = |check: &Typing<'s>, position| {
+        let argument = |check: &Typing<'_, 's>, position| {
             check
-                .state()
+                .machine
                 .region()
                 .argument(given, position)
                 .ok_or(Wrong::malformed())
@@ -2245,17 +2272,17 @@ impl<'s> Respecting {
             .map(|position| argument(check, position))
             .collect::<Result<_, _>>()?;
         let (one, other) = (
-            check.state_mut().values().local(of),
-            check.state_mut().values().local(of),
+            check.machine.values().local(of),
+            check.machine.values().local(of),
         );
         let pair = check.converting().values(&[one.into(), other.into()]);
-        let related = check.evaluating(|machine, work| machine.applied(work, related, pair))?;
-        let proof = check.state_mut().values().local(related);
+        let related = check.machine.applied(check.writer, related, pair)?;
+        let proof = check.machine.values().local(related);
         let names = [one, other, proof];
-        let frame = check.state_mut().values().frame(split.environment, 3);
+        let frame = check.machine.values().frame(split.environment, 3);
         for (position, name) in names.iter().enumerate() {
             check
-                .state_mut()
+                .machine
                 .values()
                 .give_in_frame(frame, position as u32, *name);
         }
@@ -2278,15 +2305,15 @@ impl<'s> Respecting {
 
     /// The branch at the next value, read where the rule wrote it and
     /// asked otherwise; once both are known, the proof is asked.
-    fn next_side(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<MatchEnds> {
+    fn next_side(mut self: Box<Self>, check: &mut Typing<'_, 's>) -> Rule<MatchEnds> {
         while self.sides.len() < 2 {
             let value = Value::from(self.names[self.sides.len()]);
             let mut arguments = self.parameters.clone();
             arguments.push(value);
             let arguments = check.converting().values(&arguments);
-            let at_class = check.evaluating(|machine, work| {
-                machine.member_at(work, RigidNode::new(self.class, Some(arguments)))
-            })?;
+            let at_class = check
+                .machine
+                .member_at(check.writer, RigidNode::new(self.class, Some(arguments)))?;
             let type_ = self
                 .split
                 .kind
@@ -2297,7 +2324,10 @@ impl<'s> Respecting {
                     value,
                     type_,
                 };
-                return Ok(MatchEnds::AsksBranchAt(InAttempt::made(check, asking)));
+                return Ok(MatchEnds::AsksBranchAt(InAttempt::made(
+                    &*check.work,
+                    asking,
+                )));
             };
             let branch = check.branch_at(written, self.split.environment, &[value])?;
             self.sides.push((type_, branch));
@@ -2311,13 +2341,16 @@ impl<'s> Respecting {
         };
         let node = self.split.node.ok_or(Wrong::malformed())?;
         let opened = check.open_branch::<Refusal>(node, &self.names, &[])?;
-        check.work_mut().stand_in(node, self.inside);
+        check.writer.stand_in(node, self.inside);
         let asking = AskingRespects {
             respecting: self,
             equation,
             opened,
         };
-        Ok(MatchEnds::AsksRespects(InAttempt::made(check, asking)))
+        Ok(MatchEnds::AsksRespects(InAttempt::made(
+            &*check.work,
+            asking,
+        )))
     }
 }
 
@@ -2341,8 +2374,8 @@ impl<'s> InAttempt<AskingBranchAt> {
     /// # Errors
     ///
     /// What comes after.
-    pub(crate) fn answer(self, check: &mut Typing<'s>, branch: Value) -> Rule<MatchEnds> {
-        let asking = self.taken(check)?;
+    pub(crate) fn answer(self, check: &mut Typing<'_, 's>, branch: Value) -> Rule<MatchEnds> {
+        let asking = self.taken(&*check.work)?;
         let mut respecting = asking.respecting;
         respecting.sides.push((asking.type_, branch));
         respecting.next_side(check)
@@ -2377,15 +2410,15 @@ impl<'s> InAttempt<AskingRespects> {
     ///
     /// `Misplaced`, `HypothesisType` where it proves another equation,
     /// and the unknown its type waits on.
-    pub fn answer(self, check: &mut Typing<'s>, proof: Typed) -> Rule<MatchEnds> {
+    pub fn answer(self, check: &mut Typing<'_, 's>, proof: Typed) -> Rule<MatchEnds> {
         let AskingRespects {
             respecting,
             equation,
             opened,
-        } = self.taken(check)?;
+        } = self.taken(&*check.work)?;
         let Respecting { split, first, .. } = *respecting;
         let node = split.node.ok_or(Wrong::malformed())?;
-        check.work_mut().stand_in(node, split.environment);
+        check.writer.stand_in(node, split.environment);
         check.take(&proof)?;
         check.states_equation(proof.type_(), &equation)?;
         let written = check.close_branch(opened, &[], &proof);
@@ -2404,15 +2437,15 @@ impl SplitKind for OfTake {
 
     fn branch_type<'s>(
         &self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         environment: Environment,
         at: Value,
     ) -> Rule<Value> {
         self.motive.at(check, environment, at)
     }
 
-    fn ends<'s>(split: Box<Split<Self>>, check: &mut Typing<'s>) -> Rule<InAttempt<Rest>> {
-        Ok(InAttempt::made(check, Rest { split }))
+    fn ends<'s>(split: Box<Split<Self>>, check: &mut Typing<'_, 's>) -> Rule<InAttempt<Rest>> {
+        Ok(InAttempt::made(&*check.work, Rest { split }))
     }
 }
 
@@ -2429,12 +2462,12 @@ impl<'s> InAttempt<Rest> {
     // tidy(decides bound_equations): the rule, at a statement that takes a value apart
     pub fn bind(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         sequence: &mut InAttempt<crate::kernel::scope::Sequence>,
         names: Vec<Option<Name>>,
     ) -> Rule<RestStep> {
-        let split = self.taken(check)?.split;
-        let sequence = sequence.open(check)?;
+        let split = self.taken(&*check.work)?.split;
+        let sequence = sequence.open(&*check.work)?;
         let before = check.converting().refinement();
         let constructor = split.kind.constructor;
         let mention = *constructor
@@ -2514,7 +2547,7 @@ impl<'s> BindingRest {
     /// under the names before it.
     fn next(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         sequence: &mut crate::kernel::scope::Sequence,
     ) -> Rule<RestStep> {
         if self.bound.len() < self.fields + self.equations.len() {
@@ -2524,7 +2557,10 @@ impl<'s> BindingRest {
                 taking: self,
                 inside,
             };
-            return Ok(RestStep::AsksHypothesis(InAttempt::made(check, asking)));
+            return Ok(RestStep::AsksHypothesis(InAttempt::made(
+                &*check.work,
+                asking,
+            )));
         }
         let Self {
             split,
@@ -2549,7 +2585,7 @@ impl<'s> BindingRest {
                 let type_ = match position >= fields {
                     true => {
                         let local = *variable;
-                        let type_ = check.state().region()[local].type_();
+                        let type_ = check.machine.region()[local].type_();
                         Some(check.write_back(type_, Value::sort(None), &naming)?)
                     }
                     false => None,
@@ -2562,7 +2598,7 @@ impl<'s> BindingRest {
                 {
                     naming.push((
                         *variable,
-                        check.work().depth().innermost().expect("a binder is open"),
+                        check.writer.depth().innermost().expect("a binder is open"),
                     ));
                 }
             }
@@ -2626,12 +2662,12 @@ impl<'s> InAttempt<AskingRest> {
     /// states another, and what comes after.
     pub fn answer(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         sequence: &mut InAttempt<crate::kernel::scope::Sequence>,
         stated: Option<Value>,
     ) -> Rule<RestStep> {
-        let mut taking = self.taken(check)?.taking;
-        let sequence = sequence.open(check)?;
+        let mut taking = self.taken(&*check.work)?.taking;
+        let sequence = sequence.open(&*check.work)?;
         check.count_kept_mut().leave();
         let position = taking.bound.len() - taking.fields;
         let equation = *taking.equations.get(position).ok_or(Wrong::malformed())?;

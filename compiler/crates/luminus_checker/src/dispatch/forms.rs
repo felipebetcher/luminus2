@@ -44,6 +44,7 @@ use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Expression, FunctionWritten, Node, Statement, TypeSource};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
 // tidy(decides expression_hole): a match that names every form: a `_` goes to `infer_other`, which
@@ -89,7 +90,7 @@ pub(crate) fn infer_form<'s>(
         Expression::SelfValue if crate::loops::local_recursion::self_join(check).is_some() => {
             let join = crate::loops::local_recursion::self_join(check)
                 .ok_or(luminus_rules::Wrong::malformed())?;
-            Ok(check.variable(Fresh::NEW, join)?)
+            Ok(check.typing().variable(Fresh::NEW, join)?)
         }
         Expression::SelfValue if check.statement_walk.self_value_closed().is_some() => {
             let (member, closed) = self_with_closed(check)?;
@@ -179,7 +180,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                 {
                     return Err(holding_out_of_place(check, node));
                 }
-                let type_ = check.value(&typed)?;
+                let type_ = check.typing().value(&typed)?;
                 stand_at(check, at_node(node));
                 check.counting().mark_inside(class, type_)?;
                 Ok(typed)
@@ -542,7 +543,7 @@ fn computed(
         walk(check)?
     };
     stand_at(check, at_node(node));
-    check.computes_no_type(typed.type_())?;
+    check.typing().computes_no_type(typed.type_())?;
     if !runs {
         check.counting().began_unused(began)?;
         return Ok(typed);
@@ -619,7 +620,7 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
 // tidy(decides shape): a type that is a sort or may become one: an unknown or a call that waits
 fn may_be_sort(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
     let weak = check.converting().weak_head(type_)?;
-    Ok(match check.shape(weak)?.0 {
+    Ok(match check.typing().shape(weak)?.0 {
         Shape::Sort(..) | Shape::Unknown { .. } | Shape::Neutral(_) => true,
         Shape::FunctionType
         | Shape::Function

@@ -31,6 +31,7 @@
 //! Time: O(the binders of `S`) per view and per move, each given a value
 //! and compared once.
 
+use crate::kernel::typed::TypedPartsForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
@@ -47,7 +48,7 @@ use luminus_work::run::Rule;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of the address of a view: `at`, an address of a
     /// some-type of `count` binders left out, is viewed at a value of
     /// each, then the type it states is asked (`View`). O(the binders).
@@ -222,7 +223,7 @@ impl Parts for View {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'_, 's>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -233,7 +234,7 @@ impl Parts for View {
     /// stated is not the value's at them.
     fn taken<'s>(
         mut self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -311,7 +312,7 @@ impl Parts for Viewed {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'_, 's>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -321,7 +322,7 @@ impl Parts for Viewed {
     /// view, and what comparing them refuses.
     fn taken<'s>(
         mut self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {

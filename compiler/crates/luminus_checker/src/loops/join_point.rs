@@ -34,6 +34,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
@@ -123,14 +124,14 @@ pub(crate) fn loop_<'s>(
                 Some(expected) => expected,
                 None => {
                     let typed = unknown_type(check, at_node(node))?;
-                    let value = check.value(&typed)?;
+                    let value = check.typing().value(&typed)?;
                     if let Some(unknown) = check.converting().waits_on(value)? {
                         luminus_checker_state::checker::unknowns(check)
                             .entry_mut(unknown)
                             .role =
                             luminus_checker_state::unknowns::Purpose::LoopValue { at_exit: false };
                     }
-                    check.as_expected(&typed)?
+                    check.typing().as_expected(&typed)?
                 }
             };
             let (meeting, result) = crate::meetings::meeting::begin(
@@ -264,7 +265,7 @@ fn join_in<'s>(
     let kind = check.count_kept().position_here().kind();
     let mut made = None;
     let fuel = fueled.then_some(&mut made);
-    let declaring = check.join_begins(Fresh::NEW, Some(interned));
+    let declaring = check.typing().join_begins(Fresh::NEW, Some(interned));
     let parts = (kind, node);
     let (signature, opened, head_parts) = signature(
         check,
@@ -281,7 +282,8 @@ fn join_in<'s>(
         invariants: invariants.len(),
         fueled,
     };
-    let (binding, awaited) = declaring.answer(check, &mut writing.sequence, signature)?;
+    let (binding, awaited) =
+        declaring.answer(&mut check.typing(), &mut writing.sequence, signature)?;
     // A loop none of whose binders takes a value used once carries no
     // token: nothing crosses its exits.
     if let Some(meeting) = check.frames.get::<Ends>(ends).meeting {
@@ -398,7 +400,7 @@ fn join_in<'s>(
             return Err(stop);
         }
     };
-    let calls = check.join_calls()?;
+    let calls = check.typing().join_calls()?;
     let place = check.state.place(at_node(node));
     let mut waits = false;
     let order = match (unbounded, fuel) {
@@ -475,7 +477,7 @@ pub(crate) fn join_ended(
     function: Typed,
     order: Option<&[u32]>,
 ) -> Stopping<Value> {
-    let walked = binding.function(check, function)?;
+    let walked = binding.function(&mut check.typing(), function)?;
     let walked = luminus_checker_asking::unify::next(check, walked)?;
-    Ok(walked.ends(check, sequence, order)?)
+    Ok(walked.ends(&mut check.typing(), sequence, order)?)
 }

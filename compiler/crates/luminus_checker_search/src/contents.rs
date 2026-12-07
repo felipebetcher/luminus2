@@ -61,6 +61,8 @@
 
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::Reads;
 use luminus_rules::{ProofPart, ProofStep, StandsFor, Value};
 
 use luminus_diagnostics::{Code, Message};
@@ -446,7 +448,7 @@ pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppi
     let mut rest = cells;
     let mut nil = false;
     loop {
-        let weak = check.constructor_written(rest)?;
+        let weak = check.typing().constructor_written(rest)?;
         let Some((_, Some(fields))) = luminus_checker_asking::shapes::called(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,

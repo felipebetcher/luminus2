@@ -20,6 +20,7 @@ use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::Kind;
 use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
@@ -90,13 +91,13 @@ pub(crate) fn call<'s>(
     )?;
     stand_at(check, at_node(node));
     let count = signs.len();
-    let called = check.value(&function)?;
+    let called = check.typing().value(&function)?;
     let left_out = entries_left_out(check, &filled);
     let waiting = luminus_checker_tokens::called::entries_waiting(check, &filled);
     let mut met = met_in_one_binder(check, node, function_type, &filled, &left_out)?;
     let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &waiting)?;
     let function = luminus_checker_tokens::checked::inferred_here(check, function)?;
-    let step = check.call(Fresh::NEW, function, &subject, count)?;
+    let step = check.typing().call(Fresh::NEW, function, &subject, count)?;
     let written = (0..count)
         .map(|position| filled[position].is_some() && !left_out[position])
         .collect();
@@ -244,8 +245,8 @@ fn met_in_one_binder(
             | luminus_checker_state::operations::Domain::Float => Role::Natural,
         };
         let system = luminus_checker_asking::library::library(check, call, system, form)?;
-        let of = check.as_expected(&system)?;
-        let system = check.value(&system)?;
+        let of = check.typing().as_expected(&system)?;
+        let system = check.typing().value(&system)?;
         met.insert(binder, Met::Binder(system));
         // Each entry read in the system they meet in, a word by its view.
         for (position, entry, part) in walked {

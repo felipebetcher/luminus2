@@ -22,6 +22,7 @@ use luminus_checker_state::roles::{Played, played_call, role_mention};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::enumerations::ContentForm;
 use luminus_rules::terms::{Known, Table};
 use luminus_rules::{Expected, Fresh, Refusal, Typed, Value, Wrong};
@@ -165,7 +166,7 @@ pub fn bytes_count(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Valu
 /// The `Natural` asked of a length.
 pub fn natural_expected(check: &mut Asking<'_>, node: Node) -> Stopping<Expected> {
     let natural = crate::library::library(check, node, Role::Natural, "an array")?;
-    Ok(check.as_expected(&natural)?)
+    Ok(check.typing().as_expected(&natural)?)
 }
 
 /// A closed `Natural` as a value.
@@ -173,9 +174,9 @@ pub fn natural_value(check: &mut Asking<'_>, node: Node, words: &[u32]) -> Stopp
     let expected = natural_expected(check, node)?;
     let words = words.to_vec();
     let number = luminus_rules::Typing::part_apart(check, move |check| {
-        Ok::<_, Stop>(check.number(Fresh::NEW, expected, false, &words)?)
+        Ok::<_, Stop>(check.typing().number(Fresh::NEW, expected, false, &words)?)
     })?;
-    Ok(check.value(&number)?)
+    Ok(check.typing().value(&number)?)
 }
 
 /// The goal `Equal(of, one, other)`, where both sides are of the type
@@ -190,7 +191,7 @@ pub fn equation_goal(
     [of, one, other]: [Value; 3],
 ) -> Stopping<Option<Value>> {
     for side in [one, other] {
-        if let Some(type_) = check.type_of_value(side)?
+        if let Some(type_) = check.typing().type_of_value(side)?
             && !check.converts_levels_aside_where_it_stands(type_, of)?
         {
             return Ok(None);

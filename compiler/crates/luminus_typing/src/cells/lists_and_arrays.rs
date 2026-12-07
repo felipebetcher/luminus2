@@ -8,6 +8,7 @@
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::parts::{PartAt, PartStep, Parts};
+use crate::kernel::typed::TypedPartsForRules;
 use crate::kernel::typed::{Expected, Typed};
 use crate::value::Value;
 use luminus_conversion::layer::HoldsConverting;
@@ -19,11 +20,10 @@ use luminus_count::log::{Given, Obligation};
 use luminus_count::rules_only::LogForRules;
 use luminus_terms::{Class, Form, Known, Primitive, Read, Term, WrittenPrimitive};
 use luminus_work::builder::Fresh;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of a list: its type is the `List` at a type, and each of
     /// its `count` values has that type, standing where the first field
     /// of the constructor that prepends holds it, each a part asked in
@@ -40,7 +40,7 @@ impl<'s> Typing<'s> {
         let Some(rigid) = settled.rigid() else {
             return Err(Wrong::ListUnexpected.into());
         };
-        let rigid = self.state().region()[rigid];
+        let rigid = self.machine.region()[rigid];
         let (Some(Known::List), Some(parameters)) = (
             self.converting().known_name(rigid.global()),
             rigid.arguments(),
@@ -48,17 +48,17 @@ impl<'s> Typing<'s> {
             return Err(Wrong::ListUnexpected.into());
         };
         let prepend = self
-            .state()
+            .machine
             .constructor_mention(
-                self.work(),
+                self.writer,
                 rigid.mention(),
                 luminus_values::enumerations::ListForm::Prepend.number(),
             )
             .ok_or(Wrong::malformed())?;
-        let declared = self.evaluating(|machine, work| machine.declared_type(work, prepend))?;
+        let declared = self.machine.declared_type(self.writer, prepend)?;
         let mut telescope = self.converting().telescope(declared)?;
         let of = self
-            .state()
+            .machine
             .region()
             .argument(parameters, 0)
             .ok_or(Wrong::malformed())?;
@@ -215,7 +215,7 @@ impl Parts for RepeatedItem {
         0
     }
 
-    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'_, 's>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -226,7 +226,7 @@ impl Parts for RepeatedItem {
     /// are not those.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -243,7 +243,7 @@ impl Parts for RepeatedItem {
         // The item is taken as many times as the count of the type says,
         // which evaluation reads off the term: a list where it is a closed
         // number, and a value nothing opens otherwise.
-        if !matches!(check.work().form(type_term).application(), Some((_, arguments)) if arguments.iter().nth(1).is_some())
+        if !matches!(check.writer.form(type_term).application(), Some((_, arguments)) if arguments.iter().nth(1).is_some())
         {
             return Err(Wrong::Mismatch.into());
         }
@@ -261,7 +261,12 @@ impl Parts for RepeatedItem {
 
 /// The type an array is written at, the one a finished term states
 /// (`Check::stated`), at its weak head `head`.
-fn array_type_stated(check: &mut Typing<'_>, node: Fresh, head: Value, sort: Value) -> Rule<Term> {
+fn array_type_stated(
+    check: &mut Typing<'_, '_>,
+    node: Fresh,
+    head: Value,
+    sort: Value,
+) -> Rule<Term> {
     check.stated(node, head, sort, |form| match form {
         Form::Primitive {
             type_,
@@ -292,7 +297,7 @@ fn array_type_stated(check: &mut Typing<'_>, node: Fresh, head: Value, sort: Val
 /// The type of the cells an array is written with, the one a finished
 /// term states (`Check::stated`).
 fn array_cells_stated(
-    check: &mut Typing<'_>,
+    check: &mut Typing<'_, '_>,
     node: Fresh,
     cells: Value,
     sort: Value,
@@ -349,7 +354,7 @@ impl Parts for Items {
         self.items.len()
     }
 
-    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'_, 's>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -358,7 +363,7 @@ impl Parts for Items {
     /// `Misplaced`, and what the class of the item refuses.
     fn taken<'s>(
         mut self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -378,7 +383,7 @@ impl Parts for Items {
 impl<'s> Items {
     /// Asks the next item where it stands, or ends the list or the array
     /// once each is taken.
-    fn next_item(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<PartStep<Self>> {
+    fn next_item(mut self: Box<Self>, check: &mut Typing<'_, 's>) -> Rule<PartStep<Self>> {
         if self.items.len() < self.count {
             check
                 .counting()
@@ -469,7 +474,7 @@ impl Parts for Sized {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'_, 's>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -480,7 +485,7 @@ impl Parts for Sized {
     /// type waits on.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -512,7 +517,7 @@ impl Parts for Sized {
                 let Some(rigid) = check
                     .converting()
                     .settled_head(known)?
-                    .member_applied(check.state().region())
+                    .member_applied(check.machine.region())
                 else {
                     return Err(Wrong::KnownShape.into());
                 };

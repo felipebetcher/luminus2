@@ -1,4 +1,4 @@
-# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 35a1074c4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
+# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 84f357efc+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
 unit	component	cover_cycles	from	to	cycles_through	pairs	one_type	through_a_type	separate	in_cut
 luminus_checker	1	391	walk::entries	dispatch::forms	67	2	0	0	2	yes
 luminus_checker	1	391	walk::steps	dispatch::taken_up	32	1	0	0	1	yes
@@ -100,7 +100,7 @@ luminus_conversion	1	358	reduction::equation	arithmetic::held_reading	13	2	2	0	0
 luminus_conversion	1	358	kept	comparison::machine	12	4	0	0	4	yes
 luminus_conversion	1	358	comparison::undecided	comparison::readings	12	5	1	4	0	yes
 luminus_count	1	52	log	replay	26	1	0	1	0	yes
-luminus_count	1	52	layer	log	21	11	0	10	1	yes
+luminus_count	1	52	layer	log	21	12	0	11	1	yes
 luminus_count	1	52	log	paths::index	6	2	0	2	0	yes
 luminus_count	1	52	replay	replay::runs	6	3	0	0	3	yes
 luminus_count	1	52	log	replay::compiled	5	2	0	2	0	yes
@@ -164,21 +164,21 @@ luminus_tidy	1	4	questions	marks	1	5	0	0	5
 luminus_tidy	1	4	counts	workspace	1	8	0	0	8	
 luminus_tidy	1	4	questions	workspace	1	11	0	0	11	
 luminus_tidy	1	4	marks	workspace	1	24	0	0	24	
-luminus_typing	1	177	kernel::typed	kernel::readback::writes	105	2	2	0	0	yes
-luminus_typing	1	177	kernel::readback::writes	kernel::readback::quote	105	9	0	9	0	
-luminus_typing	1	177	kernel::readback::quote	forms::decided	95	1	0	1	0	
-luminus_typing	1	177	forms::decided	finished::walk	88	1	1	0	0	
-luminus_typing	1	177	kernel::steps::brackets	kernel::typed	35	19	6	13	0	
-luminus_typing	1	177	kernel::layer	kernel::steps::brackets	31	16	0	0	16	yes
-luminus_typing	1	177	kernel::types	kernel::typed	19	2	1	1	0	yes
-luminus_typing	1	177	kernel::readback::shape	kernel::readback::writes	18	1	1	0	0	yes
-luminus_typing	1	177	finished::walk	cells::cut_and_mend	17	21	2	19	0	
-luminus_typing	1	177	kernel::termination::bodies	forms::call	14	6	0	6	0	yes
-luminus_typing	1	177	kernel::readback::writes	kernel::scope	13	3	0	3	0	
-luminus_typing	1	177	finished::walk	forms::binders	13	39	3	36	0	
-luminus_typing	1	177	kernel::scope	forms::matching	10	1	0	0	1	yes
-luminus_typing	1	177	finished::walk	forms::sequence	10	9	4	5	0	
-luminus_typing	1	177	kernel::steps::waiting	kernel::steps::brackets	9	1	1	0	0	yes
+luminus_typing	1	180	kernel::readback::writes	kernel::readback::quote	106	9	0	9	0	
+luminus_typing	1	180	kernel::typed	kernel::readback::writes	104	2	1	1	0	yes
+luminus_typing	1	180	kernel::readback::quote	forms::decided	95	1	0	1	0	
+luminus_typing	1	180	forms::decided	finished::walk	88	1	1	0	0	
+luminus_typing	1	180	kernel::steps::brackets	kernel::typed	35	19	5	14	0	
+luminus_typing	1	180	kernel::layer	kernel::steps::brackets	30	14	0	0	14	yes
+luminus_typing	1	180	kernel::readback::shape	kernel::readback::writes	19	1	0	1	0	yes
+luminus_typing	1	180	kernel::types	kernel::typed	19	2	1	1	0	yes
+luminus_typing	1	180	finished::walk	cells::cut_and_mend	17	21	2	19	0	
+luminus_typing	1	180	kernel::termination::bodies	forms::call	13	6	0	6	0	
+luminus_typing	1	180	finished::walk	forms::binders	13	39	3	36	0	
+luminus_typing	1	180	kernel::readback::writes	kernel::scope	11	3	0	3	0	
+luminus_typing	1	180	kernel::scope	forms::matching	10	1	0	0	1	yes
+luminus_typing	1	180	finished::walk	forms::sequence	10	9	4	5	0	
+luminus_typing	1	180	kernel::scope	forms::join	9	1	0	0	1	yes
 luminus_values	1	25	evaluate::state	evaluate::machine	7	1	0	1	0	yes
 luminus_values	1	25	evaluate::machine	numbers	5	17	14	3	0	
 luminus_values	1	25	evaluate::program	evaluate::machine	4	4	4	0	0	yes

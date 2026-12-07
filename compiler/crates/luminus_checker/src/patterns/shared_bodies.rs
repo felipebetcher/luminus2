@@ -37,7 +37,9 @@ use luminus_names::names::Constructor;
 use luminus_reduced::{Head, Name, Node, Pattern};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Arm, BinderPart, DefaultPart, Expected, Fresh, Nesting, Typed, Value, Wrong};
 use luminus_structures::Map;
@@ -206,14 +208,15 @@ impl Rows {
             .chain(carried.iter().map(|handed| handed.name))
             .collect();
         writing.reserve(check, 1);
-        let declaring = check.join_begins(Fresh::NEW, None);
+        let declaring = check.typing().join_begins(Fresh::NEW, None);
         let signature = Self::join_signature(
             check,
             (kind, body),
             (names, carried, facts),
             (expected, true, meeting),
         )?;
-        let (binding, awaited) = declaring.answer(check, &mut writing.sequence, signature)?;
+        let (binding, awaited) =
+            declaring.answer(&mut check.typing(), &mut writing.sequence, signature)?;
         // A join point that carries no value used once carries no token:
         // nothing crosses the ends of the `match`.
         if let Some(meeting) = meeting {
@@ -392,7 +395,7 @@ impl Rows {
                 if let Some(meeting) = meeting {
                     let typed =
                         luminus_checker_tokens::checked::unknown_type(check, at_node(body))?;
-                    let value = check.value(&typed)?;
+                    let value = check.typing().value(&typed)?;
                     let inner = check
                         .converting()
                         .waits_on(value)?
@@ -511,7 +514,7 @@ impl Rows {
                     let Some(counted) =
                         luminus_rules::Typing::probing(check, asked, |check, probe| {
                             let held = Self::held(&rows, &numbers, Arm::Constructor(number));
-                            let signs = match check.fields_at(type_, number)? {
+                            let signs = match check.typing().fields_at(type_, number)? {
                                 Some(telescope) => {
                                     let all = check.converting().signature(&telescope)?;
                                     all[telescope.given() as usize..].to_vec()
@@ -570,7 +573,7 @@ impl Rows {
     ) -> Stopping<()> {
         for field in 0..count as u32 {
             let (_, field_type) = check.counting().field_type(type_, value, field)?;
-            let field_value = check.field_of(value, field)?;
+            let field_value = check.typing().field_of(value, field)?;
             self.places.push(Place {
                 at: Stands::Level(u32::MAX),
                 type_: field_type,
@@ -642,7 +645,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                 telescope: Some(_),
                 count,
                 ..
-            }) = check.fields(type_)?
+            }) = check.typing().fields(type_)?
             else {
                 return Ok(None);
             };
@@ -701,7 +704,7 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
         |check, _| empty(check, node),
     );
     let (typed, _) = typed?;
-    Ok(check.value(&typed)?)
+    Ok(check.typing().value(&typed)?)
 }
 
 /// Whether the sorted list of the constructors that have a row of their

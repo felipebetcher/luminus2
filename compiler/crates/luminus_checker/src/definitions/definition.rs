@@ -30,6 +30,7 @@ use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{FunctionWritten, Name, Node, Statement};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Declaration, Member, Read};
 use luminus_rules::{AwaitedSignature, Expected, Nesting, Typed, Value, Wrong};
 
@@ -39,9 +40,9 @@ pub(super) fn declared_driven<'s>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let declaring = check.declared_type();
+    let declaring = check.typing().declared_type();
     let typed = walk(check)?;
-    Ok(declaring.answer(check, typed)?)
+    Ok(declaring.answer(&mut check.typing(), typed)?)
 }
 
 /// The rule of the body of a definition, driven: `walk` walks it at the
@@ -51,9 +52,9 @@ pub(crate) fn body_driven<'s>(
     member: Member,
     walk: impl FnOnce(&mut Walking<'s>, luminus_rules::Expected) -> Stopping<Typed>,
 ) -> Stopping<luminus_rules::Defined> {
-    let defining = check.body_of(member)?;
+    let defining = check.typing().body_of(member)?;
     let walked = walk(check, defining.expected())?;
-    Ok(defining.answer(check, walked)?)
+    Ok(defining.answer(&mut check.typing(), walked)?)
 }
 
 /// Where what a declared type leaves to find is found
@@ -90,7 +91,7 @@ pub(super) fn declared(
         None => crate::walk::entries::written_type(check, node),
     })
     .map_err(|stop| blame(check, stop, at_node(node)))?;
-    let type_ = check.value(&typed)?;
+    let type_ = check.typing().value(&typed)?;
     match ends {
         TypeEnds::Alone(first) => {
             unsettled.left_open();
@@ -326,7 +327,7 @@ fn definition_of<'s>(
                 .statement_walk
                 .name_label(label.map(|label| (label, reserved)));
             defining(check, reserved);
-            let type_ = check.value(signature)?;
+            let type_ = check.typing().value(signature)?;
             decide_by_type(check, reserved, type_);
             *member = Some(reserved);
             Ok(())
@@ -363,7 +364,10 @@ fn definition_of<'s>(
         }
         let type_ = written.typed.type_();
         // The rules write the body where the statement ends.
-        let defined = check.rules.body_at_declared(reserved, written.typed)?;
+        let defined = check
+            .rules
+            .typing()
+            .body_at_declared(reserved, written.typed)?;
         check.logs.bodies.push(defined);
         let run = &mut check.below.state;
         if let Some(source) = crate::termination::walked_again::source_of(
@@ -379,10 +383,10 @@ fn definition_of<'s>(
     // until the value gives it, which whether a function written inside
     // the value is code waits for (`language/values.md`, What runs). It
     // is read for its value alone, and stands nowhere in the block.
-    let reading = check.read_type();
+    let reading = check.typing().read_type();
     let found = unknown_type(check, at_node(value))?;
-    let expected = check.as_expected(&found)?;
-    reading.answer(check, found)?;
+    let expected = check.typing().as_expected(&found)?;
+    reading.answer(&mut check.typing(), found)?;
     let found = expected;
     let subject = check.counting().subject();
     let walked = luminus_rules::Typing::definition_body(check, reserved, |check, _, awaited| {
@@ -413,7 +417,7 @@ fn definition_of<'s>(
     let writer = &mut check.below.rules;
     writer.declare(reserved, &signature)?;
     // The rules write the body where the statement ends.
-    let defined = writer.body_at_declared(reserved, typed)?;
+    let defined = writer.typing().body_at_declared(reserved, typed)?;
     check.logs.bodies.push(defined);
     defining(check, reserved);
     *member = Some(reserved);
@@ -430,6 +434,7 @@ pub(super) fn top_level_class(
     node: Node,
 ) -> Stopping<luminus_rules::Declared> {
     check
+        .typing()
         .declared_class(type_, external, mark)
         .map_err(|refusal| blame(check, refusal.into(), at_node(node)))
 }

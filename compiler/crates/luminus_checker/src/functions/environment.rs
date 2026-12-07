@@ -52,7 +52,9 @@
 
 use luminus_checker_tokens::in_front::EnvironmentInWork;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
 
@@ -69,7 +71,7 @@ pub(super) fn binder(
     check: &mut Walking<'_>,
     telescope: &luminus_rules::Telescope,
 ) -> Stopping<Option<(usize, Unknown)>> {
-    let Some((position, unknown)) = check.open_binder(telescope)? else {
+    let Some((position, unknown)) = check.typing().open_binder(telescope)? else {
         return Ok(None);
     };
     let position = position - telescope.given() as usize;
@@ -199,8 +201,8 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
         |check, _, local| check.state.enter(None, local),
     );
     let tuple = tuple?;
-    let value = check.value(&tuple)?;
-    check.given_up(tuple);
+    let value = check.typing().value(&tuple)?;
+    check.typing().given_up(tuple);
     match check.writer().solution(kept) {
         // What the body gave solved it first: the two are one.
         Some(solution) => {

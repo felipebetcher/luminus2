@@ -43,6 +43,7 @@ use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Name, Node, TypeSource};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Expected, Shape, Typed, Value};
 
 /// A block: its statements in a loop, each by the rule of a statement of
@@ -357,7 +358,7 @@ pub(crate) fn block_value(
                 );
             }
             let weak = check.converting().weak_head(expected.type_())?;
-            match check.shape(weak)? {
+            match check.typing().shape(weak)? {
                 // A body that ends with no value leaves every field of a
                 // result tuple out; in a branch no value reaches, it is
                 // the refutation of the branch.
@@ -400,7 +401,7 @@ pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stoppi
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let mut decided = false;
         let mut walk = |check: &mut Walking<'_>| {
-            let asked = check.as_expected(&empty)?;
+            let asked = check.typing().as_expected(&empty)?;
             let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole)?;
             decided = luminus_checker_search::deciders::contradicted(
                 check,
@@ -433,6 +434,6 @@ pub(crate) fn unit_typed(check: &mut Walking<'_>, node: Node) -> Stopping<Typed>
 /// nothing is expected of it.
 fn unit(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
     let type_ = unit_typed(check, node)?;
-    let expected = check.as_expected(&type_)?;
+    let expected = check.typing().as_expected(&type_)?;
     luminus_checker_tokens::called::constructed(check, node, expected)
 }

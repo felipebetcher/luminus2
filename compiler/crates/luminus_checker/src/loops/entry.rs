@@ -25,7 +25,9 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, Fresh, Held, Typed, Value};
 
 /// The invariants of a loop at its entry (`language/values.md`, `loop`,
@@ -96,17 +98,17 @@ pub(super) fn entry_invariants<'s>(
             },
         );
         let typed = typed?;
-        let shape = check.value(&typed)?;
-        let expected = check.as_expected(&typed)?;
+        let shape = check.typing().value(&typed)?;
+        let expected = check.typing().as_expected(&typed)?;
         let whole = crate::blocks::binding::bind_walked_value(check, node, &mut |check| {
             let weak = check.converting().weak_head(expected.type_())?;
-            let telescope = check.open(weak)?;
+            let telescope = check.typing().open(weak)?;
             let signs = check.converting().signature(&telescope)?;
             let left_out: Vec<bool> = (0..count)
                 .map(|position| position >= written.len())
                 .collect();
             let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &[])?;
-            let step = check.tuple(Fresh::NEW, expected, count)?;
+            let step = check.typing().tuple(Fresh::NEW, expected, count)?;
             luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
                 let position = parameter.position;
                 if let Some(name) = written.get(position) {
@@ -173,7 +175,7 @@ pub(super) fn owed_at_entry(
         else {
             return Ok(Tried::GivenUp(()));
         };
-        let Some(declared) = check.type_of_value(former)? else {
+        let Some(declared) = check.typing().type_of_value(former)? else {
             return Ok(Tried::GivenUp(()));
         };
         // `Obligations(thread, owed)`: the thread is found, and the list
@@ -181,14 +183,14 @@ pub(super) fn owed_at_entry(
         let mut telescope = check.converting().telescope(declared)?;
         let thread_type = check.converting().parameter(&telescope)?;
         let thread_type = check.written_typed(thread_type)?;
-        let expected = check.as_expected(&thread_type)?;
+        let expected = check.typing().as_expected(&thread_type)?;
         let (_, thread) = luminus_checker_asking::unify::unknown_at(
             check,
             expected,
             at_node(node),
             luminus_checker_state::unknowns::Purpose::Part,
         )?;
-        let thread = check.value(&thread)?;
+        let thread = check.typing().value(&thread)?;
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, thread)?;
         let list = check.converting().parameter(&telescope)?;
         let empty = luminus_rules::enumerations::ListForm::Nil.number();
@@ -244,7 +246,7 @@ pub(super) fn invariant_type(
     (invariants, at): (usize, usize),
 ) -> Stopping<Value> {
     let weak = check.converting().weak_head(shape)?;
-    let mut telescope = check.open(weak)?;
+    let mut telescope = check.typing().open(weak)?;
     let given = (0..written).map(|position| depth + position);
     let before = (0..at).map(|position| invariants + position);
     for place in given.chain(before) {
@@ -259,7 +261,7 @@ pub(super) fn invariant_type(
 // tidy(waits stop_waits): an invariant whose class waits is judged by the rules once it is known,
 // as every binder of the loop's function
 fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> Stopping<()> {
-    let type_ = check.value(&part.type_)?;
+    let type_ = check.typing().value(&part.type_)?;
     // One whose class waits is judged by the rules once it is known, as
     // every binder of the loop's function is.
     match check.converting().held(part.mark, type_, Held::Linear).decided() {
@@ -390,12 +392,12 @@ pub(super) fn call_loop_at_entry<'s>(
     }
     for &invariant in entry {
         let part = luminus_rules::Typing::part_apart(check, |check| {
-            check.variable(Fresh::NEW, invariant)
+            check.typing().variable(Fresh::NEW, invariant)
         })?;
         operands.push(Operand::Walked { node, part });
     }
     let subject = check.counting().subject();
-    let function = check.variable(Fresh::NEW, local)?;
+    let function = check.typing().variable(Fresh::NEW, local)?;
     call_with(check, node, function, subject, operands, None)
 }
 

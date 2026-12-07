@@ -17,7 +17,8 @@
 use crate::log::{CountKept, CountKeptMark};
 use luminus_conversion::kept::ConversionKept;
 use luminus_conversion::layer::{
-    ConversionLayer, Converting, ConvertingMark, HoldsConversionKept, HoldsConverting,
+    ConversionLayer, ConversionParts, Converting, ConvertingMark, HoldsConversionKept,
+    HoldsConverting,
 };
 use luminus_structures::Part;
 use luminus_work::builder::Writer;
@@ -123,26 +124,65 @@ impl HoldsCountKept for Counting<'_, '_> {
     }
 }
 
+/// The parts of the layer of the count, lent apart: those of conversion
+/// and what the count keeps. A view of a layer above holds them, and
+/// lends the view of the count (`counting_of`) from them. O(1) to make.
+pub struct CountParts<'c, 's> {
+    pub conversion: ConversionParts<'c, 's>,
+    pub count: &'c mut CountKept,
+}
+
+/// What the layer of the count lends the layers of the rules above it
+/// and no one else: its parts apart, for a view that holds them all.
+/// `luminus_rules` does not re-export it. O(1).
+pub trait HoldsCountParts<'s> {
+    /// The parts of the layer and of those beneath, lent apart.
+    fn count_parts(&mut self) -> CountParts<'_, 's>;
+}
+
+impl<'s> HoldsCountParts<'s> for CountLayer<'s> {
+    #[inline]
+    fn count_parts(&mut self) -> CountParts<'_, 's> {
+        CountParts {
+            conversion: self.below.conversion_parts(),
+            count: &mut self.count,
+        }
+    }
+}
+
+/// The view of the count over the parts a view of a layer above holds,
+/// lent again. Whoever drives the rules cannot name this function, nor
+/// reach the parts. O(1).
+#[inline]
+pub fn counting_of<'c, 's>(parts: CountParts<'c, 's>) -> Counting<'c, 's> {
+    let CountParts {
+        conversion:
+            ConversionParts {
+                working:
+                    Working {
+                        writer,
+                        machine,
+                        entries,
+                        kept: work,
+                    },
+                kept: conversion,
+            },
+        count,
+    } = parts;
+    Counting {
+        writer,
+        machine,
+        entries,
+        work,
+        conversion,
+        count,
+    }
+}
+
 impl<'s> HoldsCounting<'s> for CountLayer<'s> {
     #[inline]
     fn counting(&mut self) -> Counting<'_, 's> {
-        let (
-            Working {
-                writer,
-                machine,
-                entries,
-                kept: work,
-            },
-            conversion,
-        ) = self.below.conversion_parts();
-        Counting {
-            writer,
-            machine,
-            entries,
-            work,
-            conversion,
-            count: &mut self.count,
-        }
+        counting_of(self.count_parts())
     }
 }
 
@@ -171,15 +211,7 @@ impl<'s> HoldsConverting<'s> for CountLayer<'s> {
 impl<'s> HoldsConverting<'s> for Counting<'_, 's> {
     #[inline]
     fn converting(&mut self) -> Converting<'_, 's> {
-        luminus_conversion::layer::converting_of(
-            Working {
-                writer: self.writer,
-                machine: self.machine,
-                entries: self.entries,
-                kept: self.work,
-            },
-            self.conversion,
-        )
+        luminus_conversion::layer::converting_of(self.conversion_parts())
     }
 }
 
@@ -217,16 +249,32 @@ impl<'s> Layer<'s> for Counting<'_, 's> {
     }
 }
 
-impl<'s> luminus_work::layer::CheckpointPart<'s> for CountLayer<'s> {
+impl<'s> Counting<'_, 's> {
+    /// The parts of conversion, lent again from the view. O(1).
+    fn conversion_parts(&mut self) -> ConversionParts<'_, 's> {
+        ConversionParts {
+            working: Working {
+                writer: self.writer,
+                machine: self.machine,
+                entries: self.entries,
+                kept: self.work,
+            },
+            kept: self.conversion,
+        }
+    }
+}
+
+/// The view holds every part of the layer and of those beneath, and
+/// marks them as the layer would.
+impl<'s> luminus_work::layer::CheckpointPart<'s> for Counting<'_, 's> {
     type Mark = CountingMark<'s>;
 
-    /// Marks this layer and the ones beneath. Every field is named here.
+    /// Marks this layer and the ones beneath. Every part is named here.
     fn checkpoint_mark(&mut self) -> CountingMark<'s> {
-        let below = self.below.checkpoint_mark();
-        let Self { below: _, count } = self;
+        let below = self.conversion_parts().checkpoint_mark();
         CountingMark {
             below,
-            count: count.mark(),
+            count: self.count.mark(),
         }
     }
 
@@ -234,14 +282,30 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for CountLayer<'s> {
     fn checkpoint_back(&mut self, mark: CountingMark<'s>, levels: Levels) {
         let CountingMark { below, count } = mark;
         self.count.back(count);
-        self.below.checkpoint_back(below, levels);
+        self.conversion_parts().checkpoint_back(below, levels);
     }
 
     /// Keeps what this layer and the ones beneath did since a mark.
     fn checkpoint_kept(&mut self, mark: CountingMark<'s>) {
         let CountingMark { below, count } = mark;
-        self.below.checkpoint_kept(below);
+        self.conversion_parts().checkpoint_kept(below);
         self.count.keep(count);
+    }
+}
+
+impl<'s> luminus_work::layer::CheckpointPart<'s> for CountLayer<'s> {
+    type Mark = CountingMark<'s>;
+
+    fn checkpoint_mark(&mut self) -> CountingMark<'s> {
+        self.counting().checkpoint_mark()
+    }
+
+    fn checkpoint_back(&mut self, mark: CountingMark<'s>, levels: Levels) {
+        self.counting().checkpoint_back(mark, levels);
+    }
+
+    fn checkpoint_kept(&mut self, mark: CountingMark<'s>) {
+        self.counting().checkpoint_kept(mark);
     }
 }
 

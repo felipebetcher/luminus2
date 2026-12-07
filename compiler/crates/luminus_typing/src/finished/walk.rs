@@ -45,9 +45,10 @@ use crate::kernel::steps::waiting::GoesOn;
 use crate::kernel::steps::waiting::Next;
 use crate::kernel::steps::waiting::Waiting;
 use crate::kernel::termination::bodies::{AwaitedBody, AwaitedSignature};
+use crate::kernel::typed::TypedForRules;
+use crate::kernel::typed::TypedPartsForRules;
 use crate::kernel::typed::{Expected, Typed};
 use crate::value::{Environment, Value};
-use luminus_conversion::layer::HoldsConversionKept;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::level::Found;
 use luminus_conversion::numbers::Numeric;
@@ -115,7 +116,7 @@ struct CaseRead {
     respects: bool,
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The type of a term whose type the rules find (`luminus_terms`,
     /// `inferable.rs`), of the block in work, in an environment whose
     /// values are variables. The part carries the record of its walk,
@@ -164,7 +165,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
         signature: AwaitedSignature,
     ) -> Rule<Typed> {
-        let signature = match self.work().form(term) {
+        let signature = match self.writer.form(term) {
             Form::FunctionType { .. } => Some(signature),
             Form::Variable(_)
             | Form::Mention(..)
@@ -196,7 +197,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
         signature: Option<AwaitedSignature>,
     ) -> Rule<Typed> {
-        let closed = self.work().is_closed(term);
+        let closed = self.writer.is_closed(term);
         let key = (
             term,
             if closed {
@@ -214,11 +215,11 @@ impl<'s> Typing<'s> {
         if signature.is_none()
             && self.count_kept().position_here().erased()
             && (closed || !self.count_kept().may_capture_here())
-            && self.limits().tuning.shortcuts.types
+            && self.work.limits().tuning.shortcuts.types
             && let Some(kept) = self.converting().type_kept(key)
         {
             // Only a part that holds nothing is kept (below).
-            let type_ = self.state_mut().values().answer(kept);
+            let type_ = self.machine.values().answer(kept);
             return Ok(self.found(term, environment, type_, None));
         }
         let start = self.converting().reading_starts();
@@ -237,8 +238,7 @@ impl<'s> Typing<'s> {
         // tracked function's body, logs it again wherever it stands.
         if typed.holding().is_none() && self.count_kept().logged_so_far() == logged {
             let reads = self.converting().reads_since(start);
-            self.conversion_kept_mut()
-                .keep_type(key, typed.type_(), reads);
+            self.conversion.keep_type(key, typed.type_(), reads);
         }
         Ok(typed)
     }
@@ -257,7 +257,7 @@ impl<'s> Typing<'s> {
 
     fn infer_form(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let node = Self::read_node(term, environment);
-        let form = self.work().form(term);
+        let form = self.writer.form(term);
         if let Some(wrong) = Self::checked_only(&form) {
             return Err(wrong.into());
         }
@@ -289,7 +289,7 @@ impl<'s> Typing<'s> {
             // has the type whoever runs the rules gave it.
             // Where it stands is the builder's, which answers its type.
             Form::Unknown { unknown, under: _ } => {
-                let type_ = self.entries().type_of(unknown).ok_or(Wrong::malformed())?;
+                let type_ = self.entries.type_of(unknown).ok_or(Wrong::malformed())?;
                 Ok(self.found(term, environment, type_, None))
             }
             // Refused above (`checked_only`).
@@ -312,7 +312,7 @@ impl<'s> Typing<'s> {
     /// applied.
     #[inline(never)]
     fn infer_literal(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let (stated, number, items) = match self.work().form(term) {
+        let (stated, number, items) = match self.writer.form(term) {
             Form::Number {
                 type_,
                 negative,
@@ -351,11 +351,11 @@ impl<'s> Typing<'s> {
             .map(|typed| typed.type_());
         self.count_kept_mut().leave();
         self.is_sort(sort?)?;
-        let type_ = self.evaluate(stated, environment)?;
-        let root = self.state().root();
-        let known = |check: &mut Self, term: Term| match check.work().form(term) {
+        let type_ = self.working().evaluate(stated, environment)?;
+        let root = self.machine.root();
+        let known = |check: &mut Self, term: Term| match check.writer.form(term) {
             Form::Mention(target, _) => {
-                let global = check.evaluating(|machine, work| machine.resolve(work, root, target));
+                let global = check.machine.resolve(check.writer, root, target);
                 check.converting().known_name(global)
             }
             Form::Variable(_)
@@ -377,7 +377,7 @@ impl<'s> Typing<'s> {
             | Form::List { .. }
             | Form::Unknown { .. } => None,
         };
-        let function = match self.work().form(stated) {
+        let function = match self.writer.form(stated) {
             Form::Application { function, .. } => Some(function),
             Form::Variable(_)
             | Form::Mention(..)
@@ -451,7 +451,7 @@ impl<'s> Typing<'s> {
     #[inline(never)]
     fn infer_array(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let (type_, cells, items): (Term, Term, Result<Vec<Term>, Term>) =
-            match self.work().form(term) {
+            match self.writer.form(term) {
                 Form::Primitive {
                     type_,
                     primitive: Primitive::Array { cells_type, items },
@@ -486,7 +486,7 @@ impl<'s> Typing<'s> {
             for (place, written) in [type_, cells].into_iter().enumerate() {
                 let sort = self.infer_written(written, environment)?.type_();
                 self.is_sort(sort)?;
-                stated[place] = self.evaluate(written, environment)?;
+                stated[place] = self.working().evaluate(written, environment)?;
             }
             Ok::<_, Refusal>(())
         })();
@@ -521,7 +521,7 @@ impl<'s> Typing<'s> {
                     proof,
                     statement,
                 },
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -544,7 +544,7 @@ impl<'s> Typing<'s> {
     /// optimized gives every arm of a `match` its own place in the frame.
     #[inline(never)]
     fn infer_tuple_type(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::TupleType { binders } = self.work().form(term) else {
+        let Form::TupleType { binders } = self.writer.form(term) else {
             return Err(Wrong::malformed().into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
@@ -585,7 +585,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
     ) -> Rule<Typed> {
         match self
-            .state()
+            .machine
             .lookup(environment, index)?
             .as_it_stands()
             .local()
@@ -608,7 +608,7 @@ impl<'s> Typing<'s> {
     /// The type of a field of a value of a finished term.
     #[inline(never)]
     fn infer_projection(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Projection { value, field } = self.work().form(term) else {
+        let Form::Projection { value, field } = self.writer.form(term) else {
             return Err(Wrong::malformed().into());
         };
         let subject = self.counting().subject();
@@ -627,7 +627,7 @@ impl<'s> Typing<'s> {
                     field,
                     address,
                 },
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -643,7 +643,7 @@ impl<'s> Typing<'s> {
         let Form::Primitive {
             type_,
             primitive: Primitive::View { address, values },
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -665,7 +665,7 @@ impl<'s> Typing<'s> {
         let Form::Primitive {
             type_,
             primitive: Primitive::Viewed { into, token },
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -686,7 +686,7 @@ impl<'s> Typing<'s> {
         let Form::Primitive {
             type_,
             primitive: Primitive::Tag { token, value },
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -704,7 +704,7 @@ impl<'s> Typing<'s> {
     /// The type of a cut of a finished term.
     #[inline(never)]
     fn infer_cut(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let (pieces, instance, access) = match self.work().form(term) {
+        let (pieces, instance, access) = match self.writer.form(term) {
             Form::Primitive {
                 type_,
                 primitive: Primitive::Cut { access },
@@ -762,7 +762,7 @@ impl<'s> Typing<'s> {
     /// The type of a mend of a finished term.
     #[inline(never)]
     fn infer_mend(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let (type_, shell, pieces, through) = match self.work().form(term) {
+        let (type_, shell, pieces, through) = match self.writer.form(term) {
             Form::Primitive {
                 type_,
                 primitive: Primitive::Mend { shell, pieces },
@@ -826,7 +826,7 @@ impl<'s> Typing<'s> {
         let Form::Application {
             function,
             arguments,
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -936,11 +936,11 @@ impl<'s> Typing<'s> {
     /// of a quotient. O(the branches).
     fn case_read(&self, term: Term, cursor: StatementCursor) -> Result<CaseRead, Wrong> {
         let case = self
-            .work()
+            .writer
             .form(term)
             .case_at(cursor.word())
             .ok_or(Wrong::malformed())?;
-        let motive = self.work().branch_form(case.motive());
+        let motive = self.writer.branch_form(case.motive());
         if motive.names.len() != 1 {
             return Err(Wrong::BinderCount);
         }
@@ -1028,7 +1028,7 @@ impl<'s> Typing<'s> {
             to,
             proof,
             value,
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -1052,7 +1052,7 @@ impl<'s> Typing<'s> {
             goal,
             locals,
             certificate,
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -1074,7 +1074,7 @@ impl<'s> Typing<'s> {
             left,
             right,
             proof,
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -1099,7 +1099,7 @@ impl<'s> Typing<'s> {
         arm: Arm,
     ) -> Result<Option<luminus_terms::Branch>, Wrong> {
         let case = self
-            .work()
+            .writer
             .form(term)
             .case_at(cursor.word())
             .ok_or(Wrong::malformed())?;
@@ -1126,7 +1126,7 @@ impl<'s> Typing<'s> {
     ) -> Rule<BranchPart> {
         let branch = self.branch_of(term, cursor, offer.arm)?;
         let form = self
-            .work()
+            .writer
             .branch_form(branch.ok_or_else(|| missing(offer.arm))?);
         if form.names.len() != offer.fields.len() + offer.hypotheses.len()
             || form.hypotheses.len() != offer.hypotheses.len()
@@ -1150,14 +1150,14 @@ impl<'s> Typing<'s> {
         inside: Environment,
     ) -> Rule<Typed> {
         let respects = self
-            .work()
+            .writer
             .form(term)
             .case_at(cursor.word())
             .and_then(luminus_terms::CaseAt::respects);
         let Some(proof) = respects else {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
         };
-        let form = self.work().branch_form(proof);
+        let form = self.writer.branch_form(proof);
         if form.names.len() != 3 || !form.hypotheses.is_empty() {
             return Err(Wrong::BinderCount.into());
         }
@@ -1174,7 +1174,7 @@ impl<'s> Typing<'s> {
         hypothesis: &Hypothesis<'_>,
     ) -> Rule<Option<Value>> {
         let rest = self
-            .work()
+            .writer
             .form(term)
             .case_at(cursor.word())
             .and_then(luminus_terms::CaseAt::rest)
@@ -1184,7 +1184,7 @@ impl<'s> Typing<'s> {
             Some(stated) => stated,
             None => {
                 let branch = self.branch_of(term, cursor, hypothesis.arm)?;
-                self.work()
+                self.writer
                     .branch_form(branch.ok_or_else(|| missing(hypothesis.arm))?)
                     .hypotheses
             }
@@ -1245,7 +1245,7 @@ impl<'s> Typing<'s> {
             kind,
             binders,
             result,
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -1271,7 +1271,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
         expected: Option<Expected>,
     ) -> Rule<(InAttempt<Sequence>, Term)> {
-        let Form::Sequence { statements, result } = self.work().form(term) else {
+        let Form::Sequence { statements, result } = self.writer.form(term) else {
             return Err(Wrong::malformed().into());
         };
         let (slots, mut cursor) = (statements.slots() as usize, statements.start());
@@ -1279,7 +1279,7 @@ impl<'s> Typing<'s> {
         loop {
             // The statement is read again from its place, so that nothing
             // of the term is held while a rule runs.
-            let read: Option<(Statement, StatementCursor)> = match self.work().form(term) {
+            let read: Option<(Statement, StatementCursor)> = match self.writer.form(term) {
                 Form::Sequence { statements, .. } => {
                     statements.read(cursor).map(|(statement, next)| {
                         let statement = match statement {
@@ -1347,7 +1347,7 @@ impl<'s> Typing<'s> {
             let Some((statement, next)) = read else {
                 break;
             };
-            self.state_mut().step()?;
+            self.machine.step()?;
             match statement {
                 Statement::Bind {
                     type_,
@@ -1473,24 +1473,6 @@ impl<'s> Typing<'s> {
         })
     }
 
-    /// Refuses unless a term has a type, in an environment whose values
-    /// are variables. The part carries the record of its walk, as
-    /// `infer` gives it.
-    ///
-    /// # Errors
-    ///
-    /// What the rules refuse, and the unknown a rule waits on.
-    pub(crate) fn check_term(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        expected: Value,
-    ) -> Rule<Typed> {
-        Self::part(self, |check| {
-            check.walk_checked(term, environment, expected, None)
-        })
-    }
-
     /// `check` of the function that is the body `body` awaits: its rule
     /// is given the body (`bodies.rs`, `AwaitedBody`).
     ///
@@ -1504,7 +1486,7 @@ impl<'s> Typing<'s> {
         expected: Value,
         body: AwaitedBody,
     ) -> Rule<Typed> {
-        if !matches!(self.work().form(term), Form::Function { .. }) {
+        if !matches!(self.writer.form(term), Form::Function { .. }) {
             return Err(Wrong::malformed().into());
         }
         Self::part(self, |check| {
@@ -1519,7 +1501,7 @@ impl<'s> Typing<'s> {
         expected: Value,
         body: Option<AwaitedBody>,
     ) -> Rule<Typed> {
-        match self.work().form(term) {
+        match self.writer.form(term) {
             Form::Function { .. } => {
                 return self
                     .nested(|check| check.check_function(term, environment, expected, body));
@@ -1554,7 +1536,7 @@ impl<'s> Typing<'s> {
         // a term written back, a comparison left blocked is handed back
         // to whoever runs the rules, owed, and the part is at its type.
         let checked = match self.checked(found, self.expected(expected))? {
-            Next::Waits(waiting) if self.reading_back => waiting.handed_back(self)?,
+            Next::Waits(waiting) if self.kept.reading_back => waiting.handed_back(self)?,
             next @ (Next::Step(_) | Next::Waits(_)) => self.went_on(next)?,
         };
         // A part of another type says both, as every refusal of a fit.
@@ -1575,7 +1557,7 @@ impl<'s> Typing<'s> {
             kind,
             binders,
             body,
-        } = self.work().form(term)
+        } = self.writer.form(term)
         else {
             return Err(Wrong::malformed().into());
         };
@@ -1613,7 +1595,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
         expected: Value,
     ) -> Rule<Typed> {
-        let Form::Tuple { fields } = self.work().form(term) else {
+        let Form::Tuple { fields } = self.writer.form(term) else {
             return Err(Wrong::malformed().into());
         };
         let fields: Vec<Term> = fields.iter().collect();
@@ -1637,7 +1619,7 @@ impl<'s> Typing<'s> {
         let result = match checked {
             Ok(result) => result,
             Err(refused) => {
-                let mut sequence = sequence.taken(self)?;
+                let mut sequence = sequence.taken(&*self.work)?;
                 for opened in sequence.opened.drain(..).rev() {
                     match opened {
                         Opened::Taking(taking) => {
@@ -1665,5 +1647,27 @@ fn missing(arm: Arm) -> Wrong {
     match arm {
         Arm::Constructor(number) => Wrong::MissingBranch(number),
         Arm::Default | Arm::Motive | Arm::Respects => Wrong::malformed(),
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait WalkForRules<'s> {
+    /// Refuses unless a term has a type, in an environment whose values
+    /// are variables. The part carries the record of its walk, as
+    /// `infer` gives it.
+    ///
+    /// # Errors
+    ///
+    /// What the rules refuse, and the unknown a rule waits on.
+    fn check_term(&mut self, term: Term, environment: Environment, expected: Value) -> Rule<Typed>;
+}
+
+impl<'s> WalkForRules<'s> for Typing<'_, 's> {
+    fn check_term(&mut self, term: Term, environment: Environment, expected: Value) -> Rule<Typed> {
+        Self::part(self, |check| {
+            check.walk_checked(term, environment, expected, None)
+        })
     }
 }

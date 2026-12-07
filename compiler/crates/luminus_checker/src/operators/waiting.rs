@@ -24,6 +24,7 @@ use luminus_checker_state::operations::Spelling;
 use luminus_names::operations::{Operation, Relation};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Typed, Value};
@@ -96,7 +97,7 @@ pub(super) fn waits<'s>(
     on: Unknown,
 ) -> Stopping<Typed> {
     let type_ = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
-    let expected = check.as_expected(&type_)?;
+    let expected = check.typing().as_expected(&type_)?;
     let step = crate::walk::steps::Step::Operate {
         node,
         spelling,

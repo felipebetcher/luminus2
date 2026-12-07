@@ -19,6 +19,7 @@ use crate::cells::frame::FrameBinder;
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::parts::{PartAt, PartStep, Parts};
 use crate::kernel::typed::Typed;
+use crate::kernel::typed::TypedPartsForRules;
 use crate::value::Value;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
@@ -40,7 +41,7 @@ pub enum FieldCell {
     Mentions,
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The types of the cell of a field that mentions others, a some-type:
     /// of each binder of the frame it mentions, in order, then of the
     /// field, the first of them given the values of `given` and the rest
@@ -234,7 +235,7 @@ impl Parts for FieldAddress {
     ///
     /// `NotAType`, `Mismatch` where the type stated is no `Pointer`, and
     /// what `cell_stands` refuses.
-    fn reads<'s>(&self, check: &mut Typing<'s>, type_: &Typed) -> Rule<Value> {
+    fn reads<'s>(&self, check: &mut Typing<'_, 's>, type_: &Typed) -> Rule<Value> {
         check.is_sort(type_.type_())?;
         let pointer = check.value(type_)?;
         let Some(cell) = check.pointed(pointer)? else {
@@ -246,7 +247,7 @@ impl Parts for FieldAddress {
 
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         type_: Typed,
         pointer: Value,
     ) -> Rule<PartStep<Self>> {

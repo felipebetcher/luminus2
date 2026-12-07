@@ -123,7 +123,7 @@ of its struct:
 | `Work` | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, and beside them (`WorkKept`) the attempts, the limits, the rows and the rules of computation in force, made with the check | evaluating, the attempts, the entries, the rows |
 | `ConversionLayer` | `luminus_conversion` | the layer of work, and beside it (`ConversionKept`) the answers of conversion and the walk beside the region, the comparisons and walks in work, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
 | `CountLayer` | `luminus_count` | the layer of conversion, and beside it (`CountKept`) the log of the count of uses, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
-| `Typing` | `luminus_typing` | what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
+| `TypingLayer` | `luminus_typing` | the layer of the count, and beside it (`TypingKept`) what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
 | `Writing` | `luminus_writer` | nothing | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
 | `Check` | `luminus_rules` | what the statements that ended logged | the end of a statement and of a block, the rules of a declaration, admission, positivity, copies, crossing to C |
 
@@ -134,18 +134,24 @@ layer offers only the layers above it is a trait of its crate that
 `luminus_rules` does not re-export, so a driver, which depends on
 `luminus_rules` alone, cannot name it.
 
-The layers of work, of conversion and of the count are each parts and
-a view of them, and forward nothing:
+The layers of work, of conversion, of the count and of typing are each
+parts and a view of them, and forward nothing:
 
 - A layer's own state is one part (`WorkKept`, `ConversionKept`,
-  `CountKept`) whose fields are private to its module, so every write
+  `CountKept`, `TypingKept`) whose fields are private to its module, so every write
   of them is a method of the part. A read or a write of that part
   alone is a method of it, which takes the part alone; a caller that
   holds the layer reaches it through the part's lender
-  (`HoldsWork::work_kept`, `HoldsConversionKept`, `HoldsCountKept`),
-  lent by a shared reference where it only reads. A read of one part
-  of another layer is a method of that part (`Entries::leaned_decided`),
-  so it is made through `&`.
+  (`HoldsWork::work_kept`, `HoldsConversionKept`, `HoldsCountKept`,
+  `HoldsTypingKept`), lent by a shared reference where it only reads.
+  A read of one part of another layer is a method of that part
+  (`Entries::leaned_decided`), so it is made through `&`; a read a
+  layer makes of the parts of work alone, which a driver makes through
+  `&`, is a method of a trait over the lender of those parts
+  (`TypingReads`, over `HoldsWork`), so any layer reaches it by
+  dereference to the layer of work and the view has it too. A write a
+  driver makes of a part (`take_owed`, `field_stands_at`) is a method of
+  the view, since the driver holds no lender of the part.
 - Where whoever drives the rules reads a part, the part lends itself to
   be read by a lender of its own that `luminus_rules` re-exports
   (`ReadsCountKept`), and to be written by one it does not
@@ -153,13 +159,16 @@ a view of them, and forward nothing:
   method of it; one only the rules make is a method of a trait of its
   module (`LogReadsForRules`), since the driver holds the part by `&`.
 - A layer's operations are methods of its view (`Working`,
-  `Converting`, `Counting`): a struct of a borrow of each part the
+  `Converting`, `Counting`, `Typing`): a struct of a borrow of each part the
   layer reads, the parts it only reads by a shared one, made in O(1) by
   the layer's lender (`HoldsWork::working`, `HoldsConverting::converting`,
-  `HoldsCounting::counting`) and never stored. The layer beneath lends
+  `HoldsCounting::counting`, `HoldsTyping::typing`) and never stored.
+  The view of typing borrows every part, since a rule of typing reads
+  and marks them all. The layer beneath lends
   its parts apart for the view above
-  (`HoldsConversionKept::conversion_parts`), and a view lends the view
-  beneath from its own fields (`converting_of`). A layer above
+  (`HoldsConversionKept::conversion_parts`, `HoldsCountParts::count_parts`),
+  and a view lends the view beneath from its own fields (`converting_of`,
+  `counting_of`). A layer above
   implements the lender by lending the one beneath, and calls an operation on the view (`check.converting()
   .class_of(type_)`). Code given a view back, as a closure of a rule,
   is written over the view (`&mut Converting<'_, 's>`), not over the
@@ -168,15 +177,20 @@ a view of them, and forward nothing:
   that only the layers above may call is a method of a trait declared
   beside its body, one for each module (`SitesForRules`), and gathered
   under the crate's `rules_only` (`luminus_conversion::rules_only`,
-  `luminus_count::rules_only`), which `luminus_rules` does not
-  re-export. A layer is made by a function of its crate (`new_work`,
-  `new_conversion`, `new_count`), which no driver can name.
+  `luminus_count::rules_only`, `luminus_typing::rules_only`), which
+  `luminus_rules` does not re-export. A layer is made by a function of
+  its crate (`new_work`, `new_conversion`, `new_count`, `new_typing`),
+  which no driver can name.
+- A step a rule hands its driver takes the view where it calls a rule
+  (`&mut Typing`), and the part it reads where it reads one alone
+  (`InAttempt::open`, which reads the attempts, `&WorkKept`). A driver
+  lends the view to a step (`asking.answer(&mut check.typing(), ..)`).
 - The steps a rule takes are lent opaque (`Layer::steps`, `Steps`), so
   a view that holds no layer is a `Layer` and a `Nesting`.
 
-The layers above the count still forward each operation through a
-trait of their crate (`for_rules.rs`, `TypingForRules` and the like),
-so a rule calls the rules of those layers as its own. This is the signature of a
+The layer of the writer still forwards through a trait of its crate
+(`for_rules.rs`, `WritingForRules`). The traits a driver cannot name
+are the signature of a
 nucleus that a client cannot pass, as Andromeda's `nucleus.mli` over
 its internal modules and the abstract `thm` of an LCF kernel. What a
 rule hands its driver (`Typed`, `Expected`, the steps) has its fields
@@ -188,7 +202,9 @@ runs for an upper one, as a walk nested on the stack or a question
 under another refinement, takes the upper layer through a trait with
 a default method (`Nesting`, `Aside`). Each part of the state marks
 and takes back its own fields (`luminus_structures`, `Part`), each layer
-marks its parts, and the mark of the whole check is `Typing`'s: the
+marks its parts, and the mark of the whole check is the view of
+typing's (`WholeMarkForRules::mark_whole`, which only the rules can
+name): the
 layers above keep nothing an attempt takes back. An attempt is a
 bracket (`luminus_typing`, `layer.rs`, `attempt`, `commit_if_ok`,
 `probe`, `attempts`): one function marks the check and its driver's own

@@ -29,6 +29,8 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Budget, Local, Value};
 
@@ -387,7 +389,7 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
         Quietly::NoAnswer => return Ok(Err(NotBelow::Fails(String::new()))),
         Quietly::Stopped(budget) => return Ok(Err(NotBelow::Stopped(budget))),
     }
-    let smaller = check.value(&typed)?;
+    let smaller = check.typing().value(&typed)?;
     let passed = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Field(fuel, 0),
@@ -720,11 +722,11 @@ fn nested_fuel(
         match answer {
             Quietly::Proved(()) => {}
             Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer => {
-                check.give_up_entry(hole)?;
+                check.typing().give_up_entry(hole)?;
                 return Ok(None);
             }
         }
-        let objective = check.value(&typed)?;
+        let objective = check.typing().value(&typed)?;
         let (pairs, pairs_type) = measured(
             check,
             place,
@@ -747,10 +749,12 @@ pub(super) fn natural(check: &mut Walking<'_>, number: u32) -> Stopping<Value> {
         .proved(Role::Natural, Role::EveryNaturalIsAccessible)?;
     let natural = luminus_checker_asking::library::applied(check, natural, &[])?;
     let written = check.written_typed(natural)?;
-    let expected = check.as_expected(&written)?;
+    let expected = check.typing().as_expected(&written)?;
     let magnitude: &[u32] = if number == 0 { &[] } else { &[number] };
-    let typed = check.number(luminus_rules::Fresh::NEW, expected, false, magnitude)?;
-    Ok(check.value(&typed)?)
+    let typed = check
+        .typing()
+        .number(luminus_rules::Fresh::NEW, expected, false, magnitude)?;
+    Ok(check.typing().value(&typed)?)
 }
 
 /// What a call passes for its fuel is `value`: its unknown is solved to

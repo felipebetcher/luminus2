@@ -60,7 +60,9 @@
 
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
+use luminus_rules::TypingReads;
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
 
 use super::*;
@@ -257,7 +259,7 @@ pub(crate) fn under_each_case(
             };
             let of = read.types[position];
             let value = one_value(check, node, &scrutinee, &values, of)?;
-            whole = check.replaced(
+            whole = check.typing().replaced(
                 whole,
                 &[Step::Unfold, Step::Argument(position as u32)],
                 value,
@@ -300,7 +302,7 @@ fn scrutinee(
                 }
             }
         };
-        let Some(count) = check.constructors_split(type_)? else {
+        let Some(count) = check.typing().constructors_split(type_)? else {
             continue;
         };
         let scrutinee = Scrutinee {
@@ -432,7 +434,7 @@ fn one_value(
     luminus_rules::Typing::aside(check, |check| {
         let typed = luminus_rules::Typing::part(check, |check| {
             let motive = check.written_typed(of)?;
-            let motive = check.as_expected(&motive)?;
+            let motive = check.typing().as_expected(&motive)?;
             matched(
                 check,
                 node,
@@ -447,8 +449,8 @@ fn one_value(
                 },
             )
         })?;
-        let value = check.value(&typed);
-        check.given_up(typed);
+        let value = check.typing().value(&typed);
+        check.typing().given_up(typed);
         Ok(value?)
     })
 }
@@ -528,7 +530,7 @@ fn written_in_front(
                 |check, _, local| check.state.enter(None, local),
             )?
         };
-        let motive = check.as_expected(&motive)?;
+        let motive = check.typing().as_expected(&motive)?;
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, motive.type_(), |check| {
                 matched(
@@ -573,7 +575,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
 ) -> Stopping<Typed> {
     let subject = check.tokens().counting().subject();
     let typed = match scrutinee.value {
-        Value::Local(variable) => check.tokens().variable(Fresh::NEW, variable)?,
+        Value::Local(variable) => check.tokens().typing().variable(Fresh::NEW, variable)?,
         value @ (Value::Sort(..)
         | Value::FunctionType(_)
         | Value::Function(_)
@@ -587,12 +589,12 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
         | Value::Over(_)
         | Value::Literal(_)) => {
             let of = check.tokens().written_typed(scrutinee.type_)?;
-            let of = check.tokens().as_expected(&of)?;
+            let of = check.tokens().typing().as_expected(&of)?;
             luminus_checker_asking::unify::written_back(check.tokens(), value, of)?
         }
     };
     let typed = crate::checked::inferred_here(check.tokens(), typed)?;
-    let asking = check.tokens().eliminate(
+    let asking = check.tokens().typing().eliminate(
         Fresh::NEW,
         typed,
         &subject,
@@ -611,16 +613,16 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
         asking.inside(),
         abstracted,
     )?;
-    let mut step: SplitStep<OfMatch> = asking.answer(check.tokens(), motive)?;
+    let mut step: SplitStep<OfMatch> = asking.answer(&mut check.tokens().typing(), motive)?;
     loop {
         let next = match step {
             SplitStep::AsksHypothesis(asking) => {
                 let stated = crate::motives::stated(check.tokens(), node, &asking.hypothesis())?;
-                asking.answer(check.tokens(), stated)
+                asking.answer(&mut check.tokens().typing(), stated)
             }
             SplitStep::AsksBranch(mut asking) => {
                 let depth = check.tokens().state.scope().len();
-                let offer = asking.offer(check.tokens())?;
+                let offer = asking.offer(&check.tokens().typing())?;
                 let Arm::Constructor(number) = offer.arm else {
                     return Err(luminus_rules::Wrong::malformed().into());
                 };
@@ -642,7 +644,10 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
                     .ok_or(luminus_rules::Wrong::malformed())?;
                 let body = check.nested(|check| branch(check, case, expected));
                 check.tokens().state.leave(depth);
-                asking.answer(check.tokens(), BranchPart { names, body: body? })
+                asking.answer(
+                    &mut check.tokens().typing(),
+                    BranchPart { names, body: body? },
+                )
             }
             SplitStep::Waits(waiting) => {
                 luminus_checker_asking::unify::answered(check.tokens(), *waiting)?

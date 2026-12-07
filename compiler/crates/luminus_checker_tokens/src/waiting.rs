@@ -147,7 +147,9 @@ use luminus_checker_state::unknowns::{PlaceOfMoves, Waiting, Waits};
 use luminus_names::names::At;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Typed};
 
@@ -345,7 +347,7 @@ pub(crate) fn moved_token(
     token: Local,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let token = check.variable(Fresh::NEW, token)?;
+    let token = check.typing().variable(Fresh::NEW, token)?;
     crate::checked::checked(check, node, token, expected)
 }
 
@@ -383,7 +385,7 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
         Answer::Held(held) => held,
         Answer::Moved(token) => held_local(check, token)?,
         Answer::Deferred { held, on } => {
-            let expected = check.as_type(type_)?;
+            let expected = check.typing().as_type(type_)?;
             return deferred_here(check, node, expected, held, on);
         }
         // A fact is copied: the value found, and no use is counted.
@@ -394,7 +396,7 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
         }
         // The contradiction answers, as where the call stood.
         Answer::Refuted(at) => {
-            let expected = check.as_type(at.unwrap_or(type_))?;
+            let expected = check.typing().as_type(at.unwrap_or(type_))?;
             return crate::called::contradiction_answers(check, node, expected);
         }
         Answer::AtItsStatementEnd { .. } | Answer::Built => {
@@ -431,7 +433,12 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
         let began = check.tokens().counting().began();
         let term = walk(check)?;
         let check = check.tokens();
-        let a_name = check.value(&term)?.as_it_stands().local().is_some();
+        let a_name = check
+            .typing()
+            .value(&term)?
+            .as_it_stands()
+            .local()
+            .is_some();
         let named = if a_name || apart {
             check.counting().began_unused(began)?;
             First::Named(term)
@@ -445,7 +452,7 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
         crate::checked::tupled(check, expected, 2, |check, parameter| {
             let part = match first.take() {
                 Some(First::Named(term)) => term,
-                Some(First::Bound(local)) => check.variable(Fresh::NEW, local)?,
+                Some(First::Bound(local)) => check.typing().variable(Fresh::NEW, local)?,
                 // What the block leaves, read once its first field took
                 // the step's term: a token that term is, or holds, is
                 // spent by then, whatever name the term goes by.
@@ -525,7 +532,7 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
 /// moves, where it is known: the type of the binder of the request.
 fn asked_at_binder(check: &mut Tokens<'_>, expected: Expected) -> Stopping<Option<Value>> {
     let weak = check.converting().weak_head(expected.type_())?;
-    let telescope = check.open(weak)?;
+    let telescope = check.typing().open(weak)?;
     let first = check.converting().parameter(&telescope)?;
     Ok(check
         .converting()
@@ -580,7 +587,7 @@ fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> 
         |check, _, local| check.state.enter(None, local),
     );
     check.state.leave(depth);
-    Ok(check.as_expected(&tuple?)?)
+    Ok(check.typing().as_expected(&tuple?)?)
 }
 
 /// The claims that hold where the search stands: open, their mark on the
@@ -849,9 +856,11 @@ impl TokensStep {
             // walked, so the use is of that field alone.
             Self::Kept { binder, field, .. } => {
                 let subject = check.counting().subject();
-                let whole = check.variable(luminus_rules::Fresh::NEW, binder)?;
+                let whole = check.typing().variable(luminus_rules::Fresh::NEW, binder)?;
                 let whole = crate::checked::inferred_here(check, whole)?;
-                Ok(check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?)
+                Ok(check
+                    .typing()
+                    .projection(luminus_rules::Fresh::NEW, whole, &subject, field)?)
             }
             Self::View {
                 node,
@@ -948,7 +957,7 @@ pub fn postponed<S>(
         Some(type_) => type_,
         None => {
             let typed = crate::checked::unknown_type(check, at)?;
-            check.as_expected(&typed)?
+            check.typing().as_expected(&typed)?
         }
     };
     let stands = in_front.as_ref().and_then(|(_, node)| node.map(at_node));
@@ -959,8 +968,9 @@ pub fn postponed<S>(
                 reserve_place(check, text, began, (asked.type_(), expected), (at, stands))?;
             // The name stands as the step would have: a part of its own,
             // which the rule that takes it places.
-            let name =
-                luminus_rules::Typing::part(check, |check| check.variable(Fresh::NEW, value))?;
+            let name = luminus_rules::Typing::part(check, |check| {
+                check.typing().variable(Fresh::NEW, value)
+            })?;
             (name, placeholder, Some(place))
         }
         None => {
@@ -990,8 +1000,8 @@ pub fn postponed<S>(
 /// outside the tuple type. O(1) beside the types written.
 fn place_type(check: &mut Tokens<'_>, first: Value, at: At) -> Stopping<Expected> {
     let left = crate::checked::unknown_type(check, at)?;
-    let left_type = check.value(&left)?;
-    check.given_up(left);
+    let left_type = check.typing().value(&left)?;
+    check.typing().given_up(left);
     if let Some(left) = check.converting().waits_on(left_type)? {
         luminus_checker_state::checker::unknowns(check)
             .entry_mut(left)
@@ -1109,8 +1119,8 @@ fn keep_moves(
         Some(first) => first,
         None => {
             let first = crate::checked::unknown_type(check, at)?;
-            let first_type = check.value(&first)?;
-            check.given_up(first);
+            let first_type = check.typing().value(&first)?;
+            check.typing().given_up(first);
             first_type
         }
     };

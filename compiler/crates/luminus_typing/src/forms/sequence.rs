@@ -12,6 +12,7 @@
 use crate::kernel::layer::Typing;
 use crate::kernel::scope::Names;
 use crate::kernel::scope::Opened;
+use crate::kernel::scope::ScopeForRules;
 use crate::kernel::scope::Sequence;
 use crate::kernel::scope::SequenceHeld;
 use crate::kernel::steps::in_attempt::InAttempt;
@@ -20,7 +21,11 @@ use crate::kernel::steps::waiting::GoesOn;
 use crate::kernel::steps::waiting::Next;
 use crate::kernel::steps::waiting::Waiting;
 use crate::kernel::termination::holds::Holding;
+use crate::kernel::termination::holds::HoldsForRules;
+use crate::kernel::typed::TypedForRules;
+use crate::kernel::typed::TypedPartsForRules;
 use crate::kernel::typed::{Expected, Typed};
+use crate::kernel::types::TypesForRules;
 use crate::value::{Environment, Local, Value};
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::RefiningForRules;
@@ -34,7 +39,6 @@ use luminus_terms::Unknown;
 use luminus_terms::{Class, Name};
 use luminus_work::builder::Fresh;
 use luminus_work::entries::Verdict;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -81,23 +85,23 @@ impl InAttempt<Binding> {
     /// # Errors
     ///
     /// `Misplaced`, `Mismatch`, and the unknown the comparison waits on.
-    pub fn answer<'s>(self, check: &mut Typing<'s>, value: Typed) -> Rule<Next<Valued>> {
+    pub fn answer<'s>(self, check: &mut Typing<'_, 's>, value: Typed) -> Rule<Next<Valued>> {
         let valued = Valued {
-            binding: self.taken(check)?,
+            binding: self.taken(&*check.work)?,
             value,
         };
         let Some(declared) = valued.binding.declared else {
-            return Ok(Next::Step(InAttempt::made(check, valued)));
+            return Ok(Next::Step(InAttempt::made(&*check.work, valued)));
         };
         let declared = check.asked_at(declared)?;
         if valued.value.type_() == declared {
-            return Ok(Next::Step(InAttempt::made(check, valued)));
+            return Ok(Next::Step(InAttempt::made(&*check.work, valued)));
         }
         let compared = check.has_type_or_waits(valued.value.type_(), declared, |check| {
             check.value(&valued.value).map_err(Refusal::from)
         });
         match compared {
-            Ok(Compared::Holds) => Ok(Next::Step(InAttempt::made(check, valued))),
+            Ok(Compared::Holds) => Ok(Next::Step(InAttempt::made(&*check.work, valued))),
             Ok(Compared::Waits(blocked, comparison)) => Ok(Next::Waits(Box::new(Waiting::new(
                 valued, blocked, comparison,
             )))),
@@ -108,7 +112,7 @@ impl InAttempt<Binding> {
 
 impl Binding {
     /// The position of the name, left.
-    fn left<'s>(&self, check: &mut Typing<'s>, type_: Value) {
+    fn left<'s>(&self, check: &mut Typing<'_, 's>, type_: Value) {
         match &self.untyped {
             None => check.count_kept_mut().leave(),
             Some((subject, counted)) => {
@@ -150,10 +154,10 @@ impl InAttempt<DeclaringBinding> {
     /// of the mark.
     pub fn answer<'s>(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         written: Option<Typed>,
     ) -> Rule<InAttempt<Binding>> {
-        let DeclaringBinding { mark, constant, .. } = self.taken(check)?;
+        let DeclaringBinding { mark, constant, .. } = self.taken(&*check.work)?;
         let taken = match &written {
             Some(written) => check.take(written),
             None => Ok(()),
@@ -184,7 +188,7 @@ impl InAttempt<DeclaringBinding> {
                     raised,
                     untyped: None,
                 };
-                return Ok(InAttempt::made(check, binding));
+                return Ok(InAttempt::made(&*check.work, binding));
             }
             (false, Some(type_)) => {
                 check.counting().enter_held(type_, mark, Given::name())?;
@@ -205,7 +209,7 @@ impl InAttempt<DeclaringBinding> {
             raised,
             untyped,
         };
-        Ok(InAttempt::made(check, binding))
+        Ok(InAttempt::made(&*check.work, binding))
     }
 }
 
@@ -228,12 +232,12 @@ impl InAttempt<Valued> {
     /// `Misplaced`, and what the class of the type refuses of the mark.
     pub fn bound<'s>(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         sequence: &mut InAttempt<Sequence>,
         name: Option<Name>,
     ) -> Rule<Local> {
-        let Valued { binding, mut value } = self.taken(check)?;
-        let sequence = sequence.open(check)?;
+        let Valued { binding, mut value } = self.taken(&*check.work)?;
+        let sequence = sequence.open(&*check.work)?;
         let type_ = binding
             .declared
             .map_or(value.type_(), |declared| declared.type_());
@@ -294,7 +298,7 @@ impl InAttempt<Valued> {
 impl Valued {
     /// A refused comparison: the position of the name is left, and the
     /// refusal is the answer.
-    fn refusing<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Refusal {
+    fn refusing<'s>(self, check: &mut Typing<'_, 's>, refusal: Refusal) -> Refusal {
         let type_ = self
             .binding
             .declared
@@ -307,11 +311,11 @@ impl Valued {
 impl GoesOn for Valued {
     type Step = InAttempt<Self>;
 
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<InAttempt<Self>> {
-        Ok(InAttempt::made(check, self))
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Rule<InAttempt<Self>> {
+        Ok(InAttempt::made(&*check.work, self))
     }
 
-    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Rule<InAttempt<Self>> {
+    fn refused<'s>(self, check: &mut Typing<'_, 's>, refusal: Refusal) -> Rule<InAttempt<Self>> {
         Err(self.refusing(check, refusal))
     }
 }
@@ -331,8 +335,8 @@ impl InAttempt<ReadingType> {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`, and the unknown its type waits on.
-    pub fn answer<'s>(self, check: &mut Typing<'s>, typed: Typed) -> Rule<Value> {
-        let ReadingType { entered: () } = self.taken(check)?;
+    pub fn answer<'s>(self, check: &mut Typing<'_, 's>, typed: Typed) -> Rule<Value> {
+        let ReadingType { entered: () } = self.taken(&*check.work)?;
         let taken = check.take(&typed);
         check.count_kept_mut().leave();
         taken?;
@@ -353,7 +357,7 @@ pub struct SequenceEnds {
 impl<'s> SequenceEnds {
     /// The result, at the type of the sequence: taken, and then what the
     /// statements opened ends, and the node is written.
-    fn ended(self, check: &mut Typing<'s>) -> Rule<Typed> {
+    fn ended(self, check: &mut Typing<'_, 's>) -> Rule<Typed> {
         let Self {
             node,
             mut sequence,
@@ -394,7 +398,7 @@ impl<'s> SequenceEnds {
     /// the labels close, whatever the answer of the result; the writer
     /// stands where the sequence does.
     fn closed(
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         node: Fresh,
         sequence: &mut Sequence,
         held: &mut Vec<Holding>,
@@ -410,13 +414,13 @@ impl<'s> SequenceEnds {
                 }
             }
         }
-        check.work_mut().stand_in(node, sequence.outside);
+        check.writer.stand_in(node, sequence.outside);
         closed
     }
 
     /// A refused comparison of the result: what the statements opened
     /// ends, and the refusal is the answer.
-    fn refusing(mut self, check: &mut Typing<'s>, refusal: Refusal) -> Refusal {
+    fn refusing(mut self, check: &mut Typing<'_, 's>, refusal: Refusal) -> Refusal {
         let _ = Self::closed(check, self.node, &mut self.sequence, &mut Vec::new());
         refusal
     }
@@ -425,18 +429,18 @@ impl<'s> SequenceEnds {
 impl GoesOn for SequenceEnds {
     type Step = Typed;
 
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<Typed> {
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Rule<Typed> {
         self.ended(check)
     }
 
-    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Rule<Typed> {
+    fn refused<'s>(self, check: &mut Typing<'_, 's>, refusal: Refusal) -> Rule<Typed> {
         Err(self.refusing(check, refusal))
     }
 }
 
 impl crate::kernel::steps::waiting::sealed::Sealed for SequenceEnds {}
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of a type a driver reads for its value alone, as
     /// `decide(P)` reads `P` (`language/values.md`, Deciding a
     /// proposition): walked in an erased position, so nothing of it runs,
@@ -446,7 +450,7 @@ impl<'s> Typing<'s> {
     /// type there and answers it (`ReadingType::answer`).
     pub fn read_type(&mut self) -> InAttempt<ReadingType> {
         self.count_kept_mut().enter_type();
-        InAttempt::made(self, ReadingType { entered: () })
+        InAttempt::made(&*self.work, ReadingType { entered: () })
     }
 
     /// The rule of a statement that binds one name: its type, where it
@@ -472,7 +476,7 @@ impl<'s> Typing<'s> {
         mark: Option<Class>,
         constant: bool,
     ) -> InAttempt<DeclaringBinding> {
-        let inside = self.work().environment(node);
+        let inside = self.writer.environment(node);
         self.count_kept_mut().enter_type();
         let declaring = DeclaringBinding {
             inside,
@@ -480,37 +484,7 @@ impl<'s> Typing<'s> {
             constant,
             of: std::marker::PhantomData,
         };
-        InAttempt::made(self, declaring)
-    }
-
-    /// The name of a statement: a binding of the value, a binding that
-    /// leans on members not decided yet, or a new value.
-    pub(crate) fn name_value(
-        &mut self,
-        sequence: &mut Names,
-        (mark, constant, entry): (Option<Class>, bool, luminus_count::log::Entry),
-        type_: Value,
-        value: Value,
-        verdict: Verdict,
-        members: &[luminus_work::entries::Leaned],
-    ) -> Result<Local, Wrong> {
-        let name = match verdict {
-            Verdict::NoTerm => {
-                let variable = self.state_mut().values().local(type_);
-                self.give_value(sequence, variable)?;
-                variable
-            }
-            Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
-        };
-        if verdict == Verdict::Undecided {
-            self.typing_memos.lean(name, members);
-        }
-        if constant {
-            self.counting().bound_constant(name);
-        } else {
-            self.counting().bound_to(name, mark, entry);
-        }
-        Ok(name)
+        InAttempt::made(&*self.work, declaring)
     }
 
     /// The rule of a statement that opens a value: the type of the value
@@ -537,7 +511,7 @@ impl<'s> Typing<'s> {
         subject: &Subject,
         names: &[Option<Name>],
     ) -> Rule<Vec<Local>> {
-        let sequence = sequence.open(self)?;
+        let sequence = sequence.open(&*self.work)?;
         let count = names.len();
         // A statement that opens a value takes what holds a frame mark:
         // its names are the mark and what goes with it.
@@ -581,7 +555,7 @@ impl<'s> Typing<'s> {
         // (`language/syntax.md`, Refinement).
         let variable = match self.converting().settled_forced(whole)?.head() {
             SettledHead::Local(local)
-                if self.state().region()[local].value().is_none() && record.telescope.is_some() =>
+                if self.machine.region()[local].value().is_none() && record.telescope.is_some() =>
             {
                 Some(local)
             }
@@ -616,13 +590,12 @@ impl<'s> Typing<'s> {
             }
             let binding = match variable {
                 Some(_) => {
-                    let named = self.state_mut().values().local(type_);
+                    let named = self.machine.values().local(type_);
                     self.give_value(&mut sequence.names, named)?;
                     named
                 }
                 None => {
-                    let projected = self
-                        .evaluating(|machine, work| machine.project(work, whole, field as u32))?;
+                    let projected = self.machine.project(self.writer, whole, field as u32)?;
                     self.give_name(&mut sequence.names, type_, projected)?
                 }
             };
@@ -650,15 +623,13 @@ impl<'s> Typing<'s> {
         if let (Some(local), Some(telescope)) = (variable, &record.telescope) {
             let given = self.converting().given(telescope);
             let built = match record.constructor {
-                Some(constructor) => self.evaluating(|machine, work| {
-                    machine.member_at(
-                        work,
-                        crate::value::RigidNode::new(constructor.mention(), Some(given)),
-                    )
-                })?,
-                None => self.state_mut().values().tuple(given),
+                Some(constructor) => self.machine.member_at(
+                    self.writer,
+                    crate::value::RigidNode::new(constructor.mention(), Some(given)),
+                )?,
+                None => self.machine.values().tuple(given),
             };
-            let before = self.state().region().refined();
+            let before = self.machine.region().refined();
             self.converting().refine_local(local, built);
             sequence.opened.push(Opened::Refined(before));
         }
@@ -683,7 +654,7 @@ impl<'s> Typing<'s> {
         sequence: InAttempt<Sequence>,
         result: Typed,
     ) -> Rule<Next<SequenceEnds>> {
-        let mut sequence = sequence.taken(self)?;
+        let mut sequence = sequence.taken(&*self.work)?;
         // A part bound in front was counted as bound for the statement it
         // stood in; the sequence, as a part of what holds it, gives what
         // those parts hold.
@@ -695,7 +666,7 @@ impl<'s> Typing<'s> {
             // A statement reserved holds what its part gave, or leans on
             // the statement where its part is not walked yet.
             for unknown in reserved {
-                match self.entries().verdicts.get(&unknown) {
+                match self.entries.verdicts.get(&unknown) {
                     Some((verdict, members)) => holds.join(*verdict, members),
                     None => holds.join(
                         Verdict::Undecided,
@@ -731,5 +702,52 @@ impl<'s> Typing<'s> {
             )))),
             Err(refusal) => Err(ends.refusing(self, refusal)),
         }
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait SequenceForRules<'s> {
+    /// The name of a statement: a binding of the value, a binding that
+    /// leans on members not decided yet, or a new value.
+    fn name_value(
+        &mut self,
+        sequence: &mut Names,
+        named: (Option<Class>, bool, luminus_count::log::Entry),
+        type_: Value,
+        value: Value,
+        verdict: Verdict,
+        members: &[luminus_work::entries::Leaned],
+    ) -> Result<Local, Wrong>;
+}
+
+impl<'s> SequenceForRules<'s> for Typing<'_, 's> {
+    fn name_value(
+        &mut self,
+        sequence: &mut Names,
+        (mark, constant, entry): (Option<Class>, bool, luminus_count::log::Entry),
+        type_: Value,
+        value: Value,
+        verdict: Verdict,
+        members: &[luminus_work::entries::Leaned],
+    ) -> Result<Local, Wrong> {
+        let name = match verdict {
+            Verdict::NoTerm => {
+                let variable = self.machine.values().local(type_);
+                self.give_value(sequence, variable)?;
+                variable
+            }
+            Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
+        };
+        if verdict == Verdict::Undecided {
+            self.kept.memos.lean(name, members);
+        }
+        if constant {
+            self.counting().bound_constant(name);
+        } else {
+            self.counting().bound_to(name, mark, entry);
+        }
+        Ok(name)
     }
 }

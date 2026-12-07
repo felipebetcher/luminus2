@@ -13,6 +13,7 @@ use luminus_checker_asking::heads::{
 };
 use luminus_checker_state::checker::{Parts, Stop, Stopping, node as at_node};
 use luminus_reduced::Node;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Read as _, Unknown};
 
 /// A call of the loop at `node`, a path of its head: which token answers
@@ -255,7 +256,7 @@ fn holds(
         Choice::Follows(at) => {
             let (name, _, view) = check.heads()[head].parts[part].follows[at];
             let current = crate::writes::current(check, name)?;
-            let current = check.value(&current)?;
+            let current = check.typing().value(&current)?;
             match view {
                 Some(view) => number(check, view, current)?,
                 None => current,

@@ -81,7 +81,9 @@ pub(crate) use luminus_reduced::Step;
 use luminus_reduced::{FunctionWritten, Name, Node, PartWithEnds};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 /// Where a place starts.
@@ -242,7 +244,7 @@ fn read_at(check: &mut Walking<'_>, node: Node, at: At) -> Stopping<Typed> {
 /// `pack` or `unpack` of a value, by the role.
 fn packing(check: &mut Walking<'_>, node: Node, role: Role, value: Typed) -> Stopping<Typed> {
     let function = crate::places::cells::walked(check, node, role)?;
-    let value = check.value(&value)?;
+    let value = check.typing().value(&value)?;
     let item = luminus_checker_tokens::moves::value_operand(check, node, value)?;
     crate::calls::written::call_written(check, node, function, vec![(Some("item"), item)])
 }
@@ -335,7 +337,7 @@ fn reach(
             Some(cell) if erased && used != Use::Address => {
                 At::Value(crate::places::cells::read(check, node, local, cell)?)
             }
-            Some(_) => At::Cell(check.variable(Fresh::NEW, local)?),
+            Some(_) => At::Cell(check.typing().variable(Fresh::NEW, local)?),
             None => {
                 // A field written of a local with no cell is the value
                 // written (`records.rs`).
@@ -346,18 +348,20 @@ fn reach(
                     steps.next();
                     At::Value(
                         match crate::places::records::field_read(check, local, number) {
-                            Some(held) => check.variable(Fresh::NEW, held)?,
+                            Some(held) => check.typing().variable(Fresh::NEW, held)?,
                             None => {
-                                let whole = check.variable(Fresh::NEW, local)?;
+                                let whole = check.typing().variable(Fresh::NEW, local)?;
                                 let whole =
                                     luminus_checker_tokens::checked::inferred_here(check, whole)?;
                                 let subject = check.counting().subject();
-                                check.projection(Fresh::NEW, whole, &subject, number)?
+                                check
+                                    .typing()
+                                    .projection(Fresh::NEW, whole, &subject, number)?
                             }
                         },
                     )
                 } else {
-                    At::Value(check.variable(Fresh::NEW, local)?)
+                    At::Value(check.typing().variable(Fresh::NEW, local)?)
                 }
             }
         },
@@ -431,7 +435,7 @@ fn walked_from(
 // tidy(waits stop_waits): a value whose type is not known yet holds no address here: its step is a
 // projection, which waits on the type where it reads its field
 fn holds_address(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
-    match check.pointed(type_).map_err(Stop::from) {
+    match check.typing().pointed(type_).map_err(Stop::from) {
         Ok(pointed) => Ok(pointed.is_some()),
         Err(Stop::Waits(_)) => Ok(false),
         Err(stop) => Err(stop),
@@ -528,7 +532,7 @@ fn taken(
                             }
                             crate::places::cells::Field::Content(_, address)
                             | crate::places::cells::Field::Cell(address) => {
-                                check.given_up(address);
+                                check.typing().given_up(address);
                                 return Err(through_address(check, node));
                             }
                         }
@@ -565,15 +569,15 @@ fn taken(
                 };
             }
             At::Cell(address) => {
-                let Some(held) = check.pointed(address.type_())? else {
+                let Some(held) = check.typing().pointed(address.type_())? else {
                     return Err(luminus_rules::Wrong::malformed().into());
                 };
                 // A cell of a some-type holds its value packed, and a path
                 // goes through to the value (`language/syntax.md`, Some
                 // value of a type): the cell of a field whose type names a
                 // field before it, as `buffer` of an `ArrayList`.
-                let value = check.some_value(held)?.unwrap_or(held);
-                if check.pointed(value)?.is_some() {
+                let value = check.typing().some_value(held)?.unwrap_or(held);
+                if check.typing().pointed(value)?.is_some() {
                     // The cell holds an address: it is read, and the
                     // step goes through what it holds.
                     if erased {
@@ -593,7 +597,7 @@ fn taken(
                         match crate::places::cells::field(check, node, address, name)? {
                             // A field of a packed record is at alignment 1.
                             crate::places::cells::Field::Cell(at)
-                                if check.unaligned_of(held)?.is_some() =>
+                                if check.typing().unaligned_of(held)?.is_some() =>
                             {
                                 Ok(At::Packed(at))
                             }
@@ -664,7 +668,7 @@ fn constant_cell(
 
 /// The type an element of the array at an address holds.
 fn element_type(check: &mut Walking<'_>, node: Node, array: &Typed) -> Stopping<Value> {
-    let Some(held) = check.pointed(array.type_())? else {
+    let Some(held) = check.typing().pointed(array.type_())? else {
         return Err(no_array(check, node));
     };
     match luminus_checker_asking::library::array_type(check, held)? {
@@ -676,7 +680,7 @@ fn element_type(check: &mut Walking<'_>, node: Node, array: &Typed) -> Stopping<
 /// A read takes apart what it read where it stands, so the content of the
 /// access at its address is read there (`heads::content_value`).
 fn read_where_it_stands(check: &mut Walking<'_>, node: Node, address: &Typed) -> Stopping<()> {
-    let address = check.value(address)?;
+    let address = check.typing().value(address)?;
     if let Some(content) = luminus_checker_tokens::address::held_at(check, node, address)? {
         luminus_checker_asking::heads::content_value(
             check,
@@ -700,18 +704,20 @@ fn copied(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
 /// some-type is read packed, and the path goes through to its value.
 pub(super) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopping<Typed> {
     read_where_it_stands(check, node, &at)?;
-    let some = match check.pointed(at.type_())? {
+    let some = match check.typing().pointed(at.type_())? {
         Some(held) => luminus_checker_tokens::pieces::fields(check, held)?,
         None => None,
     };
     let began = check.counting().began();
-    let value = check.value(&at)?;
+    let value = check.typing().value(&at)?;
     let at = luminus_checker_tokens::moves::value_operand(check, node, value)?;
     let mut typed = crate::places::cells::read_at(check, node, began, at)?;
     if let Some(count) = some {
         let whole = luminus_checker_tokens::checked::inferred_here(check, typed)?;
         let through = check.counting().subject();
-        typed = check.projection(Fresh::NEW, whole, &through, count as u32 - 1)?;
+        typed = check
+            .typing()
+            .projection(Fresh::NEW, whole, &through, count as u32 - 1)?;
     }
     Ok(typed)
 }
@@ -772,7 +778,7 @@ pub(super) fn known_read(
     let only = luminus_rules::terms::ConstructorNumber::ONLY;
     luminus_checker_tokens::in_front::taken_apart(check, node, same, only)?;
     crate::front::refreezing::frozen_in_front(check, node, depth)?;
-    Ok(check.variable(Fresh::NEW, value)?)
+    Ok(check.typing().variable(Fresh::NEW, value)?)
 }
 
 /// The address of an element: `index`, bound in front, where code runs,
@@ -800,7 +806,7 @@ fn element_address(
     let type_ = index_type(check, node, &array)?;
     let walked = luminus_rules::Typing::part_apart(check, |check| {
         let type_ = check.written_typed(type_)?;
-        let expected = check.as_expected(&type_)?;
+        let expected = check.typing().as_expected(&type_)?;
         crate::walk::entries::check_against(check, index, expected)
     })?;
     let index = Operand::Walked {
@@ -835,7 +841,7 @@ fn closed(check: &mut Walking<'_>, index: &Operand) -> Stopping<bool> {
     let Operand::Walked { part, .. } = index else {
         return Ok(false);
     };
-    let value = check.value(part)?;
+    let value = check.typing().value(part)?;
     luminus_checker_asking::shapes::literal(
         check,
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -867,13 +873,13 @@ fn at_cell(check: &mut Walking<'_>, node: Node, array: Operand, index: Operand) 
 /// the array, read off its declaration.
 fn index_type(check: &mut Walking<'_>, node: Node, array: &Typed) -> Stopping<Value> {
     let index = crate::places::cells::walked(check, node, Role::IndexOf)?;
-    let Some(held) = check.pointed(array.type_())? else {
+    let Some(held) = check.typing().pointed(array.type_())? else {
         return Err(no_array(check, node));
     };
     let Some(of) = luminus_checker_asking::library::array_type(check, held)? else {
         return Err(no_array(check, node));
     };
-    let at = check.value(array)?;
+    let at = check.typing().value(array)?;
     let mut telescope = check.converting().telescope(index.type_())?;
     for given in [of.held, of.length, at] {
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, given)?;
@@ -899,7 +905,7 @@ fn element_written(
     }
     let write = crate::places::cells::role(check, item, Role::WriteAt)?;
     let held = element_type(check, item, &array)?;
-    let array = check.value(&array)?;
+    let array = check.typing().value(&array)?;
     crate::places::cells::written_statement(check, item, move |check| {
         let write = luminus_checker_asking::library::mentioned(check, write)?;
         let at = luminus_checker_tokens::moves::value_operand(check, item, array)?;
@@ -930,14 +936,14 @@ pub(super) fn write_cell(
     pointer(check, item, &at)?;
     // A write with an entry `.Uninitialized` starts its constructor.
     if !packed && crate::places::starts::started(check, item, &at, value)? {
-        check.given_up(at);
+        check.typing().given_up(at);
         return Ok(());
     }
     let write = crate::places::cells::role(check, item, Role::Write)?;
-    let Some(held) = check.pointed(at.type_())? else {
+    let Some(held) = check.typing().pointed(at.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let at = check.value(&at)?;
+    let at = check.typing().value(&at)?;
     crate::places::cells::written_statement(check, item, move |check| {
         let write = luminus_checker_asking::library::mentioned(check, write)?;
         let at = luminus_checker_tokens::moves::value_operand(check, item, at)?;
@@ -953,7 +959,7 @@ pub(super) fn write_cell(
                         vec![(Some("item"), Operand::Node(value))],
                     )?;
                     let type_ = check.written_typed(held)?;
-                    let expected = check.as_expected(&type_)?;
+                    let expected = check.typing().as_expected(&type_)?;
                     luminus_checker_tokens::checked::checked(check, value, typed, expected)
                 })?;
                 Operand::Walked { node: value, part }
@@ -972,7 +978,7 @@ pub(super) fn write_cell(
 fn held_at(check: &mut Walking<'_>, value: Node, held: Value) -> Stopping<Operand> {
     let part = luminus_rules::Typing::part_apart(check, |check| {
         let type_ = check.written_typed(held)?;
-        let expected = check.as_expected(&type_)?;
+        let expected = check.typing().as_expected(&type_)?;
         crate::walk::entries::check_against(check, value, expected)
     })?;
     Ok(Operand::Walked { node: value, part })
@@ -1000,7 +1006,7 @@ fn element_call(
 
 /// An address as an operand of a call the checker writes.
 fn operand(check: &mut Walking<'_>, node: Node, at: &Typed) -> Stopping<Operand> {
-    let value = check.value(at)?;
+    let value = check.typing().value(at)?;
     luminus_checker_tokens::moves::value_operand(check, node, value)
 }
 
@@ -1028,7 +1034,7 @@ fn in_front(
     let Some(&value) = bindings.first() else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    Ok(check.variable(Fresh::NEW, value)?)
+    Ok(check.typing().variable(Fresh::NEW, value)?)
 }
 
 /// A call opened in front of the statement in work into `count` names
@@ -1188,7 +1194,7 @@ fn own_address(
     let mut type_ = check.local_type(local);
     let mut whole = Value::Local(local);
     for &field in &path.fields {
-        if check.pointed(type_)?.is_some() {
+        if check.typing().pointed(type_)?.is_some() {
             return Ok(false);
         }
         let written = check.state.statement().text(field);
@@ -1206,13 +1212,13 @@ fn own_address(
             return Ok(false);
         };
         for before in 0..position as u32 {
-            let value = check.field_of(whole, before)?;
+            let value = check.typing().field_of(whole, before)?;
             luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
         }
         type_ = check.converting().parameter(&telescope)?;
-        whole = check.field_of(whole, position as u32)?;
+        whole = check.typing().field_of(whole, position as u32)?;
     }
-    Ok(!(path.indexed && check.pointed(type_)?.is_some()))
+    Ok(!(path.indexed && check.typing().pointed(type_)?.is_some()))
 }
 
 /// The cells of the binders of the function or lambda whose body is the

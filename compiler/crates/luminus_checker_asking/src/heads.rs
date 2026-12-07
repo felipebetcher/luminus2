@@ -108,7 +108,9 @@
 
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
+use luminus_rules::Reads;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{AsItStands, Step, Typed, Value};
 
@@ -520,7 +522,7 @@ pub(crate) fn kept_where_read(check: &mut Asking<'_>, met: &[Unknown]) -> Stoppi
 /// reaches, it waits on it. The one reader of it in the checker.
 // tidy(decides is_whole): the one reader of whether a part is the whole where a step stands
 pub fn is_whole(check: &mut Asking<'_>, token: Value, part: Value) -> Stopping<bool> {
-    where_it_stands(check, |check| Ok(check.is_whole(token, part)?))
+    where_it_stands(check, |check| Ok(check.typing().is_whole(token, part)?))
 }
 
 /// Whether two values convert as they stand, read where the step stands
@@ -718,9 +720,9 @@ pub fn content_value(
     content: Value,
 ) -> Stopping<Option<Option<Value>>> {
     match stands {
-        crate::shapes::Stands::AsItStands => Ok(check.content_value(content)?),
+        crate::shapes::Stands::AsItStands => Ok(check.typing().content_value(content)?),
         crate::shapes::Stands::WhereTheStepStands => {
-            where_it_stands(check, |check| Ok(check.content_value(content)?))
+            where_it_stands(check, |check| Ok(check.typing().content_value(content)?))
         }
     }
 }
@@ -751,11 +753,11 @@ pub fn full_value(
                 "a content read as a value",
             )?;
             let full = crate::library::applied(check, full, &[of, content])?;
-            let asked = check.as_type(full)?;
+            let asked = check.typing().as_type(full)?;
             let hole = luminus_checker_state::unknowns::Purpose::Hole;
             let (_, proof) = crate::unify::unknown_at(check, asked, at_node(node), hole)?;
-            let proof = check.value(&proof)?;
-            Ok(Some(check.field_of(proof, 0)?))
+            let proof = check.typing().value(&proof)?;
+            Ok(Some(check.typing().field_of(proof, 0)?))
         }
     }
 }
@@ -770,7 +772,9 @@ pub fn content_constructor(
     of: Value,
     content: Value,
 ) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
-    where_it_stands(check, |check| Ok(check.content_constructor(of, content)?))
+    where_it_stands(check, |check| {
+        Ok(check.typing().content_constructor(of, content)?)
+    })
 }
 
 /// The constructor a shell keeps (`Check::kept_constructor`), read where
@@ -781,7 +785,7 @@ pub fn kept_constructor(
     check: &mut Asking<'_>,
     kept: Value,
 ) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
-    where_it_stands(check, |check| Ok(check.kept_constructor(kept)?))
+    where_it_stands(check, |check| Ok(check.typing().kept_constructor(kept)?))
 }
 
 /// The pieces of a cut of an access holding `content` (`Check::cut_pieces`),
@@ -796,7 +800,7 @@ pub fn cut_pieces(
     whole: bool,
 ) -> Stopping<Result<Vec<luminus_rules::Piece>, Refused>> {
     refusing_where_it_stands(check, |check| {
-        check.cut_pieces(of, content, constructor, whole)
+        check.typing().cut_pieces(of, content, constructor, whole)
     })
 }
 
@@ -809,7 +813,9 @@ pub fn divided_pieces(
     instance: Value,
     token: Value,
 ) -> Stopping<Result<luminus_rules::DividedPieces, Refused>> {
-    refusing_where_it_stands(check, |check| check.divided_pieces(instance, token))
+    refusing_where_it_stands(check, |check| {
+        check.typing().divided_pieces(instance, token)
+    })
 }
 
 /// Every part solved as `choices` say: the parts that could not be.
@@ -933,7 +939,7 @@ fn value_of(
             match view {
                 None => binder,
                 Some(view) => {
-                    let binder = check.value(&binder)?;
+                    let binder = check.typing().value(&binder)?;
                     let number = number(check, view, binder)?;
                     check.written_typed(number)?
                 }
@@ -945,12 +951,12 @@ fn value_of(
             };
             // A value, read where no use is counted: the part stands in
             // types.
-            let field = check.field_of(Value::Local(binder), field)?;
+            let field = check.typing().field_of(Value::Local(binder), field)?;
             return Ok(Some(field));
         }
         Choice::Fixed => return Err(luminus_rules::Wrong::malformed().into()),
     };
-    Ok(Some(check.value(&typed)?))
+    Ok(Some(check.typing().value(&typed)?))
 }
 
 /// The values of the parts on a path, the fields of the opened binder:
@@ -1090,7 +1096,7 @@ fn differ(
 /// other value.
 // tidy(decides shape): where paths meet a type is read before any definition in it unfolds
 pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Value>>> {
-    let Some((_, Some(arguments))) = check.shape(value)?.0.member_applied() else {
+    let Some((_, Some(arguments))) = check.typing().shape(value)?.0.member_applied() else {
         return Ok(None);
     };
     let mut values = Vec::with_capacity(arguments.count() as usize);
@@ -1103,10 +1109,10 @@ pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Va
 /// Whether two values are one former, constructor or declared member.
 // tidy(decides shape): where paths meet a type is read before any definition in it unfolds
 fn same_head(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<bool> {
-    let Some((left, _)) = check.shape(one)?.0.member_applied() else {
+    let Some((left, _)) = check.typing().shape(one)?.0.member_applied() else {
         return Ok(false);
     };
-    let Some((right, _)) = check.shape(other)?.0.member_applied() else {
+    let Some((right, _)) = check.typing().shape(other)?.0.member_applied() else {
         return Ok(false);
     };
     Ok(crate::shapes::same_member(&left, &right))
@@ -1299,7 +1305,7 @@ impl Rebinding {
     ) -> Stopping<Typed> {
         let naming = self.naming(level, open);
         let expected = check.written_typed_naming(type_, &naming)?;
-        let expected = check.value(&expected)?;
+        let expected = check.typing().value(&expected)?;
         Ok(check.written_naming_of_type(value, &naming, expected)?)
     }
 
@@ -1326,6 +1332,6 @@ impl Rebinding {
         level: WriterLevel,
     ) -> Stopping<Value> {
         let typed = self.written(check, type_, level, self.locals.len())?;
-        Ok(check.value(&typed)?)
+        Ok(check.typing().value(&typed)?)
     }
 }

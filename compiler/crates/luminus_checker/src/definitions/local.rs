@@ -74,6 +74,8 @@ use luminus_names::names::At;
 use luminus_reduced::{Children, FunctionWritten, Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::Reads;
 use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
@@ -142,8 +144,10 @@ pub(crate) enum Function {
 pub(crate) fn read(check: &mut Walking<'_>, node: Node) -> Stopping<Function> {
     let signature =
         crate::functions::function::signature(check, node, None, None)?.settled(check)?;
-    let chooses =
-        runs_in_checker(check, node) || check.type_chooses_at_compile_time(signature.type_())?;
+    let chooses = runs_in_checker(check, node)
+        || check
+            .typing()
+            .type_chooses_at_compile_time(signature.type_())?;
     Ok(match chooses {
         true => Function::Member(signature),
         false => Function::InBody(signature),
@@ -374,7 +378,7 @@ fn function_member<'s>(
     // read, so a call of `self` there is a call of the member.
     let mut declare = |check: &mut Walking<'s>, signature: &Typed| {
         check.rules.declare(member, signature)?;
-        let type_ = check.value(signature)?;
+        let type_ = check.typing().value(signature)?;
         crate::definitions::statement::decide_by_type(check, member, type_);
         Ok(())
     };
@@ -396,7 +400,10 @@ fn function_member<'s>(
             })
         });
     let defined = written.and_then(|written| match written.signature {
-        Some(_) => Ok(check.rules.body_at_declared(member, written.typed)?),
+        Some(_) => Ok(check
+            .rules
+            .typing()
+            .body_at_declared(member, written.typed)?),
         None => Err(luminus_rules::Wrong::malformed().into()),
     });
     match defined {
@@ -683,8 +690,9 @@ fn callee_at_locals<'s>(
 ) -> Stopping<Typed> {
     let mut operands: Vec<Operand> = Vec::new();
     for &local in closed {
-        let part =
-            luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
+        let part = luminus_rules::Typing::part_apart(check, |check| {
+            check.typing().variable(Fresh::NEW, local)
+        })?;
         operands.push(Operand::Walked { node, part });
     }
     let entries = entries.filter(|entries| entries.into_iter().next().is_some());
@@ -782,8 +790,9 @@ pub(crate) fn member_at<'s>(
     let mut operands: Vec<Operand> = Vec::new();
     for level in levels {
         let local = check.state.scope()[level].local;
-        let part =
-            luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
+        let part = luminus_rules::Typing::part_apart(check, |check| {
+            check.typing().variable(Fresh::NEW, local)
+        })?;
         operands.push(Operand::Walked { node, part });
     }
     let function = own(check, former)?;

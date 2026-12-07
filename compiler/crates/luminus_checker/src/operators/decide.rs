@@ -26,13 +26,14 @@ use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Expected, Nesting, Typed, Value};
 
 /// `decide(P)` at `node`, `P` written at `proposition`.
 pub(crate) fn decided(check: &mut Walking<'_>, node: Node, proposition: Node) -> Stopping<Typed> {
-    let reading = check.read_type();
+    let reading = check.typing().read_type();
     let proposition = crate::walk::entries::type_form(check, proposition)?;
-    let proposition = reading.answer(check, proposition)?;
+    let proposition = reading.answer(&mut check.typing(), proposition)?;
     decided_of(check, node, proposition)
 }
 
@@ -80,7 +81,7 @@ fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopp
         .needed(Role::Decision, at_node(node), "`decide`")?;
     let type_ = luminus_checker_asking::library::applied(check, decision, &[proposition])?;
     let type_ = check.written_typed(type_)?;
-    Ok(check.as_expected(&type_)?)
+    Ok(check.typing().as_expected(&type_)?)
 }
 
 /// The decision of a proposition as a part, read by its head a step at a
@@ -92,7 +93,7 @@ fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopp
 fn decision(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Option<Typed>> {
     if let Some((value, type_)) = decision_value(check, at_node(node), proposition)? {
         let type_ = check.written_typed(type_)?;
-        let expected = check.as_expected(&type_)?;
+        let expected = check.typing().as_expected(&type_)?;
         return Ok(Some(luminus_checker_asking::unify::written_back(
             check, value, expected,
         )?));

@@ -55,6 +55,8 @@ use crate::layer::Tokens;
 use crate::relation::{SameNumber, same_number};
 use luminus_checker_asking::addresses::Step;
 use luminus_checker_state::checker::node as at_node;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 
 /// An access to an array read off its type: the element, the count, the
 /// address, the content (none where it is `.Uninitialized`) and the part.
@@ -67,7 +69,7 @@ struct Array {
 }
 
 fn array(check: &mut Tokens<'_>, held: &Held) -> Stopping<Option<Array>> {
-    let Some([of, at, content, part]) = check.access_parts(held.type_)? else {
+    let Some([of, at, content, part]) = check.typing().access_parts(held.type_)? else {
         return Ok(None);
     };
     let Some(shape) = luminus_checker_asking::library::array_type(check, of)? else {
@@ -621,17 +623,17 @@ fn cast_to_cells(
     // At the lists, a list seen as an array is that list.
     let mut sides = [theirs, cells];
     for side in &mut sides {
-        if let Some(list) = check.list_seen_as_array(*side)? {
+        if let Some(list) = check.typing().list_seen_as_array(*side)? {
             *side = list;
         }
     }
     // The path to the cells in the token's type: the content of the
     // access, its third argument, then the value of `.Initialized`, the
     // last argument of the content.
-    let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
+    let Some([_, _, content, _]) = check.typing().access_parts(held.type_)? else {
         return Ok(held);
     };
-    let Some((_, given)) = check.application(content)? else {
+    let Some((_, given)) = check.typing().application(content)? else {
         return Ok(held);
     };
     let path = vec![
@@ -648,7 +650,7 @@ fn cast_to_cells(
         match crate::proof_casts::decided_at_the_lists(check, node, of, (sides[0], sides[1]))? {
             Some(crate::proof_casts::Proof::Found(same)) => same,
             Some(crate::proof_casts::Proof::Hole) => {
-                let asked = check.replaced(held.type_, &path, cells)?;
+                let asked = check.typing().replaced(held.type_, &path, cells)?;
                 crate::proof_casts::waiting_at_the_lists(
                     check,
                     node,
@@ -683,7 +685,7 @@ fn cast_to_cells(
     // The array the lemma's result is at, the list seen as an array, is
     // read off its type, `Equal(T, a, b)`: the cast is to it.
     let equation = check.local_type(equal);
-    let Some((_, arguments)) = check.application(equation)? else {
+    let Some((_, arguments)) = check.typing().application(equation)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let (Some(&array_type), Some(&to)) = (arguments.first(), arguments.last()) else {
@@ -695,7 +697,7 @@ fn cast_to_cells(
         to,
         proof: Value::Local(equal),
     };
-    let expected = check.replaced(held.type_, &path, to)?;
+    let expected = check.typing().replaced(held.type_, &path, to)?;
     let has = held.type_;
     let local = cast_in_front(
         check,

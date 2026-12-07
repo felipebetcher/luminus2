@@ -45,13 +45,12 @@
 //! for each comparison owed in the block, and one entry for each
 //! discharge while an attempt is open.
 
-use luminus_conversion::layer::HoldsConversionKept;
+use crate::kernel::layer::TypingKept;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::UndecidedForRules;
 use luminus_structures::Part;
 use luminus_terms::Unknown;
-use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::waiting::Compared;
@@ -203,12 +202,12 @@ pub struct Unmet {
     pub reason: Wrong,
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// Owes a comparison, whose pairs left blocked first wait on
     /// `waits_on`. O(1).
     pub(crate) fn owe(&mut self, comparison: Comparison, waits_on: Option<Unknown>) -> Owed {
-        let spot = self.work_kept().driver_spot();
-        let owing = &mut self.owing;
+        let spot = self.work.driver_spot();
+        let owing = &mut self.kept.owing;
         let index = u32::try_from(owing.rows.len()).unwrap_or(u32::MAX);
         owing.rows.push(Row {
             comparison,
@@ -231,20 +230,7 @@ impl<'s> Typing<'s> {
         entry: Option<Unknown>,
     ) {
         let owed = self.owe(comparison, on);
-        self.owing.told.push(OwedMade { owed, on, entry });
-    }
-
-    /// Discharges a row: conversion found the comparison equal. O(1).
-    pub(super) fn discharge(&mut self, index: u32) {
-        let owing = &mut self.owing;
-        if let Some(row) = owing.rows.get_mut(index as usize)
-            && row.owed
-        {
-            row.owed = false;
-            if owing.marks > 0 {
-                owing.discharged.push(index);
-            }
-        }
+        self.kept.owing.told.push(OwedMade { owed, on, entry });
     }
 
     /// The row a handle names, as the rules last told it.
@@ -254,22 +240,11 @@ impl<'s> Typing<'s> {
     /// `Misplaced` where it was made in an attempt given up, or names no
     /// row of this check.
     fn owed_row(&self, owed: &Owed) -> Result<u32, Wrong> {
-        self.work_kept().alive(owed.comparison.attempt())?;
-        match self.owing.rows.get(owed.index as usize) {
+        self.work.alive(owed.comparison.attempt())?;
+        match self.kept.owing.rows.get(owed.index as usize) {
             Some(row) if row.comparison == owed.comparison => Ok(owed.index),
             _ => Err(Wrong::Misplaced),
         }
-    }
-
-    /// The handle on a row, its first pair left blocked waiting on
-    /// `waits_on`.
-    pub(super) fn owed_handle(&self, index: u32, waits_on: Option<Unknown>) -> Option<Owed> {
-        let row = self.owing.rows.get(index as usize)?;
-        Some(Owed {
-            index,
-            comparison: row.comparison,
-            waits_on,
-        })
     }
 
     /// Asks a row owed again, whole, where it was asked: the refinement
@@ -295,12 +270,12 @@ impl<'s> Typing<'s> {
         let compared = match comparison.fit() {
             true => self.fit_or_waits(found, expected)?,
             false => {
-                let levels = self.conversion_kept().levels_mark();
+                let levels = self.conversion.levels_mark();
                 let asked = self.converting().comparison_to_be_one(found, expected);
                 match self.converting().conversion(found, expected)? {
                     Conversion::Blocked(blocked) => Compared::Waits(blocked, asked),
                     answer @ (Conversion::Equal | Conversion::Apart(_)) => {
-                        let refused = self.conversion_kept().levels_refused_since(levels);
+                        let refused = self.conversion.levels_refused_since(levels);
                         self.converting().fitted_after(asked, answer, refused)?;
                         Compared::Holds
                     }
@@ -309,7 +284,7 @@ impl<'s> Typing<'s> {
         };
         match compared {
             Compared::Holds => {
-                self.discharge(row);
+                self.kept.discharge(row);
                 Ok(Fitted::of_row((), None, row))
             }
             Compared::Waits(blocked, asked) => Ok(Fitted::of_row((), Some((blocked, asked)), row)),
@@ -320,7 +295,7 @@ impl<'s> Typing<'s> {
     #[must_use]
     pub fn still_owed(&self, owed: &Owed) -> bool {
         self.owed_row(owed)
-            .is_ok_and(|index| self.owing.rows[index as usize].owed)
+            .is_ok_and(|index| self.kept.owing.rows[index as usize].owed)
     }
 
     /// The comparisons the rules owed for themselves since this was last
@@ -328,9 +303,24 @@ impl<'s> Typing<'s> {
     /// it waits on is given. An attempt given up takes back those it
     /// owed. O(1) beside the list.
     pub fn take_owed(&mut self) -> Vec<OwedMade> {
-        std::mem::take(&mut self.owing.told)
+        std::mem::take(&mut self.kept.owing.told)
     }
 
+    /// Checks the value given to an entry again where the block ends:
+    /// what its rules ask of classes waited on an unknown where it was
+    /// given, and every unknown is known there. The value stands in the
+    /// block, so what it owes is owed, as a comparison left blocked is.
+    /// O(1).
+    pub(in crate::kernel) fn recheck_at_end(&mut self, unknown: Unknown) {
+        let spot = self.work.driver_spot();
+        self.kept.owing.rechecks.push((unknown, spot));
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait OwedForRules<'s> {
     /// Asks each row still owed once more, whole, under the refinement
     /// it was asked under, two calls of one definition compared by their
     /// arguments: the first that is not equal, where one is. O(the rows,
@@ -339,24 +329,28 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// The first row not equal.
-    pub(crate) fn owed_at_end(&mut self) -> Result<(), Unmet> {
-        for index in 0..self.owing.rows.len() {
-            let row = &self.owing.rows[index];
+    fn owed_at_end(&mut self) -> Result<(), Unmet>;
+}
+
+impl<'s> OwedForRules<'s> for Typing<'_, 's> {
+    fn owed_at_end(&mut self) -> Result<(), Unmet> {
+        for index in 0..self.kept.owing.rows.len() {
+            let row = &self.kept.owing.rows[index];
             if !row.owed {
                 continue;
             }
             let (comparison, spot) = (row.comparison, row.spot);
             let (found, expected) = (comparison.found(), comparison.expected());
-            let around = self.conversion_kept_mut().comparing_at_last(true);
-            let levels = self.conversion_kept().levels_mark();
+            let around = self.conversion.comparing_at_last(true);
+            let levels = self.conversion.levels_mark();
             let answer = self.refined_as(comparison.refined(), |check| match comparison.fit() {
                 true => check.converting().conversion_fit(found, expected),
                 false => check.converting().conversion(found, expected),
             });
-            self.conversion_kept_mut().comparing_at_last(around);
+            self.conversion.comparing_at_last(around);
             let reason = match answer {
                 Ok(Conversion::Equal) => continue,
-                Ok(Conversion::Apart(_)) if self.conversion_kept().levels_refused_since(levels) => {
+                Ok(Conversion::Apart(_)) if self.conversion.levels_refused_since(levels) => {
                     Wrong::Level
                 }
                 Ok(_) => Wrong::Mismatch,
@@ -369,16 +363,16 @@ impl<'s> Typing<'s> {
                 reason,
             });
         }
-        for index in 0..self.owing.rechecks.len() {
-            let (unknown, spot) = self.owing.rechecks[index];
-            let Some(value) = luminus_terms::Read::solution(self.work(), unknown) else {
+        for index in 0..self.kept.owing.rechecks.len() {
+            let (unknown, spot) = self.kept.owing.rechecks[index];
+            let Some(value) = luminus_terms::Read::solution(self.writer, unknown) else {
                 continue;
             };
             let luminus_work::entries::Entry::Of {
                 type_,
                 environment,
                 refined,
-            } = self.entries().row(unknown)
+            } = self.entries.row(unknown)
             else {
                 continue;
             };
@@ -399,14 +393,30 @@ impl<'s> Typing<'s> {
         }
         Ok(())
     }
+}
 
-    /// Checks the value given to an entry again where the block ends:
-    /// what its rules ask of classes waited on an unknown where it was
-    /// given, and every unknown is known there. The value stands in the
-    /// block, so what it owes is owed, as a comparison left blocked is.
-    /// O(1).
-    pub(in crate::kernel) fn recheck_at_end(&mut self, unknown: Unknown) {
-        let spot = self.work_kept().driver_spot();
-        self.owing.rechecks.push((unknown, spot));
+impl TypingKept {
+    /// Discharges a row: conversion found the comparison equal. O(1).
+    pub(super) fn discharge(&mut self, index: u32) {
+        let owing = &mut self.owing;
+        if let Some(row) = owing.rows.get_mut(index as usize)
+            && row.owed
+        {
+            row.owed = false;
+            if owing.marks > 0 {
+                owing.discharged.push(index);
+            }
+        }
+    }
+
+    /// The handle on a row, its first pair left blocked waiting on
+    /// `waits_on`.
+    pub(super) fn owed_handle(&self, index: u32, waits_on: Option<Unknown>) -> Option<Owed> {
+        let row = self.owing.rows.get(index as usize)?;
+        Some(Owed {
+            index,
+            comparison: row.comparison,
+            waits_on,
+        })
     }
 }

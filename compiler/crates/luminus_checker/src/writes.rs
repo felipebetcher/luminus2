@@ -73,7 +73,9 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
 use luminus_structures::Map;
 
@@ -400,7 +402,7 @@ pub(crate) fn written_locals<'s>(check: &mut Walking<'s>, node: Node) -> Stoppin
 pub(crate) fn current<'s>(check: &mut Walking<'s>, name: &'s str) -> Stopping<Typed> {
     let local = current_local(check, name)?;
     Ok(luminus_rules::Typing::part_apart(check, |check| {
-        check.variable(Fresh::NEW, local)
+        check.typing().variable(Fresh::NEW, local)
     })?)
 }
 
@@ -665,7 +667,7 @@ pub(crate) fn exit<'s>(
     {
         return match value {
             Some(local) => {
-                let typed = check.variable(Fresh::NEW, local)?;
+                let typed = check.typing().variable(Fresh::NEW, local)?;
                 luminus_checker_tokens::checked::checked(check, node, typed, expected)
             }
             None => crate::blocks::block::block_value(check, node, None, Some(expected)),
@@ -682,13 +684,13 @@ pub(crate) fn exit<'s>(
             });
         }
         let part = match value {
-            Some(local) => {
-                luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?
-            }
+            Some(local) => luminus_rules::Typing::part_apart(check, |check| {
+                check.typing().variable(Fresh::NEW, local)
+            })?,
             None => {
                 let asked = check.frames.get::<Ends>(ends).value;
                 let asked = check.written_typed(asked)?;
-                let asked = check.as_expected(&asked)?;
+                let asked = check.typing().as_expected(&asked)?;
                 luminus_rules::Typing::part_apart(check, |check| {
                     crate::blocks::block::block_value(check, node, None, Some(asked))
                 })?
@@ -699,14 +701,14 @@ pub(crate) fn exit<'s>(
             operands.push(carried_operand(check, node, *handed)?);
         }
         let subject = check.counting().subject();
-        let function = check.variable(Fresh::NEW, label)?;
+        let function = check.typing().variable(Fresh::NEW, label)?;
         let called = call_with(check, node, function, subject, operands, None)?;
         return luminus_checker_tokens::checked::checked(check, node, called, expected);
     }
     // A token handed on is asked of the search, as a call asks one it
     // leaves out.
     let weak = check.converting().weak_head(expected.type_())?;
-    let telescope = check.open(weak)?;
+    let telescope = check.typing().open(weak)?;
     let signs = check.converting().signature(&telescope)?;
     let mut left_out = vec![false; signs.len()];
     for (at, &handed) in carried.iter().enumerate() {
@@ -714,7 +716,7 @@ pub(crate) fn exit<'s>(
     }
     let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &[])?;
     let count = written.len() + 1 + carried.len();
-    let step = check.tuple(Fresh::NEW, expected, count)?;
+    let step = check.typing().tuple(Fresh::NEW, expected, count)?;
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         if left_out[position] {
@@ -728,7 +730,7 @@ pub(crate) fn exit<'s>(
                 return crate::blocks::block::block_value(check, node, None, Some(asked))
                     .map(luminus_checker_tokens::checked::Answer::from);
             };
-            check.variable(Fresh::NEW, local)?
+            check.typing().variable(Fresh::NEW, local)?
         } else {
             current_standing(check, carried[position - written.len() - 1].origin)?
         };
@@ -812,10 +814,14 @@ pub(crate) fn opened<'s>(
                 (),
                 |check, ()| {
                     let subject = check.counting().subject();
-                    let result = check.variable(Fresh::NEW, local)?;
+                    let result = check.typing().variable(Fresh::NEW, local)?;
                     let result = luminus_checker_tokens::checked::inferred_here(check, result)?;
-                    bindings =
-                        check.open_statement(&mut writing.sequence, result, &subject, &interned)?;
+                    bindings = check.typing().open_statement(
+                        &mut writing.sequence,
+                        result,
+                        &subject,
+                        &interned,
+                    )?;
                     Ok::<_, Stop>(())
                 },
             );
@@ -848,7 +854,7 @@ pub(crate) fn opened<'s>(
     let Some(value) = value else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    Ok(check.variable(Fresh::NEW, value)?)
+    Ok(check.typing().variable(Fresh::NEW, value)?)
 }
 
 /// A block or a `match` that writes locals bound outside it, or whose
@@ -891,7 +897,7 @@ pub(crate) fn writing_part<'s, B>(
         Some(expected) => expected,
         None => {
             let typed = unknown_type(check, at_node(node))?;
-            check.as_expected(&typed)?
+            check.typing().as_expected(&typed)?
         }
     };
     let before = before(check)?;
@@ -909,7 +915,7 @@ pub(crate) fn writing_part<'s, B>(
         }
         None => {
             let result = result_type(check, &written, &[], value.type_())?;
-            (check.as_expected(&result)?, None)
+            (check.typing().as_expected(&result)?, None)
         }
     };
     let depth = check.state.scope().len();
@@ -965,7 +971,8 @@ pub(crate) fn writing_part<'s, B>(
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let began = check.counting().began();
-        let part = luminus_rules::Typing::met(check, |check| check.variable(Fresh::NEW, local))?;
+        let part =
+            luminus_rules::Typing::met(check, |check| check.typing().variable(Fresh::NEW, local))?;
         bound_in_front::bound_constant(check, (node, name), began, part)?;
     }
     luminus_checker_tokens::checked::checked(check, node, opened, value).map(Some)
@@ -1083,7 +1090,7 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
         return Ok(type_);
     }
     let typed = check.written_typed_naming(type_, &naming)?;
-    Ok(check.value(&typed)?)
+    Ok(check.typing().value(&typed)?)
 }
 
 /// The member a name of the top level, or a path through modules, stands
@@ -1114,8 +1121,8 @@ fn address_named<'s>(
         return Ok(None);
     }
     let mention = luminus_checker_state::resolve::member(check, block, member)?;
-    if check.pointed(mention.type_())?.is_none() {
-        check.given_up(mention);
+    if check.typing().pointed(mention.type_())?.is_none() {
+        check.typing().given_up(mention);
         return Ok(None);
     }
     Ok(Some((mention, taken)))

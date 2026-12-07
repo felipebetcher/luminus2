@@ -106,6 +106,8 @@ use luminus_names::names::{At, Place};
 use luminus_reduced::TypeSource;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::Value;
 use luminus_rules::terms::Read as _;
 
@@ -215,7 +217,7 @@ impl Settled<luminus_rules::Typed> {
         let unsettled = Unsettled::begin(check);
         let named =
             crate::front::bound_in_front::named_with_its_type(check, scrutinee, began, self.0)?;
-        let value = check.value(&named)?;
+        let value = check.typing().value(&named)?;
         unsettled.settle(check, (named, value))
     }
 }
@@ -234,8 +236,8 @@ impl Settled<crate::patterns::matches::Scrutinee> {
         (tag, value): (luminus_rules::Typed, Value),
     ) -> Stopping<(Self, (Value, Value))> {
         let (typed, _) = self.0;
-        let address = (check.value(&typed)?, typed.type_());
-        check.given_up(typed);
+        let address = (check.typing().value(&typed)?, typed.type_());
+        check.typing().given_up(typed);
         let tag = luminus_checker_tokens::checked::inferred_here(check, tag)?;
         Ok((Settled((tag, value)), address))
     }

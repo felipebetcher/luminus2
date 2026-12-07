@@ -19,6 +19,7 @@ use super::*;
 use crate::layer::Tokens;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 
 /// Where a token of the address asked went, for the note of the error
 /// that it is missing: the first spent whose address converts with it.
@@ -140,7 +141,7 @@ pub(crate) fn by_address(
     {
         same.push((mended, None, true));
     } else if moves
-        && let Some([of, ..]) = check.access_parts(type_)?
+        && let Some([of, ..]) = check.typing().access_parts(type_)?
         && let Some(back) = super::reinterpreted::mended(check, node, (asked, at), of)?
     {
         // A cell held at another type is taken back.
@@ -598,7 +599,7 @@ pub(crate) fn cut_down(
             // A cell of a some-type is taken at a view of it: empty at
             // any values, full at the values its content packs alone.
             Step::View(values) => {
-                let Some([some, at, ..]) = check.access_parts(held.type_)? else {
+                let Some([some, at, ..]) = check.typing().access_parts(held.type_)? else {
                     return Err(missing(check, node, None, None));
                 };
                 let values = (0..values.count())
@@ -678,7 +679,7 @@ fn at_its_constructor(
     held: Held,
     asked: luminus_rules::FieldAt,
 ) -> Stopping<Option<Held>> {
-    let Some([of, _, content, _]) = check.access_parts(held.type_)? else {
+    let Some([of, _, content, _]) = check.typing().access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let stands = luminus_checker_asking::shapes::Stands::WhereTheStepStands;
@@ -706,7 +707,7 @@ fn at_its_constructor(
 // tidy(decides write_in_front): a content that is no constructor opened before its access is cut by
 // field: what the proof that it is full gives bound in front, as a binding of the source is
 fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
-    let Some([of, _, content, _]) = check.access_parts(held.type_)? else {
+    let Some([of, _, content, _]) = check.typing().access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let why = "a content that is no constructor, opened where it is full";
@@ -774,7 +775,7 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
         luminus_rules::Step::Unfold,
         luminus_rules::Step::Argument(2),
     ];
-    let expected = check.replaced(held.type_, &path, initialized)?;
+    let expected = check.typing().replaced(held.type_, &path, initialized)?;
     let step = luminus_checker_asking::heads::Along {
         path,
         of: content_type,
@@ -833,7 +834,7 @@ pub(crate) fn cast_fit(
         // given them: no comparison of the two indices fixes it, since
         // `join` computes on the entries.
         super::found_for_last(check, rest, taken.entry)?;
-        expected = check.replaced(
+        expected = check.typing().replaced(
             expected,
             &[
                 luminus_rules::Step::Unfold,
@@ -844,7 +845,7 @@ pub(crate) fn cast_fit(
         steps.extend(taken.steps);
     }
     for &position in &proved {
-        expected = check.replaced(
+        expected = check.typing().replaced(
             expected,
             &[
                 luminus_rules::Step::Unfold,
@@ -933,7 +934,7 @@ pub fn token_of_field(
     let asked = luminus_checker_asking::addresses::read(check, address)?;
     let (live, _) = candidates(check, (&access, None))?;
     for held in live {
-        let Some([_, theirs, _, _]) = check.access_parts(held.type_)? else {
+        let Some([_, theirs, _, _]) = check.typing().access_parts(held.type_)? else {
             continue;
         };
         let theirs = luminus_checker_asking::addresses::read(check, theirs)?;
@@ -1037,7 +1038,7 @@ pub fn access_part_at(
 ) -> Stopping<Option<Value>> {
     let (live, _) = at_address(check, node, address, true)?;
     for held in live {
-        if let Some([_, _, _, part]) = check.access_parts(held.type_)? {
+        if let Some([_, _, _, part]) = check.typing().access_parts(held.type_)? {
             return Ok(Some(part));
         }
     }
@@ -1057,10 +1058,10 @@ pub fn stated_constructor(
 ) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
     let (live, _) = at_address(check, node, address, false)?;
     for held in live {
-        if let Some([_, _, content, _]) = check.access_parts(held.type_)? {
+        if let Some([_, _, content, _]) = check.typing().access_parts(held.type_)? {
             return luminus_checker_asking::heads::content_constructor(check, of, content);
         }
-        if let Some([_, _, content, _, _, kept, _]) = check.shell_parts(held.type_)? {
+        if let Some([_, _, content, _, _, kept, _]) = check.typing().shell_parts(held.type_)? {
             return Ok(
                 match luminus_checker_asking::heads::kept_constructor(check, kept)? {
                     Some(kept) => Some(kept),
@@ -1133,6 +1134,7 @@ pub fn access_address(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<V
 /// as the rules know it (`Check::access_parts`).
 fn access_parts(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<(Value, Value)>> {
     Ok(check
+        .typing()
         .access_parts(type_)?
         .map(|[_, at, content, _]| (at, content)))
 }

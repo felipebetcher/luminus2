@@ -20,6 +20,7 @@
 //! Time and space: what the parts cost, and O(1) for each step, and a
 //! reading again for each round that keeps a part.
 
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Expected, PartStep, Parts, Typed};
 
 use luminus_checker_state::checker::Stopping;
@@ -36,14 +37,14 @@ pub fn driven<'s, L: crate::layer::ReachesAsking<'s>, P: Parts>(
         step = match step {
             PartStep::Asks(asking) => {
                 let given = part(check, asking.part(), asking.expected())?;
-                asking.answer(check.asking(), given)?
+                asking.answer(&mut check.asking().typing(), given)?
             }
             PartStep::Waits(waiting) => crate::unify::went_on(check.asking(), *waiting)?,
             PartStep::Rests(rests) => {
                 if crate::heads::kept_where_read(check.asking(), rests.met())? {
-                    rests.again(check.asking())?
+                    rests.again(&mut check.asking().typing())?
                 } else {
-                    return Err(rests.refused(check.asking()).into());
+                    return Err(rests.refused(&mut check.asking().typing()).into());
                 }
             }
             PartStep::Typed(typed) => return Ok(typed),

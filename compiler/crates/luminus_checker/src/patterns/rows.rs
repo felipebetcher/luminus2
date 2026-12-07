@@ -106,6 +106,8 @@ use luminus_names::names::Constructor;
 use luminus_reduced::{Branch, Children, Head, Name, Node, Pattern, Statement};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::{ConstructorNumber, Inferable};
 use luminus_rules::{Expected, Fresh, Shape, Subject, Typed, Value, Wrong};
 use luminus_structures::Map;
@@ -388,7 +390,7 @@ pub(super) fn written<'s>(
     };
     if !shared.is_empty() {
         in_block(check, |check, writing| {
-            let expected = check.sequence_type(&mut writing.sequence)?;
+            let expected = check.typing().sequence_type(&mut writing.sequence)?;
             rows.join_rows(check, writing, (&written, shared), expected)
         })?;
     }
@@ -464,7 +466,7 @@ impl Rows {
                 let Some(local) = value.as_it_stands().local() else {
                     return Err(Wrong::malformed().into());
                 };
-                let variable = check.variable(Fresh::NEW, local)?;
+                let variable = check.typing().variable(Fresh::NEW, local)?;
                 Ok((inferred_here(check, variable)?, subject))
             }
         }
@@ -490,11 +492,14 @@ impl Rows {
             .collect();
         // A proof is opened where its sequence reads its type, which a
         // meeting of the ends gives once decided (`meetings.rs`).
-        if writing.ends.is_some() && check.reads_motive(value.type_())? {
+        if writing.ends.is_some() && check.typing().reads_motive(value.type_())? {
             let node = check.state.statement().root();
             crate::meetings::decided_early::decided_before(check, node, writing.ends)?;
         }
-        let bindings = check.open_statement(&mut writing.sequence, value, subject, &interned)?;
+        let bindings =
+            check
+                .typing()
+                .open_statement(&mut writing.sequence, value, subject, &interned)?;
         Ok(bindings
             .into_iter()
             .zip(written)
@@ -511,7 +516,9 @@ impl Rows {
                 Ok(check.written_typed(address)?)
             }
             (Stands::Root, _) => Ok(self.root(check)?.into()),
-            (Stands::Level(_), Value::Local(local)) => Ok(check.variable(Fresh::NEW, local)?),
+            (Stands::Level(_), Value::Local(local)) => {
+                Ok(check.typing().variable(Fresh::NEW, local)?)
+            }
             (Stands::Level(_), _) => Err(Wrong::malformed().into()),
         }
     }
@@ -676,7 +683,7 @@ impl Rows {
             return luminus_checker_tokens::checked::path_mentioned(check, local, &fields);
         }
         let root = self.root.take().ok_or(Wrong::Misplaced)?;
-        self.root = check.again(&root).refused_as_none()?;
+        self.root = check.typing().again(&root).refused_as_none()?;
         Ok(root)
     }
 
@@ -734,7 +741,7 @@ impl Rows {
     pub(super) fn constructors(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<Kind>> {
         let weak = check.converting().weak_head(type_)?;
         let mut of = None;
-        let constructors = match check.shape(weak)? {
+        let constructors = match check.typing().shape(weak)? {
             (Shape::Rigid(mentioned, _), _) => {
                 of = luminus_checker_state::checker::address(mentioned.block);
                 check
@@ -749,7 +756,7 @@ impl Rows {
         };
         let constructors = match constructors {
             Some(constructors)
-                if check.has_constructors(type_).refused_as_none()? == Some(true) =>
+                if check.typing().has_constructors(type_).refused_as_none()? == Some(true) =>
             {
                 Some(constructors)
             }
@@ -1002,7 +1009,7 @@ impl Rows {
         fields: &[luminus_rules::Local],
     ) -> Stopping<(Vec<Row>, Vec<Option<luminus_rules::terms::Name>>)> {
         let type_ = self.places[place].type_;
-        let signs = match check.fields_at(type_, number)? {
+        let signs = match check.typing().fields_at(type_, number)? {
             Some(telescope) => {
                 let all = check.converting().signature(&telescope)?;
                 all[telescope.given() as usize..].to_vec()

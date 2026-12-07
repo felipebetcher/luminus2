@@ -55,6 +55,8 @@
 use luminus_decide::closure::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::Reads;
 use luminus_rules::{Callee, Value};
 use luminus_structures::Set;
 
@@ -334,7 +336,7 @@ fn of_term(
         if spoken != wanted {
             continue;
         }
-        let Some(parts) = check.access_parts(token.type_)? else {
+        let Some(parts) = check.typing().access_parts(token.type_)? else {
             continue;
         };
         let [_, at, content, part] = parts;
@@ -397,7 +399,7 @@ fn at_address(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Found>> {
         check,
         &[luminus_checker_asking::addresses::Root::Local(root)],
     )? {
-        let Some(parts) = check.access_parts(token.type_)? else {
+        let Some(parts) = check.typing().access_parts(token.type_)? else {
             continue;
         };
         if check.converts_where_it_stands(parts[1], at)? {
@@ -487,7 +489,7 @@ fn fact_of(
 /// The address an atom is the number of, through its view.
 fn numbered(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Value>> {
     let weak = check.converting().weak_head(atom)?;
-    let Some((_, arguments)) = check.application(weak)? else {
+    let Some((_, arguments)) = check.typing().application(weak)? else {
         return Ok(None);
     };
     let Some(&number_of) = arguments.last() else {

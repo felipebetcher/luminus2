@@ -1862,8 +1862,9 @@ No program fails here. Every attempt is a bracket (`luminus_typing`,
 `layer.rs`), and each part of the state marks itself (`Part`). What
 `structure/designs/close-attempts.md` leaves for later is still open:
 
-- The marks of the rules' layers are a chain (`CheckpointPart`: `Work`,
-  `ConversionLayer`, `Counting`, and `Typing::mark_whole` over them), and the
+- The marks of the rules' layers are a chain (`CheckpointPart`: `Working`,
+  `ConversionParts`, `Counting`, and `WholeMarkForRules::mark_whole` over
+  them), and the
   checker's are a chain through `layer!` (`OwnFields`). Both become one
   function over the parts side by side with the flat check and the
   checker's views (close-attempts, §9, moves 5 and 6).
@@ -1872,19 +1873,30 @@ No program fails here. Every attempt is a bracket (`luminus_typing`,
   lengths is close-attempts §10's experiment.
 - One mark is no bracket: `Judged` keeps the mark of the end of a block
   across what its driver reads, and takes it back before the block is
-  frozen. Only the rules can make one (`TypingForRules::mark_whole`), and
+  frozen. Only the rules can make one (`WholeMarkForRules::mark_whole`), and
   no attempt runs on a `Judged`, which only reports.
 
 ## The layers of the rules that still forward
 
-No program fails here. The layers of work, of conversion and of the
-count are parts and a view (`compiler/architecture.md`, Who runs the
-rules). What stays:
+No program fails here. The layers of work, of conversion, of the count
+and of typing are parts and a view (`compiler/architecture.md`, Who
+runs the rules). What stays:
 
-- `Typing` and `Writing` forward each operation through their
-  `for_rules.rs` (83 functions, 493 lines), and the rules above the
-  count ask evaluation through 198 closures (`evaluating(|`). Each goes
-  as its crate is ported by the same rules.
+- `Writing` forwards through its `for_rules.rs` (8 functions, 46
+  lines), and the rules above typing ask evaluation through 106
+  closures (`evaluating(|`), 18 of them in the writer. Each goes as its
+  crate is ported by the same rules.
+- The view of typing borrows every part of the check, so a function of
+  it reaches all of them: 677 functions take the view, 32 take
+  `TypingKept` alone and 11 read the parts of work through `&`
+  (`TypingReads`). A view narrower than typing's, for a rule that reads
+  fewer parts, waits on the flat check, where a rule names the parts it
+  takes.
+- `TypingKept` keeps the fields the ring held, with the same
+  visibility: six are visible to the crate (`memos`, `recursion`,
+  `field_levels`, `reading_back`, `judging`, `formers_owed`), and
+  `recursion` is written from 4 files. Its writes become methods of the
+  part as each module of termination owns its share.
 - `CountKept` is one part of 50 fields, 30 of them visible to the crate
   and 14 written from more than one file (`scratchpad/structure/state.py`).
   They are three owners: the log the walk writes, the walk's position

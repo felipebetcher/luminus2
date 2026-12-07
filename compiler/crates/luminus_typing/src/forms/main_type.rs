@@ -51,7 +51,6 @@ use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
 use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::{Kind, Known};
 use luminus_values::enumerations::BoundForm;
-use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::typed::Typed;
@@ -80,7 +79,7 @@ enum Binder {
     Cell(Global),
 }
 
-impl Typing<'_> {
+impl Typing<'_, '_> {
     /// Whether a type is one of the three of `main`, with the binders its
     /// body is entered under.
     ///
@@ -135,7 +134,7 @@ impl Typing<'_> {
                 Binder::First(thread) => first = Some(thread),
                 Binder::Address(address) => {
                     for &before in &addresses {
-                        if self.state().same_global(before, address) {
+                        if self.machine.same_global(before, address) {
                             return Ok(None);
                         }
                     }
@@ -143,7 +142,7 @@ impl Typing<'_> {
                 }
                 Binder::Cell(cell) => {
                     for &before in &cells {
-                        if self.state().same_global(before, cell) {
+                        if self.machine.same_global(before, cell) {
                             return Ok(None);
                         }
                     }
@@ -186,7 +185,7 @@ impl Typing<'_> {
             (Known::Mask { first: thread, .. }, [at, bound]) => {
                 let thread = self.converting().companion(global, thread)?;
                 let bound = self.converting().weak_head(*bound)?;
-                let top = self.evaluating(|machine, work| machine.constructor_of(work, bound))?;
+                let top = self.machine.constructor_of(self.writer, bound)?;
                 (self.is_mention_of(*at, thread)?
                     && top.is_some_and(|top| top.number() == BoundForm::Top.number()))
                 .then_some((Entered::Mask, Binder::First(thread)))
@@ -220,7 +219,7 @@ impl Typing<'_> {
                 let Some(cell) = self
                     .converting()
                     .settled_head(*at)?
-                    .member_applied(self.state().region())
+                    .member_applied(self.machine.region())
                 else {
                     return Ok(None);
                 };
@@ -279,7 +278,7 @@ impl Typing<'_> {
         let Some(rigid) = self
             .converting()
             .settled_head(value)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -288,14 +287,14 @@ impl Typing<'_> {
         }
         let global = rigid.global();
         if !self
-            .state()
-            .declaration(self.work(), global)
+            .machine
+            .declaration(self.writer, global)
             .and_then(luminus_terms::Declaration::external)
             .is_some()
         {
             return Ok(None);
         }
-        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let declared = self.machine.type_by_rule(self.writer, global)?;
         Ok(match self.converting().known_applied(declared)? {
             Some((
                 Known::Former {
@@ -313,11 +312,11 @@ impl Typing<'_> {
         let Some(rigid) = self
             .converting()
             .settled_head(value)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(false);
         };
-        Ok(self.state().same_global(rigid.global(), global) && rigid.given().count() == 0)
+        Ok(self.machine.same_global(rigid.global(), global) && rigid.given().count() == 0)
     }
 
     /// Whether the body of `main` may leave a token of this type at an
@@ -331,7 +330,7 @@ impl Typing<'_> {
         Ok(match (known, &given[..], first) {
             (Known::Mask { .. }, _, Some(first)) => match self.entered_binder(type_, None)? {
                 Some((Entered::Mask, Binder::First(thread))) => {
-                    self.state().same_global(thread, first)
+                    self.machine.same_global(thread, first)
                 }
                 _ => false,
             },
@@ -380,7 +379,7 @@ impl Typing<'_> {
         let Some(rigid) = self
             .converting()
             .settled_head(value)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };

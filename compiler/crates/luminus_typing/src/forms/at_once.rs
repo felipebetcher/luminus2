@@ -10,6 +10,8 @@
 
 use crate::kernel::layer::Typing;
 use crate::kernel::typed::Typed;
+use crate::kernel::typed::TypedPartsForRules;
+use crate::kernel::types::TypesForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::LevelForRules;
 use luminus_conversion::rules_only::SitesForRules;
@@ -20,11 +22,10 @@ use luminus_count::rules_only::LogForRules;
 use luminus_count::rules_only::SubjectForRules;
 use luminus_terms::{Class, Form, Inferable, Read, Target};
 use luminus_work::builder::Fresh;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of a sort: a type of the class it states, one level
     /// above its own (`level.rs`). A sort written has a site of its own,
     /// but one at the lowest level (`lowest`), which names no level.
@@ -33,8 +34,8 @@ impl<'s> Typing<'s> {
     ///
     /// `Malformed` where the node read is no sort.
     pub fn sort(&mut self, node: Fresh, class: Option<Class>, lowest: bool) -> Rule<Typed> {
-        let site = match Typing::<'s>::existing(node) {
-            Some((term, _)) => match self.work().form(term) {
+        let site = match Typing::<'_, 's>::existing(node) {
+            Some((term, _)) => match self.writer.form(term) {
                 Form::Sort(_, site) => site,
                 Form::Variable(_)
                 | Form::Mention(..)
@@ -72,8 +73,8 @@ impl<'s> Typing<'s> {
     ///
     /// `Undeclared` where the member has no type yet.
     pub fn mention(&mut self, node: Fresh, target: Target) -> Rule<Typed> {
-        let site = match Typing::<'s>::existing(node) {
-            Some((term, _)) => match self.work().form(term) {
+        let site = match Typing::<'_, 's>::existing(node) {
+            Some((term, _)) => match self.writer.form(term) {
                 Form::Mention(_, site) => site,
                 Form::Variable(_)
                 | Form::Sort(..)
@@ -97,7 +98,7 @@ impl<'s> Typing<'s> {
             None => match target {
                 Target::Own(_) => None,
                 Target::Imported(import) => {
-                    let (block, _) = luminus_terms::Imports::imported(self.work(), import);
+                    let (block, _) = luminus_terms::Imports::imported(self.writer, import);
                     match block.has_levels() {
                         true => Some(self.converting().new_site()?),
                         false => None,
@@ -108,8 +109,8 @@ impl<'s> Typing<'s> {
         let type_ = self.mention_type(target, site)?;
         // What may not end the member holds stands where the mention is
         // taken (`holds.rs`).
-        let root = self.state().root();
-        let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
+        let root = self.machine.root();
+        let global = self.machine.resolve(self.writer, root, target);
         let function = self
             .converting()
             .settled_head(type_)?
@@ -179,7 +180,7 @@ impl<'s> Typing<'s> {
     /// a path. O(the projections).
     fn written_path(&self, mut term: luminus_terms::Term) -> bool {
         loop {
-            match self.work().form(term) {
+            match self.writer.form(term) {
                 Form::Variable(_) => return true,
                 Form::Projection { value, .. } => term = value.term(),
                 Form::Mention(..)
@@ -212,14 +213,14 @@ impl<'s> Typing<'s> {
     ///
     /// `Malformed` where a run that writes has the local out of scope.
     pub fn variable(&mut self, node: Fresh, local: crate::value::Local) -> Rule<Typed> {
-        let level = match Typing::<'s>::existing(node) {
+        let level = match Typing::<'_, 's>::existing(node) {
             Some(_) => None,
             None => Some(self.local_level(local, None).ok_or(Wrong::malformed())?),
         };
         let type_ = self.counting().mention_local(local);
-        let environment = self.work().environment(node);
+        let environment = self.writer.environment(node);
         self.counting().captured(local, environment);
-        let holding = self.local_holding(local);
+        let holding = self.kept.local_holding(local);
         let mut typed = self.typed(node, type_, holding, |builder| {
             builder
                 .at(level.expect("a node to write has the level of its local"))

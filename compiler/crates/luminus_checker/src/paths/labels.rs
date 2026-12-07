@@ -30,7 +30,9 @@ use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, standing};
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_reduced::Node;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
 /// The rule of a statement that binds a label, from its type to its name
@@ -41,11 +43,11 @@ pub(crate) fn label_bound<'s>(
     sequence: &mut luminus_rules::InAttempt<luminus_rules::Sequence>,
     written: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
 ) -> Stopping<luminus_rules::InAttempt<luminus_rules::LabelBinding>> {
-    let declaring = check.label_begins(Fresh::NEW, sequence, None)?;
+    let declaring = check.typing().label_begins(Fresh::NEW, sequence, None)?;
     let written = written(check)?;
-    let typed = declaring.answer(check, written)?;
+    let typed = declaring.answer(&mut check.typing(), written)?;
     let typed = luminus_checker_asking::unify::next(check, typed)?;
-    Ok(typed.bound(check, sequence)?)
+    Ok(typed.bound(&mut check.typing(), sequence)?)
 }
 
 /// The end of the rule of a statement that binds a label, driven: its
@@ -59,13 +61,13 @@ pub(crate) fn label_ended(
     entry: Typed,
     names: &[Option<&str>],
 ) -> Stopping<Vec<luminus_rules::Local>> {
-    let entry = binding.entry(check, entry)?;
+    let entry = binding.entry(&mut check.typing(), entry)?;
     let entry = luminus_checker_asking::unify::next(check, entry)?;
     let interned: Vec<Option<luminus_rules::terms::Name>> = names
         .iter()
         .map(|name| name.map(|name| check.rules.name(name)))
         .collect();
-    Ok(entry.ends(check, sequence, &interned)?)
+    Ok(entry.ends(&mut check.typing(), sequence, &interned)?)
 }
 
 /// Whether a part is a block, a `match` or a `loop` whose syntax calls a
@@ -149,7 +151,7 @@ pub(crate) fn label<'s>(
         Some(declared) => declared,
         None => {
             let typed = unknown_type(check, at_node(node))?;
-            check.as_expected(&typed)?
+            check.typing().as_expected(&typed)?
         }
     };
     let declared_value = value;
@@ -164,7 +166,7 @@ pub(crate) fn label<'s>(
             // The entry is checked against a type of its own, which the type of
             // the sequence solves, so that its ends are told from any other.
             let own = unknown_type(check, at_node(node))?;
-            let own = check.as_expected(&own)?;
+            let own = check.typing().as_expected(&own)?;
             let statement = writing.statement.clone();
             let kind = check.count_kept().position_here().kind();
             let names: Vec<Option<&'s str>> = written
@@ -247,7 +249,7 @@ pub(crate) fn label<'s>(
     let Some(value) = bound.get(written.len()).map(|&(_, value)| value) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let parameter = check.variable(Fresh::NEW, value)?;
+    let parameter = check.typing().variable(Fresh::NEW, value)?;
     luminus_checker_tokens::checked::checked(check, node, parameter, declared_value)
 }
 

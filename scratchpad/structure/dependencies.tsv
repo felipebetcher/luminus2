@@ -1,4 +1,4 @@
-# Each dependency a package declares: how many of its owners write a name of it (any path, a macro called, a `use`), how many distinct items they name through it, source and tests apart, and a verdict: `unused`, `tests only` (a normal dependency only tests name), `thin` (at most 5 items named by the source, listed). Measured on 35a1074c4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each dependency a package declares: how many of its owners write a name of it (any path, a macro called, a `use`), how many distinct items they name through it, source and tests apart, and a verdict: `unused`, `tests only` (a normal dependency only tests name), `thin` (at most 5 items named by the source, listed). Measured on 84f357efc+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 package	dependency	kind	workspace	source_owners	source_items	test_owners	test_items	verdict	thin_items
 luminus_checker	luminus_levels	normal	1	1	2	0	0	thin	luminus_levels::ranks::LeastRanks; luminus_levels::ranks::LeastRanks::new
 luminus_cli	luminus_checker	normal	1	3	3	1	1	thin	luminus_checker::definitions::block::check_block; luminus_checker_report::printer::dump_core; luminus_checker_state::main_of_build::MAIN
@@ -15,20 +15,20 @@ luminus_checker	luminus_checker_tokens	normal	1	275	230	0	0
 luminus_checker	luminus_diagnostics	normal	1	139	66	1	1		
 luminus_checker	luminus_names	normal	1	221	209	23	26		
 luminus_checker	luminus_reduced	normal	1	560	312	6	4		
-luminus_checker	luminus_rules	normal	1	414	599	10	139		
+luminus_checker	luminus_rules	normal	1	415	602	10	139		
 luminus_checker	luminus_structures	normal	1	147	49	2	4		
 luminus_checker_asking	luminus_checker_report	normal	1	19	10	0	0		
 luminus_checker_asking	luminus_checker_state	normal	1	247	192	0	0		
 luminus_checker_asking	luminus_diagnostics	normal	1	10	13	0	0		
 luminus_checker_asking	luminus_names	normal	1	43	32	0	0		
 luminus_checker_asking	luminus_reduced	normal	1	25	27	0	0		
-luminus_checker_asking	luminus_rules	normal	1	133	345	0	0		
+luminus_checker_asking	luminus_rules	normal	1	135	348	0	0		
 luminus_checker_asking	luminus_structures	normal	1	42	26	0	0		
 luminus_checker_report	luminus_checker_state	normal	1	42	64	0	0		
 luminus_checker_report	luminus_diagnostics	normal	1	15	64	0	0		
 luminus_checker_report	luminus_names	normal	1	15	34	0	0		
 luminus_checker_report	luminus_reduced	normal	1	7	7	0	0		
-luminus_checker_report	luminus_rules	normal	1	36	402	0	0		
+luminus_checker_report	luminus_rules	normal	1	36	404	0	0		
 luminus_checker_report	luminus_structures	normal	1	10	7	0	0		
 luminus_checker_search	luminus_checker_asking	normal	1	166	68	0	0		
 luminus_checker_search	luminus_checker_report	normal	1	21	8	0	0		
@@ -37,12 +37,12 @@ luminus_checker_search	luminus_decide	normal	1	87	70	0	0
 luminus_checker_search	luminus_diagnostics	normal	1	33	25	0	0		
 luminus_checker_search	luminus_names	normal	1	110	91	0	0		
 luminus_checker_search	luminus_reduced	normal	1	6	12	0	0		
-luminus_checker_search	luminus_rules	normal	1	133	374	0	0		
+luminus_checker_search	luminus_rules	normal	1	143	377	0	0		
 luminus_checker_search	luminus_structures	normal	1	77	39	0	0		
 luminus_checker_state	luminus_diagnostics	normal	1	33	25	0	0		
 luminus_checker_state	luminus_names	normal	1	121	120	0	0		
 luminus_checker_state	luminus_reduced	normal	1	49	56	0	0		
-luminus_checker_state	luminus_rules	normal	1	85	273	0	0		
+luminus_checker_state	luminus_rules	normal	1	85	276	0	0		
 luminus_checker_state	luminus_structures	normal	1	100	41	0	0		
 luminus_checker_tokens	luminus_checker_asking	normal	1	312	188	0	0		
 luminus_checker_tokens	luminus_checker_report	normal	1	29	8	0	0		
@@ -51,7 +51,7 @@ luminus_checker_tokens	luminus_checker_state	normal	1	489	183	0	0
 luminus_checker_tokens	luminus_diagnostics	normal	1	33	28	0	0		
 luminus_checker_tokens	luminus_names	normal	1	112	63	0	0		
 luminus_checker_tokens	luminus_reduced	normal	1	227	9	0	0		
-luminus_checker_tokens	luminus_rules	normal	1	225	405	0	0		
+luminus_checker_tokens	luminus_rules	normal	1	228	409	0	0		
 luminus_checker_tokens	luminus_structures	normal	1	25	19	0	0		
 luminus_cli	luminus_diagnostics	normal	1	58	48	42	28		
 luminus_cli	luminus_names	normal	1	24	71	3	6		
@@ -63,12 +63,12 @@ luminus_conversion	luminus_levels	normal	1	24	15	0	0
 luminus_conversion	luminus_structures	normal	1	135	63	0	0		
 luminus_conversion	luminus_terms	normal	1	404	311	0	0		
 luminus_conversion	luminus_values	normal	1	865	467	0	0		
-luminus_conversion	luminus_work	normal	1	626	117	0	0		
-luminus_count	luminus_conversion	normal	1	115	129	0	0		
+luminus_conversion	luminus_work	normal	1	629	116	0	0		
+luminus_count	luminus_conversion	normal	1	118	132	0	0		
 luminus_count	luminus_structures	normal	1	84	33	0	0		
 luminus_count	luminus_terms	normal	1	112	47	0	0		
 luminus_count	luminus_values	normal	1	224	144	0	0		
-luminus_count	luminus_work	normal	1	285	137	0	0		
+luminus_count	luminus_work	normal	1	288	137	0	0		
 luminus_decide	luminus_structures	normal	1	75	38	6	6		
 luminus_decide	luminus_terms	normal	1	46	58	35	18		
 luminus_diagnostics	luminus_structures	normal	1	9	7	8	4		
@@ -85,19 +85,19 @@ luminus_rules	luminus_count	normal	1	38	55	5	6
 luminus_rules	luminus_levels	normal	1	7	8	2	2		
 luminus_rules	luminus_structures	normal	1	34	24	5	3		
 luminus_rules	luminus_terms	normal	1	171	356	32	56		
-luminus_rules	luminus_typing	normal	1	53	143	14	32		
+luminus_rules	luminus_typing	normal	1	54	159	14	33		
 luminus_rules	luminus_values	normal	1	155	170	11	12		
-luminus_rules	luminus_work	normal	1	210	142	20	31		
+luminus_rules	luminus_work	normal	1	211	144	20	33		
 luminus_rules	luminus_writer	normal	1	11	23	1	1		
 luminus_syntax	luminus_diagnostics	normal	1	4	16	0	0		
 luminus_syntax	luminus_structures	normal	1	15	6	4	5		
 luminus_terms	luminus_structures	normal	1	133	46	2	2		
-luminus_typing	luminus_conversion	normal	1	309	302	0	0		
-luminus_typing	luminus_count	normal	1	251	260	0	0		
-luminus_typing	luminus_structures	normal	1	71	22	0	0		
-luminus_typing	luminus_terms	normal	1	567	424	0	0		
-luminus_typing	luminus_values	normal	1	656	260	0	0		
-luminus_typing	luminus_work	normal	1	762	176	0	0		
+luminus_typing	luminus_conversion	normal	1	312	304	0	0		
+luminus_typing	luminus_count	normal	1	257	266	0	0		
+luminus_typing	luminus_structures	normal	1	74	22	0	0		
+luminus_typing	luminus_terms	normal	1	561	424	0	0		
+luminus_typing	luminus_values	normal	1	653	262	0	0		
+luminus_typing	luminus_work	normal	1	740	180	0	0		
 luminus_values	luminus_levels	normal	1	5	8	0	0		
 luminus_values	luminus_structures	normal	1	136	59	2	1		
 luminus_values	luminus_terms	normal	1	231	288	11	44		
@@ -109,6 +109,6 @@ luminus_writer	luminus_conversion	normal	1	27	56	0	0
 luminus_writer	luminus_count	normal	1	17	35	0	0		
 luminus_writer	luminus_structures	normal	1	12	10	0	0		
 luminus_writer	luminus_terms	normal	1	63	125	0	0		
-luminus_writer	luminus_typing	normal	1	74	121	0	0		
+luminus_writer	luminus_typing	normal	1	76	142	0	0		
 luminus_writer	luminus_values	normal	1	93	74	0	0		
 luminus_writer	luminus_work	normal	1	97	118	0	0		

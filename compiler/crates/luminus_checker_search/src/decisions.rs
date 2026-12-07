@@ -41,6 +41,9 @@ use luminus_names::names::Key;
 use luminus_names::operations::{HELD, Held, Relation};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::Reads;
+use luminus_rules::TypingReads;
 use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
 
 /// The member at the head of a field of an instance, at its binders as
@@ -52,7 +55,7 @@ fn field_member<'s>(
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     field: &str,
 ) -> Stopping<Option<MemberOf<'s>>> {
-    let declared = check.declared_type_of(target)?;
+    let declared = check.typing().declared_type_of(target)?;
     let mut arguments = Vec::new();
     // Past the binders of each function type to the trait it gives.
     let read = check.read_goal_head(
@@ -86,7 +89,7 @@ fn field_member<'s>(
         luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )? {
-        match check.unfold(neutral)? {
+        match check.typing().unfold(neutral)? {
             Some(next) => value = check.converting().weak_head(next)?,
             None => break,
         }
@@ -156,7 +159,7 @@ fn instance_field<'s>(
     // taken back.
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let read = (|| {
-            let mut type_ = check.declared_type_of(target)?;
+            let mut type_ = check.typing().declared_type_of(target)?;
             let mut binders = 0;
             while check
                 .converting()
@@ -258,7 +261,7 @@ fn head_member<'s>(
     };
     let mut value = value;
     loop {
-        let (shape, forced) = check.shape(value)?;
+        let (shape, forced) = check.typing().shape(value)?;
         match shape {
             Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => {
                 return Ok(Some((mentioned.block, mentioned.member)));
@@ -281,6 +284,7 @@ fn head_member<'s>(
                         Some((mentioned.block, mentioned.member))
                     }
                     luminus_rules::HeadShape::Member(member) => check
+                        .typing()
                         .shape(member)?
                         .0
                         .member_applied()
@@ -294,7 +298,7 @@ fn head_member<'s>(
                     | HeadShape::Decided(_) => None,
                 };
                 match found {
-                    Some((block, _)) if is_own(block) => match check.unfold(neutral)? {
+                    Some((block, _)) if is_own(block) => match check.typing().unfold(neutral)? {
                         Some(next) => value = next,
                         None => return Ok(None),
                     },
@@ -302,7 +306,7 @@ fn head_member<'s>(
                 }
             }
             Shape::Function => {
-                let mut telescope = check.open(forced)?;
+                let mut telescope = check.typing().open(forced)?;
                 while telescope.given() < telescope.count() {
                     check.converting().bind(&mut telescope)?;
                 }
@@ -412,7 +416,7 @@ pub fn gives_tuple<'s>(
     member: luminus_rules::terms::Member,
 ) -> Stopping<bool> {
     let target = check.rules.import(block, member);
-    let mut type_ = check.declared_type_of(target)?;
+    let mut type_ = check.typing().declared_type_of(target)?;
     while check
         .converting()
         .settled_head(type_)?
@@ -442,7 +446,7 @@ fn held_by<'s>(
     member: luminus_rules::terms::Member,
 ) -> Stopping<Option<(Held, Key)>> {
     let target = check.rules.import(block, member);
-    let mut type_ = check.declared_type_of(target)?;
+    let mut type_ = check.typing().declared_type_of(target)?;
     let mut last = None;
     while check
         .converting()
@@ -609,7 +613,7 @@ pub fn head<'s>(check: &mut Searching<'s>, proposition: Value) -> Stopping<Head<
 /// decides; none for any other, which is opened a step.
 // tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
 fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<'s>>> {
-    let (shape, _) = check.shape(value)?;
+    let (shape, _) = check.typing().shape(value)?;
     let (head, arguments) = match shape.member_applied() {
         Some((mentioned, arguments)) => (
             mentioned.block.map(|block| (block, mentioned.member)),
@@ -728,7 +732,7 @@ pub fn decision_value(
 /// and `b`. O(the arguments).
 // tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
 fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Value>>> {
-    let (shape, _) = check.shape(read)?;
+    let (shape, _) = check.typing().shape(read)?;
     let (mentioned, arguments) = match shape.member_applied() {
         Some((mentioned, Some(arguments))) => (mentioned, arguments),
         Some((_, None)) | None => match shape {

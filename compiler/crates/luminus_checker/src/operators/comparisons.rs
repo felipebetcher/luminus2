@@ -35,6 +35,7 @@ use luminus_names::operations::{Operation, Relation};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Node, OperationForm, Operator};
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Nesting, Numeric, Typed};
 
@@ -466,7 +467,7 @@ pub(super) fn compared<'s>(
             Role::Rational
         };
         let of = library(check, node, former, spelling.form())?;
-        let of = check.as_expected(&of)?;
+        let of = check.typing().as_expected(&of)?;
         for position in 0..2 {
             if let Some(sum) = sums[position].take() {
                 operands[position] = folded(check, sum, Some((meet, of)))?;
@@ -480,7 +481,7 @@ pub(super) fn compared<'s>(
             Role::Integer
         };
         let of = library(check, node, written, spelling.form())?;
-        let of = check.as_expected(&of)?;
+        let of = check.typing().as_expected(&of)?;
         for position in 0..2 {
             operands[position] = match sums[position].take() {
                 Some(sum) => folded(check, sum, Some((meet, of)))?,

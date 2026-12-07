@@ -7,7 +7,6 @@
 //! rule held.
 
 use crate::kernel::layer::Typing;
-use luminus_conversion::layer::HoldsConversionKept;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::UndecidedForRules;
@@ -60,13 +59,13 @@ impl<S> Waiting<S> {
     /// was given up, and what the next step refuses.
     pub fn answered<'s>(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
     ) -> Result<(S::Step, Option<crate::kernel::steps::owed::Owed>), Refusal>
     where
         S: GoesOn,
     {
         check.converting().answered_where_asked(&self.comparison)?;
-        let levels = check.conversion_kept().levels_mark();
+        let levels = check.conversion.levels_mark();
         match check.pairs_again(self.blocked)? {
             Conversion::Equal => Ok((self.rule.go_on(check)?, None)),
             Conversion::Blocked(left) => {
@@ -75,7 +74,7 @@ impl<S> Waiting<S> {
                 Ok((self.rule.go_on(check)?, Some(owed)))
             }
             apart @ Conversion::Apart(_) => {
-                let refused = check.conversion_kept().levels_refused_since(levels);
+                let refused = check.conversion.levels_refused_since(levels);
                 let refusal = match check
                     .converting()
                     .fitted_after(self.comparison, apart, refused)
@@ -98,7 +97,7 @@ impl<S> Waiting<S> {
     /// `Misplaced` where it was made in an attempt given up, or the
     /// refinement it was asked under is not in force; what the rule
     /// makes of the refusal.
-    pub(crate) fn stays_blocked<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
+    pub(crate) fn stays_blocked<'s>(self, check: &mut Typing<'_, 's>) -> Result<S::Step, Refusal>
     where
         S: GoesOn,
     {
@@ -117,7 +116,7 @@ impl<S> Waiting<S> {
     /// `Misplaced` where it was made in an attempt given up, or the
     /// refinement it was asked under is not in force; what the next
     /// step refuses.
-    pub(crate) fn handed_back<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
+    pub(crate) fn handed_back<'s>(self, check: &mut Typing<'_, 's>) -> Result<S::Step, Refusal>
     where
         S: GoesOn,
     {
@@ -163,7 +162,7 @@ impl<T> Fitted<T> {
     /// value: each comparison it left blocked is owed at once, so one
     /// whose asker drops the answer stays owed. O(the comparisons).
     pub fn owed_now<'s>(
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         answer: T,
         waiting: Vec<(Blocked, Comparison)>,
     ) -> Self {
@@ -214,30 +213,30 @@ impl<T> Fitted<T> {
     /// not in force or its attempt was given up.
     pub fn answered<'s>(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
     ) -> Result<(T, Vec<Option<crate::kernel::steps::owed::Owed>>), Refusal> {
         let of_values = self.of_values;
         let mut owed = Vec::with_capacity(self.waiting.len());
         for ((blocked, comparison), row) in self.waiting.into_iter().zip(self.owed) {
             check.converting().answered_where_asked(&comparison)?;
-            let levels = check.conversion_kept().levels_mark();
+            let levels = check.conversion.levels_mark();
             match check.pairs_again(blocked)? {
                 Conversion::Equal => {
                     if let Some(row) = row {
-                        check.discharge(row);
+                        check.kept.discharge(row);
                     }
                     owed.push(None);
                 }
                 Conversion::Blocked(left) => {
                     let waits_on = check.converting().first_waits_on(left);
-                    let handle = match row.and_then(|row| check.owed_handle(row, waits_on)) {
+                    let handle = match row.and_then(|row| check.kept.owed_handle(row, waits_on)) {
                         Some(handle) => handle,
                         None => check.owe(comparison, waits_on),
                     };
                     owed.push(Some(handle));
                 }
                 apart @ Conversion::Apart(_) => {
-                    let refused = check.conversion_kept().levels_refused_since(levels);
+                    let refused = check.conversion.levels_refused_since(levels);
                     return Err(Self::refused(check, comparison, apart, of_values, refused));
                 }
             }
@@ -252,20 +251,20 @@ impl<T> Fitted<T> {
     /// # Errors
     ///
     /// As `answered`, and the unknown a comparison still blocked waits on.
-    pub fn settled<'s>(self, check: &mut Typing<'s>) -> Result<T, Refusal> {
+    pub fn settled<'s>(self, check: &mut Typing<'_, 's>) -> Result<T, Refusal> {
         let of_values = self.of_values;
         for ((blocked, comparison), row) in self.waiting.into_iter().zip(self.owed) {
             check.converting().answered_where_asked(&comparison)?;
-            let levels = check.conversion_kept().levels_mark();
+            let levels = check.conversion.levels_mark();
             match check.pairs_again(blocked)? {
                 Conversion::Equal => {
                     if let Some(row) = row {
-                        check.discharge(row);
+                        check.kept.discharge(row);
                     }
                 }
                 Conversion::Blocked(left) => return Err(check.converting().refusal_of(left)),
                 apart @ Conversion::Apart(_) => {
-                    let refused = check.conversion_kept().levels_refused_since(levels);
+                    let refused = check.conversion.levels_refused_since(levels);
                     return Err(Self::refused(check, comparison, apart, of_values, refused));
                 }
             }
@@ -276,7 +275,7 @@ impl<T> Fitted<T> {
     /// The refusal of a comparison apart, `Unfitted` for values given to
     /// binders.
     fn refused(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         comparison: Comparison,
         apart: Conversion,
         of_values: bool,
@@ -316,7 +315,7 @@ pub trait GoesOn: sealed::Sealed {
     /// # Errors
     ///
     /// What the next step refuses.
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Result<Self::Step, Refusal>;
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Result<Self::Step, Refusal>;
 
     /// What the rule answers where the comparison is refused once the
     /// driver answered: the refusal, as where conversion refuses at
@@ -326,7 +325,11 @@ pub trait GoesOn: sealed::Sealed {
     /// # Errors
     ///
     /// The refusal, or what the rule makes of it.
-    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Result<Self::Step, Refusal>
+    fn refused<'s>(
+        self,
+        check: &mut Typing<'_, 's>,
+        refusal: Refusal,
+    ) -> Result<Self::Step, Refusal>
     where
         Self: Sized,
     {
@@ -347,7 +350,7 @@ pub(crate) mod sealed {
     pub trait Sealed {}
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// A pair asked again as it was asked first, once what it waited on
     /// is solved: by conversion alone.
     ///

@@ -16,8 +16,10 @@
 //! tidy(as_it_stands): the shape of a value as it stands, one level deep: the reading whoever
 //! writes a value back reads it through (`quote.rs`), which writes an unknown as itself
 
+use crate::kernel::readback::writes::WritesForRules;
+use crate::kernel::scope::ScopeForRules;
+use crate::kernel::types::TypesForRules;
 use luminus_conversion::layer::Aside;
-use luminus_conversion::layer::HoldsConversionKept;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::ConstructorsForRules;
 use luminus_conversion::rules_only::EqualityForRules;
@@ -28,7 +30,6 @@ use luminus_conversion::weak_head::SettledHead;
 use luminus_count::layer::HoldsCountKept;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
-use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
 use luminus_terms::{
@@ -36,11 +37,12 @@ use luminus_terms::{
     StatementCursor, Target,
 };
 
+use crate::evaluate::State;
 use crate::kernel::layer::Typing;
 use crate::kernel::scope::Names;
 use crate::value::{
-    Arguments, Closure, ClosureNode, ConstructedNode, Elimination, Environment, Head, Instance,
-    ListItems, Literal, LiteralNode, Local, Neutral, Value,
+    Arguments, Closure, ClosureNode, ConstructedNode, Environment, Head, Instance, Literal, Local,
+    Neutral, Value,
 };
 use luminus_conversion::telescope::Telescope;
 use luminus_terms::Default;
@@ -671,15 +673,7 @@ pub enum DefaultShape {
     Given(Value),
 }
 
-impl<'s> Typing<'s> {
-    fn mentioned(&self, mention: crate::value::Mention) -> Mentioned<'s> {
-        Mentioned {
-            block: self.state().block_of(mention.global()),
-            member: mention.global().member(),
-            reading: mention.reading(),
-        }
-    }
-
+impl<'s> Typing<'_, 's> {
     /// The member a value is, as it stands, nothing opened: a former, a
     /// constructor or a declared member alone, or a definition alone.
     /// None for any other value. O(1).
@@ -688,19 +682,19 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn member_alone(&mut self, value: Value) -> Result<Option<Mentioned<'s>>, Wrong> {
-        let value = self.evaluating(|machine, work| machine.force(work, value))?;
-        if let Some(node) = value.as_it_stands().application(self.state().region()) {
+        let value = self.machine.force(self.writer, value)?;
+        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             return Ok(node
                 .arguments()
                 .is_none()
-                .then(|| self.mentioned(node.mention())));
+                .then(|| mentioned(self.machine, node.mention())));
         }
         Ok(match value {
             Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 match (node.head(), node.of(), node.elimination()) {
                     (crate::value::Head::Definition(mention), None, None) => {
-                        Some(self.mentioned(mention))
+                        Some(mentioned(self.machine, mention))
                     }
                     _ => None,
                 }
@@ -731,13 +725,13 @@ impl<'s> Typing<'s> {
         let value = self.converting().force(value)?;
         if let Some(node) = value
             .as_it_stands()
-            .constructor_applied(self.state().region())
+            .constructor_applied(self.machine.region())
         {
-            let shape = Shape::Constructed(self.mentioned(node.mention()), node);
+            let shape = Shape::Constructed(mentioned(self.machine, node.mention()), node);
             return Ok((shape, value));
         }
-        if let Some(node) = value.as_it_stands().member_applied(self.state().region()) {
-            let shape = Shape::Rigid(self.mentioned(node.mention()), node.arguments());
+        if let Some(node) = value.as_it_stands().member_applied(self.machine.region()) {
+            let shape = Shape::Rigid(mentioned(self.machine, node.mention()), node.arguments());
             return Ok((shape, value));
         }
         let shape = match value {
@@ -746,10 +740,10 @@ impl<'s> Typing<'s> {
             Value::FunctionType(_) | Value::Over(_) => Shape::FunctionType,
             Value::Function(_) => Shape::Function,
             Value::TupleType(_) => Shape::TupleType,
-            Value::Tuple(tuple) => Shape::Tuple(self.state().region()[tuple].fields()),
+            Value::Tuple(tuple) => Shape::Tuple(self.machine.region()[tuple].fields()),
             Value::Local(local) => Shape::Local(local),
             Value::Unknown(flexible) => {
-                let flexible = self.state().region()[flexible];
+                let flexible = self.machine.region()[flexible];
                 let (unknown, environment) = (flexible.unknown(), flexible.environment());
                 Shape::Unknown {
                     unknown,
@@ -779,7 +773,7 @@ impl<'s> Typing<'s> {
         value: Value,
     ) -> Result<Option<Value>, luminus_work::run::Wrong> {
         let value = self.converting().force(value)?;
-        Ok(self.state().sized_cells(value))
+        Ok(self.machine.sized_cells(value))
     }
 
     /// A value at its weak head, a literal as the constructor it stands
@@ -799,7 +793,7 @@ impl<'s> Typing<'s> {
         {
             weak = self.converting().weak_head(step)?;
         }
-        Ok(self.evaluating(|machine, work| machine.constructor_form(work, weak))?)
+        Ok(self.machine.constructor_form(self.writer, weak)?)
     }
 
     /// A closed number of the `Natural` `of`, the former, `words` its
@@ -810,99 +804,13 @@ impl<'s> Typing<'s> {
     /// `Bound` where the number cannot be held.
     pub fn natural_of(&mut self, of: Value, words: &[u32]) -> Result<Option<Value>, Wrong> {
         let Ok(Some(rigid)) = self
-            .evaluating(|machine, work| machine.force(work, of))
+            .machine
+            .force(self.writer, of)
             .map(|forced| forced.as_it_stands().rigid())
         else {
             return Ok(None);
         };
-        Ok(self.state_mut().number(rigid, words).map(Some)?)
-    }
-
-    /// A number or a list, one level deep. O(the words of a number).
-    #[must_use]
-    pub fn literal(&self, literal: Literal) -> LiteralShape {
-        let region = self.state().region();
-        match region[literal] {
-            LiteralNode::Natural { of, magnitude } => LiteralShape::Natural {
-                of: Value::Rigid(of),
-                words: region.words(magnitude).to_vec(),
-            },
-            LiteralNode::Offset { of, by, rest } => LiteralShape::Offset {
-                of: Value::Rigid(of),
-                by: region.words(by).to_vec(),
-                rest,
-            },
-            LiteralNode::Word {
-                of,
-                negative,
-                magnitude,
-            } => LiteralShape::Word {
-                of,
-                negative,
-                words: region.words(magnitude).to_vec(),
-            },
-            LiteralNode::List { of, items } => LiteralShape::List {
-                of: Value::Rigid(of),
-                items: match items {
-                    ListItems::Each(items) => ListShape::Each(items),
-                    ListItems::Repeated { item, count } => ListShape::Repeated {
-                        item,
-                        count: region.words(count).to_vec(),
-                    },
-                },
-            },
-        }
-    }
-
-    #[must_use]
-    pub fn neutral(&self, neutral: Neutral) -> NeutralShape<'s> {
-        let node = self.state().region()[neutral];
-        NeutralShape {
-            head: match node.head() {
-                Head::Local(local) => HeadShape::Local(local),
-                Head::Unknown(flexible) => {
-                    let flexible = self.state().region()[flexible];
-                    let (unknown, environment) = (flexible.unknown(), flexible.environment());
-                    HeadShape::Unknown {
-                        unknown,
-                        environment,
-                    }
-                }
-                Head::Definition(mention) => HeadShape::Definition(self.mentioned(mention)),
-                Head::Cast(cast) => {
-                    let cast = self.state().region()[cast];
-                    HeadShape::Cast {
-                        from: cast.from(),
-                        to: cast.to(),
-                        value: cast.value(),
-                        proof: cast.proof(),
-                        seen: cast.seen(),
-                    }
-                }
-                Head::Member(rigid) => HeadShape::Member(Value::Rigid(rigid)),
-                Head::Join(sequence, cursor) => HeadShape::Join { sequence, cursor },
-                Head::Decided(closure) => HeadShape::Decided(closure),
-                Head::Unopened(closure) => HeadShape::Unopened(closure),
-                Head::Ap(ap) => {
-                    let ap = self.state().region()[ap];
-                    HeadShape::Ap {
-                        family: ap.family(),
-                        left: ap.left(),
-                        right: ap.right(),
-                        proof: ap.proof(),
-                    }
-                }
-            },
-            of: node.of(),
-            elimination: node.elimination().map(|elimination| match elimination {
-                Elimination::Apply(arguments) => EliminationShape::Apply(arguments),
-                Elimination::Case(closure, cursor) => EliminationShape::Case(closure, cursor),
-                Elimination::Project(field) => EliminationShape::Project(field),
-                Elimination::Address(type_, addressed) => {
-                    EliminationShape::Address(type_, addressed)
-                }
-            }),
-        }
+        Ok(self.machine.number(rigid, words).map(Some)?)
     }
 
     /// A neutral with its head opened one step; none where it does not
@@ -912,7 +820,7 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn unfold(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
-        Ok(self.evaluating(|machine, work| machine.unfolded(work, neutral))?)
+        Ok(self.machine.unfolded(self.writer, neutral)?)
     }
 
     /// A former, a constructor or a declared member called on other
@@ -930,7 +838,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Option<Value>, Wrong> {
         // A member applied of every kind is called again.
         let forced = self.converting().force(value)?;
-        let Some(node) = forced.as_it_stands().application(self.state().region()) else {
+        let Some(node) = forced.as_it_stands().application(self.machine.region()) else {
             return Ok(None);
         };
         match node.arguments() {
@@ -938,36 +846,17 @@ impl<'s> Typing<'s> {
             _ => return Ok(None),
         }
         let arguments = self.converting().values(arguments);
-        Ok(Some(self.evaluating(|machine, work| {
-            machine.member_at(
-                work,
-                crate::value::RigidNode::new(node.mention(), Some(arguments)),
-            )
-        })?))
+        Ok(Some(self.machine.member_at(
+            self.writer,
+            crate::value::RigidNode::new(node.mention(), Some(arguments)),
+        )?))
     }
 
     /// The mention the reading of a block stands under; none for the
     /// block in work.
     #[must_use]
     pub(super) fn under_mention(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
-        self.state().under(instance)
-    }
-
-    /// The type of a variable of the check.
-    #[must_use]
-    pub fn local_type(&self, local: Local) -> Value {
-        self.state().region()[local].type_()
-    }
-
-    /// Whether a local is the name of a join point (`join.rs`), which is
-    /// never a value: it stands only as a callee, and inside its own
-    /// function a call of it is the recursion of the body in work.
-    #[must_use]
-    pub fn is_join_point(&self, local: Local) -> bool {
-        matches!(
-            self.state().region()[local].origin(),
-            crate::value::Origin::Join { .. }
-        )
+        self.machine.under(instance)
     }
 
     /// The binders of a function type, of a function or of a tuple type,
@@ -1002,10 +891,10 @@ impl<'s> Typing<'s> {
     /// `ArgumentCount` where every binder has a value.
     pub fn binder_shape(&mut self, telescope: &Telescope) -> Result<BinderShape, Wrong> {
         let binder = self.converting().next_binder(telescope)?;
-        let closure = self.state().region()[telescope.closure()];
+        let closure = self.machine.region()[telescope.closure()];
         let name = binder
             .name
-            .map(|name| self.state().text(self.work(), closure, name).to_owned());
+            .map(|name| self.machine.text(self.writer, closure, name).to_owned());
         Ok(BinderShape {
             name,
             mark: binder.mark,
@@ -1025,16 +914,16 @@ impl<'s> Typing<'s> {
     ///
     /// `Undeclared` where the member has no type yet.
     pub fn declared_type_of(&mut self, target: Target) -> luminus_work::run::Rule<Value> {
-        if self.conversion_kept().keeps_facts() {
+        if self.conversion.keeps_facts() {
             let site = self.member_site(target)?;
             self.count_kept_mut().enter_erased();
             let type_ = self.mention_type(target, site);
             self.count_kept_mut().leave();
             return type_;
         }
-        let root = self.state().root();
-        let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
-        Ok(self.evaluating(|machine, work| machine.type_by_rule(work, global))?)
+        let root = self.machine.root();
+        let global = self.machine.resolve(self.writer, root, target);
+        Ok(self.machine.type_by_rule(self.writer, global)?)
     }
 
     /// The type a member gives, for the words of a message: its declared
@@ -1047,9 +936,9 @@ impl<'s> Typing<'s> {
     /// `Undeclared` where the member has no type yet, and what reading
     /// the type refuses.
     pub fn given_type_for_words(&mut self, target: Target) -> luminus_work::run::Rule<Value> {
-        let root = self.state().root();
-        let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
-        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let root = self.machine.root();
+        let global = self.machine.resolve(self.writer, root, target);
+        let type_ = self.machine.type_by_rule(self.writer, global)?;
         if self
             .converting()
             .weak_head(type_)?
@@ -1092,26 +981,6 @@ impl<'s> Typing<'s> {
         Ok(None)
     }
 
-    /// The names of the binders of a telescope, given or not, in order.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` for a telescope of no function type.
-    pub(crate) fn telescope_names(
-        &self,
-        telescope: &Telescope,
-    ) -> Result<Vec<Option<String>>, Wrong> {
-        let closure = self.state().region()[telescope.closure()];
-        (0..telescope.count() as usize)
-            .map(|position| {
-                let binder = self.state().binder(self.work(), closure, position)?;
-                Ok(binder
-                    .name
-                    .map(|name| self.state().text(self.work(), closure, name).to_owned()))
-            })
-            .collect()
-    }
-
     /// The case a reader of a sequence stands at, and its arms.
     ///
     /// # Errors
@@ -1119,8 +988,8 @@ impl<'s> Typing<'s> {
     /// `Malformed` where the reader stands at no case.
     pub(super) fn arms_at(&self, reader: &SequenceReader) -> Result<Arms, Wrong> {
         let case = self
-            .state()
-            .case_at(self.work(), reader.closure, reader.cursor.word())?;
+            .machine
+            .case_at(self.writer, reader.closure, reader.cursor.word())?;
         Ok(Arms {
             sequence: reader.closure,
             cursor: reader.cursor,
@@ -1139,8 +1008,8 @@ impl<'s> Typing<'s> {
         if telescope.given() != telescope.count() {
             return Err(Wrong::ArgumentCount);
         }
-        let node = self.state().region()[telescope.closure()];
-        let (_, _, Some(term)) = self.state().shape(self.work(), node)? else {
+        let node = self.machine.region()[telescope.closure()];
+        let (_, _, Some(term)) = self.machine.shape(self.writer, node)? else {
             return Err(Wrong::malformed());
         };
         Ok(Body(ClosureNode::new(
@@ -1162,18 +1031,17 @@ impl<'s> Typing<'s> {
     /// At the bound of the check.
     pub fn application(&mut self, value: Value) -> Result<Option<Application>, Wrong> {
         let forced = self.converting().force(value)?;
-        let (function, arguments) = match forced.as_it_stands().application(self.state().region()) {
+        let (function, arguments) = match forced.as_it_stands().application(self.machine.region()) {
             Some(node) => {
                 let Some(arguments) = node.arguments() else {
                     return Ok(None);
                 };
-                let alone =
-                    self.evaluating(|machine, work| machine.member_at(work, node.at(None)))?;
+                let alone = self.machine.member_at(self.writer, node.at(None))?;
                 (alone, arguments)
             }
             None => match forced {
                 Value::Neutral(neutral) => {
-                    let node = self.state().region()[neutral];
+                    let node = self.machine.region()[neutral];
                     let Some(arguments) = node
                         .elimination()
                         .and_then(crate::value::Elimination::arguments)
@@ -1184,7 +1052,7 @@ impl<'s> Typing<'s> {
                         (Some(function), _) => function,
                         // A definition is called alone.
                         (None, head @ Head::Definition(_)) => {
-                            self.state_mut().values().neutral(head, None, None)
+                            self.machine.values().neutral(head, None, None)
                         }
                         (None, _) => return Ok(None),
                     };
@@ -1206,7 +1074,7 @@ impl<'s> Typing<'s> {
             },
         };
         let values = (0..arguments.count())
-            .map(|at| self.state().region().argument(arguments, at))
+            .map(|at| self.machine.region().argument(arguments, at))
             .collect::<Option<Vec<_>>>()
             .ok_or(Wrong::malformed())?;
         Ok(Some((function, values)))
@@ -1264,7 +1132,7 @@ impl<'s> Typing<'s> {
         };
         *at = self.nested(|check| check.replaced(*at, rest, new))?;
         let arguments = self.converting().values(&arguments);
-        Ok(self.evaluating(|machine, work| machine.applied(work, function, arguments))?)
+        Ok(self.machine.applied(self.writer, function, arguments)?)
     }
 
     /// Whether an arm of a constructor of a case, its branch or its rest,
@@ -1280,12 +1148,12 @@ impl<'s> Typing<'s> {
     fn states_equation_of(&mut self, arms: &Arms, index: Index) -> Result<bool, Wrong> {
         let instance = arms.sequence.instance();
         let case = self
-            .state()
-            .case_at(self.work(), arms.sequence, arms.cursor.word())?;
+            .machine
+            .case_at(self.writer, arms.sequence, arms.cursor.word())?;
         // A term, and where it stands in the case.
         let mut work: Vec<(luminus_terms::Term, Inside)> = Vec::new();
         for branch in case.own().map(|(_, branch)| branch) {
-            let form = self.state().branch_form(self.work(), instance, branch);
+            let form = self.machine.branch_form(self.writer, instance, branch);
             let fields = form.fields() as u32;
             for (position, type_) in form.hypotheses.iter().enumerate() {
                 work.push((type_, Inside::ROOT.under(fields + position as u32)));
@@ -1298,15 +1166,15 @@ impl<'s> Typing<'s> {
             }
         }
         while let Some((term, inside)) = work.pop() {
-            self.state_mut().step()?;
-            if let Some(read) = self.state().form(self.work(), instance, term).variable() {
+            self.machine.step()?;
+            if let Some(read) = self.machine.form(self.writer, instance, term).variable() {
                 if inside.outside(read) == Some(index) {
                     return Ok(true);
                 }
                 continue;
             }
-            self.state()
-                .parts(self.work(), instance, term, &mut |part, binders| {
+            self.machine
+                .parts(self.writer, instance, term, &mut |part, binders| {
                     work.push((part, inside.under(binders)));
                 });
         }
@@ -1329,8 +1197,8 @@ impl<'s> Typing<'s> {
     ) -> Result<Option<Index>, Wrong> {
         let closure = reader.closure;
         let Some(case) = self
-            .state()
-            .form(self.work(), closure.instance(), closure.term())
+            .machine
+            .form(self.writer, closure.instance(), closure.term())
             .case_at(reader.cursor.word())
         else {
             return Ok(None);
@@ -1361,7 +1229,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Value, Wrong> {
         match reader.waits {
             Some(waits) => Ok(waits),
-            None => Ok(self.state().lookup(reader.sequence.inside(), index)?),
+            None => Ok(self.machine.lookup(reader.sequence.inside(), index)?),
         }
     }
 
@@ -1382,10 +1250,7 @@ impl<'s> Typing<'s> {
         let names = &reader.sequence;
         let (given, frame, slots) = (names.given, names.frame, names.slots);
         let (outside, replaced) = match index.among(given) {
-            Among::Outside(outer) => (
-                self.state_mut().replaced(names.outside, outer, value)?,
-                None,
-            ),
+            Among::Outside(outer) => (self.machine.replaced(names.outside, outer, value)?, None),
             Among::Binder(position) => (names.outside, Some(position)),
         };
         let mut sequence = self.names(outside, slots as usize);
@@ -1393,7 +1258,7 @@ impl<'s> Typing<'s> {
             let kept = match replaced == Some(position) {
                 true => value,
                 false => self
-                    .state()
+                    .machine
                     .region()
                     .frame_value(frame, position)
                     .ok_or(Wrong::malformed())?,
@@ -1422,14 +1287,15 @@ impl<'s> Typing<'s> {
         term: luminus_terms::Term,
         environment: Environment,
     ) -> Result<Option<Index>, Wrong> {
-        let Some(index) = self.state().form(self.work(), instance, term).variable() else {
+        let Some(index) = self.machine.form(self.writer, instance, term).variable() else {
             return Ok(None);
         };
-        let value = match self.state().lookup(environment, index)? {
+        let value = match self.machine.lookup(environment, index)? {
             Value::Local(local) => {
                 let head = self.converting().weak_head(Value::Local(local))?;
                 return Ok(self
-                    .evaluating(|machine, work| machine.taken(work, head))?
+                    .machine
+                    .taken(self.writer, head)?
                     .is_some()
                     .then_some(index));
             }
@@ -1448,10 +1314,7 @@ impl<'s> Typing<'s> {
         };
         // A value of a constructor is taken apart as it stands.
         let head = self.converting().weak_head(value)?;
-        if head.as_it_stands().local().is_some()
-            || self
-                .evaluating(|machine, work| machine.taken(work, head))?
-                .is_some()
+        if head.as_it_stands().local().is_some() || self.machine.taken(self.writer, head)?.is_some()
         {
             return Ok(None);
         }
@@ -1468,14 +1331,14 @@ impl<'s> Typing<'s> {
     ) -> Vec<Option<String>> {
         let closure = arms.sequence;
         let names = self
-            .state()
-            .branch_form(self.work(), closure.instance(), branch)
+            .machine
+            .branch_form(self.writer, closure.instance(), branch)
             .names;
         (0..names.len())
             .map(|at| {
                 names
                     .get(at)
-                    .map(|name| self.state().text(self.work(), closure, name).to_owned())
+                    .map(|name| self.machine.text(self.writer, closure, name).to_owned())
             })
             .collect()
     }
@@ -1497,21 +1360,28 @@ impl<'s> Typing<'s> {
         values: &[Value],
     ) -> Result<BranchBody, Wrong> {
         let sequence = arms.sequence;
-        let (environment, hypotheses, body) = self.evaluating(|machine, work| {
-            let form = machine.branch_form(work, sequence.instance(), branch);
+        let (environment, hypotheses, body) = {
+            let form = self
+                .machine
+                .branch_form(self.writer, sequence.instance(), branch);
             if form.fields() != values.len() {
                 return Err(Wrong::malformed());
             }
-            let given = machine.values().reserve(values.len());
+            let given = self.machine.values().reserve(values.len());
             for (position, value) in values.iter().enumerate() {
-                machine.values().give(given, position as u32, *value);
+                self.machine.values().give(given, position as u32, *value);
             }
             let hypotheses = form.hypotheses.len();
             let body = form.body;
-            let environment =
-                machine.under_names(work, sequence.instance(), arms.inside, given, form)?;
+            let environment = self.machine.under_names(
+                self.writer,
+                sequence.instance(),
+                arms.inside,
+                given,
+                form,
+            )?;
             Ok::<_, Wrong>((environment, hypotheses, body))
-        })?;
+        }?;
         let hypotheses = self.after(environment, values.len(), hypotheses)?;
         let body = Body(ClosureNode::new(sequence.instance(), body, environment));
         Ok((body, hypotheses))
@@ -1535,7 +1405,7 @@ impl<'s> Typing<'s> {
         // (`State::hypotheses`), read back from the frame it gave it.
         (fields..fields + hypotheses)
             .map(|at| {
-                self.state()
+                self.machine
                     .region()
                     .frame_value(frame, at as u32)
                     .and_then(|value| value.as_it_stands().local())
@@ -1558,10 +1428,10 @@ impl<'s> Typing<'s> {
         cursor: u32,
         waits: Option<Value>,
     ) -> Result<SequenceReader, Wrong> {
-        let stopped = self.state().region()[closure];
+        let stopped = self.machine.region()[closure];
         let form = self
-            .state()
-            .form(self.work(), stopped.instance(), stopped.term());
+            .machine
+            .form(self.writer, stopped.instance(), stopped.term());
         // A `match` binds no name, and stands at its one case.
         let (slots, at) = match form.case() {
             Some(_) => (0, StatementCursor::MATCH),
@@ -1570,12 +1440,12 @@ impl<'s> Typing<'s> {
                 (statements.slots() as usize, statements.at(cursor))
             }
         };
-        let before = self.state().names_before(self.work(), stopped, cursor)?;
-        let outside = self.state().outside(stopped.environment(), before)?;
+        let before = self.machine.names_before(self.writer, stopped, cursor)?;
+        let outside = self.machine.outside(stopped.environment(), before)?;
         let mut sequence = self.names(outside, slots);
         for name in (0..before).rev() {
             let bound = self
-                .state()
+                .machine
                 .lookup(stopped.environment(), Index::INNERMOST.under(name))?;
             self.give_value(&mut sequence, bound)?;
         }
@@ -1595,8 +1465,8 @@ impl<'s> Typing<'s> {
     pub(super) fn read_body(&mut self, body: Body) -> Result<BodyShape, Wrong> {
         let closure = body.0;
         match self
-            .state()
-            .form(self.work(), closure.instance(), closure.term())
+            .machine
+            .form(self.writer, closure.instance(), closure.term())
         {
             Form::Sequence { statements, .. } => {
                 let (slots, cursor) = (statements.slots() as usize, statements.start());
@@ -1625,14 +1495,12 @@ impl<'s> Typing<'s> {
             | Form::Number { .. }
             | Form::Offset { .. }
             | Form::List { .. }
-            | Form::Unknown { .. } => Ok(BodyShape::Value(self.evaluating(|machine, work| {
-                machine.evaluate(
-                    work,
+            | Form::Unknown { .. } => Ok(BodyShape::Value(self.machine.evaluate(
+                    self.writer,
                     closure.instance(),
                     closure.term(),
                     closure.environment(),
-                )
-            })?)),
+                )?)),
         }
     }
 
@@ -1653,8 +1521,8 @@ impl<'s> Typing<'s> {
         let closure = reader.closure;
         let at = reader.cursor;
         let form = self
-            .state()
-            .form(self.work(), closure.instance(), closure.term());
+            .machine
+            .form(self.writer, closure.instance(), closure.term());
         // A `match` is read as its one case, a case with no rest.
         if let Some(case) = form.case() {
             if at != StatementCursor::MATCH {
@@ -1663,8 +1531,8 @@ impl<'s> Typing<'s> {
             reader.cursor = StatementCursor::PAST_MATCH;
             let instance = closure.instance();
             let fields = |branch| {
-                self.state()
-                    .branch_form(self.work(), instance, branch)
+                self.machine
+                    .branch_form(self.writer, instance, branch)
                     .fields()
             };
             let case = CaseHeld::of(CaseAt::Match(case), fields);
@@ -1678,7 +1546,7 @@ impl<'s> Typing<'s> {
         let waits = reader.waits.take();
         let inside = reader.sequence.inside();
         let text = |check: &Self, name: Option<luminus_terms::Name>| {
-            name.map(|name| check.state().text(check.work(), closure, name).to_owned())
+            name.map(|name| check.machine.text(check.writer, closure, name).to_owned())
         };
         match statement {
             SequenceStatement::Bind {
@@ -1689,12 +1557,12 @@ impl<'s> Typing<'s> {
                 value,
             } => {
                 let name = text(self, name);
-                let type_ = self.evaluating(|machine, work| {
-                    machine.evaluate(work, closure.instance(), type_, inside)
-                })?;
-                let value = self.evaluating(|machine, work| {
-                    machine.argument(work, closure.instance(), value, inside)
-                })?;
+                let type_ =
+                    self.machine
+                        .evaluate(self.writer, closure.instance(), type_, inside)?;
+                let value =
+                    self.machine
+                        .argument(self.writer, closure.instance(), value, inside)?;
                 let binding = self.give_name(&mut reader.sequence, type_, value)?;
                 Ok(Some(StatementShape::Bind {
                     name,
@@ -1724,14 +1592,17 @@ impl<'s> Typing<'s> {
                         ),
                     ),
                 };
-                let type_ = self.evaluating(|machine, work| {
-                    machine.evaluate(work, closure.instance(), type_, inside)
-                })?;
-                let binding = self.state_mut().values().local(type_);
+                let type_ =
+                    self.machine
+                        .evaluate(self.writer, closure.instance(), type_, inside)?;
+                let binding = self.machine.values().local(type_);
                 self.give_value(&mut reader.sequence, binding)?;
-                let value = self.evaluating(|machine, work| {
-                    machine.evaluate(work, closure.instance(), value, reader.sequence.inside())
-                })?;
+                let value = self.machine.evaluate(
+                    self.writer,
+                    closure.instance(),
+                    value,
+                    reader.sequence.inside(),
+                )?;
                 // A label's parameters are variables of the types its
                 // type gives them.
                 let mut parameters = Vec::new();
@@ -1742,7 +1613,7 @@ impl<'s> Typing<'s> {
                         .map_err(luminus_work::run::Refusal::where_nothing_waits)?;
                     for name in names {
                         let parameter = self.converting().parameter(&telescope)?;
-                        let variable = self.state_mut().values().local(parameter);
+                        let variable = self.machine.values().local(parameter);
                         self.converting().give(&mut telescope, variable)?;
                         self.give_value(&mut reader.sequence, variable)?;
                         parameters.push((name, variable));
@@ -1761,17 +1632,15 @@ impl<'s> Typing<'s> {
                 let names: Vec<Option<String>> = (0..names.len())
                     .map(|at| text(self, names.get(at)))
                     .collect();
-                let value = self.evaluating(|machine, work| {
-                    machine.evaluate(work, closure.instance(), value.term(), inside)
-                })?;
+                let value =
+                    self.machine
+                        .evaluate(self.writer, closure.instance(), value.term(), inside)?;
                 let value = self.converting().force(value)?;
                 if value.as_it_stands().tuple().is_some() {
                     // A tuple has no type to be found by, so it is not
                     // written as the value a statement opens.
                     for field in 0..names.len() {
-                        let field = self.evaluating(|machine, work| {
-                            machine.project(work, value, field as u32)
-                        })?;
+                        let field = self.machine.project(self.writer, value, field as u32)?;
                         self.give_value(&mut reader.sequence, field)?;
                     }
                     return Ok(Some(StatementShape::Fields));
@@ -1786,8 +1655,7 @@ impl<'s> Typing<'s> {
                         Some(telescope) => self.converting().parameter(telescope)?,
                         None => Value::sort(None),
                     };
-                    let projected = self
-                        .evaluating(|machine, work| machine.project(work, value, field as u32))?;
+                    let projected = self.machine.project(self.writer, value, field as u32)?;
                     let binding = self.give_name(&mut reader.sequence, type_, projected)?;
                     if let Some(telescope) =
                         record.as_mut().and_then(|record| record.telescope.as_mut())
@@ -1806,8 +1674,8 @@ impl<'s> Typing<'s> {
                 reader.waits = waits;
                 let instance = closure.instance();
                 let fields = |branch| {
-                    self.state()
-                        .branch_form(self.work(), instance, branch)
+                    self.machine
+                        .branch_form(self.writer, instance, branch)
                         .fields()
                 };
                 let case = CaseHeld::of(CaseAt::Statement(take), fields);
@@ -1834,7 +1702,7 @@ impl<'s> Typing<'s> {
         let waits = reader.waits.take();
         let inside = reader.sequence.inside();
         let text = |check: &Self, name: Option<luminus_terms::Name>| {
-            name.map(|name| check.state().text(check.work(), closure, name).to_owned())
+            name.map(|name| check.machine.text(check.writer, closure, name).to_owned())
         };
         let (CaseHeld::Match {
             scrutinee, motive, ..
@@ -1850,14 +1718,12 @@ impl<'s> Typing<'s> {
         };
         let value = match waits {
             Some(value) => value,
-            None => self.evaluating(|machine, work| {
-                machine.evaluate(work, closure.instance(), scrutinee, inside)
-            })?,
+            None => self
+                .machine
+                .evaluate(self.writer, closure.instance(), scrutinee, inside)?,
         };
         let value = self.converting().force(value)?;
-        if let Some((number, given)) =
-            self.evaluating(|machine, work| machine.taken(work, value))?
-        {
+        if let Some((number, given)) = self.machine.taken(self.writer, value)? {
             let taker = match &case {
                 CaseHeld::Statement { rest, .. } if rest.0 == number => None,
                 CaseHeld::Statement {
@@ -1875,11 +1741,11 @@ impl<'s> Typing<'s> {
             match (&case, taker) {
                 (_, Some(branch)) => {
                     let branch_fields = self
-                        .state()
-                        .branch_form(self.work(), closure.instance(), branch)
+                        .machine
+                        .branch_form(self.writer, closure.instance(), branch)
                         .fields();
                     let values: Vec<_> = (0..branch_fields as u32)
-                        .map(|at| self.state().region().argument(given, at))
+                        .map(|at| self.machine.region().argument(given, at))
                         .collect::<Option<_>>()
                         .ok_or(Wrong::malformed())?;
                     return Ok(StatementShape::Other(
@@ -1892,7 +1758,7 @@ impl<'s> Typing<'s> {
                         return Err(Wrong::malformed());
                     }
                     for field in 0..given.count() {
-                        let field = self.state().region().argument(given, field);
+                        let field = self.machine.region().argument(given, field);
                         self.give_value(&mut reader.sequence, field.ok_or(Wrong::malformed())?)?;
                     }
                     let hypotheses = hypotheses.clone();
@@ -1928,11 +1794,11 @@ impl<'s> Typing<'s> {
                 .converting()
                 .weak_head(type_)?
                 .as_it_stands()
-                .member_applied(self.state().region())
+                .member_applied(self.machine.region())
             {
                 Some(former) => {
-                    match self.state().constructor_mention(
-                        self.work(),
+                    match self.machine.constructor_mention(
+                        self.writer,
                         former.mention(),
                         constructor,
                     ) {
@@ -1950,7 +1816,7 @@ impl<'s> Typing<'s> {
                 Some(telescope) => self.converting().parameter(telescope)?,
                 None => Value::sort(None),
             };
-            let variable = self.state_mut().values().local(type_);
+            let variable = self.machine.values().local(type_);
             self.give_value(&mut reader.sequence, variable)?;
             if let Some(telescope) = &mut telescope {
                 self.converting().give(telescope, variable)?;
@@ -1988,9 +1854,10 @@ impl<'s> Typing<'s> {
         let mut variables = Vec::with_capacity(types.len());
         for &type_ in types {
             let inside = sequence.inside();
-            let type_ =
-                self.evaluating(|machine, work| machine.argument(work, instance, type_, inside))?;
-            let variable = self.state_mut().values().local(type_);
+            let type_ = self
+                .machine
+                .argument(self.writer, instance, type_, inside)?;
+            let variable = self.machine.values().local(type_);
             self.give_value(sequence, variable)?;
             variables.push(variable);
         }
@@ -2006,8 +1873,8 @@ impl<'s> Typing<'s> {
     pub(super) fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
         let closure = reader.closure;
         let Some((statements, result)) = self
-            .state()
-            .form(self.work(), closure.instance(), closure.term())
+            .machine
+            .form(self.writer, closure.instance(), closure.term())
             .sequence()
         else {
             return Err(Wrong::malformed());
@@ -2023,36 +1890,29 @@ impl<'s> Typing<'s> {
     }
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// Whether a reading is that of the block in work.
     #[must_use]
     pub(super) fn is_root(&self, instance: Instance) -> bool {
-        instance == self.state().root()
+        instance == self.machine.root()
     }
 }
 
-impl<'s> Typing<'s> {
-    /// A new variable of a type.
-    pub(crate) fn new_variable(&mut self, type_: Value) -> Local {
-        self.state_mut().values().local(type_)
-    }
-
+impl<'s> Typing<'_, 's> {
     /// What a call that leaves the next binder of a telescope out gets
     /// for it: a given default is its value under the values given so
     /// far, computed when first asked. O(1).
     pub(crate) fn default_of(&mut self, telescope: &Telescope) -> Result<DefaultShape, Wrong> {
-        let closure = self.state().region()[telescope.closure()];
+        let closure = self.machine.region()[telescope.closure()];
         Ok(match self.converting().next_binder(telescope)?.default {
             Default::Written => DefaultShape::Written,
             Default::Found => DefaultShape::Found,
-            Default::Given(term) => DefaultShape::Given(self.evaluating(|machine, work| {
-                machine.argument(
-                    work,
-                    closure.instance(),
-                    term,
-                    luminus_conversion::layer::Converting::inside(telescope),
-                )
-            })?),
+            Default::Given(term) => DefaultShape::Given(self.machine.argument(
+                self.writer,
+                closure.instance(),
+                term,
+                luminus_conversion::layer::Converting::inside(telescope),
+            )?),
         })
     }
 
@@ -2070,6 +1930,31 @@ impl<'s> Typing<'s> {
         environment: Environment,
         fields: &[Value],
     ) -> Result<Value, Wrong> {
-        Ok(self.evaluating(|machine, work| machine.branch_at(work, branch, environment, fields))?)
+        Ok(self
+            .machine
+            .branch_at(self.writer, branch, environment, fields)?)
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait ShapeForRules<'s> {
+    /// A new variable of a type.
+    fn new_variable(&mut self, type_: Value) -> Local;
+}
+
+impl<'s> ShapeForRules<'s> for Typing<'_, 's> {
+    fn new_variable(&mut self, type_: Value) -> Local {
+        self.machine.values().local(type_)
+    }
+}
+
+/// The member a mention names, with the block that holds it. O(1).
+pub(crate) fn mentioned<'s>(state: &State<'s>, mention: crate::value::Mention) -> Mentioned<'s> {
+    Mentioned {
+        block: state.block_of(mention.global()),
+        member: mention.global().member(),
+        reading: mention.reading(),
     }
 }

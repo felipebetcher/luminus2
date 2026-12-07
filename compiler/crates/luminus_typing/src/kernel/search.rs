@@ -8,6 +8,7 @@
 //! beside the log of the count.
 
 use crate::kernel::layer::Typing;
+use crate::kernel::readback::shape::ShapeForRules;
 use crate::kernel::steps::brackets::Driver;
 use crate::value::{Environment, Local, Refinement, Value};
 use luminus_conversion::layer::HoldsConverting;
@@ -17,7 +18,6 @@ use luminus_conversion::unify::Equation;
 use luminus_count::layer::HoldsCounting;
 use luminus_count::rules_only::LogForRules;
 use luminus_terms::ConstructorNumber;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::{Refusal, Wrong};
 
 /// A constructor that fits a value, asked before a split is written
@@ -31,108 +31,6 @@ pub struct Probe {
     pub fields: Vec<Local>,
     pub hypotheses: Vec<Equation>,
     before: Option<Refinement>,
-}
-
-impl<'s> Typing<'s> {
-    /// What a driver asks of a split before it writes one: whether the
-    /// constructor of a number fits a value of a type, by the unification
-    /// of its indices and of the value with the constructor, as the rule
-    /// of a `match` asks it. Where it fits, the answer holds new
-    /// variables for its fields and the equations the branch binds a
-    /// hypothesis for, and what the unification defined stays in force,
-    /// so that a split under it is asked under it, until the asking ends
-    /// (`probing`, `unprobe`). Nothing is logged and nothing is
-    /// written: the rows of a `match` count the leaves each row reaches
-    /// this way before they are written (`rows.rs`). O(one unification).
-    ///
-    /// # Errors
-    ///
-    /// `NotAnInductive`, and the unknown an index waits on.
-    // tidy(decides bound_equations): the probe, for whoever writes a branch
-    pub(crate) fn probe(
-        &mut self,
-        type_: Value,
-        value: Value,
-        number: ConstructorNumber,
-        environment: Environment,
-    ) -> Result<Option<Probe>, Refusal> {
-        let Some(former) = self
-            .converting()
-            .settled_head(type_)?
-            .member_applied(self.state().region())
-        else {
-            return Err(Wrong::NotAnInductive.into());
-        };
-        let Some(constructor) =
-            self.state()
-                .constructor_mention(self.work(), former.mention(), number)
-        else {
-            return Err(Wrong::BranchCount.into());
-        };
-        let before = self.state().region().refined();
-        let fitted =
-            self.converting()
-                .fit::<Refusal>(former, constructor, type_, value, environment);
-        let hypotheses = match &fitted {
-            Ok(Some(fitted)) => self.bound_equations(fitted.left()),
-            _ => Ok(Vec::new()),
-        };
-        match (fitted, hypotheses) {
-            (Ok(Some(fitted)), Ok(hypotheses)) => Ok(Some(Probe {
-                fields: fitted
-                    .constructed
-                    .fields
-                    .iter()
-                    .map(|(field, _)| *field)
-                    .collect(),
-                hypotheses,
-                before,
-            })),
-            (Ok(Some(_)), Err(wrong)) => {
-                self.converting().refine_to(before);
-                Err(wrong.into())
-            }
-            (Ok(None), _) => {
-                self.converting().refine_to(before);
-                Ok(None)
-            }
-            (Err(refusal), _) => {
-                self.converting().refine_to(before);
-                Err(refusal)
-            }
-        }
-    }
-
-    /// Asks a split under a probe, the driver's `inside` (`probe`): what
-    /// the unification defined is in force while `inside` runs, and ends
-    /// after it on every path, so no probe's facts hold past its asking.
-    /// None where the constructor does not fit, and nothing is run.
-    /// O(one unification) beside `inside`.
-    ///
-    /// # Errors
-    ///
-    /// As `probe`, before anything is run.
-    pub fn probing<D: Driver<'s>, T>(
-        driver: &mut D,
-        (type_, value, number, environment): (Value, Value, ConstructorNumber, Environment),
-        inside: impl FnOnce(&mut D, &Probe) -> T,
-    ) -> Result<Option<T>, Refusal> {
-        let check = driver.check();
-        let Some(probe) = check.probe(type_, value, number, environment)? else {
-            return Ok(None);
-        };
-        let opened = check.counting().bracket_opens();
-        let answer = inside(driver, &probe);
-        let check = driver.check();
-        check.counting().bracket_closes(opened);
-        check.unprobe(probe);
-        Ok(Some(answer))
-    }
-
-    /// Ends what a probe defined.
-    pub(crate) fn unprobe(&mut self, probe: Probe) {
-        self.converting().refine_to(probe.before);
-    }
 }
 
 /// The driver's code under probes asked one inside another, which
@@ -168,57 +66,7 @@ pub trait ProbesInTurn<D> {
 /// the environment (`Typing::probe`).
 pub type ProbeAsked = (Value, Value, ConstructorNumber, Environment);
 
-impl<'s> Typing<'s> {
-    /// Probes asked one inside another, as many as the driver asks, run
-    /// as a loop and not a nesting: each opens inside the one before
-    /// while `under` asks one more, and they close in turn, the innermost
-    /// first, each after `closing` ran under it. What each defined holds
-    /// while it is open, as in `probing`, and every probe opened closes
-    /// on every path. O(one unification for each probe) beside the
-    /// driver's code; no level of the stack for each.
-    ///
-    /// # Errors
-    ///
-    /// What a probe refuses and what the driver's code refuses, once
-    /// every probe opened closed.
-    // tidy(ends): the probes opened, each closed once
-    pub fn probing_in_turn<D: Driver<'s>, P: ProbesInTurn<D>>(
-        driver: &mut D,
-        first: ProbeAsked,
-        probes: &mut P,
-    ) -> Result<(), P::Error> {
-        let mut open: Vec<(Probe, luminus_count::log::Opened)> = Vec::new();
-        let mut outcome = Ok(());
-        let mut asked = Some(first);
-        while let Some((type_, value, number, environment)) = asked.take() {
-            let check = driver.check();
-            match check.probe(type_, value, number, environment) {
-                Ok(Some(probe)) => {
-                    let opened = check.counting().bracket_opens();
-                    open.push((probe, opened));
-                    let (probe, _) = &open[open.len() - 1];
-                    match probes.under(driver, probe) {
-                        Ok(next) => asked = next,
-                        Err(error) => outcome = Err(error),
-                    }
-                }
-                Ok(None) => outcome = probes.unfit(driver),
-                Err(refusal) => outcome = Err(refusal.into()),
-            }
-        }
-        while let Some((probe, opened)) = open.pop() {
-            if outcome.is_ok() {
-                outcome = probes.closing(driver, &probe);
-            }
-            let check = driver.check();
-            check.counting().bracket_closes(opened);
-            check.unprobe(probe);
-        }
-        outcome
-    }
-}
-
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// How many hypotheses the branch of a constructor binds where a
     /// `match` on a value is written on a new variable of its type in its
     /// place, as quote writes the scrutinee of a motive abstracted: the
@@ -244,5 +92,174 @@ impl<'s> Typing<'s> {
             Ok(None) | Err(Refusal::Stuck(_)) => Ok(None),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         }
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait SearchForRules<'s> {
+    /// What a driver asks of a split before it writes one: whether the
+    /// constructor of a number fits a value of a type, by the unification
+    /// of its indices and of the value with the constructor, as the rule
+    /// of a `match` asks it. Where it fits, the answer holds new
+    /// variables for its fields and the equations the branch binds a
+    /// hypothesis for, and what the unification defined stays in force,
+    /// so that a split under it is asked under it, until the asking ends
+    /// (`probing`, `unprobe`). Nothing is logged and nothing is
+    /// written: the rows of a `match` count the leaves each row reaches
+    /// this way before they are written (`rows.rs`). O(one unification).
+    ///
+    /// # Errors
+    ///
+    /// `NotAnInductive`, and the unknown an index waits on.
+    fn probe(
+        &mut self,
+        type_: Value,
+        value: Value,
+        number: ConstructorNumber,
+        environment: Environment,
+    ) -> Result<Option<Probe>, Refusal>;
+
+    /// Ends what a probe defined.
+    fn unprobe(&mut self, probe: Probe);
+}
+
+impl<'s> SearchForRules<'s> for Typing<'_, 's> {
+    // tidy(decides bound_equations): the probe, for whoever writes a branch
+    fn probe(
+        &mut self,
+        type_: Value,
+        value: Value,
+        number: ConstructorNumber,
+        environment: Environment,
+    ) -> Result<Option<Probe>, Refusal> {
+        let Some(former) = self
+            .converting()
+            .settled_head(type_)?
+            .member_applied(self.machine.region())
+        else {
+            return Err(Wrong::NotAnInductive.into());
+        };
+        let Some(constructor) =
+            self.machine
+                .constructor_mention(self.writer, former.mention(), number)
+        else {
+            return Err(Wrong::BranchCount.into());
+        };
+        let before = self.machine.region().refined();
+        let fitted =
+            self.converting()
+                .fit::<Refusal>(former, constructor, type_, value, environment);
+        let hypotheses = match &fitted {
+            Ok(Some(fitted)) => self.bound_equations(fitted.left()),
+            _ => Ok(Vec::new()),
+        };
+        match (fitted, hypotheses) {
+            (Ok(Some(fitted)), Ok(hypotheses)) => Ok(Some(Probe {
+                fields: fitted
+                    .constructed
+                    .fields
+                    .iter()
+                    .map(|(field, _)| *field)
+                    .collect(),
+                hypotheses,
+                before,
+            })),
+            (Ok(Some(_)), Err(wrong)) => {
+                self.converting().refine_to(before);
+                Err(wrong.into())
+            }
+            (Ok(None), _) => {
+                self.converting().refine_to(before);
+                Ok(None)
+            }
+            (Err(refusal), _) => {
+                self.converting().refine_to(before);
+                Err(refusal)
+            }
+        }
+    }
+
+    fn unprobe(&mut self, probe: Probe) {
+        self.converting().refine_to(probe.before);
+    }
+}
+
+impl<'s> Typing<'_, 's> {
+    /// Asks a split under a probe, the driver's `inside` (`probe`): what
+    /// the unification defined is in force while `inside` runs, and ends
+    /// after it on every path, so no probe's facts hold past its asking.
+    /// None where the constructor does not fit, and nothing is run.
+    /// O(one unification) beside `inside`.
+    ///
+    /// # Errors
+    ///
+    /// As `probe`, before anything is run.
+    pub fn probing<D: Driver<'s>, T>(
+        driver: &mut D,
+        (type_, value, number, environment): (Value, Value, ConstructorNumber, Environment),
+        inside: impl FnOnce(&mut D, &Probe) -> T,
+    ) -> Result<Option<T>, Refusal> {
+        let mut check = driver.typing();
+        let Some(probe) = check.probe(type_, value, number, environment)? else {
+            return Ok(None);
+        };
+        let opened = check.counting().bracket_opens();
+        let answer = inside(driver, &probe);
+        let mut check = driver.typing();
+        check.counting().bracket_closes(opened);
+        check.unprobe(probe);
+        Ok(Some(answer))
+    }
+}
+
+impl<'s> Typing<'_, 's> {
+    /// Probes asked one inside another, as many as the driver asks, run
+    /// as a loop and not a nesting: each opens inside the one before
+    /// while `under` asks one more, and they close in turn, the innermost
+    /// first, each after `closing` ran under it. What each defined holds
+    /// while it is open, as in `probing`, and every probe opened closes
+    /// on every path. O(one unification for each probe) beside the
+    /// driver's code; no level of the stack for each.
+    ///
+    /// # Errors
+    ///
+    /// What a probe refuses and what the driver's code refuses, once
+    /// every probe opened closed.
+    // tidy(ends): the probes opened, each closed once
+    pub fn probing_in_turn<D: Driver<'s>, P: ProbesInTurn<D>>(
+        driver: &mut D,
+        first: ProbeAsked,
+        probes: &mut P,
+    ) -> Result<(), P::Error> {
+        let mut open: Vec<(Probe, luminus_count::log::Opened)> = Vec::new();
+        let mut outcome = Ok(());
+        let mut asked = Some(first);
+        while let Some((type_, value, number, environment)) = asked.take() {
+            let mut check = driver.typing();
+            match check.probe(type_, value, number, environment) {
+                Ok(Some(probe)) => {
+                    let opened = check.counting().bracket_opens();
+                    open.push((probe, opened));
+                    let (probe, _) = &open[open.len() - 1];
+                    match probes.under(driver, probe) {
+                        Ok(next) => asked = next,
+                        Err(error) => outcome = Err(error),
+                    }
+                }
+                Ok(None) => outcome = probes.unfit(driver),
+                Err(refusal) => outcome = Err(refusal.into()),
+            }
+        }
+        while let Some((probe, opened)) = open.pop() {
+            if outcome.is_ok() {
+                outcome = probes.closing(driver, &probe);
+            }
+            let mut check = driver.typing();
+            check.counting().bracket_closes(opened);
+            check.unprobe(probe);
+        }
+        outcome
     }
 }

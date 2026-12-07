@@ -52,6 +52,7 @@ use luminus_rules::Fresh;
 use luminus_rules::Held;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
 use luminus_rules::Shape;
 use luminus_rules::Subject;
@@ -154,8 +155,8 @@ pub fn binder_names<'n, 's, L: crate::layer::ReachesTokens<'s>>(
     function: &Typed,
     signs: &'n [Sign],
 ) -> Stopping<Vec<Option<&'n str>>> {
-    let callee = check.tokens().value(function)?;
-    let texts = match check.tokens().member_alone(callee)? {
+    let callee = check.tokens().typing().value(function)?;
+    let texts = match check.tokens().typing().member_alone(callee)? {
         Some(mentioned) => check
             .checker()
             .state
@@ -192,7 +193,10 @@ pub fn fill_and_tuple<'s, L: crate::layer::ReachesTokens<'s>>(
         }
         None => Vec::new(),
     };
-    let step = check.tokens().tuple(Fresh::NEW, expected, signs.len())?;
+    let step = check
+        .tokens()
+        .typing()
+        .tuple(Fresh::NEW, expected, signs.len())?;
     crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         match fields[position] {
@@ -216,7 +220,7 @@ pub fn fill_and_call<'s, L: crate::layer::ReachesTokens<'s>>(
 ) -> Stopping<Typed> {
     let count = signs.len();
     let function = crate::checked::inferred_here(check.tokens(), function)?;
-    let callee = check.tokens().value(&function)?;
+    let callee = check.tokens().typing().value(&function)?;
     let telescope = check.tokens().converting().telescope(function.type_())?;
     let left_out: Vec<bool> = filled
         .iter()
@@ -242,6 +246,7 @@ pub fn fill_and_call<'s, L: crate::layer::ReachesTokens<'s>>(
     let last = crate::given_last(check.tokens(), &telescope, &left_out, &waiting)?;
     let step = check
         .checker()
+        .typing()
         .call(Fresh::NEW, function, &subject, count)?;
     crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
@@ -437,7 +442,7 @@ pub fn left_out(
     let found = (role, luminus_rules::FoundFor::LeftOut);
     let (unknown, typed) =
         luminus_checker_asking::unify::found_at(check, parameter.expected, at_node(call), found)?;
-    let made = check.value(&typed)?;
+    let made = check.typing().value(&typed)?;
     crate::made_for_left_out(check, made);
     // A proposition whose type holds no unknown a reading reads
     // (`Check::unknown_read`) is answered where it stands, by a hypothesis
@@ -542,7 +547,7 @@ fn answered_last(
         // the definition.
         Some((_, crate::Answer::Refuted(at))) => {
             let type_ = at.unwrap_or(parameter.expected.type_());
-            let asked = check.as_type(type_)?;
+            let asked = check.typing().as_type(type_)?;
             let typed = contradiction_answers(check, node, asked)?;
             crate::checked::checked(check, node, typed, parameter.expected).map(Some)
         }
@@ -604,7 +609,7 @@ pub fn constructing(
         Which::Only | Which::Numbered(_) => None,
     };
     let weak = check.converting().weak_head(expected)?;
-    let (shape, _) = check.shape(weak)?;
+    let (shape, _) = check.typing().shape(weak)?;
     let (mentioned, parameters) = match shape {
         Shape::Rigid(mentioned, parameters) => (mentioned, parameters),
         Shape::Unknown { .. } => {
@@ -662,6 +667,7 @@ pub fn constructing(
     // The parameters of the type come from the type expected; its
     // indices are what the constructor gives.
     let count = check
+        .typing()
         .fields_at(expected, number)?
         .map_or(0, |telescope| telescope.given() as usize);
 
@@ -669,7 +675,7 @@ pub fn constructing(
         None => Target::Own(constructor.member),
         Some(block) => check.rules.import(block, constructor.member),
     };
-    let head = check.mention(Fresh::NEW, target)?;
+    let head = check.typing().mention(Fresh::NEW, target)?;
     Ok(Constructing {
         head,
         count,
@@ -775,7 +781,7 @@ pub fn refuted_body(
     };
     let empty = luminus_checker_state::roles::role_mention(check, empty)?;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let asked = check.as_expected(&empty)?;
+        let asked = check.typing().as_expected(&empty)?;
         let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole)?;
         let empty_type = asked.type_();
         let decided =
@@ -785,14 +791,18 @@ pub fn refuted_body(
         }
         let subject = check.counting().subject();
         let proof = crate::checked::inferred_here(check, proof)?;
-        let asking = check.eliminate(Fresh::NEW, proof, &subject, Vec::new(), false)?;
-        let mut step: luminus_rules::SplitStep<luminus_rules::OfMatch> =
-            asking.answer(check, luminus_rules::Motive::Constant(expected))?;
+        let asking = check
+            .typing()
+            .eliminate(Fresh::NEW, proof, &subject, Vec::new(), false)?;
+        let mut step: luminus_rules::SplitStep<luminus_rules::OfMatch> = asking.answer(
+            &mut check.typing(),
+            luminus_rules::Motive::Constant(expected),
+        )?;
         loop {
             step = match step {
                 luminus_rules::SplitStep::AsksHypothesis(asking) => {
                     let stated = crate::motives::stated(check, node, &asking.hypothesis())?;
-                    asking.answer(check, stated)?
+                    asking.answer(&mut check.typing(), stated)?
                 }
                 luminus_rules::SplitStep::Waits(waiting) => {
                     luminus_checker_asking::unify::answered(check, *waiting)??
@@ -862,13 +872,13 @@ pub struct Constructing {
 // left out
 pub fn built(check: &mut Tokens<'_>, node: Node, expected: Expected) -> Stopping<Option<Typed>> {
     let weak = check.converting().weak_head(expected.type_())?;
-    match check.shape(weak)? {
+    match check.typing().shape(weak)? {
         (Shape::TupleType, weak) => {
             let dead = check.unreached > 0;
             if dead && let Some(typed) = refuted_body(check, node, expected, true)? {
                 return Ok(Some(typed));
             }
-            let telescope = check.open(weak)?;
+            let telescope = check.typing().open(weak)?;
             let signs = check.converting().signature(&telescope)?;
             let fields = vec![None; signs.len()];
             fill_and_tuple(
@@ -920,7 +930,7 @@ pub fn constructed(check: &mut Tokens<'_>, node: Node, expected: Expected) -> St
     left_out_at.resize(count_all, true);
     let last = crate::given_last(check, &telescope, &left_out_at, &[])?;
     let head = crate::checked::inferred_here(check, head)?;
-    let step = check.call(Fresh::NEW, head, &subject, count_all)?;
+    let step = check.typing().call(Fresh::NEW, head, &subject, count_all)?;
     let built = crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         match parameters.filter(|_| position < count) {

@@ -24,10 +24,8 @@
 //! Time: O(log of the attempts given up) to take a step. Space: four
 //! bytes beside the rule.
 
-use luminus_work::layer::HoldsWork;
+use luminus_work::kept::WorkKept;
 use luminus_work::run::Wrong;
-
-use crate::kernel::layer::Typing;
 
 /// A step of a rule and the attempt it was made in (the top of this
 /// module). Only a rule makes one.
@@ -40,10 +38,10 @@ pub struct InAttempt<S> {
 
 impl<S> InAttempt<S> {
     /// The step a rule hands its driver, made in the attempt open now.
-    pub(crate) fn made(check: &Typing<'_>, rule: S) -> Self {
+    pub(crate) fn made(work: &WorkKept<'_>, rule: S) -> Self {
         Self {
             rule,
-            attempt: check.work_kept().attempt_now(),
+            attempt: work.attempt_now(),
         }
     }
 
@@ -52,8 +50,8 @@ impl<S> InAttempt<S> {
     /// # Errors
     ///
     /// `Misplaced` where the attempt it was made in was given up.
-    pub(crate) fn taken(self, check: &Typing<'_>) -> Result<S, Wrong> {
-        check.work_kept().alive(self.attempt)?;
+    pub(crate) fn taken(self, work: &WorkKept<'_>) -> Result<S, Wrong> {
+        work.alive(self.attempt)?;
         Ok(self.rule)
     }
 
@@ -62,8 +60,8 @@ impl<S> InAttempt<S> {
     /// # Errors
     ///
     /// `Misplaced` where the attempt it was made in was given up.
-    pub(crate) fn open(&mut self, check: &Typing<'_>) -> Result<&mut S, Wrong> {
-        check.work_kept().alive(self.attempt)?;
+    pub fn open(&mut self, work: &WorkKept<'_>) -> Result<&mut S, Wrong> {
+        work.alive(self.attempt)?;
         Ok(&mut self.rule)
     }
 
@@ -72,8 +70,8 @@ impl<S> InAttempt<S> {
     /// # Errors
     ///
     /// `Misplaced` where the attempt it was made in was given up.
-    pub(crate) fn read(&self, check: &Typing<'_>) -> Result<&S, Wrong> {
-        check.work_kept().alive(self.attempt)?;
+    pub(crate) fn read(&self, work: &WorkKept<'_>) -> Result<&S, Wrong> {
+        work.alive(self.attempt)?;
         Ok(&self.rule)
     }
 

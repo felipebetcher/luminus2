@@ -23,6 +23,7 @@ use super::*;
 use crate::layer::Tokens;
 use luminus_checker_asking::addresses::{Address, Step};
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ViewedPart;
 
 /// An access to a cell of a some-type taken at the view `view` of its
@@ -34,13 +35,13 @@ pub(crate) fn into_view(
     held: &Held,
     view: Value,
 ) -> Stopping<Option<Held>> {
-    let Some([some, _, content, part]) = check.access_parts(held.type_)? else {
+    let Some([some, _, content, part]) = check.typing().access_parts(held.type_)? else {
         return Ok(None);
     };
-    let Some((_, values)) = check.view_of(view)? else {
+    let Some((_, values)) = check.typing().view_of(view)? else {
         return Ok(None);
     };
-    let value_type = check.view_binder(some, &values)?;
+    let value_type = check.typing().view_binder(some, &values)?;
     let viewed = match luminus_checker_asking::heads::content_value(
         check,
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -49,12 +50,12 @@ pub(crate) fn into_view(
         Some(None) => crate::pieces::content(check, node, value_type, None)?,
         Some(Some(packed)) => {
             for (position, &given) in values.iter().enumerate() {
-                let field = check.field_of(packed, position as u32)?;
+                let field = check.typing().field_of(packed, position as u32)?;
                 if !check.converts_where_it_stands(field, given)? {
                     return Ok(None);
                 }
             }
-            let value = check.field_of(packed, values.len() as u32)?;
+            let value = check.typing().field_of(packed, values.len() as u32)?;
             crate::pieces::content(check, node, value_type, Some(value))?
         }
         _ => return Ok(None),
@@ -89,8 +90,14 @@ pub(crate) fn viewed_back(
                 reason = "the search names no role but those `TOKEN_ROLES` lists (`luminus_tidy`, `roles.rs`): every other role is read by its shell"
             )]
             let at = match role {
-                Role::Access => check.access_parts(held.type_)?.map(|[_, at, ..]| at),
-                _ => check.shell_parts(held.type_)?.map(|[_, at, ..]| at),
+                Role::Access => check
+                    .typing()
+                    .access_parts(held.type_)?
+                    .map(|[_, at, ..]| at),
+                _ => check
+                    .typing()
+                    .shell_parts(held.type_)?
+                    .map(|[_, at, ..]| at),
             };
             let Some(at) = at else {
                 continue;
@@ -115,16 +122,16 @@ pub(crate) fn viewed_back(
         let Some(held) = piece_at(check, node, &read, (None, &access))? else {
             continue;
         };
-        let Some([_, _, content, part]) = check.access_parts(held.type_)? else {
+        let Some([_, _, content, part]) = check.typing().access_parts(held.type_)? else {
             continue;
         };
-        let Some((of, values)) = check.view_of(at)? else {
+        let Some((of, values)) = check.typing().view_of(at)? else {
             continue;
         };
-        let Some(pointer) = check.type_of_value(of)? else {
+        let Some(pointer) = check.typing().type_of_value(of)? else {
             continue;
         };
-        let Some(some) = check.pointed(pointer)? else {
+        let Some(some) = check.typing().pointed(pointer)? else {
             continue;
         };
         let back = match luminus_checker_asking::heads::content_value(
@@ -168,7 +175,7 @@ fn moved(
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
         let began = check.counting().began();
         let mut token = Some(token);
-        let step = check.viewed(Fresh::NEW, into);
+        let step = check.typing().viewed(Fresh::NEW, into);
         let moved =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
                 ViewedPart::Type => Ok(check.written_typed(stated)?),

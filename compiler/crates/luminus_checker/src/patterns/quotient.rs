@@ -13,6 +13,8 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::{Equation, Fresh, Typed};
 
 /// The proof a `match` on a class of a quotient owes, that its branch
@@ -46,7 +48,7 @@ pub(super) fn respected(
         if check.converting().equal_sides(type_)?.is_some()
             && check.converts_where_it_stands(type_, goal)?
         {
-            return Ok(check.variable(Fresh::NEW, local)?);
+            return Ok(check.typing().variable(Fresh::NEW, local)?);
         }
         if check
             .converting()
@@ -80,7 +82,7 @@ pub(super) fn respected(
             && check.converts_where_it_stands(result, goal)?
         {
             let subject = check.counting().subject();
-            let function = check.variable(Fresh::NEW, local)?;
+            let function = check.typing().variable(Fresh::NEW, local)?;
             return luminus_checker_tokens::checked::called(
                 check,
                 function,
@@ -88,7 +90,7 @@ pub(super) fn respected(
                 3,
                 |check, parameter| {
                     let name = names[parameter.position];
-                    Ok(check.variable(Fresh::NEW, name)?)
+                    Ok(check.typing().variable(Fresh::NEW, name)?)
                 },
             );
         }

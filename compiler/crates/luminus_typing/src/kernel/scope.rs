@@ -16,6 +16,7 @@
 //! Space: one slot of the region for each name.
 
 use crate::forms::matching::Taking;
+use crate::kernel::entries::OpenEntriesForRules;
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::typed::{Expected, Typed};
@@ -141,8 +142,8 @@ impl InAttempt<Sequence> {
     /// statement reserved in it (`Check::settle_reserved`): what it holds
     /// already where it ends (`SequenceHeld`). A sequence of an attempt given up
     /// holds nothing more: every rule that reads it refuses it.
-    pub fn holds_walk(&mut self, check: &mut Typing<'_>, held: &luminus_count::log::WalkHeld) {
-        if let Ok(sequence) = self.open(check) {
+    pub fn holds_walk(&mut self, check: &mut Typing<'_, '_>, held: &luminus_count::log::WalkHeld) {
+        if let Ok(sequence) = self.open(&*check.work) {
             sequence.hold(check, held.verdict(), held.members());
         }
     }
@@ -151,8 +152,8 @@ impl InAttempt<Sequence> {
     /// term, not decided yet: it holds more than it may, which only
     /// refuses more. A sequence of an attempt given up holds nothing
     /// more: every rule that reads it refuses it.
-    pub fn leans_on(&mut self, check: &mut Typing<'_>, leaned: luminus_work::entries::Leaned) {
-        if let Ok(sequence) = self.open(check) {
+    pub fn leans_on(&mut self, check: &mut Typing<'_, '_>, leaned: luminus_work::entries::Leaned) {
+        if let Ok(sequence) = self.open(&*check.work) {
             sequence.hold(check, luminus_work::entries::Verdict::Undecided, &[leaned]);
         }
     }
@@ -165,7 +166,7 @@ impl Sequence {
     /// end. O(the members).
     pub fn hold(
         &mut self,
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         verdict: luminus_work::entries::Verdict,
         members: &[luminus_work::entries::Leaned],
     ) {
@@ -177,13 +178,13 @@ impl Sequence {
 
     /// Keeps a statement reserved in the sequence (`Check::reserve`),
     /// whose verdict it reads where it ends (`SequenceHeld`). O(1).
-    pub fn reserves(&mut self, check: &mut Typing<'_>, reserved: Unknown) {
+    pub fn reserves(&mut self, check: &mut Typing<'_, '_>, reserved: Unknown) {
         self.held(check).reserved.push(reserved);
     }
 
     /// What the sequence gives where it ends, made where it first holds
     /// something, and counted by the check from then on. O(1).
-    fn held(&mut self, check: &mut Typing<'_>) -> &mut SequenceHeld {
+    fn held(&mut self, check: &mut Typing<'_, '_>) -> &mut SequenceHeld {
         if self.held.is_none() {
             check.count_kept_mut().sequence_holds(true);
         }
@@ -297,12 +298,12 @@ impl Sequence {
 #[derive(Clone, Copy, Debug)]
 pub struct StatementAt(luminus_terms::Depth);
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// Opens the frame of a sequence that binds `slots` names, inside an
     /// environment. O(1) in time, and one slot of the region for each
     /// name.
     pub(super) fn names(&mut self, environment: Environment, slots: usize) -> Names {
-        let frame = self.state_mut().values().frame(environment, slots);
+        let frame = self.machine.values().frame(environment, slots);
         Names {
             outside: environment,
             frame,
@@ -318,7 +319,7 @@ impl<'s> Typing<'s> {
         type_: Value,
         value: Value,
     ) -> Result<Local, Wrong> {
-        let binding = self.state_mut().values().binding(type_, value);
+        let binding = self.machine.values().binding(type_, value);
         self.give_value(sequence, binding)?;
         Ok(binding)
     }
@@ -331,7 +332,7 @@ impl<'s> Typing<'s> {
     /// A sequence opened in an attempt given up is given none: every rule
     /// that reads it refuses it.
     pub fn room(&mut self, sequence: &mut InAttempt<Sequence>, names: usize) {
-        if let Ok(sequence) = sequence.open(self) {
+        if let Ok(sequence) = sequence.open(&*self.work) {
             self.room_in(&mut sequence.names, names);
         }
     }
@@ -341,21 +342,6 @@ impl<'s> Typing<'s> {
             let slots = (2 * sequence.slots as usize).max(names);
             *sequence = self.names(sequence.inside(), slots);
         }
-    }
-
-    pub(crate) fn give_value(
-        &mut self,
-        sequence: &mut Names,
-        value: impl Into<Value>,
-    ) -> Result<(), Wrong> {
-        if sequence.given == sequence.slots {
-            return Err(Wrong::malformed());
-        }
-        self.state_mut()
-            .values()
-            .give_in_frame(sequence.frame, sequence.given, value);
-        sequence.given += 1;
-        Ok(())
     }
 
     /// Opens a sequence that binds `slots` names or more, of the type
@@ -369,57 +355,24 @@ impl<'s> Typing<'s> {
         expected: Option<Expected>,
         slots: usize,
     ) -> InAttempt<Sequence> {
-        let environment = self.work().environment(node);
+        let environment = self.writer.environment(node);
         let sequence = Sequence {
             outside: environment,
             names: self.names(environment, slots),
             expected,
             from_here: None,
             owes: false,
-            writes: Typing::<'s>::existing(node).is_none(),
+            writes: Typing::<'_, 's>::existing(node).is_none(),
             written: Statements::default(),
             opened: Vec::new(),
-            depth: self.work().depth(),
+            depth: self.writer.depth(),
             held: None,
             opened_at: {
                 let raised = self.counting().raised();
                 raised.counts()
             },
         };
-        InAttempt::made(self, sequence)
-    }
-
-    /// The term of a part of a statement, as it stands where the statement
-    /// does, `under` more binders of the statement's own names: taken from
-    /// where the sequence says the statement stands, so that no binder the
-    /// writer opened since, its own name's included, raises it too far.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced` where the part was made under more binders than that.
-    pub(crate) fn statement_part<C: luminus_terms::Checkable>(
-        &mut self,
-        at: StatementAt,
-        under: u32,
-        typed: &Typed<C>,
-    ) -> Result<C, Wrong> {
-        let made = (typed.made.depth, typed.made.environment);
-        self.statement_term(at, under, typed.term, made, typed.type_)
-    }
-
-    /// A term written where the writer stands, as it stands where a
-    /// statement does: the type a statement states, written back.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced` where the writer stands under more binders than that.
-    pub(crate) fn statement_written(
-        &mut self,
-        at: StatementAt,
-        term: luminus_terms::Term,
-        type_: Value,
-    ) -> Result<luminus_terms::Term, Wrong> {
-        self.statement_written_under(at, 0, term, type_)
+        InAttempt::made(&*self.work, sequence)
     }
 
     /// As `statement_written`, `under` more binders of the statement's
@@ -431,7 +384,7 @@ impl<'s> Typing<'s> {
         term: luminus_terms::Term,
         type_: Value,
     ) -> Result<luminus_terms::Term, Wrong> {
-        let writing = self.work_mut();
+        let writing = &mut *self.writer;
         let made = (writing.depth(), writing.environment_now());
         self.statement_term(at, under, term, made, type_)
     }
@@ -448,8 +401,7 @@ impl<'s> Typing<'s> {
         type_: Value,
     ) -> Result<C, Wrong> {
         let (depth, environment) = made;
-        let Some((term, unknown)) = self.work_mut().raise_to(written, depth, at.0.deeper(under))
-        else {
+        let Some((term, unknown)) = self.writer.raise_to(written, depth, at.0.deeper(under)) else {
             return Err(Wrong::Misplaced);
         };
         if let Some(unknown) = unknown {
@@ -460,29 +412,6 @@ impl<'s> Typing<'s> {
         Ok(term)
     }
 
-    /// Opens, in the writer, the binder of the next name of a sequence a
-    /// rule writes, and stands the writer inside it: the name, which the
-    /// statement that binds it carries (`luminus_terms`, `Bound`).
-    // tidy(as_it_stands): the value at the level of a name of the sequence, which its statement
-    // gave: the local whose level the writer sets where it is one
-    pub(crate) fn named_in(
-        &mut self,
-        sequence: &mut Sequence,
-        name: Option<Name>,
-    ) -> (luminus_terms::Variable, Option<Name>) {
-        // The name the writer binds is the value at its level inside the
-        // sequence, given already.
-        let level = self.work().depth().next_binder();
-        let named = self.state().region().at_level(sequence.inside(), level);
-        let variable = self.work_mut().bind_new();
-        if let Some(local) = named.and_then(|named| named.as_it_stands().local()) {
-            self.state_mut().values().set_level(local, variable.level());
-        }
-        sequence.written.bound += 1;
-        self.work_mut().stand_in(Fresh::NEW, sequence.inside());
-        (variable, name)
-    }
-
     /// Opens, in the writer, the binder of a local, which keeps the level
     /// of the binder (`Check::level_in`). O(1).
     pub(crate) fn bind_local(
@@ -490,10 +419,10 @@ impl<'s> Typing<'s> {
         node: Fresh,
         local: Option<Local>,
     ) -> Option<luminus_terms::Variable> {
-        let variable = self.work_mut().bind(node)?;
+        let variable = self.writer.bind(node)?;
         if let Some(local) = local {
             let level = variable.level();
-            self.state_mut().values().set_level(local, level);
+            self.machine.values().set_level(local, level);
         }
         Some(variable)
     }
@@ -510,9 +439,10 @@ impl<'s> Typing<'s> {
         environment: Environment,
         value: Value,
     ) -> Result<Value, Wrong> {
-        let frame = self.state_mut().values().frame(environment, 1);
-        self.state_mut().values().give_in_frame(frame, 0, value);
-        self.evaluate(term, Environment::of(environment, frame, 1))
+        let frame = self.machine.values().frame(environment, 1);
+        self.machine.values().give_in_frame(frame, 0, value);
+        self.working()
+            .evaluate(term, Environment::of(environment, frame, 1))
     }
 }
 
@@ -526,7 +456,7 @@ pub(crate) struct Statements {
     bound: u32,
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// Says that what was typed since `mark` stands in the sequence and no
     /// longer in the statement in work: the entry of a label, whose calls
     /// give the value of the sequence from there, the mark made where the
@@ -543,7 +473,7 @@ impl<'s> Typing<'s> {
         sequence: &mut Sequence,
         mark: Raised,
     ) -> Result<(), Wrong> {
-        self.work_kept().alive(mark.attempt())?;
+        self.work.alive(mark.attempt())?;
         let (new, undecided) = sequence.opened_at;
         let (marked_new, marked_undecided) = mark.counts();
         if marked_new < new || marked_undecided < undecided {
@@ -554,5 +484,101 @@ impl<'s> Typing<'s> {
         sequence.hold(self, verdict, &members);
         self.count_kept_mut().bound_since(mark);
         Ok(())
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait ScopeForRules<'s> {
+    fn give_value(&mut self, sequence: &mut Names, value: impl Into<Value>) -> Result<(), Wrong>;
+
+    /// The term of a part of a statement, as it stands where the statement
+    /// does, `under` more binders of the statement's own names: taken from
+    /// where the sequence says the statement stands, so that no binder the
+    /// writer opened since, its own name's included, raises it too far.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the part was made under more binders than that.
+    fn statement_part<C: luminus_terms::Checkable>(
+        &mut self,
+        at: StatementAt,
+        under: u32,
+        typed: &Typed<C>,
+    ) -> Result<C, Wrong>;
+
+    /// A term written where the writer stands, as it stands where a
+    /// statement does: the type a statement states, written back.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the writer stands under more binders than that.
+    fn statement_written(
+        &mut self,
+        at: StatementAt,
+        term: luminus_terms::Term,
+        type_: Value,
+    ) -> Result<luminus_terms::Term, Wrong>;
+
+    /// Opens, in the writer, the binder of the next name of a sequence a
+    /// rule writes, and stands the writer inside it: the name, which the
+    /// statement that binds it carries (`luminus_terms`, `Bound`).
+    fn named_in(
+        &mut self,
+        sequence: &mut Sequence,
+        name: Option<Name>,
+    ) -> (luminus_terms::Variable, Option<Name>);
+}
+
+impl<'s> ScopeForRules<'s> for Typing<'_, 's> {
+    fn give_value(&mut self, sequence: &mut Names, value: impl Into<Value>) -> Result<(), Wrong> {
+        if sequence.given == sequence.slots {
+            return Err(Wrong::malformed());
+        }
+        self.machine
+            .values()
+            .give_in_frame(sequence.frame, sequence.given, value);
+        sequence.given += 1;
+        Ok(())
+    }
+
+    fn statement_part<C: luminus_terms::Checkable>(
+        &mut self,
+        at: StatementAt,
+        under: u32,
+        typed: &Typed<C>,
+    ) -> Result<C, Wrong> {
+        let made = (typed.made.depth, typed.made.environment);
+        self.statement_term(at, under, typed.term, made, typed.type_)
+    }
+
+    fn statement_written(
+        &mut self,
+        at: StatementAt,
+        term: luminus_terms::Term,
+        type_: Value,
+    ) -> Result<luminus_terms::Term, Wrong> {
+        self.statement_written_under(at, 0, term, type_)
+    }
+
+    // tidy(as_it_stands): the value at the level of a name of the sequence, which its statement
+    // gave: the local whose level the writer sets where it is one
+    fn named_in(
+        &mut self,
+        sequence: &mut Sequence,
+        name: Option<Name>,
+    ) -> (luminus_terms::Variable, Option<Name>) {
+        // The name the writer binds is the value at its level inside the
+        // sequence, given already.
+        let level = self.writer.depth().next_binder();
+        let named = self.machine.region().at_level(sequence.inside(), level);
+        let variable = self.writer.bind_new();
+        if let Some(local) = named.and_then(|named| named.as_it_stands().local()) {
+            self.machine.values().set_level(local, variable.level());
+        }
+        sequence.written.bound += 1;
+        self.writer.stand_in(Fresh::NEW, sequence.inside());
+        (variable, name)
     }
 }

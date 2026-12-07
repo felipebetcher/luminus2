@@ -30,7 +30,6 @@ use luminus_conversion::rules_only::KnownForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Class, Known};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -45,7 +44,7 @@ pub(super) struct FrameBinder {
 
 /// The frame of a cell type: the parameters a some-type leaves out, then
 /// the fields of its record, at the number of its constructor.
-pub struct Frame {
+pub(crate) struct Frame {
     parameters: usize,
     pub(super) binders: Vec<FrameBinder>,
     pub(super) constructor: ConstructorNumber,
@@ -74,7 +73,7 @@ impl Frame {
     }
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The record of the frame of a cell type: the type itself, or the
     /// value of a some-type of one at new variables of its parameters;
     /// none for any other type.
@@ -235,9 +234,7 @@ impl<'s> Typing<'s> {
             {
                 record_type = inner;
                 record_value = match value {
-                    Some(value) => Some(
-                        self.evaluating(|machine, work| machine.project(work, value, count - 1))?,
-                    ),
+                    Some(value) => Some(self.machine.project(self.writer, value, count - 1)?),
                     None => None,
                 };
             } else {
@@ -273,8 +270,7 @@ impl<'s> Typing<'s> {
             let local = match (record_value, each.get(binders.len())) {
                 (Some(record), _) => {
                     let field = telescope.given() - first;
-                    let projected =
-                        self.evaluating(|machine, work| machine.project(work, record, field))?;
+                    let projected = self.machine.project(self.writer, record, field)?;
                     self.converting().give(&mut telescope, projected)?;
                     projected
                 }
@@ -309,7 +305,7 @@ impl<'s> Typing<'s> {
         let Some(node) = self
             .converting()
             .settled_head(of)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -324,7 +320,7 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         let inner = self
-            .state()
+            .machine
             .region()
             .argument(given, 0)
             .ok_or(Wrong::malformed())?;
@@ -380,10 +376,10 @@ impl<'s> Typing<'s> {
                 binders.push(binder);
                 continue;
             }
-            let given = self.state_mut().run_of(&[binder.type_]);
-            let type_ = self.evaluating(|machine, work| {
-                machine.member_at(work, RigidNode::new(former.mention(), Some(given)))
-            })?;
+            let given = self.machine.run_of(&[binder.type_]);
+            let type_ = self
+                .machine
+                .member_at(self.writer, RigidNode::new(former.mention(), Some(given)))?;
             let local = match valued {
                 true => match self
                     .converting()
@@ -417,7 +413,8 @@ impl<'s> Typing<'s> {
         match value {
             Some(value) => {
                 let projected = self
-                    .evaluating(|machine, work| machine.project(work, value, telescope.given()))?;
+                    .machine
+                    .project(self.writer, value, telescope.given())?;
                 self.converting().give(telescope, projected)?;
                 Ok(projected)
             }

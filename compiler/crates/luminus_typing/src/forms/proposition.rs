@@ -30,7 +30,6 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::MentionsForRules;
 use luminus_conversion::rules_only::ValuesOfForRules;
 use luminus_terms::{Declaration, Member, Read, Target};
-use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::value::{Arguments, Global, Local, RigidNode, Value};
@@ -54,48 +53,7 @@ pub(super) enum Owed {
 /// A binder as a variable, with its type.
 type Bound = (Local, Value);
 
-impl<'s> Typing<'s> {
-    /// Checks that each field of each constructor of a `proposition
-    /// type` of the block in work is one a proposition may hold. A type
-    /// that states no `proposition` stands. It is asked once every
-    /// constructor of the type is declared.
-    ///
-    /// # Errors
-    ///
-    /// `FieldNotObjective`, and what the classes refuse.
-    pub(crate) fn proposition_holds(&mut self, former: Member) -> Rule<()> {
-        let Some((_, parameters, _)) = self
-            .work()
-            .declaration(former)
-            .and_then(Declaration::former)
-        else {
-            return Ok(());
-        };
-        let root = self.state().root();
-        let global =
-            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
-        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let mut sort = self.converting().settled_head(declared)?;
-        if sort.function_type().is_some() {
-            let mut telescope = self.converting().telescope(declared)?;
-            self.open_binders(&mut telescope)?;
-            let result = self.converting().result(&telescope)?;
-            sort = self.converting().settled_head(result)?;
-        }
-        if !matches!(
-            sort.sort_parts(),
-            Some((Some(luminus_terms::Class::Proposition), _))
-        ) {
-            return Ok(());
-        }
-        for constructor in self.state().constructor_globals(self.work(), global) {
-            if !self.fields_of_a_proof(constructor, parameters, None)? {
-                return Err(Wrong::Fault(FaultKind::FieldNotObjective).into());
-            }
-        }
-        Ok(())
-    }
-
+impl<'s> Typing<'_, 's> {
     /// Whether each field of a constructor is a proposition, fixed by
     /// the indices of the result, or, with no `itself`, of an objective
     /// type. With `itself`, the type the constructor
@@ -107,7 +65,7 @@ impl<'s> Typing<'s> {
         parameters: u32,
         itself: Option<Global>,
     ) -> Rule<bool> {
-        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
+        let declared = self.machine.type_by_rule(self.writer, constructor)?;
         if self
             .converting()
             .settled_head(declared)?
@@ -127,7 +85,7 @@ impl<'s> Typing<'s> {
         let indices = match self
             .converting()
             .settled_head(result)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         {
             Some(rigid) => rigid.given(),
             None => Arguments::NONE,
@@ -138,7 +96,7 @@ impl<'s> Typing<'s> {
                 self.converting().mentioned_globals(type_, &mut met)?;
                 if met
                     .iter()
-                    .any(|global| self.state().same_global(*global, itself))
+                    .any(|global| self.machine.same_global(*global, itself))
                 {
                     return Ok(false);
                 }
@@ -165,7 +123,7 @@ impl<'s> Typing<'s> {
         parameters: u32,
     ) -> Result<bool, Wrong> {
         for position in parameters..result.count() {
-            let Some(index) = self.state().region().argument(result, position) else {
+            let Some(index) = self.machine.region().argument(result, position) else {
                 continue;
             };
             let mut sought = |met: Met| matches!(met, Met::Local(local) if local == field);
@@ -249,10 +207,10 @@ impl<'s> Typing<'s> {
         if !self.converting().is_proposition(scrutinee_type)? {
             return Ok(None);
         }
-        let parameters = self.state().parameters(self.work(), former.global())?;
+        let parameters = self.machine.parameters(self.writer, former.global())?;
         let constructors = self
-            .state()
-            .constructor_globals(self.work(), former.global());
+            .machine
+            .constructor_globals(self.writer, former.global());
         let stands = match constructors[..] {
             [] => true,
             [constructor] => {
@@ -261,5 +219,54 @@ impl<'s> Typing<'s> {
             _ => false,
         };
         Ok((!stands).then_some(Owed::Proposition))
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait PropositionForRules<'s> {
+    /// Checks that each field of each constructor of a `proposition
+    /// type` of the block in work is one a proposition may hold. A type
+    /// that states no `proposition` stands. It is asked once every
+    /// constructor of the type is declared.
+    ///
+    /// # Errors
+    ///
+    /// `FieldNotObjective`, and what the classes refuse.
+    fn proposition_holds(&mut self, former: Member) -> Rule<()>;
+}
+
+impl<'s> PropositionForRules<'s> for Typing<'_, 's> {
+    fn proposition_holds(&mut self, former: Member) -> Rule<()> {
+        let Some((_, parameters, _)) = self
+            .writer
+            .declaration(former)
+            .and_then(Declaration::former)
+        else {
+            return Ok(());
+        };
+        let root = self.machine.root();
+        let global = self.machine.resolve(self.writer, root, Target::Own(former));
+        let declared = self.machine.type_by_rule(self.writer, global)?;
+        let mut sort = self.converting().settled_head(declared)?;
+        if sort.function_type().is_some() {
+            let mut telescope = self.converting().telescope(declared)?;
+            self.open_binders(&mut telescope)?;
+            let result = self.converting().result(&telescope)?;
+            sort = self.converting().settled_head(result)?;
+        }
+        if !matches!(
+            sort.sort_parts(),
+            Some((Some(luminus_terms::Class::Proposition), _))
+        ) {
+            return Ok(());
+        }
+        for constructor in self.machine.constructor_globals(self.writer, global) {
+            if !self.fields_of_a_proof(constructor, parameters, None)? {
+                return Err(Wrong::Fault(FaultKind::FieldNotObjective).into());
+            }
+        }
+        Ok(())
     }
 }

@@ -11,6 +11,7 @@ use crate::kernel::steps::parts::PartAt;
 use crate::kernel::steps::parts::PartStep;
 use crate::kernel::steps::parts::Parts;
 use crate::kernel::typed::Typed;
+use crate::kernel::typed::TypedPartsForRules;
 use crate::value::Value;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::EqualityForRules;
@@ -18,7 +19,6 @@ use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::telescope::Telescope;
 use luminus_count::layer::HoldsCountKept;
 use luminus_work::builder::Fresh;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -59,7 +59,7 @@ impl Parts for Cast {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'_, 's>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -69,7 +69,7 @@ impl Parts for Cast {
     /// equality, and the unknown a type waits on.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -166,7 +166,7 @@ impl Parts for Ap {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'_, 's>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -176,7 +176,7 @@ impl Parts for Ap {
     /// `Mismatch`, and the unknown a type waits on.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -245,7 +245,7 @@ impl Parts for Ap {
                 let applied = check.value(&parts[0])?;
                 let mut at = |value| {
                     let given = check.converting().values(&[value]);
-                    check.evaluating(|machine, work| machine.applied(work, applied, given))
+                    check.machine.applied(check.writer, applied, given)
                 };
                 let (at_one, at_other) = (at(one)?, at(other)?);
                 let type_ = check
@@ -291,7 +291,7 @@ pub enum ApPart {
     Proof,
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of a `cast`: `from` and `to` are types, the proof is of
     /// an `Equal` of the two, and the value is of `from`. The cast is of
     /// `to`. The three first stand where nothing is counted, and the

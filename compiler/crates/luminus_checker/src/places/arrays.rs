@@ -35,6 +35,7 @@ use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_structures::natural;
@@ -90,7 +91,7 @@ fn array_of_length(check: &mut Walking<'_>, like: ArrayType, length: Value) -> S
 /// A type a rule may ask a part at, from its value.
 fn expected_of(check: &mut Walking<'_>, type_: Value) -> Stopping<Expected> {
     let typed = check.written_typed(type_)?;
-    Ok(check.as_expected(&typed)?)
+    Ok(check.typing().as_expected(&typed)?)
 }
 
 /// A list written where an array is expected; none where none is.
@@ -132,7 +133,7 @@ pub(crate) fn repeated(
     // holds: its walk stands in no term that runs.
     let length = luminus_rules::Typing::aside(check, |check| {
         let length = check_against(check, count, natural)?;
-        Ok::<_, Stop>(check.value(&length)?)
+        Ok::<_, Stop>(check.typing().value(&length)?)
     })?;
     let Some(words) = check.converting().closed_natural(length)? else {
         // A count not closed is the array at that count, which the rules
@@ -148,7 +149,7 @@ pub(crate) fn repeated(
             let typed = check_against(check, item, asked)?;
             crate::front::bound_in_front::named(check, item, began, typed)
         };
-        let step = check.repeated_array(Fresh::NEW, asked, cells)?;
+        let step = check.typing().repeated_array(Fresh::NEW, asked, cells)?;
         let typed =
             luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
                 walk(
@@ -218,7 +219,7 @@ fn literal<'s>(
     let typed = if erased_here(check) && !repeated {
         let list = expected_of(check, cells)?;
         let walked = luminus_rules::Typing::part_apart(check, |check| {
-            let step = check.list(Fresh::NEW, list, items)?;
+            let step = check.typing().list(Fresh::NEW, list, items)?;
             luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
                 walk(
                     check,
@@ -230,7 +231,7 @@ fn literal<'s>(
         let array = array_type(check, asked.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
         sized(check, node, walked, array)?
     } else if repeated {
-        let step = check.repeated_array(Fresh::NEW, asked, cells)?;
+        let step = check.typing().repeated_array(Fresh::NEW, asked, cells)?;
         luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
             walk(
                 check,
@@ -239,7 +240,7 @@ fn literal<'s>(
             )
         })?
     } else {
-        let step = check.array(Fresh::NEW, asked, cells, items)?;
+        let step = check.typing().array(Fresh::NEW, asked, cells, items)?;
         luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
             walk(
                 check,

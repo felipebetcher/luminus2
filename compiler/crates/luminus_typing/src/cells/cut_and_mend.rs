@@ -20,6 +20,7 @@ use crate::cells::fields::FieldCell;
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::parts::{PartAt, PartStep, Parts};
 use crate::kernel::typed::Typed;
+use crate::kernel::typed::TypedPartsForRules;
 use crate::value::Value;
 use luminus_conversion::known::TokenHead;
 use luminus_conversion::layer::HoldsConverting;
@@ -34,7 +35,6 @@ use luminus_terms::ConstructorNumber;
 use luminus_terms::{Known, Operation, WrittenPrimitive};
 use luminus_values::value::FieldAt;
 use luminus_work::builder::Fresh;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Spot;
 use luminus_work::run::{Refusal, Wrong};
@@ -80,7 +80,7 @@ impl Piece {
     }
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// What the cut of an access to a cell of type `of`, holding
     /// `content`, at a part the whole or not, gives for each field.
     ///
@@ -116,18 +116,16 @@ impl<'s> Typing<'s> {
                 let (cell, packed) = if mentioned.is_empty() {
                     (FieldCell::Type(binder.type_), binder.local)
                 } else {
-                    let given = self.state_mut().values().reserve(mentioned.len() + 1);
+                    let given = self.machine.values().reserve(mentioned.len() + 1);
                     for (at, &before) in mentioned.iter().enumerate() {
-                        self.state_mut().values().give(
-                            given,
-                            at as u32,
-                            frame.binders[before].local,
-                        );
+                        self.machine
+                            .values()
+                            .give(given, at as u32, frame.binders[before].local);
                     }
-                    self.state_mut()
+                    self.machine
                         .values()
                         .give(given, mentioned.len() as u32, binder.local);
-                    (FieldCell::Mentions, self.state_mut().values().tuple(given))
+                    (FieldCell::Mentions, self.machine.values().tuple(given))
                 };
                 pieces.push(Piece::Cell {
                     field: at,
@@ -221,7 +219,7 @@ impl<'s> Typing<'s> {
                 }
                 match (own, given) {
                     (TokenHead::Former(own), TokenHead::Former(given)) => {
-                        if !self.state().same_global(own.global(), given.global()) {
+                        if !self.machine.same_global(own.global(), given.global()) {
                             return Err(Wrong::Cut.into());
                         }
                     }
@@ -235,12 +233,12 @@ impl<'s> Typing<'s> {
                 }
                 for at in 0..own_arguments.count() {
                     let mine = self
-                        .state()
+                        .machine
                         .region()
                         .argument(own_arguments, at)
                         .ok_or(Wrong::malformed())?;
                     let theirs = self
-                        .state()
+                        .machine
                         .region()
                         .argument(given_arguments, at)
                         .ok_or(Wrong::malformed())?;
@@ -273,8 +271,7 @@ impl<'s> Typing<'s> {
         };
         match head {
             TokenHead::Former(node) => {
-                let declared =
-                    self.evaluating(|machine, work| machine.type_by_rule(work, node.global()))?;
+                let declared = self.machine.type_by_rule(self.writer, node.global())?;
                 let Some((position, _)) = self.converting().part_binder(declared)? else {
                     return Ok(None);
                 };
@@ -301,7 +298,7 @@ impl<'s> Typing<'s> {
         let Some(neutral) = self.converting().settled_forced(value)?.neutral() else {
             return Ok(false);
         };
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (Some(mention), Some(arguments)) = (
             node.head().definition(),
             node.elimination()
@@ -317,12 +314,12 @@ impl<'s> Typing<'s> {
             return Ok(false);
         }
         let first = self
-            .state()
+            .machine
             .region()
             .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         let second = self
-            .state()
+            .machine
             .region()
             .argument(arguments, 1)
             .ok_or(Wrong::malformed())?;
@@ -726,7 +723,7 @@ pub trait Way: crate::kernel::steps::waiting::sealed::Sealed + std::marker::Size
     /// The step after the pieces of a cut: the access alone, the
     /// instance through one.
     fn pieces_taken(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         at: (Fresh, Spot),
         pieces: Typed,
         stated: Value,
@@ -735,7 +732,7 @@ pub trait Way: crate::kernel::steps::waiting::sealed::Sealed + std::marker::Size
     /// The step after the instance of a cut, which only a cut through one
     /// asks.
     fn instance_taken(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         asking: Self::Asking,
         cut: (Fresh, Spot, Typed, Value),
         part: Typed,
@@ -744,7 +741,7 @@ pub trait Way: crate::kernel::steps::waiting::sealed::Sealed + std::marker::Size
     /// What a cut reads of its access: that the pieces stated are those
     /// it gives.
     fn access_stands(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         stated: Value,
         access: &Typed,
         instance: &Self::Instance,
@@ -752,19 +749,19 @@ pub trait Way: crate::kernel::steps::waiting::sealed::Sealed + std::marker::Size
 
     /// The primitive a cut writes of its access.
     fn cut_written(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         instance: Self::Instance,
         access: luminus_terms::Inferable,
     ) -> Rule<WrittenPrimitive<'static>>;
 
     /// What a mend does once the type of its access is taken: it asks the
     /// shell, a token, or the instance, where nothing is counted.
-    fn type_taken(check: &mut Typing<'_>, access: Value) -> Rule<()>;
+    fn type_taken(check: &mut Typing<'_, '_>, access: Value) -> Rule<()>;
 
     /// What a mend reads off its shell, or its instance, against the
     /// token it states.
     fn mend_reads(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         access: Value,
         shell: &Typed,
         count: usize,
@@ -812,7 +809,7 @@ impl Way for Alone {
     }
 
     fn pieces_taken(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         (node, place): (Fresh, Spot),
         pieces: Typed,
         stated: Value,
@@ -830,7 +827,7 @@ impl Way for Alone {
     }
 
     fn instance_taken(
-        _check: &mut Typing<'_>,
+        _check: &mut Typing<'_, '_>,
         asking: std::convert::Infallible,
         _: (Fresh, Spot, Typed, Value),
         _part: Typed,
@@ -838,24 +835,29 @@ impl Way for Alone {
         match asking {}
     }
 
-    fn access_stands(check: &mut Typing<'_>, stated: Value, access: &Typed, (): &()) -> Rule<()> {
+    fn access_stands(
+        check: &mut Typing<'_, '_>,
+        stated: Value,
+        access: &Typed,
+        (): &(),
+    ) -> Rule<()> {
         check.cut_stands(stated, access.type_(), None)
     }
 
     fn cut_written(
-        _check: &mut Typing<'_>,
+        _check: &mut Typing<'_, '_>,
         (): (),
         access: luminus_terms::Inferable,
     ) -> Rule<WrittenPrimitive<'static>> {
         Ok(WrittenPrimitive::Cut { access })
     }
 
-    fn type_taken(check: &mut Typing<'_>, access: Value) -> Rule<()> {
+    fn type_taken(check: &mut Typing<'_, '_>, access: Value) -> Rule<()> {
         check.token_begins(access)
     }
 
     fn mend_reads(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         access: Value,
         shell: &Typed,
         count: usize,
@@ -895,7 +897,7 @@ impl Way for Through {
     }
 
     fn pieces_taken(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         (node, place): (Fresh, Spot),
         pieces: Typed,
         stated: Value,
@@ -912,7 +914,7 @@ impl Way for Through {
     }
 
     fn instance_taken(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         (): (),
         (node, place, pieces, stated): (Fresh, Spot, Typed, Value),
         part: Typed,
@@ -935,7 +937,7 @@ impl Way for Through {
     }
 
     fn access_stands(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         stated: Value,
         access: &Typed,
         (_, through): &(Typed, CutThrough),
@@ -951,7 +953,7 @@ impl Way for Through {
     }
 
     fn cut_written(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         (instance, _): (Typed, CutThrough),
         access: luminus_terms::Inferable,
     ) -> Rule<WrittenPrimitive<'static>> {
@@ -961,13 +963,13 @@ impl Way for Through {
         })
     }
 
-    fn type_taken(check: &mut Typing<'_>, _access: Value) -> Rule<()> {
+    fn type_taken(check: &mut Typing<'_, '_>, _access: Value) -> Rule<()> {
         check.count_kept_mut().enter_type();
         Ok(())
     }
 
     fn mend_reads(
-        check: &mut Typing<'_>,
+        check: &mut Typing<'_, '_>,
         access: Value,
         instance: &Typed,
         count: usize,
@@ -1029,7 +1031,7 @@ impl<W: Way> Parts for Cut<W> {
     ///
     /// `Mismatch` where the part is no access; `Cut` where the pieces
     /// stated are not those; and what `cut_pieces` refuses.
-    fn reads<'s>(&self, check: &mut Typing<'s>, part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, check: &mut Typing<'_, 's>, part: &Typed) -> Rule<()> {
         match self {
             Self::Access {
                 stated, instance, ..
@@ -1043,7 +1045,7 @@ impl<W: Way> Parts for Cut<W> {
     /// `NotAType`.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -1165,7 +1167,7 @@ impl<W: Way> Parts for Mend<W> {
     ///
     /// `Mismatch` where the shell is no shell; `Mend` where the pieces
     /// are not those, or the content changes below the whole.
-    fn reads<'s>(&self, check: &mut Typing<'s>, part: &Typed) -> Rule<Option<Mending>> {
+    fn reads<'s>(&self, check: &mut Typing<'_, 's>, part: &Typed) -> Rule<Option<Mending>> {
         match self {
             Self::Type { .. } => Ok(None),
             Self::Shell { count, access, .. } => {
@@ -1185,7 +1187,7 @@ impl<W: Way> Parts for Mend<W> {
     /// `NotAType`, `Mismatch` where the type stated is no access.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         read: Option<Mending>,
     ) -> Rule<PartStep<Self>> {
@@ -1262,7 +1264,7 @@ impl<W: Way> Parts for Mend<W> {
 
 impl<'s, W: Way> Mend<W> {
     /// Asks the next piece, or ends the mend once each is taken.
-    fn next_piece(self, check: &mut Typing<'s>) -> Rule<PartStep<Self>> {
+    fn next_piece(self, check: &mut Typing<'_, 's>) -> Rule<PartStep<Self>> {
         let Self::Pieces {
             node,
             place,
@@ -1314,7 +1316,7 @@ impl<'s, W: Way> Mend<W> {
     }
 }
 
-impl Typing<'_> {
+impl Typing<'_, '_> {
     /// Whether a content may be forgotten in its cell, its cell left
     /// `.Uninitialized` (`language/memory.md`, Forgetting): its class is
     /// `free`, of the program and not used once. A value used once is

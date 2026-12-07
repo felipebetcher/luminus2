@@ -19,7 +19,6 @@ use luminus_conversion::rules_only::KnownForRules;
 use luminus_count::layer::HoldsCounting;
 use luminus_structures::Part;
 use luminus_terms::Member;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Spot;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -287,51 +286,68 @@ impl Part for Recursion {
     }
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
+    /// Each instance binder among `parameters` that the argument of an
+    /// instance binder names, read when the mentions are taken: the
+    /// argument is that binder itself, a binding opening to its value, or
+    /// a piece of it, which do not grow; or it grows from it
+    /// (`language/values.md`, Keys). O(each argument).
+    // tidy(as_it_stands): read where the open entries of the statement are filled
+    // (`take_mentions`), so no unknown is left to wait on
+    fn handed(
+        &mut self,
+        instances: &[(u32, Value)],
+        parameters: &[Local],
+    ) -> Result<Box<[Handed]>, Wrong> {
+        let mut handed = Vec::new();
+        for &(to, value) in instances {
+            // A piece of a binder is smaller than it: a cycle that hands
+            // pieces on makes as many copies as the value has levels.
+            if let Passed::Piece(from) = self.passed(value, parameters)?
+                && self.counting().is_constant(parameters[from as usize])
+            {
+                handed.push(Handed {
+                    from,
+                    to,
+                    grows: false,
+                });
+                continue;
+            }
+            let mut itself = self.machine.force(self.writer, value)?;
+            while let Some(local) = itself.as_it_stands().local()
+                && let Some(bound) = self.machine.opened_local(local)
+            {
+                itself = self.machine.force(self.writer, bound)?;
+            }
+            for local in self.counting().locals_named(value)? {
+                let Some(from) = parameters.iter().position(|parameter| *parameter == local) else {
+                    continue;
+                };
+                if !self.counting().is_constant(local) {
+                    continue;
+                }
+                handed.push(Handed {
+                    from: from as u32,
+                    to,
+                    grows: !matches!(itself.as_it_stands().local(), Some(named) if named == local),
+                });
+            }
+        }
+        Ok(handed.into())
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait RecursionForRules<'s> {
     /// The mentions logged since they were last taken, in the order
     /// typed. No body is in work after.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
-        self.recursion.callers.clear();
-        self.recursion.callee = None;
-        // What an argument is of the parameters is read now, when what
-        // the statement left open is filled: an argument a call leaves
-        // out is an unknown where the call is typed.
-        for (mention, parameters, arguments, instances) in std::mem::take(&mut self.recursion.calls)
-        {
-            let parameters = self.recursion.parameters[parameters].clone();
-            let passed = self.read_later(&arguments, &parameters)?;
-            self.recursion.mentions[mention].call = Some(passed);
-            self.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
-        }
-        // An erased callee that was not known where its call ended is read
-        // now: `held` stands only on a value in hand, which the call did
-        // not ask of its argument, and no program names `held` (it is not
-        // public, LUS1004), so one filled with it is a fault of the rules.
-        for function in std::mem::take(&mut self.recursion.held_owed) {
-            let callee = match self.converting().settled_forced(function) {
-                Ok(callee) => callee,
-                // Still open: the statement says what nothing filled.
-                Err(Refusal::Stuck(_)) => continue,
-                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
-            };
-            if let Some(rigid) = callee.member_applied(self.state().region())
-                && self.converting().known_name(rigid.global()) == Some(luminus_terms::Known::Held)
-            {
-                return Err(Wrong::HeldThroughUnknown);
-            }
-        }
-        self.recursion.parameters.clear();
-        self.recursion.stands_for.clear();
-        self.recursion.joins_walked.clear();
-        self.recursion.begun_bodies.clear();
-        self.recursion.bodies_from = self.recursion.begun;
-        self.recursion.begun_labels.clear();
-        Ok(std::mem::take(&mut self.recursion.mentions))
-    }
+    fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong>;
 
     /// What the body of one member logged of its cycle since the
     /// mentions were last taken: its mentions, with what each argument of
@@ -345,22 +361,74 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn take_logged_of(&mut self, member: Member) -> Result<Logged, Wrong> {
-        let recursion = &mut self.recursion;
+    fn take_logged_of(&mut self, member: Member) -> Result<Logged, Wrong>;
+
+    /// The places the bodies held what may not end, each with its
+    /// definition, since they were last taken.
+    fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)>;
+
+    /// What the bodies held of definitions whose places were not stated
+    /// yet, since they were last taken.
+    fn take_asked(&mut self) -> Vec<crate::kernel::termination::holds::HoldsQuestion>;
+}
+
+impl<'s> RecursionForRules<'s> for Typing<'_, 's> {
+    fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
+        self.kept.recursion.callers.clear();
+        self.kept.recursion.callee = None;
+        // What an argument is of the parameters is read now, when what
+        // the statement left open is filled: an argument a call leaves
+        // out is an unknown where the call is typed.
+        for (mention, parameters, arguments, instances) in
+            std::mem::take(&mut self.kept.recursion.calls)
+        {
+            let parameters = self.kept.recursion.parameters[parameters].clone();
+            let passed = self.read_later(&arguments, &parameters)?;
+            self.kept.recursion.mentions[mention].call = Some(passed);
+            self.kept.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
+        }
+        // An erased callee that was not known where its call ended is read
+        // now: `held` stands only on a value in hand, which the call did
+        // not ask of its argument, and no program names `held` (it is not
+        // public, LUS1004), so one filled with it is a fault of the rules.
+        for function in std::mem::take(&mut self.kept.recursion.held_owed) {
+            let callee = match self.converting().settled_forced(function) {
+                Ok(callee) => callee,
+                // Still open: the statement says what nothing filled.
+                Err(Refusal::Stuck(_)) => continue,
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+            };
+            if let Some(rigid) = callee.member_applied(self.machine.region())
+                && self.converting().known_name(rigid.global()) == Some(luminus_terms::Known::Held)
+            {
+                return Err(Wrong::HeldThroughUnknown);
+            }
+        }
+        self.kept.recursion.parameters.clear();
+        self.kept.recursion.stands_for.clear();
+        self.kept.recursion.joins_walked.clear();
+        self.kept.recursion.begun_bodies.clear();
+        self.kept.recursion.bodies_from = self.kept.recursion.begun;
+        self.kept.recursion.begun_labels.clear();
+        Ok(std::mem::take(&mut self.kept.recursion.mentions))
+    }
+
+    fn take_logged_of(&mut self, member: Member) -> Result<Logged, Wrong> {
+        let recursion = &mut self.kept.recursion;
         let calls = std::mem::take(&mut recursion.calls);
         let (own, others): (Vec<MentionCall>, Vec<MentionCall>) = calls
             .into_iter()
             .partition(|call| recursion.mentions[call.0].caller == member);
         recursion.calls = others;
         for (mention, parameters, arguments, instances) in own {
-            let parameters = self.recursion.parameters[parameters].clone();
+            let parameters = self.kept.recursion.parameters[parameters].clone();
             let passed = self.read_later(&arguments, &parameters)?;
-            self.recursion.mentions[mention].call = Some(passed);
-            self.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
+            self.kept.recursion.mentions[mention].call = Some(passed);
+            self.kept.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
         }
         // The mentions left keep their order, and each call left the
         // index of its mention among them.
-        let recursion = &mut self.recursion;
+        let recursion = &mut self.kept.recursion;
         let mut moved = Vec::with_capacity(recursion.mentions.len());
         let mut mentions = Vec::new();
         let mut kept = Vec::new();
@@ -393,64 +461,11 @@ impl<'s> Typing<'s> {
         })
     }
 
-    /// The places the bodies held what may not end, each with its
-    /// definition, since they were last taken.
-    pub(crate) fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
-        std::mem::take(&mut self.recursion.not_ending)
+    fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
+        std::mem::take(&mut self.kept.recursion.not_ending)
     }
 
-    /// What the bodies held of definitions whose places were not stated
-    /// yet, since they were last taken.
-    pub(crate) fn take_asked(&mut self) -> Vec<crate::kernel::termination::holds::HoldsQuestion> {
-        std::mem::take(&mut self.recursion.asked)
-    }
-
-    /// Each instance binder among `parameters` that the argument of an
-    /// instance binder names, read when the mentions are taken: the
-    /// argument is that binder itself, a binding opening to its value, or
-    /// a piece of it, which do not grow; or it grows from it
-    /// (`language/values.md`, Keys). O(each argument).
-    // tidy(as_it_stands): read where the open entries of the statement are filled
-    // (`take_mentions`), so no unknown is left to wait on
-    fn handed(
-        &mut self,
-        instances: &[(u32, Value)],
-        parameters: &[Local],
-    ) -> Result<Box<[Handed]>, Wrong> {
-        let mut handed = Vec::new();
-        for &(to, value) in instances {
-            // A piece of a binder is smaller than it: a cycle that hands
-            // pieces on makes as many copies as the value has levels.
-            if let Passed::Piece(from) = self.passed(value, parameters)?
-                && self.counting().is_constant(parameters[from as usize])
-            {
-                handed.push(Handed {
-                    from,
-                    to,
-                    grows: false,
-                });
-                continue;
-            }
-            let mut itself = self.evaluating(|machine, work| machine.force(work, value))?;
-            while let Some(local) = itself.as_it_stands().local()
-                && let Some(bound) = self.state_mut().opened_local(local)
-            {
-                itself = self.evaluating(|machine, work| machine.force(work, bound))?;
-            }
-            for local in self.counting().locals_named(value)? {
-                let Some(from) = parameters.iter().position(|parameter| *parameter == local) else {
-                    continue;
-                };
-                if !self.counting().is_constant(local) {
-                    continue;
-                }
-                handed.push(Handed {
-                    from: from as u32,
-                    to,
-                    grows: !matches!(itself.as_it_stands().local(), Some(named) if named == local),
-                });
-            }
-        }
-        Ok(handed.into())
+    fn take_asked(&mut self) -> Vec<crate::kernel::termination::holds::HoldsQuestion> {
+        std::mem::take(&mut self.kept.recursion.asked)
     }
 }

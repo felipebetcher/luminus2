@@ -21,6 +21,8 @@ use luminus_checker_tokens::checked::unknown_type;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, Typed, Value};
 
 /// The places of a loop's binders (`language/values.md`, `loop`, The
@@ -238,7 +240,7 @@ fn opened_tuple(check: &mut Walking<'_>, types: &[Value]) -> Stopping<Value> {
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.state.enter(None, local),
     );
-    Ok(check.value(&typed?)?)
+    Ok(check.typing().value(&typed?)?)
 }
 
 /// The unknowns of the parts of a value a loop carries (`luminus_checker_asking`, `heads.rs`), made
@@ -313,7 +315,7 @@ fn part_unknowns(
                         None => {
                             let entry = parted.arguments[at];
                             let typed = rebinding.written(check, entry, level, written.len())?;
-                            check.value(&typed)?
+                            check.typing().value(&typed)?
                         }
                     };
                     luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument)?;
@@ -322,14 +324,14 @@ fn part_unknowns(
                 Ok(check.written_typed(type_)?)
             },
         );
-        let expected = check.as_expected(&typed?.0)?;
+        let expected = check.typing().as_expected(&typed?.0)?;
         let (unknown, hole) = luminus_checker_asking::unify::unknown_at(
             check,
             expected,
             at_node(node),
             luminus_checker_state::unknowns::Purpose::Made,
         )?;
-        let hole = check.value(&hole)?;
+        let hole = check.typing().value(&hole)?;
         made.push(Some((unknown, hole)));
     }
     Ok(made)
@@ -398,7 +400,7 @@ pub(super) fn signature<'s>(
     let gate = match layout.opened {
         true => {
             let typed = unknown_type(check, at_node(node))?;
-            let value = check.value(&typed)?;
+            let value = check.typing().value(&typed)?;
             check.converting().waits_on(value)?
         }
         false => None,
@@ -472,7 +474,7 @@ pub(super) fn signature<'s>(
                         .iter()
                         .map(|entry| Value::from(entry.local))
                         .collect();
-                    let value = check.value(&type_)?;
+                    let value = check.typing().value(&type_)?;
                     let mut arguments = luminus_checker_asking::heads::arguments(check, value)?
                         .ok_or(luminus_rules::Wrong::malformed())?;
                     for (position, (argument, part)) in
@@ -486,6 +488,7 @@ pub(super) fn signature<'s>(
                         }
                     }
                     let with = check
+                        .typing()
                         .with_arguments(value, &arguments)?
                         .ok_or(luminus_rules::Wrong::malformed())?;
                     type_ = check.written_typed(with)?;
@@ -569,7 +572,7 @@ pub(super) fn signature<'s>(
             // meeting solves to what it decides, read over them.
             Some(meeting) => {
                 let typed = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
-                let value = check.value(&typed)?;
+                let value = check.typing().value(&typed)?;
                 let inner = check
                     .converting()
                     .waits_on(value)?

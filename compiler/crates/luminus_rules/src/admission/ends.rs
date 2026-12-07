@@ -50,7 +50,18 @@ use luminus_count::rules_only::EntriesForRules;
 use luminus_count::rules_only::LogForRules;
 use luminus_count::rules_only::LogReadsForRules;
 use luminus_count::rules_only::ReplayForRules;
-use luminus_typing::for_rules::TypingForRules;
+use luminus_typing::layer::HoldsTyping;
+use luminus_typing::layer::HoldsTypingKept;
+use luminus_typing::rules_only::DeclarationsForRules;
+use luminus_typing::rules_only::HoldsForRules;
+use luminus_typing::rules_only::LayerReadsForRules;
+use luminus_typing::rules_only::OpenEntriesForRules;
+use luminus_typing::rules_only::OwedForRules;
+use luminus_typing::rules_only::PropositionForRules;
+use luminus_typing::rules_only::RecursionForRules;
+use luminus_typing::rules_only::TypedPartsForRules;
+use luminus_typing::rules_only::VerdictForRules;
+use luminus_typing::rules_only::WholeMarkForRules;
 use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
@@ -408,10 +419,10 @@ impl<'s> Check<'s> {
         let spot = self.work_kept().driver_spot();
         self.count_kept_mut().statement_leans(spot);
         // A `type` it declared ends whole and judged.
-        if !self.state().former_whole_all() || self.judging().is_some() {
+        if !self.state().former_whole_all() || self.typing_kept().judging().is_some() {
             return Err(Wrong::malformed());
         }
-        let typing = self.first_body();
+        let typing = self.typing_kept().first_body();
         let before = self.ended.members_before;
         let mut rewritten = Vec::new();
         for defined in bodies {
@@ -424,7 +435,8 @@ impl<'s> Check<'s> {
             }
         }
         for defined in bodies {
-            self.write_defined(defined.member(), defined.body());
+            self.typing()
+                .write_defined(defined.member(), defined.body());
         }
         let faults = self.counting().settle();
         // What the count refuses is the block's to refuse, whatever its
@@ -451,9 +463,9 @@ impl<'s> Check<'s> {
             .into_iter()
             .filter_map(|(of, reason)| Some((of.or(typing)?, reason)))
             .collect();
-        let not_ending = self.take_not_ending();
-        let asked = self.take_asked();
-        let mentions = self.take_mentions();
+        let not_ending = self.typing().take_not_ending();
+        let asked = self.typing().take_asked();
+        let mentions = self.typing().take_mentions();
         self.ended.reasons.extend_from_slice(&reasons);
         self.ended.not_ending.extend_from_slice(&not_ending);
         if let Ok(mentions) = &mentions {
@@ -542,8 +554,8 @@ impl<'s> Check<'s> {
             }
         }
         let defined = owed.defined;
-        self.write_defined(member, defined.body());
-        let logged = self.take_logged_of(member)?;
+        self.typing().write_defined(member, defined.body());
+        let logged = self.typing().take_logged_of(member)?;
         self.ended.not_ending.extend_from_slice(&logged.not_ending);
         self.ended.mentions.extend_from_slice(&logged.mentions);
         Ok(MemberEnd::Ended(MemberEnded {
@@ -573,13 +585,13 @@ impl<'s> Check<'s> {
         self.ends_outside_brackets()?;
         // A `type` it left lacking constructors stays so.
         self.state_mut().forming(None);
-        self.judging_ended();
+        self.typing_kept_mut().judging_ended();
         let logged = self.count_kept_mut().take_logged();
         self.count_kept_mut().discard_count();
         self.count_kept_mut().take_reasons();
-        self.take_not_ending();
-        self.take_asked();
-        let _ = self.take_mentions();
+        self.typing().take_not_ending();
+        self.typing().take_asked();
+        let _ = self.typing().take_mentions();
         let left: Vec<Member> = self
             .work()
             .members()
@@ -647,7 +659,7 @@ impl<'s> Check<'s> {
             }
         }
         self.ended.members_before += members.len();
-        self.take_first_body();
+        self.typing_kept_mut().take_first_body();
         self.count_kept_mut().declares(false);
     }
 
@@ -656,14 +668,15 @@ impl<'s> Check<'s> {
     /// it searched for. The answer holds what each refused, beside the
     /// check, which it reads and nobody writes.
     pub fn block_ends(mut self) -> Judged<'s> {
-        let comparisons = self.owed_at_end();
-        let walk_not_given = self.walk_not_given();
+        let comparisons = self.typing().owed_at_end();
+        let walk_not_given = self.typing().walk_not_given();
         let owed = self.counting().settle_owed();
         let mut formers = Vec::new();
-        for former in self.take_formers_owed() {
+        for former in self.typing_kept_mut().take_formers_owed() {
             let asked = self
+                .typing()
                 .stated_class_fits(former)
-                .and_then(|()| self.proposition_holds(former));
+                .and_then(|()| self.typing().proposition_holds(former));
             if let Err(refusal) = asked {
                 formers.push((former, refusal));
             }
@@ -698,8 +711,8 @@ impl<'s> Check<'s> {
         let stated = self.block_stated(&ended, grows);
         let leaned = self.leaned_actions();
         self.ended.rows_asked = ended.rows_asked;
-        let declared = self.take_declaration_refused();
-        let stood = self.mark_whole();
+        let declared = self.typing_kept_mut().take_declaration_refused();
+        let stood = self.typing().mark_whole();
         Judged {
             stood,
             check: self,
@@ -750,7 +763,9 @@ impl<'s> Judged<'s> {
             end,
             stood,
         } = self;
-        check.back_to(stood);
+        check
+            .typing()
+            .back_to(stood, luminus_typing::layer::Levels::Back);
         let refused = |reason| {
             Some(Refused {
                 member: None,
@@ -855,8 +870,9 @@ impl<'s> Check<'s> {
     /// its last constructor.
     fn shape_judged(&mut self, former: Member) -> Result<(), Wrong> {
         let wrong = Refusal::where_nothing_waits;
-        self.stated_class_fits(former)
-            .and_then(|()| self.proposition_holds(former))
+        self.typing()
+            .stated_class_fits(former)
+            .and_then(|()| self.typing().proposition_holds(former))
             .map_err(wrong)?;
         if self.positive(&[former]).map_err(wrong)?.is_some() {
             return Err(Wrong::Positivity);
@@ -914,7 +930,8 @@ impl<'s> Check<'s> {
             };
             self.stated_termination(member, &ended.mentions)
                 .map_err(refused(member))?;
-            self.stated_holds(member, &ended.not_ending)
+            self.typing()
+                .stated_holds(member, &ended.not_ending)
                 .map_err(refused(member))?;
             let mut reasons: Vec<Reason> = ended
                 .reasons
@@ -927,13 +944,14 @@ impl<'s> Check<'s> {
             let by_type = self
                 .evaluate(type_, Environment::EMPTY)
                 .map_err(Refusal::from)
-                .and_then(|type_| self.acts_by_type(type_))
+                .and_then(|type_| self.typing().acts_by_type(type_))
                 .map_err(Refusal::where_nothing_waits)
                 .map_err(refused(member))?;
             if by_type {
                 reasons.push(Reason::Own);
             }
-            self.stated_action(member, &reasons)
+            self.typing()
+                .stated_action(member, &reasons)
                 .map_err(refused(member))?;
         }
         Ok(())
@@ -1058,6 +1076,11 @@ pub trait Reads<'s> {
     fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong>;
 }
 
+/// The layer of work beneath a check, read through the layers above it.
+fn work_of<'c, 's>(check: &'c Check<'s>) -> &'c luminus_work::layer::Work<'s> {
+    check
+}
+
 /// Each read of `Reads`, of the check a path reaches.
 macro_rules! reads_of {
     ($check:ident => $shared:expr, $unique:expr) => {
@@ -1067,11 +1090,11 @@ macro_rules! reads_of {
         }
         fn local_type(&self, local: Local) -> Value {
             let $check = self;
-            luminus_typing::layer::Typing::local_type($shared, local)
+            luminus_typing::reads::TypingReads::local_type(work_of($shared), local)
         }
         fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
             let $check = self;
-            luminus_typing::layer::Typing::telescope_names($shared, telescope)
+            luminus_typing::reads::TypingReads::telescope_names(work_of($shared), telescope)
         }
         fn level_blamed(&self) -> Option<Site> {
             let $check = self;
@@ -1091,7 +1114,7 @@ macro_rules! reads_of {
         }
         fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
             let $check = self;
-            luminus_typing::layer::Typing::scope_depth($shared, unknown)
+            luminus_typing::reads::TypingReads::scope_depth(work_of($shared), unknown)
         }
         fn scope_local(
             &self,
@@ -1099,15 +1122,15 @@ macro_rules! reads_of {
             level: luminus_terms::BinderLevel,
         ) -> Option<Local> {
             let $check = self;
-            luminus_typing::layer::Typing::scope_local($shared, unknown, level)
+            luminus_typing::reads::TypingReads::scope_local(work_of($shared), unknown, level)
         }
         fn take_made(&mut self) -> Vec<Made> {
             let $check = self;
-            luminus_typing::layer::Typing::take_made($unique)
+            luminus_typing::layer::HoldsTyping::typing($unique).take_made()
         }
         fn quote_settled(&mut self, value: Value, target: Target) -> Result<Term, Escape> {
             let $check = self;
-            luminus_typing::quote::quote_settled($unique, value, target)
+            luminus_typing::quote::quote_settled(&mut luminus_typing::layer::HoldsTyping::typing($unique), value, target)
         }
         fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
             let $check = self;
@@ -1115,7 +1138,7 @@ macro_rules! reads_of {
         }
         fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Refusal> {
             let $check = self;
-            luminus_typing::layer::Typing::fields($unique, type_)
+            luminus_typing::layer::HoldsTyping::typing($unique).fields(type_)
         }
         fn field_type(
             &mut self,
@@ -1128,7 +1151,7 @@ macro_rules! reads_of {
         }
         fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
             let $check = self;
-            luminus_typing::layer::Typing::field_of($unique, value, field)
+            luminus_typing::layer::HoldsTyping::typing($unique).field_of(value, field)
         }
     };
 }

@@ -68,8 +68,8 @@
 //! An attempt is a bracket of the rules (`luminus_rules::attempt`): a
 //! driver marks the check through none of its own.
 //!
-//! ```compile_fail,E0624
-//! fn forge(check: &mut luminus_rules::Typing<'_>) {
+//! ```compile_fail,E0599
+//! fn forge(check: &mut luminus_rules::Typing<'_, '_>) {
 //!     let _ = check.mark_whole();
 //! }
 //! ```

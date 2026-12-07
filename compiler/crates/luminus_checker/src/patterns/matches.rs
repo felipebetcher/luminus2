@@ -20,6 +20,8 @@ use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_no
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// The rule of a `match` over the branches of the source. The motive is
@@ -73,7 +75,7 @@ pub(crate) fn scrutinee_walked<'s>(
     let began = check.counting().began();
     let walked = crate::statement_end::ends::settled(check, |check| {
         luminus_rules::Typing::part_apart(check, |check| match (path, first) {
-            (Some(field), _) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
+            (Some(field), _) => Ok::<_, Stop>(check.typing().variable(Fresh::NEW, field)?),
             (None, Some(pattern)) => {
                 crate::blocks::statement::taken_apart(check, scrutinee, pattern)
             }
@@ -239,7 +241,7 @@ pub(crate) fn case_on<'s>(
         None => crate::writes::ends_at(check, node),
     };
     // A rule that reads the motive before its branches reads it decided.
-    if check.reads_motive(scrutinee_type)? {
+    if check.typing().reads_motive(scrutinee_type)? {
         crate::meetings::decided_early::decided_before(check, node, ends)?;
     }
     let sides = (scrutinee_type, scrutinee_value);
@@ -249,7 +251,7 @@ pub(crate) fn case_on<'s>(
     {
         // The cast holds the proof as its value written back, where
         // nothing is counted: the walk of the scrutinee stands nowhere.
-        check.given_up(walked.walked().0);
+        check.typing().given_up(walked.walked().0);
         return Ok(Some(cast));
     }
     // The branches after `else` give the value of the block, and a proof
@@ -263,7 +265,10 @@ pub(crate) fn case_on<'s>(
                 == Some(true);
             if !rows.is_empty() || of_proof {
                 crate::patterns::rows::in_block(check, |check, writing| {
-                    Ok(check.sequence_type(&mut writing.sequence).map(|_| ())?)
+                    Ok(check
+                        .typing()
+                        .sequence_type(&mut writing.sequence)
+                        .map(|_| ())?)
                 })?;
             }
             "syntax.md#blocks"

@@ -171,7 +171,10 @@ use luminus_decide::closure::{
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
+use luminus_rules::Reads;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::terms::{Member, Read as _, Target as Import};
 use luminus_rules::{
@@ -702,7 +705,7 @@ fn closed(check: &mut Searching<'_>, reader: &Reader, node: Node) -> Stopping<bo
         match reader.closure.applied(at) {
             None => {
                 let value = reader.nodes[at.0 as usize].value;
-                if !check.shape(value)?.0.literal().is_some() {
+                if !check.typing().shape(value)?.0.literal().is_some() {
                     return Ok(false);
                 }
             }
@@ -781,10 +784,10 @@ fn solved_hole(
         Err(refusal) => Err(refusal).refused_as_none(),
     };
     match written {
-        Ok(Some(())) => Ok(Some((check.value(&typed)?, type_))),
+        Ok(Some(())) => Ok(Some((check.typing().value(&typed)?, type_))),
         // What waits passes up, once the hole is given up.
         given_up => {
-            check.give_up_entry(hole)?;
+            check.typing().give_up_entry(hole)?;
             given_up?;
             Ok(None)
         }
@@ -1988,7 +1991,7 @@ pub(crate) fn holds_equal(
     if let Some(&other) = nodes.get(&value) {
         return Ok(reader.closure.equal(node, other));
     }
-    let (shape, _) = check.shape(value)?;
+    let (shape, _) = check.typing().shape(value)?;
     let applied = match shape.member_applied() {
         Some((mentioned, arguments)) => Some((mentioned.block, mentioned.member, arguments)),
         None => match shape {
@@ -2304,7 +2307,7 @@ fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -
             continue;
         }
         let arguments = {
-            let shape = check.shape(value)?.0;
+            let shape = check.typing().shape(value)?.0;
             match shape.member_applied() {
                 Some((_, Some(arguments))) => arguments,
                 Some((_, None)) | None => match shape {
@@ -2335,7 +2338,7 @@ fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -
         {
             continue;
         }
-        let Some(type_) = check.type_of_value(value)? else {
+        let Some(type_) = check.typing().type_of_value(value)? else {
             continue;
         };
         // A call that stays stuck is read as the last call met, as it
@@ -2395,12 +2398,12 @@ fn intern_once<'s>(
     // A list written as a literal is its constructors, as the rules
     // read it: `[a]` is `.Prepend(a, .Nil)`. A number stays a leaf,
     // which the arithmetic reads.
-    if let Some(literal) = check.shape(read)?.0.literal()
+    if let Some(literal) = check.typing().shape(read)?.0.literal()
         && let Some(_) = check.literal(literal).list()
     {
-        read = check.constructor_written(read)?;
+        read = check.typing().constructor_written(read)?;
     }
-    let (shape, forced) = check.shape(read)?;
+    let (shape, forced) = check.typing().shape(read)?;
     // A value of a record that is no constructor is read as the
     // constructor at its fields (`language/theory.md`, Eta).
     if !plain
@@ -2441,7 +2444,7 @@ fn intern_once<'s>(
 // tidy(decides shape): decided equality: whether a value is written as a tuple or a constructor, as
 // it stands
 fn written_with_constructor(check: &mut Searching<'_>, value: Value) -> Stopping<bool> {
-    Ok(match check.shape(value)?.0 {
+    Ok(match check.typing().shape(value)?.0 {
         Shape::Tuple(_) => true,
         Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => {
             let declaration = match mentioned.block {
@@ -2473,7 +2476,7 @@ fn call_node(
     forced: Value,
     type_: Value,
 ) -> Stopping<Option<Node>> {
-    let shape = check.shape(forced)?.0;
+    let shape = check.typing().shape(forced)?.0;
     let applied = match shape.member_applied() {
         Some((mentioned, arguments)) => Some((mentioned.block, mentioned.member, arguments)),
         None => match shape {
@@ -2567,7 +2570,7 @@ fn without_body<'s>(
     ) else {
         return Ok(None);
     };
-    let Some((mentioned, None)) = check.shape(member)?.0.member_applied() else {
+    let Some((mentioned, None)) = check.typing().shape(member)?.0.member_applied() else {
         return Ok(None);
     };
     Ok(Some((mentioned.block, mentioned.member, arguments)))
@@ -2602,7 +2605,7 @@ fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
                     at = check.converting().read_through(next)?;
                     continue;
                 }
-                match check.unfold(neutral)? {
+                match check.typing().unfold(neutral)? {
                     Some(next) if check.converting().force(next)? != at => {
                         at = check.converting().force(next)?
                     }
@@ -2612,7 +2615,7 @@ fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
             Value::Neutral(neutral) => {
                 // One step, so that a call it opens to is met; a step that
                 // gives the same stuck value again is none.
-                if let Some(next) = check.unfold(neutral)? {
+                if let Some(next) = check.typing().unfold(neutral)? {
                     let next = check.converting().force(next)?;
                     if !same_stuck(check, at, next) {
                         at = next;
@@ -2666,7 +2669,7 @@ fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
         // or to a variable is that.
         (_, _, Some(operation))
             if {
-                let shape = check.shape(at)?.0;
+                let shape = check.typing().shape(at)?.0;
                 shape.literal().is_none() && shape.local().is_none()
             } =>
         {
@@ -2736,8 +2739,11 @@ fn eta<'s>(
     // is read at the indices of its type (`head_of`).
     let fields = match check.fields(type_)? {
         Some(fields) => fields,
-        None if check.constructors_split(type_)? == Some(1) => {
-            match check.fields_at_constructor(type_, ConstructorNumber::ONLY)? {
+        None if check.typing().constructors_split(type_)? == Some(1) => {
+            match check
+                .typing()
+                .fields_at_constructor(type_, ConstructorNumber::ONLY)?
+            {
                 Some(fields) => fields,
                 None => return Ok(None),
             }
@@ -2870,7 +2876,7 @@ fn seen_node<'s>(
     value: Value,
     type_: Value,
 ) -> Stopping<Option<Node>> {
-    let Some(list) = check.list_seen_as_array(value)? else {
+    let Some(list) = check.typing().list_seen_as_array(value)? else {
         return Ok(None);
     };
     if check
@@ -2883,7 +2889,7 @@ fn seen_node<'s>(
     let Some(array) = luminus_checker_asking::library::array_type(check, type_)? else {
         return Ok(None);
     };
-    let Some(list_type) = check.type_of_value(list)? else {
+    let Some(list_type) = check.typing().type_of_value(list)? else {
         return Ok(None);
     };
     let mut head = None;

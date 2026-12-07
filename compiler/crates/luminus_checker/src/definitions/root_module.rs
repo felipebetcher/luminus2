@@ -46,6 +46,7 @@ use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_reduced::{FunctionWritten, Name, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::Value;
 use luminus_rules::terms::{Member, Read};
@@ -80,7 +81,7 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
     let environment = check.writer().environment_now();
     let type_ = check.evaluate(type_, environment)?;
     // The rule of `main` is the rules' (`Check::main_fits`).
-    match check.main_fits(type_) {
+    match check.typing().main_fits(type_) {
         Ok(()) => {}
         Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::WrongMain)) => {
             let place = check.state.place(at);
@@ -178,7 +179,7 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
     };
     let environment = check.writer().environment_now();
     let type_ = check.evaluate(type_, environment)?;
-    Ok(check.main_fits(type_).refused_as_none()?.is_some())
+    Ok(check.typing().main_fits(type_).refused_as_none()?.is_some())
 }
 
 /// Whether a function of the source is the whole value of `main` of the
@@ -206,9 +207,9 @@ pub(crate) fn entered<'s>(
     // whether it is one of them.
     let fits = luminus_checker_state::checker::attempt(check, |check| {
         let typed = written(check)?;
-        let type_ = check.value(&typed)?;
-        check.given_up(typed);
-        let fits = check.main_fits(type_).refused_as_none()?.is_some();
+        let type_ = check.typing().value(&typed)?;
+        check.typing().given_up(typed);
+        let fits = check.typing().main_fits(type_).refused_as_none()?.is_some();
         Ok(Tried::<(), bool>::GivenUp(fits))
     })?;
     if !matches!(fits, Tried::GivenUp(true)) {
@@ -304,14 +305,14 @@ fn cell_access(
             };
             for (name, type_) in [("content", content), ("part", part)] {
                 let type_ = check.written_typed(type_)?;
-                let expected = check.as_expected(&type_)?;
+                let expected = check.typing().as_expected(&type_)?;
                 let (_, value) = luminus_checker_asking::unify::unknown_at(
                     check,
                     expected,
                     luminus_checker_state::checker::node(node),
                     luminus_checker_state::unknowns::Purpose::Part,
                 )?;
-                given.push((Some(name), check.value(&value)?));
+                given.push((Some(name), check.typing().value(&value)?));
             }
         }
     }
@@ -354,7 +355,7 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
     ) else {
         return Ok(None);
     };
-    let Some(declared) = check.type_of_value(former)? else {
+    let Some(declared) = check.typing().type_of_value(former)? else {
         return Ok(None);
     };
     let mut telescope = check.converting().telescope(declared)?;
@@ -370,14 +371,14 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
         }
     } else {
         let list = check.written_typed(list)?;
-        let expected = check.as_expected(&list)?;
+        let expected = check.typing().as_expected(&list)?;
         let (_, owed) = luminus_checker_asking::unify::unknown_at(
             check,
             expected,
             luminus_checker_state::checker::node(node),
             luminus_checker_state::unknowns::Purpose::Part,
         )?;
-        check.value(&owed)?
+        check.typing().value(&owed)?
     };
     luminus_checker_asking::library::offered_applied(check, Role::Obligations, &[first, owed])
 }
@@ -428,7 +429,7 @@ fn declared_addresses<'s>(check: &mut Walking<'s>) -> Stopping<Vec<(Value, Value
 /// The type a value of type `Pointer(T)` points to; none for a value of
 /// any other type.
 fn pointee(check: &mut Walking<'_>, value: Value) -> Stopping<Option<Value>> {
-    let Some(type_) = check.type_of_value(value)? else {
+    let Some(type_) = check.typing().type_of_value(value)? else {
         return Ok(None);
     };
     Ok(match check.converting().known_applied(type_)? {
@@ -518,7 +519,7 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
         if let Tried::Kept(token) = found {
             // A cell of static memory ends with the program, as a cell
             // ends: a content used once cannot.
-            match check.left_in_main(token) {
+            match check.typing().left_in_main(token) {
                 Ok(()) => {}
                 Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => {
                     return Err(check.state.error_found_by(

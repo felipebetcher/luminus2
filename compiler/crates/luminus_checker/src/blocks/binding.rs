@@ -30,6 +30,7 @@ use luminus_checker_tokens::checked::stand_at;
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
@@ -159,9 +160,12 @@ pub(crate) fn opened_statement<'s>(
         let mut bindings = Vec::with_capacity(count);
         let opened = (|| {
             let subject = check.counting().subject();
-            let part = check.variable(Fresh::NEW, whole)?;
+            let part = check.typing().variable(Fresh::NEW, whole)?;
             let part = luminus_checker_tokens::checked::inferred_here(check, part)?;
-            bindings = check.open_statement(&mut writing.sequence, part, &subject, &interned)?;
+            bindings =
+                check
+                    .typing()
+                    .open_statement(&mut writing.sequence, part, &subject, &interned)?;
             Ok::<_, Stop>(())
         })();
         let mut locals = Vec::with_capacity(count);
@@ -217,13 +221,13 @@ pub(crate) fn bind_with<'s>(
     // The declared type is filled as at the end of a statement before
     // the value is read against it, as a signature is.
     let binding = ended(check, |check| {
-        let declaring = check.bind_type(Fresh::NEW, mark, constant);
+        let declaring = check.typing().bind_type(Fresh::NEW, mark, constant);
         let written = match declared {
             Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
             Some(Declared::Of(type_, _)) => Some(check.written_typed(type_)?),
             Some(Declared::Held(_)) | None => None,
         };
-        Ok(declaring.answer(check, written)?)
+        Ok(declaring.answer(&mut check.typing(), written)?)
     })?;
     check.statements_made += 1;
     let open = luminus_checker_tokens::in_front::OpenStatement(check.statements_made);
@@ -248,7 +252,7 @@ pub(crate) fn bind_with<'s>(
         Ok(typed) => {
             if let Some(computed) = computed {
                 stand_at(check, at_node(computed));
-                check.computes_no_type(typed.type_())?;
+                check.typing().computes_no_type(typed.type_())?;
             }
             typed
         }
@@ -261,9 +265,9 @@ pub(crate) fn bind_with<'s>(
         writing.reserve(check, 1);
         writing.written(check, name).and_then(|written| {
             let name = written.map(|written| check.rules.name(written));
-            let valued = binding.answer(check, typed)?;
+            let valued = binding.answer(&mut check.typing(), typed)?;
             let valued = luminus_checker_asking::unify::next(check, valued)?;
-            let binding = valued.bound(check, &mut writing.sequence, name)?;
+            let binding = valued.bound(&mut check.typing(), &mut writing.sequence, name)?;
             Ok((writing.entered(check, written, binding), binding))
         })
     })?;
@@ -286,11 +290,11 @@ fn failed(
     let expected = match expected {
         Some(expected) => expected,
         None => {
-            let (unknown, type_) = check.type_hole()?;
+            let (unknown, type_) = check.typing().type_hole()?;
             let place = check.state.place(at_node(value));
             let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
             (entry.role, entry.place) = (Purpose::Failed(failed), place);
-            check.as_expected(&type_)?
+            check.typing().as_expected(&type_)?
         }
     };
     let (_, typed) = unknown_at(check, expected, at_node(value), Purpose::Failed(failed))?;

@@ -51,6 +51,7 @@
 //! columns. Space: the mentions of the open definitions.
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Declaration, Holds, Measure, Member, Read as _, Target};
 use luminus_rules::{Below, Candidates, CycleMention, HeldWhere, HoldsQuestion, Passed};
 use luminus_structures::{Map, Set, strongly_connected};
@@ -540,7 +541,7 @@ fn holds_of_part(check: &mut Checker<'_>, members: &[Member]) -> (Vec<Box<[Holds
             let place = match &ask.at {
                 HeldWhere::Ends | HeldWhere::Called { ends: true } => continue,
                 HeldWhere::Called { ends: false } => {
-                    if check.holds_below(ask.of, &ask.path, &candidates) != Below::Whole {
+                    if check.typing().holds_below(ask.of, &ask.path, &candidates) != Below::Whole {
                         continue;
                     }
                     Holds {
@@ -551,7 +552,7 @@ fn holds_of_part(check: &mut Checker<'_>, members: &[Member]) -> (Vec<Box<[Holds
                 HeldWhere::Held(at)
                     if ask.applied && ask.path.is_empty() && members.contains(&ask.of) =>
                 {
-                    if check.holds_below(ask.of, &[], &candidates) == Below::Nothing {
+                    if check.typing().holds_below(ask.of, &[], &candidates) == Below::Nothing {
                         continue;
                     }
                     Holds {
@@ -560,7 +561,8 @@ fn holds_of_part(check: &mut Checker<'_>, members: &[Member]) -> (Vec<Box<[Holds
                     }
                 }
                 at @ (HeldWhere::Held(_) | HeldWhere::Runs) => {
-                    if check.holds_below(ask.of, &ask.path, &candidates) == Below::Nothing {
+                    if check.typing().holds_below(ask.of, &ask.path, &candidates) == Below::Nothing
+                    {
                         continue;
                     }
                     Holds {
@@ -587,9 +589,11 @@ fn holds_of_part(check: &mut Checker<'_>, members: &[Member]) -> (Vec<Box<[Holds
     let ends = asked
         .iter()
         .filter(|ask| match ask.at {
-            HeldWhere::Ends => check.holds_below(ask.of, &ask.path, &candidates) != Below::Nothing,
+            HeldWhere::Ends => {
+                check.typing().holds_below(ask.of, &ask.path, &candidates) != Below::Nothing
+            }
             HeldWhere::Called { ends: true } => {
-                check.holds_below(ask.of, &ask.path, &candidates) == Below::Whole
+                check.typing().holds_below(ask.of, &ask.path, &candidates) == Below::Whole
             }
             HeldWhere::Held(_) | HeldWhere::Runs | HeldWhere::Called { .. } => false,
         })

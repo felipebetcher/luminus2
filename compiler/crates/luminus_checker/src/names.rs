@@ -23,6 +23,7 @@ use luminus_names::names::Stands;
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::Member;
 use luminus_rules::{Expected, Fresh, Refusal, Typed};
 
@@ -131,7 +132,7 @@ pub(crate) fn unapplied<'s>(
     // A function whose type fits the type expected as it stands is the
     // name itself; any other is called by the lambda.
     let target = check.rules.import(block, member);
-    let declared = check.declared_type_of(target)?;
+    let declared = check.typing().declared_type_of(target)?;
     if check
         .converting()
         .settled_head(declared)?
@@ -206,7 +207,7 @@ pub(crate) fn unapplied<'s>(
                         continue;
                     }
                     let part = luminus_rules::Typing::part_apart(check, |check| {
-                        check.variable(Fresh::NEW, local)
+                        check.typing().variable(Fresh::NEW, local)
                     })?;
                     operands.push((name, Operand::Walked { node, part }));
                 }
@@ -231,7 +232,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
         return Err(crate::loops::jumps::misplaced_name(check, node, &[]));
     }
     if let Some(join) = crate::paths::labels::label_join(check, written) {
-        return Ok(check.variable(Fresh::NEW, join)?);
+        return Ok(check.typing().variable(Fresh::NEW, join)?);
     }
     // The label of the function of the definition in work names the
     // definition, as `self` does there, where no binder hides it.

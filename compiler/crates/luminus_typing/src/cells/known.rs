@@ -11,18 +11,17 @@ use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::log::Instructed;
 use luminus_terms::Instruction;
 use luminus_terms::Known;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The family of a type `Divisible(family)`, where its head is stated
     /// `Known::Divisible`. O(1) past its weak head.
     pub(super) fn divisible_family(&mut self, type_: Value) -> Rule<Option<Value>> {
         let Some(node) = self
             .converting()
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -46,7 +45,7 @@ impl<'s> Typing<'s> {
         let Some(node) = self
             .converting()
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -76,13 +75,13 @@ impl<'s> Typing<'s> {
             crate::forms::call::Callee::Known(callee) => callee,
             crate::forms::call::Callee::ErasedUnknown => return Ok(None),
         };
-        let Some(rigid) = callee.member_applied(self.state().region()) else {
+        let Some(rigid) = callee.member_applied(self.machine.region()) else {
             return Ok(None);
         };
         let global = rigid.global();
         if let Some((_, _, _, _, _, true)) = self
-            .state()
-            .declaration(self.work(), global)
+            .machine
+            .declaration(self.writer, global)
             .and_then(luminus_terms::Declaration::external)
         {
             return Ok(Some(Instructed::OnValues));
@@ -94,7 +93,7 @@ impl<'s> Typing<'s> {
             Instruction::Sequential { at } => {
                 let given = self.converting().given(telescope);
                 (u32::from(at) < given.count())
-                    .then(|| self.state().region().argument(given, u32::from(at)))
+                    .then(|| self.machine.region().argument(given, u32::from(at)))
                     .flatten()
             }
             Instruction::Atomic | Instruction::Observation | Instruction::Resolution => None,

@@ -17,6 +17,7 @@ use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::stages::settled_in_scope;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{BinderForm, Node};
+use luminus_rules::TypingReads;
 use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
 use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed};
 

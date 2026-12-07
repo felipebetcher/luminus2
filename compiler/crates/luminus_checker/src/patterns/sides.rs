@@ -19,7 +19,9 @@ use luminus_names::names::Constructor;
 use luminus_reduced::{Name, Node, Pattern};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::{Arm, Next, RestStep, Wrong};
 
 impl Rows {
@@ -64,7 +66,7 @@ impl Rows {
         // ends of the part the block ends are walked: their meeting is
         // decided first (`meetings.rs`).
         crate::meetings::decided_early::decided_before(check, node, writing.ends)?;
-        let expected = check.sequence_type(&mut writing.sequence)?;
+        let expected = check.typing().sequence_type(&mut writing.sequence)?;
         let mut bound = Vec::with_capacity(all.len());
         // The entry takes the subject the statement entered, so the label
         // stands in front from inside it.
@@ -271,7 +273,7 @@ impl Rows {
         let abstracted = self.abstracted(check, place)?;
         let node = self.node;
         let places = self.places.len();
-        let signs = match check.fields_at(type_, taken)? {
+        let signs = match check.typing().fields_at(type_, taken)? {
             Some(telescope) => {
                 let all = check.converting().signature(&telescope)?;
                 all[telescope.given() as usize..].to_vec()
@@ -293,10 +295,13 @@ impl Rows {
             .map(|written| written.map(|written| check.rules.name(written)))
             .collect();
         stand_at(check, at_node(self.blamed(place, pattern)));
-        let asking = check.take_statement(&writing.sequence, typed, subject, taken, own, default);
+        let asking =
+            check
+                .typing()
+                .take_statement(&writing.sequence, typed, subject, taken, own, default);
         let asking = self.answered(check, place, constructors, asking)?;
         let motive = motive_read_off(check, asking.expected(), value, asking.inside(), abstracted)?;
-        let step = match asking.answer(check, motive)? {
+        let step = match asking.answer(&mut check.typing(), motive)? {
             Next::Step(step) => step,
             Next::Waits(waiting) => {
                 let step = luminus_checker_asking::unify::answered(check, *waiting)?;
@@ -313,13 +318,13 @@ impl Rows {
             places,
         };
         let rest = self.split_driven(check, step, &arms)?;
-        let step = rest.bind(check, &mut writing.sequence, interned);
+        let step = rest.bind(&mut check.typing(), &mut writing.sequence, interned);
         let mut step = self.answered(check, place, constructors, step)?;
         let mut bindings = loop {
             step = match step {
                 RestStep::AsksHypothesis(asking) => {
                     let stated = stated(check, node, &asking.hypothesis())?;
-                    asking.answer(check, &mut writing.sequence, stated)?
+                    asking.answer(&mut check.typing(), &mut writing.sequence, stated)?
                 }
                 RestStep::Bound(bound) => break bound,
             }

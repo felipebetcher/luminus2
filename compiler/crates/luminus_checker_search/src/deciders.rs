@@ -80,7 +80,9 @@
 //! the proof.
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::ConstructorNumber;
 use std::rc::Rc;
 
@@ -830,7 +832,7 @@ impl Goal<'_> {
             binders.push((local, ProofPart::Value(binder), mark));
         }
         let result = check.converting().result(&telescope)?;
-        let as_type = check.as_type(type_)?;
+        let as_type = check.typing().as_type(type_)?;
         let part = self.branch(as_type, within);
         let bounded = part.within().is_some_and(|within| within.bounded);
         Ok(match part.part_asked(check, result, &[], bounded, whole)? {
@@ -1155,7 +1157,7 @@ pub fn hole_quietly(
         return Err(luminus_rules::Wrong::malformed().into());
     }
     let at = at.place(&check.state);
-    let expected = check.as_type(goal)?;
+    let expected = check.typing().as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
         check,
         expected,
@@ -1175,14 +1177,14 @@ pub fn hole_quietly(
                 Quietly::Proved(())
             }
             None => {
-                check.give_up_entry(hole)?;
+                check.typing().give_up_entry(hole)?;
                 return Err(luminus_checker_state::checker::waits(on));
             }
         },
         Outcome::Open => Quietly::NoAnswer,
     };
     if matches!(answer, Quietly::Refuted(_) | Quietly::NoAnswer) {
-        check.give_up_entry(hole)?;
+        check.typing().give_up_entry(hole)?;
     }
     Ok((answer, hole, typed))
 }
@@ -1232,7 +1234,7 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
             Ok::<_, luminus_checker_state::checker::Stop>((outcome, typed))
         })();
         Ok(match made {
-            Ok((Outcome::Solved, typed)) => match check.value(&typed).refused_as_none()? {
+            Ok((Outcome::Solved, typed)) => match check.typing().value(&typed).refused_as_none()? {
                 Some(value) => Tried::Kept(value),
                 None => Tried::GivenUp(Unanswered::NoAnswer),
             },
@@ -1285,7 +1287,7 @@ pub fn contradicted(
     in_own_scope(check, hole, |check, own| {
         let goal = Goal {
             own,
-            type_: check.as_type(goal)?,
+            type_: check.typing().as_type(goal)?,
             parameters: Vec::new(),
             at,
             given: None,
@@ -1358,7 +1360,7 @@ fn asked_and_written(
                     // still decide the hole.
                     let goal = Goal {
                         own,
-                        type_: check.as_type(whole)?,
+                        type_: check.typing().as_type(whole)?,
                         parameters: Vec::new(),
                         at,
                         given: given.clone(),
@@ -1542,7 +1544,7 @@ pub(crate) fn at_head(
     type_: Value,
 ) -> Stopping<(Expected, Option<Played>)> {
     let (goal, decider) = head_of_goal(check, type_)?;
-    Ok((check.as_type(goal)?, decider))
+    Ok((check.typing().as_type(goal)?, decider))
 }
 
 fn head_of_goal(check: &mut Searching<'_>, type_: Value) -> Stopping<(Value, Option<Played>)> {
@@ -1634,7 +1636,7 @@ fn opened<'g>(
     Ok(Opened::Goal(
         Goal {
             own,
-            type_: check.as_type(type_)?,
+            type_: check.typing().as_type(type_)?,
             parameters,
             at,
             given,
@@ -1942,7 +1944,7 @@ fn refuted(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     }
     let at_empty = Goal {
         own: goal.own,
-        type_: check.as_type(empty)?,
+        type_: check.typing().as_type(empty)?,
         parameters: goal.parameters.clone(),
         at: goal.at,
         given: goal.given.clone(),

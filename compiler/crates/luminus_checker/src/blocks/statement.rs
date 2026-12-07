@@ -24,6 +24,7 @@ use luminus_reduced::{
     Binding, Declaring, Expression, FunctionWritten, Name, Node, PartWithEnds, Statement,
     StatementForm,
 };
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::Typed;
 
@@ -140,7 +141,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
         // a `break` with one is LUS2027 (`path_end.rs`).
         StatementForm::Expression(value) if is_loop(value) => {
             let unit = unit_typed(check, value)?;
-            let unit = check.value(&unit)?;
+            let unit = check.typing().value(&unit)?;
             bind(check, None, Some(Declared::Of(unit, false)), value).map(|_| ())
         }
         StatementForm::Expression(value) => bind(check, None, None, value).map(|_| ()),
@@ -336,7 +337,7 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
         let walked = luminus_rules::Typing::part_apart(check, |check| {
             crate::walk::entries::infer(check, value)
         })?;
-        check.given_up(walked);
+        check.typing().given_up(walked);
     }
     let run = &mut check.below.state;
     match (pattern, stands) {

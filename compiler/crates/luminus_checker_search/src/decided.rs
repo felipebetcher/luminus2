@@ -83,6 +83,8 @@ use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::Reads;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{StandsFor, Value};
 use luminus_structures::{Integer, Rational};
@@ -221,7 +223,7 @@ fn from_hypotheses(
                     Err(answer) => return Ok(answer),
                 };
                 let locals = closed.locals()?;
-                let Some(alone) = check.decided_reading(closed.goal(), locals)? else {
+                let Some(alone) = check.typing().decided_reading(closed.goal(), locals)? else {
                     return Err(fault(check, goal.at()));
                 };
                 // Searched again within what the question has left: where
@@ -408,7 +410,7 @@ pub(crate) fn in_hand_bounds(
         };
         // The atom is the number of the address through its view.
         let weak = check.converting().weak_head(*atom)?;
-        let Some((_, arguments)) = check.application(weak)? else {
+        let Some((_, arguments)) = check.typing().application(weak)? else {
             continue;
         };
         let Some(&number_of) = arguments.last() else {

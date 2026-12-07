@@ -80,7 +80,7 @@ pub trait HoldsConversionKept<'s> {
     fn conversion_kept_mut(&mut self) -> &mut ConversionKept<'s>;
     /// The parts of work, lent apart, and what conversion keeps, for a
     /// view of a layer above that holds them all (`converting_of`).
-    fn conversion_parts(&mut self) -> (Working<'_, 's>, &mut ConversionKept<'s>);
+    fn conversion_parts(&mut self) -> ConversionParts<'_, 's>;
 }
 
 impl<'s> HoldsConversionKept<'s> for ConversionLayer<'s> {
@@ -93,25 +93,38 @@ impl<'s> HoldsConversionKept<'s> for ConversionLayer<'s> {
         &mut self.kept
     }
     #[inline]
-    fn conversion_parts(&mut self) -> (Working<'_, 's>, &mut ConversionKept<'s>) {
-        (self.below.working(), &mut self.kept)
+    fn conversion_parts(&mut self) -> ConversionParts<'_, 's> {
+        ConversionParts {
+            working: self.below.working(),
+            kept: &mut self.kept,
+        }
     }
+}
+
+/// The parts of the layer of conversion, lent apart: those of work and
+/// what conversion keeps. A view of a layer above holds them, and lends
+/// the view of conversion (`converting_of`) and marks them
+/// (`CheckpointPart`) from them. O(1) to make.
+pub struct ConversionParts<'c, 's> {
+    pub working: Working<'c, 's>,
+    pub kept: &'c mut ConversionKept<'s>,
 }
 
 /// The view of conversion over the parts a view of a layer above holds,
 /// lent again. Whoever drives the rules cannot name this crate, nor
 /// reach the parts. O(1).
 #[inline]
-pub fn converting_of<'c, 's>(
-    working: Working<'c, 's>,
-    kept: &'c mut ConversionKept<'s>,
-) -> Converting<'c, 's> {
-    let Working {
-        writer,
-        machine,
-        entries,
-        kept: work,
-    } = working;
+pub fn converting_of<'c, 's>(parts: ConversionParts<'c, 's>) -> Converting<'c, 's> {
+    let ConversionParts {
+        working:
+            Working {
+                writer,
+                machine,
+                entries,
+                kept: work,
+            },
+        kept,
+    } = parts;
     Converting {
         writer,
         machine,
@@ -145,11 +158,11 @@ pub fn new_conversion<'s>(
     }
 }
 
-impl<'s> ConversionLayer<'s> {
+impl ConversionParts<'_, '_> {
     /// The region of values with the answers beside it, as one part.
     fn values_beside(&mut self) -> ValuesBeside<'_> {
         ValuesBeside {
-            region: self.below.state_mut().values(),
+            region: self.working.machine.values(),
             memos: &mut self.kept.memos,
         }
     }
@@ -439,13 +452,13 @@ pub enum Gives<T> {
 
 impl<'s, L: HoldsConverting<'s>> Aside<'s> for L {}
 
-impl<'s> luminus_work::layer::CheckpointPart<'s> for ConversionLayer<'s> {
+impl<'s> luminus_work::layer::CheckpointPart<'s> for ConversionParts<'_, 's> {
     type Mark = ConvertingMark<'s>;
 
     /// Marks this layer and the ones beneath. Every field is named here.
     /// O(the depth of the comparisons and walks in work).
     fn checkpoint_mark(&mut self) -> ConvertingMark<'s> {
-        let below = self.below.checkpoint_mark();
+        let below = self.working.checkpoint_mark();
         let values = self.values_beside().mark();
         let kept = &mut self.kept;
         ConvertingMark {
@@ -474,7 +487,7 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for ConversionLayer<'s> {
         self.kept.comparing = comparing;
         self.kept.walking = walking;
         self.kept.levels_back(facts, levels);
-        self.below.checkpoint_back(below, levels);
+        self.working.checkpoint_back(below, levels);
     }
 
     /// Keeps what this layer and the ones beneath did since a mark.
@@ -490,7 +503,23 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for ConversionLayer<'s> {
         } = mark;
         self.values_beside().keep(values);
         self.kept.levels_kept(levels);
-        self.below.checkpoint_kept(below);
+        self.working.checkpoint_kept(below);
+    }
+}
+
+impl<'s> luminus_work::layer::CheckpointPart<'s> for ConversionLayer<'s> {
+    type Mark = ConvertingMark<'s>;
+
+    fn checkpoint_mark(&mut self) -> ConvertingMark<'s> {
+        self.conversion_parts().checkpoint_mark()
+    }
+
+    fn checkpoint_back(&mut self, mark: ConvertingMark<'s>, levels: Levels) {
+        self.conversion_parts().checkpoint_back(mark, levels);
+    }
+
+    fn checkpoint_kept(&mut self, mark: ConvertingMark<'s>) {
+        self.conversion_parts().checkpoint_kept(mark);
     }
 }
 

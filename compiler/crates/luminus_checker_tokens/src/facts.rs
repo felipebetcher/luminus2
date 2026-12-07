@@ -17,6 +17,7 @@
 
 use super::*;
 use crate::layer::Tokens;
+use luminus_rules::HoldsTyping;
 
 /// A fact that answers a request: its value, its type, and the
 /// request's type with each argument proved the same written as asked.
@@ -55,7 +56,7 @@ pub(crate) fn facts_answering(
             match same_argument(check, node, asked.types[position], theirs, argument, false)? {
                 Same::Converts => {}
                 Same::Proved(_) => {
-                    target = check.replaced(
+                    target = check.typing().replaced(
                         target,
                         &[
                             luminus_rules::Step::Unfold,

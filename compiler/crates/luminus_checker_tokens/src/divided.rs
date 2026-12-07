@@ -23,6 +23,7 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{CutThroughPart, MendThroughPart};
 
 /// The token of a former with an instance of `Divisible`, cut by field
@@ -55,7 +56,7 @@ pub(crate) fn cut_through(
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
         let began = check.counting().began();
         let mut token = Some(token);
-        let step = check.cut::<luminus_rules::Through>(Fresh::NEW);
+        let step = check.typing().cut::<luminus_rules::Through>(Fresh::NEW);
         let cut =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
                 CutThroughPart::Pieces => tuple_of(check, &types),
@@ -94,7 +95,7 @@ pub(crate) fn cut_shelled<'s>(
     let Some(trait_at) = instance.trait_mentioned(check)? else {
         return Ok(None);
     };
-    let Some(family) = check.shelled_family(trait_at)? else {
+    let Some(family) = check.typing().shelled_family(trait_at)? else {
         return Ok(None);
     };
     let written = |check: &mut Tokens<'s>| instance_mentioned(check, &instance);
@@ -171,7 +172,9 @@ pub(crate) fn mended_through(
     }
     let made = crate::in_front::write_in_front(check, statement, walked, |check, mut walked| {
         let began = check.counting().began();
-        let step = check.mend::<luminus_rules::Through>(Fresh::NEW, count);
+        let step = check
+            .typing()
+            .mend::<luminus_rules::Through>(Fresh::NEW, count);
         let mend =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
                 MendThroughPart::Type => Ok(check.written_typed(type_)?),
@@ -229,8 +232,12 @@ fn piece_types(
             // A field that mentions others is at its cell, a some-type.
             let cell = crate::pieces::cell_type(check, of, field, cell)?;
             let address = crate::pieces::field_address(check, at, field, cell)?;
-            let type_ = check.replaced(whole, &[Step::Unfold, Step::Argument(type_place)], cell)?;
-            let type_ = check.replaced(
+            let type_ = check.typing().replaced(
+                whole,
+                &[Step::Unfold, Step::Argument(type_place)],
+                cell,
+            )?;
+            let type_ = check.typing().replaced(
                 type_,
                 &[Step::Unfold, Step::Argument(address_place)],
                 address,

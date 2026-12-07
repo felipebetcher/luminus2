@@ -64,7 +64,9 @@ use luminus_names::role_table::Role;
 use luminus_reduced::{Name, Node, TypeSource};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
 
 /// The cell of a local with an address, kept beside its address.
@@ -120,9 +122,9 @@ pub(super) fn bind_for_statement(
     value: luminus_rules::Typed,
 ) -> Stopping<luminus_rules::Typed> {
     let held = value.type_();
-    let value = check.value(&value)?;
+    let value = check.typing().value(&value)?;
     let at = made(check, node, None, (Some(value), held), true)?;
-    Ok(check.variable(Fresh::NEW, at)?)
+    Ok(check.typing().variable(Fresh::NEW, at)?)
 }
 
 /// A call of `alloca` where code runs (`language/library.md`, The stack):
@@ -279,6 +281,7 @@ fn made_by<'s>(
         None => {
             let address = check.local_type(at);
             check
+                .typing()
                 .pointed(address)?
                 .ok_or(luminus_rules::Wrong::malformed())?
         }
@@ -328,14 +331,14 @@ fn made<'s>(
     let write_call = move |check: &mut Walking<'s>, at: Local, initial: Value| {
         let write = luminus_checker_asking::library::mentioned(check, write)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
-            Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
+            Ok::<_, Stop>(check.typing().variable(Fresh::NEW, at)?)
         })?;
         // The value is an operand of `write`, so what it uses is counted
         // there: a value used once is used by the write.
         let given = luminus_rules::Typing::part_apart(check, |check| {
             let given = check.written_operand(initial, None)?;
             if packed {
-                let expected = check.as_type(held)?;
+                let expected = check.typing().as_type(held)?;
                 return crate::construction::some::packed(check, node, given, expected);
             }
             Ok::<_, Stop>(given)
@@ -431,12 +434,12 @@ pub(crate) fn read(
         };
         // A cell of a some-type holds the value packed.
         let value = match luminus_checker_tokens::pieces::fields(check, cell.held)? {
-            Some(count) => check.field_of(value, count as u32 - 1)?,
+            Some(count) => check.typing().field_of(value, count as u32 - 1)?,
             None => value,
         };
         return Ok(check.written_typed(value)?);
     }
-    let address = check.variable(Fresh::NEW, at)?;
+    let address = check.typing().variable(Fresh::NEW, at)?;
     crate::places::place::read_cell(check, node, address)
 }
 
@@ -447,7 +450,7 @@ pub(crate) fn written<'s>(
     at: Local,
     value: Node,
 ) -> Stopping<()> {
-    let address = check.variable(Fresh::NEW, at)?;
+    let address = check.typing().variable(Fresh::NEW, at)?;
     let subject = check.counting().subject();
     crate::places::place::write(
         check,
@@ -469,10 +472,10 @@ pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell
     let mut walk = move |check: &mut Walking<'s>| {
         let end = luminus_checker_asking::library::mentioned(check, end)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
-            Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
+            Ok::<_, Stop>(check.typing().variable(Fresh::NEW, at)?)
         })?;
         let mark = luminus_rules::Typing::part_apart(check, |check| {
-            Ok::<_, Stop>(check.variable(Fresh::NEW, cell.mark)?)
+            Ok::<_, Stop>(check.typing().variable(Fresh::NEW, cell.mark)?)
         })?;
         call_written(
             check,
@@ -586,7 +589,7 @@ pub(super) fn field_of(
     known: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<Field> {
     let written = check.state.statement().text(name);
-    let Some(of) = check.pointed(at.type_())? else {
+    let Some(of) = check.typing().pointed(at.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let no_such_field = |check: &mut Walking<'_>| {
@@ -602,13 +605,13 @@ pub(super) fn field_of(
     // address states: in the branch `.C` of a `match` on the address, or
     // after a write of `.C(...)` (`language/memory.md`, A variant in a
     // cell).
-    let (found, stated) = match check.cell_record(of)? {
+    let (found, stated) = match check.typing().cell_record(of)? {
         Some(record) => (
             luminus_checker_report::printer::constructor_field_signs(check, record, None)?,
             true,
         ),
         None => {
-            let address = check.value(&at)?;
+            let address = check.typing().value(&at)?;
             let stated = match known {
                 Some(known) => Some(known),
                 None => {
@@ -629,7 +632,7 @@ pub(super) fn field_of(
         }
     };
     let Some((fields, signs)) = found else {
-        return Err(match !stated && check.has_constructors(of)? {
+        return Err(match !stated && check.typing().has_constructors(of)? {
             true => check.state.error_found_by(
                 Code::NoSuchField,
                 "memory.md",
@@ -650,7 +653,7 @@ pub(super) fn field_of(
         return Err(no_such_field(check));
     };
     let field = luminus_rules::FieldAt::new(fields.constructor, position as u32);
-    let cell = match check.field_cell(of, field)? {
+    let cell = match check.typing().field_cell(of, field)? {
         luminus_rules::FieldCell::None => return Ok(Field::Content(position as u32, at)),
         cell @ (luminus_rules::FieldCell::Type(_) | luminus_rules::FieldCell::Mentions) => {
             cell_type(check, of, field, cell)?
@@ -660,7 +663,7 @@ pub(super) fn field_of(
     // The cell's address type is read as the known `Address`.
     let pointer = check.state.proved(Role::Pointer, Role::Pointer)?;
     let pointer = luminus_checker_asking::library::applied(check, pointer, &[cell])?;
-    let step = check.field_address(Fresh::NEW, at, field)?;
+    let step = check.typing().field_address(Fresh::NEW, at, field)?;
     let address = luminus_checker_asking::parts::driven(check, step, |check, _, _| {
         Ok(check.written_typed(pointer)?)
     })?;
@@ -680,10 +683,10 @@ pub(super) fn content_field(
     address: luminus_rules::Typed,
     position: u32,
 ) -> Stopping<luminus_rules::Typed> {
-    let Some(of) = check.pointed(address.type_())? else {
+    let Some(of) = check.typing().pointed(address.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let address = check.value(&address)?;
+    let address = check.typing().value(&address)?;
     let no_access = |check: &mut Walking<'_>| {
         check.state.error_found_by(
             Code::NoAccessHere,
@@ -695,7 +698,7 @@ pub(super) fn content_field(
     let Some(content) = luminus_checker_tokens::address::held_at(check, node, address)? else {
         return Err(no_access(check));
     };
-    let Some(record) = check.cell_record(of)? else {
+    let Some(record) = check.typing().cell_record(of)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(value) = luminus_checker_asking::heads::full_value(check, node, of, content)? else {
@@ -715,7 +718,7 @@ pub(super) fn content_field(
         && mark != Some(luminus_rules::terms::Class::Ghost)
         && class.used_once == luminus_rules::Answer::Yes;
     if !token {
-        let field = check.field_of(value, position)?;
+        let field = check.typing().field_of(value, position)?;
         return Ok(check.written_typed(field)?);
     }
     match luminus_checker_tokens::address::token_of_field(check, node, address, position)? {

@@ -98,7 +98,7 @@ pub use luminus_typing::in_attempt::InAttempt;
 pub use luminus_typing::join::{JoinBinding, LabelBinding};
 pub use luminus_typing::kernel::scope::Sequence;
 pub use luminus_typing::kernel::types::Fields;
-pub use luminus_typing::layer::{End, Kind, Levels, Stack, Typing, attempt, attempts};
+pub use luminus_typing::layer::{End, HoldsTyping, Kind, Levels, Stack, Typing, attempt, attempts};
 pub use luminus_typing::matching::{
     BranchPart, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch, Offer, RestStep, SplitKind,
     SplitStep, Stated,
@@ -109,6 +109,7 @@ pub use luminus_typing::quote::{
     ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote_abstracting,
     quote_naming,
 };
+pub use luminus_typing::reads::TypingReads;
 pub use luminus_typing::search::{Probe, ProbeAsked, ProbesInTurn};
 pub use luminus_typing::shape::{
     DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned, NeutralShape, Shape, Step,

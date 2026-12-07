@@ -45,6 +45,7 @@ use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Node, OperationForm};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Expected, Nesting, Typed};
 
 /// The error of a form the compiler does not build yet (LUS9004), with
@@ -67,7 +68,7 @@ pub(crate) fn not_built(
 /// A type left to be found, as the type a part is checked against.
 pub(crate) fn unknown_expected(check: &mut Walking<'_>, node: Node) -> Stopping<Expected> {
     let typed = unknown_type(check, at_node(node))?;
-    Ok(check.as_expected(&typed)?)
+    Ok(check.typing().as_expected(&typed)?)
 }
 
 /// An expression, typed.
@@ -165,7 +166,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
         // class). A block under a mark is one (`luminus_reduced`,
         // `grouped`): `ghost { 0 < n }`.
         None if statement.expression(node).part_with_ends().is_some() => {
-            let expected = check.any_type()?;
+            let expected = check.typing().any_type()?;
             check_against(check, node, expected)
         }
         Some(OperationForm::Arithmetic(_)) | None => {
@@ -184,7 +185,7 @@ fn sort_waits(check: &mut Walking<'_>, node: Node, typed: Typed) -> Stopping<Typ
     let Some(on) = check.converting().waits_on(typed.type_())? else {
         return Ok(typed);
     };
-    let expected = check.any_type()?;
+    let expected = check.typing().any_type()?;
     let step = Step::Type {
         node,
         part: typed,

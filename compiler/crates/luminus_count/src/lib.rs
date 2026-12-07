@@ -37,6 +37,7 @@ pub mod rules_only {
     pub use crate::entries::EntriesForRules;
     pub use crate::frames::FramesForRules;
     pub use crate::layer::HoldsCountKept;
+    pub use crate::layer::HoldsCountParts;
     pub use crate::log::BeganForRules;
     pub use crate::log::LogForRules;
     pub use crate::log::LogReadsForRules;

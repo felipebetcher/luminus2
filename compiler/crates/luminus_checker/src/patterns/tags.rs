@@ -19,6 +19,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_diagnostics::{Diagnostic, Value as Named};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Fresh, TagBytes, TagPart, Typed, Value};
 
 use crate::walk::layer::Walking;
@@ -35,13 +36,13 @@ pub(super) fn in_cell(
     node: Node,
     typed: &Typed<luminus_rules::terms::Inferable>,
 ) -> Stopping<Option<(Typed, Value)>> {
-    let Some(of) = check.pointed(typed.type_())? else {
+    let Some(of) = check.typing().pointed(typed.type_())? else {
         return Ok(None);
     };
-    if !check.has_constructors(of)? {
+    if !check.typing().has_constructors(of)? {
         return Ok(None);
     }
-    let address = check.value(typed)?;
+    let address = check.typing().value(typed)?;
     let Some((held, content)) = token_at(check, node, address)? else {
         return Err(check.state.error_found_by(
             Code::NoAccessHere,
@@ -56,7 +57,7 @@ pub(super) fn in_cell(
     // the niche shape, whose tag is in the bytes of a field the cut gave
     // away, nor where the layout is not known (`language/memory.md`, A
     // variant in a cell).
-    if check.shell_parts(held.type_)?.is_some() {
+    if check.typing().shell_parts(held.type_)?.is_some() {
         match check.converting().tag_bytes(of)? {
             TagBytes::Outside => {}
             TagBytes::Niche => return Err(in_niche(check, node, of)?),
@@ -82,7 +83,7 @@ pub(super) fn in_cell(
     };
     // A part of its own, which the rows place where the split takes it.
     let tag = luminus_rules::Typing::part_apart(check, |check| {
-        let step = check.tag(Fresh::NEW);
+        let step = check.typing().tag(Fresh::NEW);
         luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
             TagPart::Type => Ok(check.written_typed(of)?),
             TagPart::Token => luminus_checker_tokens::moves::written(check, &held),
@@ -104,13 +105,15 @@ fn token_at(
     let mut shell = None;
     for held in live {
         let (content, is_access) = match (
-            check.access_parts(held.type_)?,
-            check.shell_parts(held.type_)?,
+            check.typing().access_parts(held.type_)?,
+            check.typing().shell_parts(held.type_)?,
         ) {
             (Some([_, _, content, _]), _) => (content, true),
             // A shell of another family than the access's keeps no tag
             // the model knows of (`model/README.md`).
-            (None, Some([_, _, content, .., family])) if check.shell_of_access(family)? => {
+            (None, Some([_, _, content, .., family]))
+                if check.typing().shell_of_access(family)? =>
+            {
                 (content, false)
             }
             (None, _) => continue,

@@ -71,7 +71,10 @@
 
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
+use luminus_rules::Reads;
+use luminus_rules::TypingReads;
 use luminus_rules::enumerations::{ContentForm, KeptForm, ListForm};
 use luminus_rules::terms::{ConstructorNumber, Target};
 use luminus_rules::{LayoutNode, LiteralShape, ProofStep, ScalarKind, Shape, Value};
@@ -764,7 +767,7 @@ impl Bytes {
         let mut written = Vec::new();
         let mut rest = bytes;
         loop {
-            let weak = check.constructor_written(rest)?;
+            let weak = check.typing().constructor_written(rest)?;
             let Some((_, Some(fields))) = luminus_checker_asking::shapes::called(
                 check,
                 luminus_checker_asking::shapes::Stands::AsItStands,
@@ -937,7 +940,7 @@ fn closed_number(check: &mut Searching<'_>, value: Value) -> Stopping<Option<u64
     let mut value = value;
     loop {
         let weak = check.converting().weak_head(value)?;
-        match check.shape(weak)?.0 {
+        match check.typing().shape(weak)?.0 {
             Shape::Literal(literal) => {
                 let words = match check.literal(literal) {
                     LiteralShape::Natural { words, .. } => words,
@@ -1169,6 +1172,7 @@ fn stretch_scalar(
                 check.converting().argument_at(arguments, 1)?,
             );
             let Some(word) = check
+                .typing()
                 .type_of_value(values)?
                 .map(|list| pointed_type(check, list))
             else {
@@ -1389,10 +1393,10 @@ fn digit_of_scope(
 /// number is of no such type or does not fit it.
 fn number_of(check: &mut Searching<'_>, of: Value, number: u64) -> Stopping<Option<Value>> {
     let written = check.written_typed(of)?;
-    let expected = check.as_expected(&written)?;
+    let expected = check.typing().as_expected(&written)?;
     let magnitude = words(number);
     let made = luminus_rules::Typing::part_apart(check, move |check| {
-        Ok::<_, luminus_checker_state::checker::Stop>(check.number(
+        Ok::<_, luminus_checker_state::checker::Stop>(check.typing().number(
             luminus_rules::Fresh::NEW,
             expected,
             false,
@@ -1400,7 +1404,7 @@ fn number_of(check: &mut Searching<'_>, of: Value, number: u64) -> Stopping<Opti
         )?)
     });
     match made {
-        Ok(typed) => Ok(Some(check.value(&typed)?)),
+        Ok(typed) => Ok(Some(check.typing().value(&typed)?)),
         Err(luminus_checker_state::checker::Stop::Refusal(refused))
             if matches!(
                 refused.refusal(),
@@ -1563,7 +1567,7 @@ fn word_read(
         check.converting().argument_at(arguments, 0)?,
         check.converting().argument_at(arguments, 1)?,
     );
-    let Some(list) = check.type_of_value(reading.read)? else {
+    let Some(list) = check.typing().type_of_value(reading.read)? else {
         return Ok(false);
     };
     let Some(content) = pointed_type(check, list)? else {
@@ -1621,6 +1625,7 @@ fn word_read(
 /// A closed `Natural`, of `natural`, the former.
 fn natural(check: &mut Searching<'_>, natural: Value, number: u64) -> Stopping<Value> {
     check
+        .typing()
         .natural_of(natural, &words(number))?
         .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }

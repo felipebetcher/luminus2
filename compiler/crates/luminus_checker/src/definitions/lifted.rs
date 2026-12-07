@@ -10,6 +10,7 @@ use crate::walk::layer::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::checked::checked;
 use luminus_reduced::{Children, Node};
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::{Kind, Member, Target};
 use luminus_rules::{AwaitedBody, AwaitedSignature, Expected, Fresh, Typed, Value};
@@ -42,7 +43,7 @@ fn lifted<'s>(
     ) -> Stopping<(Typed, Value, Typed)>,
 ) -> Stopping<Typed> {
     let member = lifted_member(check, node, walk)?;
-    let mention = check.mention(Fresh::NEW, Target::Own(member))?;
+    let mention = check.typing().mention(Fresh::NEW, Target::Own(member))?;
     let asked = kind_asked(check, node, kind, expected)?;
     luminus_structures::setting::with(check, asked, |check| {
         checked(check, node, mention, expected)
@@ -71,7 +72,7 @@ pub(super) fn lifted_member<'s>(
         Ok((signature, type_, function)) => {
             let defined = writer
                 .declare(member, &signature)
-                .and_then(|()| writer.body_at_declared(member, function));
+                .and_then(|()| writer.typing().body_at_declared(member, function));
             let defined = match defined {
                 Ok(defined) => defined,
                 Err(refusal) => {

@@ -35,6 +35,8 @@
 //! walk of the text and one conversion.
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -560,7 +562,8 @@ pub fn played_call(
     value: Value,
     roles: &[Role],
 ) -> Stopping<Option<Vec<Value>>> {
-    let (block, member, arguments) = match (value, check.shape(value)?.0.member_applied()) {
+    let (block, member, arguments) = match (value, check.typing().shape(value)?.0.member_applied())
+    {
         (_, Some((mentioned, Some(arguments)))) => (mentioned.block, mentioned.member, arguments),
         (Value::Neutral(neutral), _) => match crate::roles::called(check, neutral) {
             Some(call) => call,
@@ -613,14 +616,14 @@ fn own_target(check: &Checker<'_>, member: Member) -> Target {
 /// A mention of a member of the block in work.
 pub fn own(check: &mut Checker<'_>, member: Member) -> Stopping<Typed> {
     let target = own_target(check, member);
-    Ok(check.mention(Fresh::NEW, target)?)
+    Ok(check.typing().mention(Fresh::NEW, target)?)
 }
 
 /// The member that plays a role, as the checker mentions it for a term it
 /// writes itself, whatever the file binds the role's name to.
 pub fn role_mention<'s>(check: &mut Checker<'s>, played: Played<'s>) -> Stopping<Typed> {
     let target = played.target(check);
-    Ok(check.mention(Fresh::NEW, target)?)
+    Ok(check.typing().mention(Fresh::NEW, target)?)
 }
 
 /// The member and the arguments of a call of a definition, where a

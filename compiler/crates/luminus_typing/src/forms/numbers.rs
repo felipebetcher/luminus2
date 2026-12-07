@@ -10,7 +10,6 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::KnownForRules;
 use luminus_terms::Known;
 use luminus_terms::Unknown;
-use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::typed::{Expected, Typed};
@@ -21,7 +20,7 @@ use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The unknown the sign or the width of an integer type waits on,
     /// where one does: a number written at the type waits with it.
     ///
@@ -36,7 +35,7 @@ impl<'s> Typing<'s> {
             Err(Refusal::Stuck(unknown)) => return Ok(Some(unknown)),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         };
-        let Some(node) = settled.member_applied(self.state().region()) else {
+        let Some(node) = settled.member_applied(self.machine.region()) else {
             return Ok(None);
         };
         if !matches!(
@@ -48,7 +47,7 @@ impl<'s> Typing<'s> {
         let arguments = node.given();
         for position in 0..arguments.count() {
             let argument = self
-                .state()
+                .machine
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;

@@ -164,6 +164,10 @@
 //! a telescope again, each type asked again. Space: the parts and the
 //! values given, one slot for each binder.
 
+use crate::kernel::readback::shape::ShapeForRules;
+use crate::kernel::typed::TypedForRules;
+use crate::kernel::typed::TypedPartsForRules;
+use crate::kernel::types::TypesForRules;
 use luminus_conversion::checked::ComputedArgument;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::CallsForRules;
@@ -178,7 +182,6 @@ use luminus_count::rules_only::LogForRules;
 use luminus_count::rules_only::LogReadsForRules;
 use luminus_count::rules_only::LooksForRules;
 use luminus_terms::{Class, Declaration, Inferable, Kind, Known, Term};
-use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::readback::shape::DefaultShape;
@@ -449,8 +452,8 @@ impl<'s> InAttempt<Asking> {
     ///
     /// `Misplaced` where the attempt the step was made in was given up,
     /// and the bound of the check.
-    pub fn result_before(&self, check: &mut Typing<'s>) -> Result<Option<Ahead>, Wrong> {
-        let asking = self.read(check)?;
+    pub fn result_before(&self, check: &mut Typing<'_, 's>) -> Result<Option<Ahead>, Wrong> {
+        let asking = self.read(&*check.work)?;
         let call = &asking.call;
         let (Ends::Call { function, .. }, At::InTurn(_)) = (&call.ends, &call.at) else {
             return Ok(None);
@@ -496,8 +499,8 @@ impl<'s> InAttempt<Asking> {
     ///
     /// `Misplaced`, `Mismatch`, `NewValueInsideExpression`, and what the
     /// class of the binder waits on.
-    pub fn answer(self, check: &mut Typing<'s>, part: Typed) -> Rule<CallStep> {
-        let asking = self.taken(check)?;
+    pub fn answer(self, check: &mut Typing<'_, 's>, part: Typed) -> Rule<CallStep> {
+        let asking = self.taken(&*check.work)?;
         let expected = asking.parameter.expected;
         check.asked_at(expected)?;
         if part.type_() != expected.type_() {
@@ -524,7 +527,7 @@ impl<'s> InAttempt<Asking> {
     /// the binder waits on.
     pub fn answer_last(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
     ) -> Rule<(CallStep, luminus_values::value::Local)> {
         let Asking {
             mut call,
@@ -532,7 +535,7 @@ impl<'s> InAttempt<Asking> {
             raised,
             computed,
             erased,
-        } = self.taken(check)?;
+        } = self.taken(&*check.work)?;
         if computed.is_some() {
             return Err(Wrong::malformed().into());
         }
@@ -555,7 +558,7 @@ impl<'s> InAttempt<Asking> {
 impl<'s> Asking {
     /// The part, once its type is the binder's: taken where it stands,
     /// and its value given to the binder.
-    fn taken(self, check: &mut Typing<'s>, mut part: Typed) -> Rule<CallStep> {
+    fn taken(self, check: &mut Typing<'_, 's>, mut part: Typed) -> Rule<CallStep> {
         let Self {
             mut call,
             parameter,
@@ -599,8 +602,8 @@ impl<'s> InAttempt<OthersWalked> {
     /// # Errors
     ///
     /// What the class of a binder waits on, and a comparison refused.
-    pub fn go_on(self, check: &mut Typing<'s>) -> Rule<CallStep> {
-        let mut call = self.taken(check)?.call;
+    pub fn go_on(self, check: &mut Typing<'_, 's>) -> Rule<CallStep> {
+        let mut call = self.taken(&*check.work)?.call;
         // The types are asked again under what is given last, over a
         // telescope given what the call's was given when it began.
         let real = check.telescope_from(&call.telescope, call.first as u32)?;
@@ -627,8 +630,8 @@ impl<'s> InAttempt<AskingAgain> {
     /// # Errors
     ///
     /// `Misplaced`, `Mismatch`, `NewValueInsideExpression`.
-    pub fn answer(self, check: &mut Typing<'s>, part: Typed) -> Rule<CallStep> {
-        let asking = self.taken(check)?;
+    pub fn answer(self, check: &mut Typing<'_, 's>, part: Typed) -> Rule<CallStep> {
+        let asking = self.taken(&*check.work)?;
         let expected = asking.parameter.expected;
         check.asked_at(expected)?;
         if part.type_() != expected.type_() {
@@ -647,7 +650,7 @@ impl<'s> InAttempt<AskingAgain> {
 }
 
 impl<'s> AskingAgain {
-    fn taken(self, check: &mut Typing<'s>, part: Typed) -> Rule<CallStep> {
+    fn taken(self, check: &mut Typing<'_, 's>, part: Typed) -> Rule<CallStep> {
         let Self {
             mut call, raised, ..
         } = self;
@@ -676,7 +679,7 @@ impl<'s> AskingAgain {
 impl GoesOn for CallWaits {
     type Step = CallStep;
 
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<CallStep> {
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Rule<CallStep> {
         match self {
             Self::Given(asking, part) => asking.taken(check, part),
             Self::GivenAgain(asking, part) => asking.taken(check, part),
@@ -743,7 +746,7 @@ impl<'s> Call {
     }
 
     /// The next binder in its turn, or the step after them.
-    fn next_in_turn(self: Box<Self>, check: &mut Typing<'s>) -> Rule<CallStep> {
+    fn next_in_turn(self: Box<Self>, check: &mut Typing<'_, 's>) -> Rule<CallStep> {
         let At::InTurn(position) = self.at else {
             return Err(Wrong::malformed().into());
         };
@@ -758,18 +761,21 @@ impl<'s> Call {
                 computed,
                 erased,
             };
-            return Ok(CallStep::Asks(InAttempt::made(check, asking)));
+            return Ok(CallStep::Asks(InAttempt::made(&*check.work, asking)));
         }
         if self.last.is_empty() {
             return (*self).ends(check);
         }
         let walked = OthersWalked { call: self };
-        Ok(CallStep::OthersWalked(InAttempt::made(check, walked)))
+        Ok(CallStep::OthersWalked(InAttempt::made(
+            &*check.work,
+            walked,
+        )))
     }
 
     /// Asks the binders again under what is given last, each given in
     /// its turn at its type there, up to the next given last.
-    fn next_again(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<CallStep> {
+    fn next_again(mut self: Box<Self>, check: &mut Typing<'_, 's>) -> Rule<CallStep> {
         let At::Again {
             mut real,
             mut position,
@@ -830,7 +836,7 @@ impl<'s> Call {
                 parameter,
                 raised,
             };
-            return Ok(CallStep::AsksAgain(InAttempt::made(check, asking)));
+            return Ok(CallStep::AsksAgain(InAttempt::made(&*check.work, asking)));
         }
         self.telescope = real;
         (*self).ends(check)
@@ -842,7 +848,7 @@ impl<'s> Call {
     /// closed, and holds no action.
     fn given_to(
         &mut self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         position: usize,
         mark: Option<Class>,
         type_: Value,
@@ -870,8 +876,8 @@ impl<'s> Call {
         // An argument not known yet, as an instance the end of its
         // statement fills, is asked where it is known.
         if through {
-            let forced = check.evaluating(|machine, work| machine.force(work, value))?;
-            if check.state().flexible(forced).is_some() {
+            let forced = check.machine.force(check.writer, value)?;
+            if check.machine.flexible(forced).is_some() {
                 check
                     .counting()
                     .oblige(Obligation::CalledThrough { value })?;
@@ -900,7 +906,7 @@ impl<'s> Call {
 
     /// The end of the rule: the call or the tuple typed, its node
     /// written.
-    fn ends(self, check: &mut Typing<'s>) -> Rule<CallStep> {
+    fn ends(self, check: &mut Typing<'_, 's>) -> Rule<CallStep> {
         let Self {
             node,
             ends,
@@ -916,7 +922,7 @@ impl<'s> Call {
             .collect::<Result<_, _>>()?;
         let typed = match ends {
             Ends::Tuple { expected } => {
-                let holding = Typing::<'s>::built_holds(
+                let holding = Typing::<'_, 's>::built_holds(
                     held.into_iter()
                         .zip(0u32..)
                         .map(|(holding, field)| (field, holding)),
@@ -935,7 +941,7 @@ impl<'s> Call {
                 };
                 let function = check.here(&function);
                 let holding = match builds {
-                    Some(Builds::Constructor { parameters }) => Typing::<'s>::built_holds(
+                    Some(Builds::Constructor { parameters }) => Typing::<'_, 's>::built_holds(
                         held.into_iter()
                             .zip(0u32..)
                             .filter(|(_, position)| *position >= parameters)
@@ -956,7 +962,12 @@ impl<'s> Call {
 impl<'s> Function {
     /// The end of the rule of a call of a function, once its arguments
     /// are given: what the count logs of the call, and its type.
-    fn ends(self, check: &mut Typing<'s>, telescope: &Telescope, parts: &[Typed]) -> Rule<Value> {
+    fn ends(
+        self,
+        check: &mut Typing<'_, 's>,
+        telescope: &Telescope,
+        parts: &[Typed],
+    ) -> Rule<Value> {
         let Self {
             place,
             called: function,
@@ -978,7 +989,7 @@ impl<'s> Function {
             }
         }
         let instruction = check.instruction(callee, telescope)?;
-        let runs = kind == Kind::Runs && !check.jumps_to(callee);
+        let runs = kind == Kind::Runs && !check.kept.jumps_to(callee);
         check.count_kept_mut().called(
             place,
             kind,
@@ -991,7 +1002,7 @@ impl<'s> Function {
         if self.looks {
             let given = check.converting().given(telescope);
             let arguments: Vec<Value> = (0..given.count())
-                .map(|position| check.state().region().argument(given, position))
+                .map(|position| check.machine.region().argument(given, position))
                 .collect::<Option<_>>()
                 .ok_or(Wrong::malformed())?;
             match check.counting().looks(function_type, &arguments)? {
@@ -1023,7 +1034,7 @@ impl<'s> Function {
             && !check.converting().is_the_static_cell(function)?
         {
             let given = check.converting().given(telescope);
-            let value = check.evaluating(|machine, work| machine.applied(work, function, given))?;
+            let value = check.machine.applied(check.writer, function, given)?;
             let entry = check.counting().enter_constant(result, Computes::Always);
             check.count_kept_mut().constant_ends(entry, value, result);
             check.count_kept_mut().leave();
@@ -1038,7 +1049,7 @@ impl<'s> Function {
                 .chooses_at_compile_time(telescope.closure())?
         {
             let arguments = check.converting().given(telescope);
-            let member = check.member_in_work().map(|(member, _)| member);
+            let member = check.kept.member_in_work().map(|(member, _)| member);
             check
                 .count_kept_mut()
                 .copy_called(function, arguments, member);
@@ -1057,7 +1068,7 @@ impl<'s> Function {
         if let Callee::Known(callee) = callee {
             check.join_called(callee, arguments)?;
             if let Some(local) = callee.local()
-                && let crate::value::Origin::Join { .. } = check.state().region()[local].origin()
+                && let crate::value::Origin::Join { .. } = check.machine.region()[local].origin()
             {
                 check.count_kept_mut().join_point_called(local);
             }
@@ -1109,10 +1120,10 @@ impl InAttempt<GivenLast> {
     /// bound of the check.
     pub fn answer<'s>(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         searched: &[usize],
     ) -> Result<Option<Vec<bool>>, Wrong> {
-        let this = self.taken(check)?;
+        let this = self.taken(&*check.work)?;
         let mut last = this.last;
         for &position in searched {
             if !this.asked.contains(&position) {
@@ -1208,7 +1219,7 @@ impl InAttempt<GivenLast> {
     }
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of a call (the top of this module): its first step.
     /// `function` is the function, which the driver walked as `subject`,
     /// and `count` the arguments the driver has for it.
@@ -1422,7 +1433,7 @@ impl<'s> Typing<'s> {
                 break;
             }
             let value = self
-                .state()
+                .machine
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;
@@ -1449,14 +1460,14 @@ impl<'s> Typing<'s> {
             Callee::Known(callee) => callee,
             Callee::ErasedUnknown => return Ok(None),
         };
-        let Some(rigid) = callee.member_applied(self.state().region()) else {
+        let Some(rigid) = callee.member_applied(self.machine.region()) else {
             return Ok(None);
         };
         let global = rigid.global();
         if let Some(parameters) = self.converting().constructor_parameters(global)? {
             return Ok(Some(Builds::Constructor { parameters }));
         }
-        Ok(match self.state().declaration(self.work(), global) {
+        Ok(match self.machine.declaration(self.writer, global) {
             Some(Declaration::Former { .. }) => Some(Builds::Former),
             _ => None,
         })
@@ -1478,11 +1489,11 @@ impl<'s> Typing<'s> {
         let callee = match callee {
             Callee::Known(callee) => callee,
             Callee::ErasedUnknown => {
-                self.recursion.held_owed.push(function);
+                self.kept.recursion.held_owed.push(function);
                 return Ok(());
             }
         };
-        let Some(rigid) = callee.member_applied(self.state().region()) else {
+        let Some(rigid) = callee.member_applied(self.machine.region()) else {
             return Ok(());
         };
         let global = rigid.global();
@@ -1491,12 +1502,12 @@ impl<'s> Typing<'s> {
         }
         let given = self.converting().given(telescope);
         let value = self
-            .state()
+            .machine
             .region()
             .argument(given, given.count() - 1)
             .ok_or(Wrong::malformed())?;
         let held = self
-            .state()
+            .machine
             .region()
             .argument(given, 0)
             .ok_or(Wrong::malformed())?;
@@ -1526,7 +1537,7 @@ impl<'s> Typing<'s> {
             Callee::Known(callee) => callee,
             Callee::ErasedUnknown => return Ok(None),
         };
-        let Some(rigid) = callee.member_applied(self.state().region()) else {
+        let Some(rigid) = callee.member_applied(self.machine.region()) else {
             return Ok(None);
         };
         let global = rigid.global();
@@ -1642,7 +1653,7 @@ impl<'s> Typing<'s> {
             waits_on,
             waits,
         };
-        Ok(InAttempt::made(self, given))
+        Ok(InAttempt::made(&*self.work, given))
     }
 
     /// The next binder of a telescope as a parameter, and where its

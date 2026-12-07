@@ -11,7 +11,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use crate::layer::Writing;
-use luminus_typing::layer::Typing;
+use luminus_typing::layer::TypingLayer;
 use luminus_work::layer::Work;
 
 /// What the layer of the writer offers the layers above it.
@@ -22,7 +22,7 @@ pub trait WritingForRules<'s> {
     fn writing_for_rules_mut(&mut self) -> &mut Writing<'s>;
 
     // layer.rs
-    fn new(below: Typing<'s>) -> Self
+    fn new(below: TypingLayer<'s>) -> Self
     where
         Self: Sized;
     fn with(work: Work<'s>, keeping: Option<Box<luminus_levels::Keeping<'s>>>) -> Self
@@ -37,7 +37,7 @@ impl<'s> WritingForRules<'s> for Writing<'s> {
     fn writing_for_rules_mut(&mut self) -> &mut Writing<'s> {
         self
     }
-    fn new(below: Typing<'s>) -> Self {
+    fn new(below: TypingLayer<'s>) -> Self {
         Writing::new(below)
     }
     fn with(work: Work<'s>, keeping: Option<Box<luminus_levels::Keeping<'s>>>) -> Self {

@@ -22,7 +22,9 @@ use luminus_terms::Name;
 use luminus_terms::Read;
 use luminus_terms::Target;
 use luminus_terms::Unknown;
-use luminus_typing::for_rules::TypingForRules;
+use luminus_typing::layer::HoldsTyping;
+use luminus_typing::rules_only::OpenEntriesForRules;
+use luminus_typing::rules_only::TypedPartsForRules;
 use luminus_typing::typed::Typed;
 use luminus_work::builder::Fresh;
 use luminus_work::builder::NotFrozen;
@@ -87,7 +89,7 @@ impl<'s> crate::admission::check::Check<'s> {
     /// no type.
     pub fn declare(&mut self, member: Member, type_: &Typed) -> Result<(), Refusal> {
         self.is_type_of_member(member, type_)?;
-        self.write_declared(member, type_);
+        self.typing().write_declared(member, type_);
         Ok(())
     }
 
@@ -115,7 +117,7 @@ impl<'s> crate::admission::check::Check<'s> {
             depth,
             on_values,
         } = stated;
-        self.write_external(
+        self.typing().write_external(
             member,
             type_,
             mark,
@@ -148,7 +150,7 @@ impl<'s> crate::admission::check::Check<'s> {
         if written.on_values && !self.operation_on_values_fits(type_)? {
             return Ok(Err(WrittenRefused::OnValues));
         }
-        let binders = self.former_binders(type_)?;
+        let binders = self.typing().former_binders(type_)?;
         let position = |name: &str, of_sort: bool| {
             binders
                 .iter()
@@ -347,7 +349,7 @@ impl<'s> crate::admission::check::Check<'s> {
         Result<(luminus_terms::Apart, Vec<usize>), NotFrozen>,
         crate::value::Region,
     ) {
-        let open = self.entries_open();
+        let open = self.entries().open;
         let (writer, region) = self.finish();
         let groups: Vec<Vec<Member>> = apart.iter().map(|(group, _)| group.clone()).collect();
         let mut set_apart = Vec::new();
@@ -390,7 +392,8 @@ impl<'s> crate::admission::check::Check<'s> {
         {
             return Err(luminus_work::run::Wrong::malformed());
         }
-        self.entry_made(unknown, type_, (Environment::EMPTY, None))
+        self.typing()
+            .entry_made(unknown, type_, (Environment::EMPTY, None))
     }
 }
 

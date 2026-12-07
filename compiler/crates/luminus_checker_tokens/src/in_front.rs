@@ -19,7 +19,9 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::Class;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{
@@ -294,10 +296,14 @@ pub fn opened_local(
     let statement = writing.statement.clone();
     let outcome = write_in_front(check, statement, (), |check, ()| {
         let subject = check.counting().subject();
-        let whole = check.variable(Fresh::NEW, local)?;
+        let whole = check.typing().variable(Fresh::NEW, local)?;
         let whole = crate::checked::inferred_here(check, whole)?;
-        bindings =
-            check.open_statement(&mut writing.sequence, whole, &subject, &vec![None; count])?;
+        bindings = check.typing().open_statement(
+            &mut writing.sequence,
+            whole,
+            &subject,
+            &vec![None; count],
+        )?;
         Ok::<_, Stop>(())
     });
     for binding in &bindings {
@@ -360,26 +366,32 @@ pub fn taken_apart(
         // where it stands (`alone`).
         crate::in_front::alone(check, check.local_type(proof))?;
         let subject = check.counting().subject();
-        let whole = check.variable(Fresh::NEW, proof)?;
+        let whole = check.typing().variable(Fresh::NEW, proof)?;
         let whole = crate::checked::inferred_here(check, whole)?;
         let sequence = &mut writing.sequence;
-        let asking =
-            check.take_statement(sequence, whole, subject, constructor, Vec::new(), false)?;
+        let asking = check.typing().take_statement(
+            sequence,
+            whole,
+            subject,
+            constructor,
+            Vec::new(),
+            false,
+        )?;
         // A proof taken apart where it stands is refined in the type
         // expected as a variable is: the motive reads nothing of it.
         let motive = luminus_rules::Motive::Constant(asking.expected());
-        let stated = asking.answer(check, motive)?;
+        let stated = asking.answer(&mut check.typing(), motive)?;
         let step = luminus_checker_asking::unify::next(check, stated)?;
         // It has no other branch: the type leaves one constructor.
         let SplitStep::Ends(rest) = step else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let mut step = rest.bind(check, sequence, Vec::new())?;
+        let mut step = rest.bind(&mut check.typing(), sequence, Vec::new())?;
         loop {
             step = match step {
                 RestStep::AsksHypothesis(asking) => {
                     let stated = crate::motives::stated(check, node, &asking.hypothesis())?;
-                    asking.answer(check, sequence, stated)?
+                    asking.answer(&mut check.typing(), sequence, stated)?
                 }
                 RestStep::Bound(bound) => {
                     bindings = bound;
@@ -415,7 +427,7 @@ pub fn bound(
     put(check, writing);
     let local = bound?;
     stand_at(check, at_node(node));
-    Ok(Ok(check.variable(Fresh::NEW, local)?))
+    Ok(Ok(check.typing().variable(Fresh::NEW, local)?))
 }
 
 /// Binds in front of the statement in work a statement written `ghost`
@@ -432,7 +444,7 @@ where
     W: FnOnce(&mut L) -> Stopping<Typed>,
 {
     match named_ghost(check, node, value)? {
-        InFront::Written(local) => Ok(Ok(check.tokens().variable(Fresh::NEW, local)?)),
+        InFront::Written(local) => Ok(Ok(check.tokens().typing().variable(Fresh::NEW, local)?)),
         InFront::NoneStands(value) => Ok(Err(value)),
     }
 }
@@ -456,14 +468,20 @@ where
         let statement = writing.statement.clone();
         write_in_front(check, statement, value, |check, value| {
             writing.reserve(check.tokens(), 1);
-            let declaring = check
-                .tokens()
-                .bind_type(Fresh::NEW, Some(Class::Ghost), false);
-            let binding = declaring.answer(check.tokens(), None)?;
+            let declaring =
+                check
+                    .tokens()
+                    .typing()
+                    .bind_type(Fresh::NEW, Some(Class::Ghost), false);
+            let binding = declaring.answer(&mut check.tokens().typing(), None)?;
             let value = value(check)?;
-            let valued = binding.answer(check.tokens(), value)?;
+            let valued = binding.answer(&mut check.tokens().typing(), value)?;
             let valued = luminus_checker_asking::unify::next(check.tokens(), valued)?;
-            Ok::<_, Stop>(valued.bound(check.tokens(), &mut writing.sequence, None)?)
+            Ok::<_, Stop>(valued.bound(
+                &mut check.tokens().typing(),
+                &mut writing.sequence,
+                None,
+            )?)
         })
     });
     let local = match written {
@@ -621,7 +639,9 @@ pub fn through(
         return Ok(None);
     };
     if let Some(name) = reserved_here(check, local, path) {
-        return Ok(Some(check.variable(luminus_rules::Fresh::NEW, name)?));
+        return Ok(Some(
+            check.typing().variable(luminus_rules::Fresh::NEW, name)?,
+        ));
     }
     let (node, binder, kept, first) = {
         let in_work = check.frames.get::<EnvironmentInWork>(at);
@@ -649,7 +669,7 @@ pub fn through(
         field,
         text,
     };
-    let expected = check.as_type(type_)?;
+    let expected = check.typing().as_type(type_)?;
     let typed = crate::waiting::postpone(
         check,
         step,
@@ -659,7 +679,7 @@ pub fn through(
     )?;
     // The first name of the place kept for it stands in the scope, where
     // the walk stands in a sequence.
-    let reserved = match check.value(&typed)?.as_it_stands().local() {
+    let reserved = match check.typing().value(&typed)?.as_it_stands().local() {
         Some(name) => (depth..check.state.scope().len())
             .find(|&place| check.state.scope()[place].local == name)
             .map(|place| (name, place)),
@@ -736,7 +756,7 @@ impl<'s> Writing<'s> {
         let serial = check.sequences_ended.len() as u32;
         check.sequences_ended.push(false);
         Self {
-            sequence: check.sequence(Fresh::NEW, expected, names.max(1)),
+            sequence: check.typing().sequence(Fresh::NEW, expected, names.max(1)),
             in_statement: Vec::new(),
             statement: check.counting().statement_depth(),
             serial,
@@ -749,7 +769,7 @@ impl<'s> Writing<'s> {
     /// Makes room for `names` more names: where the frame has none left,
     /// a frame twice as large goes on inside it.
     pub fn reserve(&mut self, check: &mut Tokens<'s>, names: usize) {
-        check.room(&mut self.sequence, names);
+        check.typing().room(&mut self.sequence, names);
     }
 
     /// A statement that binds a value written back to a name of the
@@ -768,7 +788,7 @@ impl<'s> Writing<'s> {
             check,
             |check| {
                 let of = check.written_typed(type_)?;
-                let asked = check.as_expected(&of)?;
+                let asked = check.typing().as_expected(&of)?;
                 Ok(luminus_checker_asking::unify::written_back(
                     check, value, asked,
                 )?)
@@ -793,19 +813,19 @@ impl<'s> Writing<'s> {
         written: Option<&'s str>,
     ) -> Stopping<luminus_rules::Local> {
         self.reserve(check.tokens(), 1);
-        let declaring = check.tokens().bind_type(Fresh::NEW, mark, false);
+        let declaring = check.tokens().typing().bind_type(Fresh::NEW, mark, false);
         // A type that still waits is the value's own, which a name of it
         // takes from the value, as a binding by a name does.
         let written_type = match check.tokens().converting().waits_on(type_)? {
             Some(_) => None,
             None => Some(check.tokens().written_typed(type_)?),
         };
-        let binding = declaring.answer(check.tokens(), written_type)?;
+        let binding = declaring.answer(&mut check.tokens().typing(), written_type)?;
         let value = value(check)?;
-        let valued = binding.answer(check.tokens(), value)?;
+        let valued = binding.answer(&mut check.tokens().typing(), value)?;
         let valued = luminus_checker_asking::unify::next(check.tokens(), valued)?;
         let name = written.map(|written| check.tokens().rules.name(written));
-        Ok(valued.bound(check.tokens(), &mut self.sequence, name)?)
+        Ok(valued.bound(&mut check.tokens().typing(), &mut self.sequence, name)?)
     }
 
     /// The text of a name a pattern binds, refused where the pattern binds
@@ -891,12 +911,16 @@ impl<'s> Writing<'s> {
             .map(|(&unknown, _)| unknown)
             .collect();
         for walk in &gave {
-            sequence.holds_walk(check, walk);
+            sequence.holds_walk(&mut check.typing(), walk);
         }
         for unknown in reserved {
-            sequence.leans_on(check, luminus_rules::Leaned::Reserved(unknown));
+            sequence.leans_on(
+                &mut check.typing(),
+                luminus_rules::Leaned::Reserved(unknown),
+            );
         }
         let ended = check
+            .typing()
             .sequence_ends(Fresh::NEW, sequence, result)
             .map_err(Stop::from)
             .and_then(|ended| luminus_checker_asking::unify::next(check, ended));

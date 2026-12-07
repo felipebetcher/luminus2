@@ -25,6 +25,7 @@ use luminus_names::names::Constructor;
 use luminus_reduced::{Branch, Head, Node, Pattern, Statement};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{
     Arm, BranchPart, Expected, Fresh, MatchEnds, Nesting, Offer, Refusal, SplitKind, SplitStep,
@@ -152,10 +153,12 @@ impl Rows {
                 let node = self.node;
                 let places = self.places.len();
                 stand_at(check, at_node(self.blamed(place, pattern)));
-                let asking = check.eliminate(Fresh::NEW, typed, &subject, own, default);
+                let asking = check
+                    .typing()
+                    .eliminate(Fresh::NEW, typed, &subject, own, default);
                 let asking = self.answered(check, place, &constructors, asking)?;
                 let motive = motive_read_off(check, expected, value, asking.inside(), abstracted)?;
-                let step = asking.answer(check, motive);
+                let step = asking.answer(&mut check.typing(), motive);
                 let step = self.answered(check, place, &constructors, step)?;
                 let arms = Arms {
                     rows: &rows,
@@ -173,7 +176,7 @@ impl Rows {
                         MatchEnds::AsksRespects(asking) => {
                             let proved = respected(check, node, asking.names(), asking.equation());
                             check.state.leave(depth);
-                            asking.answer(check, proved?)?
+                            asking.answer(&mut check.typing(), proved?)?
                         }
                         MatchEnds::Typed(typed) => break typed,
                     }
@@ -221,14 +224,14 @@ impl Rows {
             let next = match step {
                 SplitStep::AsksHypothesis(asking) => {
                     let stated = stated(check, node, &asking.hypothesis())?;
-                    asking.answer(check, stated)
+                    asking.answer(&mut check.typing(), stated)
                 }
                 SplitStep::AsksBranch(mut asking) => {
                     // The split took the place before its first branch.
                     if arms.place == 0 {
                         self.paths_begin(check)?;
                     }
-                    let offer = asking.offer(check)?;
+                    let offer = asking.offer(&check.typing())?;
                     // The rows of the branch of a `match` know which
                     // constructor took the place apart.
                     let named = arms.names_taken.then_some(offer.arm);
@@ -244,7 +247,7 @@ impl Rows {
                     }
                     self.places.truncate(arms.places);
                     check.state.leave(arms.depth);
-                    asking.answer(check, branch?)
+                    asking.answer(&mut check.typing(), branch?)
                 }
                 SplitStep::Waits(waiting) => {
                     luminus_checker_asking::unify::answered(check, *waiting)?
@@ -418,7 +421,7 @@ impl Rows {
                 },
                 Some(given_back),
             ) if path.is_some() && self.address.is_none() => {
-                check.given_up(given_back);
+                check.typing().given_up(given_back);
                 Some((self.root.take(), self.root_is))
             }
             // A name of a `match` on an address names the address: the
@@ -429,7 +432,7 @@ impl Rows {
                 },
                 Some(given_back),
             ) if self.address.is_some() => {
-                check.given_up(given_back);
+                check.typing().given_up(given_back);
                 None
             }
             (
@@ -558,7 +561,7 @@ impl Rows {
         }
         stand_at(check, at_node(body));
         let subject = check.counting().subject();
-        let function = check.variable(Fresh::NEW, local)?;
+        let function = check.typing().variable(Fresh::NEW, local)?;
         // The facts of the path, which the call leaves out, are proved
         // here, where the hypotheses of the path are in scope.
         let called = crate::statement_end::ends::ended(check, |check| {

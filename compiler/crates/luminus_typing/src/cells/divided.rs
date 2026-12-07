@@ -48,7 +48,6 @@ use crate::cells::fields::FieldCell;
 use crate::kernel::layer::Typing;
 use crate::value::Value;
 use luminus_conversion::addresses::AddressStep;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -82,7 +81,7 @@ impl<const N: usize> Family<N> {
     }
 }
 
-impl Typing<'_> {
+impl Typing<'_, '_> {
     /// What an instance of the type `instance` tells, where it is
     /// `Divisible(F)` and `F` is a former at its three binders, each at a
     /// place of its own; `Cut` otherwise. O(the arguments of the former).
@@ -113,7 +112,7 @@ impl Typing<'_> {
         let Some(node) = self
             .converting()
             .settled_head(body)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Err(Wrong::Cut.into());
         };
@@ -130,7 +129,7 @@ impl Typing<'_> {
         let mut places = [None; N];
         for place in 0..arguments.count() {
             let argument = self
-                .state()
+                .machine
                 .region()
                 .argument(arguments, place)
                 .ok_or(Wrong::malformed())?;
@@ -159,7 +158,7 @@ impl Typing<'_> {
     /// instance. O(1).
     pub(super) fn of_access(&self, shelled: Shelled) -> bool {
         matches!(
-            self.state().known(self.work(), shelled.former),
+            self.machine.known(self.writer, shelled.former),
             Some(luminus_terms::Known::Former {
                 memory: Some(luminus_terms::Memory::Access),
                 ..
@@ -178,7 +177,7 @@ impl Typing<'_> {
         let Some(rigid) = self
             .converting()
             .settled_head(token)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Err(Wrong::Cut.into());
         };
@@ -191,15 +190,15 @@ impl Typing<'_> {
                 return Err(Wrong::Cut.into());
             }
             read.push(
-                self.state()
+                self.machine
                     .region()
                     .argument(arguments, place as u32)
                     .ok_or(Wrong::malformed())?,
             );
         }
         let whole: [Value; N] = read.try_into().map_err(|_| Wrong::malformed())?;
-        let run = self.state_mut().run_of(&whole);
-        let applied = self.evaluating(|machine, work| machine.applied(work, family.family, run))?;
+        let run = self.machine.run_of(&whole);
+        let applied = self.machine.applied(self.writer, family.family, run)?;
         if !self.converting().converts_as_it_stands(applied, token)? {
             return Err(Wrong::Cut.into());
         }
@@ -283,7 +282,7 @@ pub struct DividedPieces {
     pub fields: Vec<(FieldAt, FieldCell)>,
 }
 
-impl Typing<'_> {
+impl Typing<'_, '_> {
     /// What the cut of `token` through an instance of the type `instance`
     /// gives (`DividedPieces`), as the rule checks it.
     ///

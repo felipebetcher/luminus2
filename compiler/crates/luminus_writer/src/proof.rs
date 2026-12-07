@@ -16,7 +16,15 @@ use luminus_count::layer::HoldsCountKept;
 use luminus_terms::{
     Binder, BinderLevel, Bound, Class, Default, Inferable, Kind, Term, Unknown, Variable,
 };
-use luminus_typing::for_rules::TypingForRules;
+use luminus_typing::layer::HoldsTyping;
+use luminus_typing::reads::TypingReads;
+use luminus_typing::rules_only::OpenEntriesForRules;
+use luminus_typing::rules_only::ReadsBack;
+use luminus_typing::rules_only::SearchForRules;
+use luminus_typing::rules_only::ShapeForRules;
+use luminus_typing::rules_only::TypedPartsForRules;
+use luminus_typing::rules_only::TypesForRules;
+use luminus_typing::rules_only::WalkForRules;
 use luminus_work::layer::HoldsWork;
 
 use crate::layer::Writing;
@@ -171,7 +179,7 @@ impl<'s> Writing<'s> {
     /// A new variable of a type, for a binder of a function a proof
     /// writes (`ProofPart::Function`).
     pub fn proof_binder(&mut self, type_: Value) -> Local {
-        self.new_variable(type_)
+        self.typing().new_variable(type_)
     }
 
     /// Whether the scrutinee of a `match` occurs in a type, as the motive
@@ -186,7 +194,14 @@ impl<'s> Writing<'s> {
     pub fn occurs_in(&mut self, type_: Value, scrutinee: Value) -> Result<bool, Escape> {
         let depth = self.work().builder.depth();
         let variable = self.work_mut().builder.bind();
-        let abstracted = quote_abstracting(self, type_, scrutinee, variable.level(), &[], &[]);
+        let abstracted = quote_abstracting(
+            &mut self.typing(),
+            type_,
+            scrutinee,
+            variable.level(),
+            &[],
+            &[],
+        );
         self.work_mut().builder.abandon(depth);
         Ok(abstracted?.occurs)
     }
@@ -237,7 +252,14 @@ impl<'s> Writing<'s> {
             .iter()
             .map(|&local| (local, self.work_mut().builder.bind().level()))
             .collect();
-        let abstracted = quote_abstracting(self, value, scrutinee, bound.level(), through, &naming);
+        let abstracted = quote_abstracting(
+            &mut self.typing(),
+            value,
+            scrutinee,
+            bound.level(),
+            through,
+            &naming,
+        );
         self.work_mut().builder.abandon(depth);
         let abstracted = abstracted?;
         if !abstracted.occurs {
@@ -255,7 +277,7 @@ impl<'s> Writing<'s> {
         let over_environment = Environment::of(environment, frame, binders as u32);
         let over = self.evaluate(abstracted, over_environment)?;
         let typed = commit_if_ok(self, |writing| {
-            writing.read_at(
+            writing.typing().read_at(
                 abstracted,
                 over_environment,
                 luminus_typing::entries::ReadAs::Inferred,
@@ -351,9 +373,9 @@ impl<'s> Writing<'s> {
             // conversion makes of it, as a congruence to a call that
             // computes to a value. It stands where the hole does, so it is
             // taken where it is read, as a term read back is (`read_back`).
-            let read = TypingForRules::check_term(&mut **writing, term.term(), home, goal);
+            let read = writing.typing().check_term(term.term(), home, goal);
             if let Ok(read) = &read {
-                writing.stands_inside(read);
+                writing.typing().stands_inside(read);
             }
             writing.count_kept_mut().leave();
             let read = read.map_err(|refusal| Unwritten::Refused(refusal.bare()))?;
@@ -363,7 +385,8 @@ impl<'s> Writing<'s> {
             Ok(checked) => checked,
             Err(escape) => return Ok(Err(escape)),
         };
-        self.fill_entry(unknown, term, luminus_typing::entries::Showing::part(&read))?;
+        self.typing()
+            .fill_entry(unknown, term, luminus_typing::entries::Showing::part(&read))?;
         Ok(Ok(()))
     }
 
@@ -500,7 +523,7 @@ impl<'s> Writing<'s> {
         steps: &[Variable],
     ) -> Result<Inferable, Escape> {
         let term = self.proof_part(unknown, part, naming, steps)?;
-        Ok(self.inferring_term(term)?)
+        Ok(self.typing().inferring_term(term)?)
     }
 
     // tidy(decides branch_with): a proof by cases on a variable, its hypotheses those of the probe
@@ -513,7 +536,7 @@ impl<'s> Writing<'s> {
         steps: &[Variable],
     ) -> Result<Term, Escape> {
         match part {
-            ProofPart::Value(value) => quote_within(self, *value, unknown, naming),
+            ProofPart::Value(value) => quote_within(&mut self.typing(), *value, unknown, naming),
             ProofPart::Step(place) => {
                 let variable = *steps.get(*place).ok_or(Wrong::malformed())?;
                 Ok(self.work_mut().builder.variable(variable).term())
@@ -589,8 +612,12 @@ impl<'s> Writing<'s> {
                     // as its value, and the fields of the probe are the
                     // branch's fields as those of the search are.
                     let environment = self.work().environment_now();
-                    let Some(probe) =
-                        self.probe(type_, Value::Local(taken), case.number, environment)?
+                    let Some(probe) = self.typing().probe(
+                        type_,
+                        Value::Local(taken),
+                        case.number,
+                        environment,
+                    )?
                     else {
                         return Err(Wrong::malformed().into());
                     };
@@ -602,7 +629,7 @@ impl<'s> Writing<'s> {
                         let body = check.proof_body(unknown, &case.steps, &case.result, &naming)?;
                         Ok(check.work_mut().builder.branch_with(&names, &stated, body))
                     });
-                    self.unprobe(probe);
+                    self.typing().unprobe(probe);
                     written.push((case.number, branch?));
                 }
                 Ok(self
@@ -687,7 +714,9 @@ impl<'s> Writing<'s> {
         let mut written = Vec::with_capacity(branches.len());
         for case in branches {
             let environment = self.work().environment_now();
-            let Some(probe) = self.probe(type_, Value::Local(taken), case.number, environment)?
+            let Some(probe) =
+                self.typing()
+                    .probe(type_, Value::Local(taken), case.number, environment)?
             else {
                 return Err(Wrong::malformed().into());
             };
@@ -696,14 +725,17 @@ impl<'s> Writing<'s> {
             // equation of the value and the constructor last, unless it
             // solved it. A constructor that does not fit the value needs
             // no branch.
-            let on_value = match self.probe(type_, over.value, case.number, environment) {
+            let on_value = match self
+                .typing()
+                .probe(type_, over.value, case.number, environment)
+            {
                 Ok(Some(on_value)) => on_value,
                 Ok(None) => {
-                    self.unprobe(probe);
+                    self.typing().unprobe(probe);
                     continue;
                 }
                 Err(refusal) => {
-                    self.unprobe(probe);
+                    self.typing().unprobe(probe);
                     return Err(refusal.bare().into());
                 }
             };
@@ -758,8 +790,8 @@ impl<'s> Writing<'s> {
                 }
                 Ok(builder.branch_with(&names, &types, function))
             });
-            self.unprobe(on_value);
-            self.unprobe(probe);
+            self.typing().unprobe(on_value);
+            self.typing().unprobe(probe);
             written.push((case.number, branch?));
         }
         let mut arguments = Vec::with_capacity(over.arguments.len());

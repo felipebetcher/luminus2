@@ -4,18 +4,17 @@
 //!
 //! Cost: none; each method of the writer states its own.
 
-use luminus_typing::for_rules::TypingForRules;
-use luminus_typing::layer::Typing;
+use luminus_typing::layer::{HoldsTyping, HoldsTypingKept, Typing, TypingKept, TypingLayer};
 use luminus_work::layer::{Layer, Work};
 
 /// The check at the layer of the writer.
 // tidy(layer): the fifth layer of the rules, which reaches `Typing`
 pub struct Writing<'s> {
-    below: Typing<'s>,
+    below: TypingLayer<'s>,
 }
 
 impl<'s> Writing<'s> {
-    pub(crate) fn new(below: Typing<'s>) -> Self {
+    pub(crate) fn new(below: TypingLayer<'s>) -> Self {
         Self { below }
     }
 
@@ -31,20 +30,20 @@ impl<'s> Writing<'s> {
     pub(crate) fn with(work: Work<'s>, keeping: Option<Box<luminus_levels::Keeping<'s>>>) -> Self {
         let converting = luminus_conversion::layer::new_conversion(work, keeping);
         let counting = luminus_count::layer::new_count(converting);
-        Self::new(Typing::new(counting))
+        Self::new(luminus_typing::layer::new_typing(counting))
     }
 }
 
 impl<'s> std::ops::Deref for Writing<'s> {
-    type Target = Typing<'s>;
+    type Target = TypingLayer<'s>;
 
-    fn deref(&self) -> &Typing<'s> {
+    fn deref(&self) -> &TypingLayer<'s> {
         &self.below
     }
 }
 
 impl<'s> std::ops::DerefMut for Writing<'s> {
-    fn deref_mut(&mut self) -> &mut Typing<'s> {
+    fn deref_mut(&mut self) -> &mut TypingLayer<'s> {
         &mut self.below
     }
 }
@@ -53,10 +52,6 @@ impl<'s> std::ops::DerefMut for Writing<'s> {
 /// (`Check::with_its_type`) drives it.
 impl<'s> luminus_typing::brackets::Driver<'s> for Writing<'s> {
     type Mark = ();
-
-    fn check(&mut self) -> &mut Typing<'s> {
-        &mut self.below
-    }
 
     fn attempt_marks(&mut self) {}
 
@@ -82,6 +77,25 @@ impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Writing<'s> {
     }
 }
 
+impl<'s> HoldsTyping<'s> for Writing<'s> {
+    #[inline]
+    fn typing(&mut self) -> Typing<'_, 's> {
+        self.below.typing()
+    }
+}
+
+impl HoldsTypingKept for Writing<'_> {
+    #[inline]
+    fn typing_kept(&self) -> &TypingKept {
+        self.below.typing_kept()
+    }
+
+    #[inline]
+    fn typing_kept_mut(&mut self) -> &mut TypingKept {
+        self.below.typing_kept_mut()
+    }
+}
+
 impl<'s> luminus_count::layer::HoldsCounting<'s> for Writing<'s> {
     #[inline]
     fn counting(&mut self) -> luminus_count::layer::Counting<'_, 's> {
@@ -104,10 +118,10 @@ impl luminus_count::layer::HoldsCountKept for Writing<'_> {
 }
 
 impl<'s> luminus_work::layer::Ends<'s> for Writing<'s> {
-    type Beneath = Typing<'s>;
+    type Beneath = TypingLayer<'s>;
 
     /// Ends the check and gives back the layer of typing.
-    fn into_beneath(self) -> Typing<'s> {
+    fn into_beneath(self) -> TypingLayer<'s> {
         self.below
     }
 }

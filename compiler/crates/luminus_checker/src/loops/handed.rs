@@ -13,6 +13,8 @@ use luminus_checker_asking::heads::{Handed, local_of, standing, standing_for};
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_reduced::{Node, NodeKind};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::{Fresh, Held, Typed, Value};
 
 /// Whether a local is an access to the cell of a local with an address.
@@ -58,7 +60,7 @@ pub(crate) fn current_standing<'s>(
 ) -> Stopping<Typed> {
     let local = standing_for(check, origin)?;
     Ok(luminus_rules::Typing::part_apart(check, |check| {
-        check.variable(Fresh::NEW, local)
+        check.typing().variable(Fresh::NEW, local)
     })?)
 }
 

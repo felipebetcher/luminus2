@@ -27,6 +27,7 @@
 //! a module or to a member is no local: it is kept beside the scope
 //! (`CheckerState::bind_alias`).
 
+use luminus_rules::HoldsTyping;
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -111,7 +112,7 @@ pub fn member<'s>(
     member: Member,
 ) -> Stopping<Typed> {
     let target = check.rules.import(block, member);
-    Ok(check.mention(Fresh::NEW, target)?)
+    Ok(check.typing().mention(Fresh::NEW, target)?)
 }
 
 /// What is said of a module or a root that stands where a value is

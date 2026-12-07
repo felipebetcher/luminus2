@@ -27,6 +27,7 @@ use luminus_checker_tokens::pieces::fields;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
@@ -88,7 +89,7 @@ pub(crate) fn formed<'s>(
     let subject = check.counting().subject();
     let head = infer(check, primary)?;
     let head_type = head.type_();
-    let value = check.value(&head)?;
+    let value = check.typing().value(&head)?;
     let weak = check.converting().weak_head(value)?;
     if !matches!(
         luminus_checker_asking::shapes::called(
@@ -97,7 +98,7 @@ pub(crate) fn formed<'s>(
             weak
         )?,
         Some((_, None))
-    ) || !check.has_constructors(weak)?
+    ) || !check.typing().has_constructors(weak)?
     {
         return Ok(given_up(check, head));
     }
@@ -125,7 +126,7 @@ pub(crate) fn formed<'s>(
     };
     // The binders left out that are value parameters, by the type each
     // has under variables for those before it.
-    let mut probe = check.telescope_anew(&telescope)?;
+    let mut probe = check.typing().telescope_anew(&telescope)?;
     let mut left = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
         let binder = check.converting().parameter(&probe)?;
@@ -195,13 +196,13 @@ pub(crate) fn formed<'s>(
             // they stand, under the fields before it.
             let upto = left.get(position).copied().unwrap_or(signs.len());
             while forming.next < upto {
-                let expected = check.parameter_expected(&forming.telescope)?;
+                let expected = check.typing().parameter_expected(&forming.telescope)?;
                 let typed = match filled[forming.next] {
                     Some(entry) => check_against(check, entry, expected)?,
                     // A parameter left out that has a default takes it,
                     // read at the parameters before it; one that writes
                     // `= _` is found as a binder left out is.
-                    None => match check.binder_shape(&forming.telescope)?.default {
+                    None => match check.typing().binder_shape(&forming.telescope)?.default {
                         luminus_rules::DefaultShape::Given(default) => {
                             luminus_checker_asking::unify::written_back(check, default, expected)?
                         }
@@ -211,7 +212,7 @@ pub(crate) fn formed<'s>(
                         }
                     },
                 };
-                let value = check.value(&typed)?;
+                let value = check.typing().value(&typed)?;
                 luminus_checker_asking::unify::give_fitted(check, &mut forming.telescope, value)?;
                 let walked = typed
                     .standing_anywhere()
@@ -248,7 +249,9 @@ pub(crate) fn formed<'s>(
                 |check, parameter| {
                     let typed = match arguments.next() {
                         Some(Argument::Walked(walked)) => walked,
-                        Some(Argument::Field(local)) => check.variable(Fresh::NEW, local)?,
+                        Some(Argument::Field(local)) => {
+                            check.typing().variable(Fresh::NEW, local)?
+                        }
                         None => return Err(luminus_rules::Wrong::ArgumentCount.into()),
                     };
                     checked(check, node, typed, parameter.expected)
@@ -275,7 +278,7 @@ pub(crate) fn formed<'s>(
 /// The head of what is no some-type, walked to tell, given up: it is
 /// read again as it is written. None.
 fn given_up(check: &mut Walking<'_>, head: Typed) -> Option<Typed> {
-    check.given_up(head);
+    check.typing().given_up(head);
     None
 }
 
@@ -327,14 +330,14 @@ pub(crate) fn of_cell(
             weak
         )?,
         Some((_, Some(_)))
-    ) || !check.has_constructors(weak)?
+    ) || !check.typing().has_constructors(weak)?
     {
         return Ok(None);
     }
-    let Some((former, arguments)) = check.application(weak)? else {
+    let Some((former, arguments)) = check.typing().application(weak)? else {
         return Ok(None);
     };
-    let Some(former_type) = check.type_of_value(former)? else {
+    let Some(former_type) = check.typing().type_of_value(former)? else {
         return Ok(None);
     };
     let telescope = check.converting().telescope(former_type)?;
@@ -342,7 +345,7 @@ pub(crate) fn of_cell(
     if signs.len() != arguments.len() {
         return Ok(None);
     }
-    let mut probe = check.telescope_anew(&telescope)?;
+    let mut probe = check.typing().telescope_anew(&telescope)?;
     let mut candidates = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
         let binder = check.converting().parameter(&probe)?;
@@ -398,7 +401,7 @@ fn left_out(
         values: Vec<Value>,
     }
     let walk = std::cell::RefCell::new(Walk {
-        telescope: check.telescope_anew(telescope)?,
+        telescope: check.typing().telescope_anew(telescope)?,
         values: Vec::with_capacity(arguments.len()),
     });
     // The arguments given before `upto`, each at its binder.
@@ -458,5 +461,5 @@ fn left_out(
             }
         },
     );
-    Ok(check.value(&typed?)?)
+    Ok(check.typing().value(&typed?)?)
 }

@@ -29,6 +29,8 @@ use crate::errors::named;
 use crate::layer::Tokens;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 
 /// The instance of a trait of the moves at the former of a token
 /// (`language/tokens.md`, The moves): the member the table holds at the
@@ -52,7 +54,7 @@ impl<'s> Instance<'s> {
             return Ok(None);
         };
         let target = check.rules.import(block, member);
-        Ok(Some(check.declared_type_of(target)?))
+        Ok(Some(check.typing().declared_type_of(target)?))
     }
 
     /// The type of the instance where it is a member of the table, as a
@@ -454,9 +456,9 @@ fn closed_natural<'s>(
 ) -> Stopping<Value> {
     let of = luminus_checker_asking::library::applied(check, natural, &[])?;
     let typed = check.written_typed(of)?;
-    let expected = check.as_expected(&typed)?;
-    let typed = check.number(Fresh::NEW, expected, false, words)?;
-    Ok(check.value(&typed)?)
+    let expected = check.typing().as_expected(&typed)?;
+    let typed = check.typing().number(Fresh::NEW, expected, false, words)?;
+    Ok(check.typing().value(&typed)?)
 }
 
 /// The content asked of a token: the token where its content is that one;
@@ -476,8 +478,8 @@ pub(crate) fn content_taken(
 ) -> Stopping<Taken> {
     let wanted = asked.arguments[position];
     let mut has = argument_of(check, held.type_, position)?;
-    let free = match check.access_parts(held.type_)? {
-        Some([of, ..]) => match check.forgettable(of) {
+    let free = match check.typing().access_parts(held.type_)? {
+        Some([of, ..]) => match check.typing().forgettable(of) {
             Ok(()) => true,
             Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => false,
             Err(refusal) => return Err(refusal.into()),
@@ -583,11 +585,11 @@ pub(crate) fn forgotten(
     held: Held,
     moves: bool,
 ) -> Stopping<Held> {
-    let Some([of, at, content, _]) = check.access_parts(held.type_)? else {
+    let Some([of, at, content, _]) = check.typing().access_parts(held.type_)? else {
         return Err(cannot_die(check, node));
     };
     // The rule of forgetting is the rules' (`Typing::forgettable`).
-    match check.forgettable(of) {
+    match check.typing().forgettable(of) {
         Ok(()) => {}
         Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => {
             return Err(cannot_die(check, node));
@@ -679,7 +681,7 @@ fn empty_as_it_stands(check: &mut Tokens<'_>, content: Value) -> Stopping<bool> 
 /// (`language/memory.md`, Arrays). Read by conversion where the step
 /// stands; false for a token of no array.
 fn cells_asked_empty(check: &mut Tokens<'_>, token: Value, content: Value) -> Stopping<bool> {
-    let Some([of, ..]) = check.access_parts(token)? else {
+    let Some([of, ..]) = check.typing().access_parts(token)? else {
         return Ok(false);
     };
     let Some(shape) = luminus_checker_asking::library::array_type(check, of)? else {
@@ -741,10 +743,12 @@ pub fn written(check: &mut Tokens<'_>, held: &Held) -> Stopping<Typed> {
         .iter()
         .map(|_| check.counting().subject())
         .collect();
-    let mut part = check.variable(Fresh::NEW, held.local)?;
+    let mut part = check.typing().variable(Fresh::NEW, held.local)?;
     for (&field, subject) in held.path.iter().zip(subjects.into_iter().rev()) {
         let whole = crate::checked::inferred_here(check, part)?;
-        part = check.projection(Fresh::NEW, whole, &subject, field)?;
+        part = check
+            .typing()
+            .projection(Fresh::NEW, whole, &subject, field)?;
     }
     Ok(part)
 }
@@ -856,7 +860,7 @@ pub(crate) fn moved_through<'s>(
         let called = check.counting().subject();
         let projected = check.counting().subject();
         let applied = match bound {
-            Some(bound) => check.variable(Fresh::NEW, bound)?,
+            Some(bound) => check.typing().variable(Fresh::NEW, bound)?,
             None => instance_mentioned(check, instance)?,
         };
         let Some(index) =
@@ -899,8 +903,8 @@ pub(crate) fn move_binder<'s>(
         |check: &mut Tokens<'s>| {
             let mut applied = instance_mentioned(check, instance)?;
             if !instance.arguments.is_empty() {
-                let callee = check.value(&applied)?;
-                check.given_up(applied);
+                let callee = check.typing().value(&applied)?;
+                check.typing().given_up(applied);
                 let (value, _) = luminus_checker_asking::unify::applied(
                     check,
                     luminus_rules::Callee::Value(callee),
@@ -920,7 +924,7 @@ pub(crate) fn move_binder<'s>(
     if !found {
         return Ok(None);
     }
-    let Some(type_) = check.type_of_value(function)? else {
+    let Some(type_) = check.typing().type_of_value(function)? else {
         return Ok(None);
     };
     let mut telescope = check.converting().telescope(type_)?;

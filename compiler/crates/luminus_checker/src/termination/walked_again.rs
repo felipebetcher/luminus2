@@ -29,6 +29,7 @@ use luminus_checker_tokens::fuel::{Callee, Fuel, Measured, measure_of};
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::Member;
 use luminus_rules::{Typed, Value};
 
@@ -182,7 +183,7 @@ fn walk_part<'s>(
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
         let fueled = crate::definitions::statement::reserve(check, At::Node(function));
         check.rules.declare(fueled, &typed)?;
-        let value = check.value(&typed)?;
+        let value = check.typing().value(&typed)?;
         crate::definitions::statement::decide_by_type(check, fueled, value);
         check.state.renamed(member, fueled);
         measured.push(Measured::of(Callee::Member(fueled), position, made));
@@ -209,7 +210,10 @@ fn walk_part<'s>(
                 })
                 .ok_or(luminus_rules::Wrong::malformed())?;
             let function = walk_fueled(check, statements, again)?;
-            let defined = check.rules.body_at_declared(again.fueled, function)?;
+            let defined = check
+                .rules
+                .typing()
+                .body_at_declared(again.fueled, function)?;
             check.logs.bodies.push(defined);
         }
         Ok::<_, luminus_checker_state::checker::Stop>(())
@@ -323,6 +327,7 @@ fn walk_fueled<'s>(
     let walk = |check: &mut Walking<'s>| {
         luminus_rules::Typing::member_inside(check, again.fueled, |check, awaited, _| {
             let expected = check
+                .typing()
                 .as_expected(&again.typed)
                 .map_err(luminus_checker_state::checker::Stop::from)?;
             luminus_rules::Typing::definition_walk(check, |check| {
@@ -411,7 +416,7 @@ fn rewritten<'s>(
                                 .iter()
                                 .map(|entry| entry.local)
                                 .collect();
-                            let callee = check.mention(
+                            let callee = check.typing().mention(
                                 luminus_rules::Fresh::NEW,
                                 luminus_rules::terms::Target::Own(fueled),
                             )?;
@@ -424,8 +429,9 @@ fn rewritten<'s>(
                                 |check, parameter| {
                                     if parameter.position < count {
                                         let local = locals[parameter.position];
-                                        let typed =
-                                            check.variable(luminus_rules::Fresh::NEW, local)?;
+                                        let typed = check
+                                            .typing()
+                                            .variable(luminus_rules::Fresh::NEW, local)?;
                                         return luminus_checker_tokens::checked::checked(
                                             check,
                                             node,

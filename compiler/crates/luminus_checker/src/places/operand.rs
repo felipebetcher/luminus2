@@ -26,6 +26,7 @@ use luminus_names::names::Stands;
 use luminus_reduced::{Children, Name, Naming, Node, Postfix};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::Read;
 use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 
@@ -220,7 +221,7 @@ pub(crate) fn operand<'s>(
             let written = statement.text(name);
             match luminus_checker_asking::heads::local_of(check, written) {
                 Some((local, _)) if check.counting().is_constant(local) => {
-                    Some(check.variable(Fresh::NEW, local)?)
+                    Some(check.typing().variable(Fresh::NEW, local)?)
                 }
                 Some(_) => None,
                 None => {
@@ -417,7 +418,7 @@ pub(super) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopp
     {
         return Ok(true);
     }
-    let value = check.value(typed)?;
+    let value = check.typing().value(typed)?;
     Ok(
         match luminus_checker_asking::shapes::called(
             check,
@@ -455,7 +456,7 @@ pub(crate) fn project<'s>(
             };
             return postpone(check, step, type_, on, at_name(name));
         }
-        let whole_value = check.value(&value)?;
+        let whole_value = check.typing().value(&value)?;
         let position = constructor_field_signs(check, value.type_(), Some(whole_value))?.and_then(
             |(_, signs)| {
                 signs
@@ -467,7 +468,9 @@ pub(crate) fn project<'s>(
             // A path goes through some value of a type to the value.
             if let Some(count) = luminus_checker_tokens::pieces::fields(check, value.type_())? {
                 let whole = with_its_type(check, value, subject.began())?;
-                value = check.projection(Fresh::NEW, whole, &subject, count as u32 - 1)?;
+                value = check
+                    .typing()
+                    .projection(Fresh::NEW, whole, &subject, count as u32 - 1)?;
                 subject = check.counting().subject();
                 continue;
             }
@@ -480,7 +483,9 @@ pub(crate) fn project<'s>(
         };
         let whole = with_its_type(check, value, subject.began())?;
         let whole_type = whole.type_();
-        let projected = check.projection(Fresh::NEW, whole, &subject, position as u32)?;
+        let projected = check
+            .typing()
+            .projection(Fresh::NEW, whole, &subject, position as u32)?;
         taken_out(check, whole_type, projected.type_(), name)?;
         return Ok(projected);
     }

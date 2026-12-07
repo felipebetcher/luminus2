@@ -85,6 +85,7 @@ use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Literal, LiteralKind, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
 use luminus_structures::natural;
@@ -97,7 +98,7 @@ fn library_type(
     form: &'static str,
 ) -> Stopping<Value> {
     let typed = library(check, node, name, form)?;
-    Ok(check.value(&typed)?)
+    Ok(check.typing().value(&typed)?)
 }
 
 /// A number at an integer type that computation does not show it fits:
@@ -128,13 +129,17 @@ fn converted(
         return luminus_checker_tokens::checked::checked(check, node, built, expected);
     }
     // The type is read where nothing runs, and written back.
-    let reading = check.read_type();
+    let reading = check.typing().read_type();
     let word = word_type(check, node, negative, form)?;
-    let word = reading.answer(check, word)?;
+    let word = reading.answer(&mut check.typing(), word)?;
     let word = check.written_typed(word)?;
-    let at_word = check.as_expected(&word)?;
+    let at_word = check.typing().as_expected(&word)?;
     let number = luminus_rules::Typing::part_apart(check, |check| {
-        Ok::<_, Stop>(check.number(Fresh::NEW, at_word, negative, words)?)
+        Ok::<_, Stop>(
+            check
+                .typing()
+                .number(Fresh::NEW, at_word, negative, words)?,
+        )
     })?;
     let function = library(check, node, Role::Convert, form)?;
     let first = luminus_checker_state::checker::unknowns(check).made();
@@ -231,7 +236,7 @@ pub(crate) fn number(
     // type on its sign and its width.
     let waits = match check.converting().waits_on(expected.type_())? {
         Some(on) => Some(on),
-        None => check.numeric_waits(expected.type_())?,
+        None => check.typing().numeric_waits(expected.type_())?,
     };
     if let Some(on) = waits {
         if !forced {
@@ -267,11 +272,16 @@ pub(crate) fn number(
         fits(check, default, expected.type_(), at_node(node))?;
     }
     match check.converting().numeric(expected.type_())? {
-        Numeric::Natural => Ok(check.number(Fresh::NEW, expected, negative, &words)?),
+        Numeric::Natural => Ok(check
+            .typing()
+            .number(Fresh::NEW, expected, negative, &words)?),
         Numeric::Fixed {
             signed: Some(_),
             bits: Some(_),
-        } => match check.number(Fresh::NEW, expected, negative, &words) {
+        } => match check
+            .typing()
+            .number(Fresh::NEW, expected, negative, &words)
+        {
             Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::DoesNotFit)) => {
                 converted(check, node, expected, negative, &words)
             }
@@ -285,12 +295,14 @@ pub(crate) fn number(
                 node,
                 expected,
                 constructor.number(),
-                |check, asked| Ok(check.number(Fresh::NEW, asked, false, &field)?),
+                |check, asked| Ok(check.typing().number(Fresh::NEW, asked, false, &field)?),
             )
         }
         Numeric::Fixed { .. } => converted(check, node, expected, negative, &words),
         Numeric::Part => {
-            check.literal_fits(expected.type_(), negative, &words)?;
+            check
+                .typing()
+                .literal_fits(expected.type_(), negative, &words)?;
             let typed = fraction_of(check, node, Role::PartFraction)?;
             luminus_checker_tokens::checked::checked(check, node, typed, expected)
         }
@@ -393,8 +405,12 @@ fn float_at(
                     precision,
                     parameter.expected,
                 )?),
-                1 => Ok(check.number(Fresh::NEW, parameter.expected, false, &single)?),
-                _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &double)?),
+                1 => Ok(check
+                    .typing()
+                    .number(Fresh::NEW, parameter.expected, false, &single)?),
+                _ => Ok(check
+                    .typing()
+                    .number(Fresh::NEW, parameter.expected, false, &double)?),
             },
         )?;
         return luminus_checker_tokens::checked::checked(check, node, built, expected);
@@ -413,7 +429,9 @@ fn float_at(
                 precision,
                 parameter.expected,
             )?),
-            _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &words)?),
+            _ => Ok(check
+                .typing()
+                .number(Fresh::NEW, parameter.expected, false, &words)?),
         },
     )?;
     let float = luminus_checker_tokens::checked::field_written(check, built, 0)?;
@@ -427,9 +445,9 @@ fn fraction_of(check: &mut Walking<'_>, node: Node, fraction: Role) -> Stopping<
     let form = "a number where a part or a rational is expected";
     let function = luminus_checker_asking::library::library(check, node, fraction, form)?;
     let natural = library(check, node, Role::Natural, form)?;
-    let natural = check.as_expected(&natural)?;
+    let natural = check.typing().as_expected(&natural)?;
     let one = luminus_rules::Typing::part_apart(check, |check| {
-        Ok::<_, Stop>(check.number(Fresh::NEW, natural, false, &[1])?)
+        Ok::<_, Stop>(check.typing().number(Fresh::NEW, natural, false, &[1])?)
     })?;
     call_written(
         check,
@@ -451,7 +469,7 @@ pub(crate) fn list<'s>(
 ) -> Stopping<Typed> {
     let items: Vec<Node> = items.collect();
     let count = items.len();
-    let step = check.list(Fresh::NEW, expected, count)?;
+    let step = check.typing().list(Fresh::NEW, expected, count)?;
     luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
         let asked = luminus_checker_asking::parts::asked(expected)?;
         let began = check.counting().began();
@@ -521,11 +539,11 @@ pub(crate) fn vector(
         }
         VectorItems::Repeated { item, count } => {
             let natural = library(check, node, Role::Natural, form)?;
-            let natural = check.as_expected(&natural)?;
+            let natural = check.typing().as_expected(&natural)?;
             // The count is read for its value, which the type holds.
             let length = luminus_rules::Typing::aside(check, |check| {
                 let length = check_against(check, count, natural)?;
-                Ok::<_, Stop>(check.value(&length)?)
+                Ok::<_, Stop>(check.typing().value(&length)?)
             })?;
             let written = match check.converting().closed_natural(length)? {
                 Some(written) => Some(written),
@@ -569,10 +587,11 @@ pub(crate) fn vector(
         }
     };
     let lanes_type = check
+        .typing()
         .type_of_value(lanes)?
         .ok_or(luminus_rules::Wrong::malformed())?;
     let lanes_type = check.written_typed(lanes_type)?;
-    let lanes_type = check.as_expected(&lanes_type)?;
+    let lanes_type = check.typing().as_expected(&lanes_type)?;
     let lanes = luminus_rules::Typing::part_apart(check, |check| {
         Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
             check, lanes, lanes_type,
@@ -593,15 +612,15 @@ pub(crate) fn vector(
     })?;
     if !rest.is_empty() {
         // Each lane is a `u64`, read where nothing runs and written back.
-        let reading = check.read_type();
+        let reading = check.typing().read_type();
         let word = word_type(check, node, false, form)?;
-        let word = reading.answer(check, word)?;
+        let word = reading.answer(&mut check.typing(), word)?;
         let word = check.written_typed(word)?;
-        let at_word = check.as_expected(&word)?;
+        let at_word = check.typing().as_expected(&word)?;
         for (lane, &item) in rest.iter().enumerate() {
             let index = natural::from_word(lane as u64 + 1);
             let index = luminus_rules::Typing::part_apart(check, |check| {
-                Ok::<_, Stop>(check.number(Fresh::NEW, at_word, false, &index)?)
+                Ok::<_, Stop>(check.typing().number(Fresh::NEW, at_word, false, &index)?)
             })?;
             let insert = library(check, item, Role::Insert, form)?;
             let before = vector;
@@ -658,13 +677,13 @@ fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping
     let list = check.converting().parameter(&telescope)?;
     let part = luminus_rules::Typing::part_apart(check, |check| {
         let written = check.written_typed(list)?;
-        let expected = check.as_expected(&written)?;
+        let expected = check.typing().as_expected(&written)?;
         let count = bytes.len();
-        let step = check.list(Fresh::NEW, expected, count)?;
+        let step = check.typing().list(Fresh::NEW, expected, count)?;
         luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
             let asked = luminus_checker_asking::parts::asked(expected)?;
             let byte = luminus_structures::natural::from_word(u64::from(bytes[position]));
-            Ok(check.number(Fresh::NEW, asked, false, &byte)?)
+            Ok(check.typing().number(Fresh::NEW, asked, false, &byte)?)
         })
     })?;
     call_written(

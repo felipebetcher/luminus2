@@ -10,7 +10,7 @@ use luminus_work::layer::HoldsWork;
 use luminus_writer::for_rules::WritingForRules;
 
 use crate::value::Region;
-use luminus_typing::layer::Typing;
+use luminus_typing::layer::{HoldsTyping, HoldsTypingKept, Typing, TypingKept};
 use luminus_work::builder::Writer;
 use luminus_work::layer::{Layer, Work};
 use luminus_work::run::Limits;
@@ -128,6 +128,25 @@ impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Check<'s> {
     }
 }
 
+impl<'s> HoldsTyping<'s> for Check<'s> {
+    #[inline]
+    fn typing(&mut self) -> Typing<'_, 's> {
+        self.below.typing()
+    }
+}
+
+impl HoldsTypingKept for Check<'_> {
+    #[inline]
+    fn typing_kept(&self) -> &TypingKept {
+        self.below.typing_kept()
+    }
+
+    #[inline]
+    fn typing_kept_mut(&mut self) -> &mut TypingKept {
+        self.below.typing_kept_mut()
+    }
+}
+
 impl<'s> luminus_count::layer::HoldsCounting<'s> for Check<'s> {
     #[inline]
     fn counting(&mut self) -> luminus_count::layer::Counting<'_, 's> {
@@ -151,10 +170,6 @@ impl luminus_count::layer::HoldsCountKept for Check<'_> {
 
 impl<'s> luminus_typing::brackets::Driver<'s> for Check<'s> {
     type Mark = ();
-
-    fn check(&mut self) -> &mut Typing<'s> {
-        self
-    }
 
     fn attempt_marks(&mut self) {}
 

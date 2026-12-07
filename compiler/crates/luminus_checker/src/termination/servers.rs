@@ -71,6 +71,8 @@ use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::{Typed, Value};
 
 /// What a call of a loop is to a server loop.
@@ -111,7 +113,7 @@ pub(crate) fn progressed_at(
     }
     // The thread owes nothing at each call of its name.
     let type_ = check.local_type(join);
-    let owes_nothing = check.carries_obligations(type_)?;
+    let owes_nothing = check.typing().carries_obligations(type_)?;
     for answer in answered {
         let Some(turned) = answer.turned else {
             continue;

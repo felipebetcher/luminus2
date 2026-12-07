@@ -152,7 +152,7 @@ pub(crate) const QUESTIONS: &[Question] = &[
     Question { rule: "decides", name: "expression_marked", texts: &["Expression::Marked"], scope: &[Group::Checker] },
     // A part walked later is marked through the search's index, which
     // keeps the `match`es open there for a search answered there.
-    Question { rule: "decides", name: "check_later", texts: &["check.later()"], scope: &[Group::Checker] },
+    Question { rule: "decides", name: "check_later", texts: &["check.typing().later()"], scope: &[Group::Checker] },
     // A part the checker computes is walked apart: whoever walks it for
     // its value alone gives it up there (`computed_value`); any other
     // caller hands it to the statement that binds it.
@@ -283,7 +283,7 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // carried access's content as no constructor (unit 41), and two the
     // search added later did again (`sliced.rs`, `viewed.rs`), and a
     // `match` on an address (`tags.rs`) a third time.
-    Question { rule: "decides", name: "check_content_value", texts: &["check.content_value("], scope: &[Group::Checker] },
+    Question { rule: "decides", name: "check_content_value", texts: &["check.typing().content_value("], scope: &[Group::Checker] },
     // So is the cut of a content, by field and through `Divisible`, the
     // constructor a content holds or a shell keeps, and the constructor a
     // type leaves by its indices.

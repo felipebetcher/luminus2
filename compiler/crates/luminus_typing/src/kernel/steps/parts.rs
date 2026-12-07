@@ -49,6 +49,7 @@ use crate::kernel::steps::waiting::Compared;
 use crate::kernel::steps::waiting::GoesOn;
 use crate::kernel::steps::waiting::Waiting;
 use crate::kernel::typed::{Expected, Typed};
+use crate::kernel::types::TypesForRules;
 use crate::value::Value;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::UndecidedForRules;
@@ -105,7 +106,7 @@ pub trait Parts: crate::kernel::steps::waiting::sealed::Sealed + Sized {
     /// # Errors
     ///
     /// What the rule refuses of the part, and the unknown it met.
-    fn reads<'s>(&self, check: &mut Typing<'s>, part: &Typed) -> Rule<Self::Read>;
+    fn reads<'s>(&self, check: &mut Typing<'_, 's>, part: &Typed) -> Rule<Self::Read>;
 
     /// Takes the part asked, with what was read of it, and answers the
     /// next step.
@@ -115,7 +116,7 @@ pub trait Parts: crate::kernel::steps::waiting::sealed::Sealed + Sized {
     /// What the rule refuses of the part.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         read: Self::Read,
     ) -> Rule<PartStep<Self>>;
@@ -148,8 +149,8 @@ pub struct PartRests<P: Parts> {
 
 impl<P: Parts> PartStep<P> {
     /// The step that asks the next part of a rule.
-    pub(crate) fn asks(check: &Typing<'_>, rule: Box<P>, at: PartAt) -> Self {
-        Self::Asks(InAttempt::made(check, PartAsking { rule, at }))
+    pub(crate) fn asks(check: &Typing<'_, '_>, rule: Box<P>, at: PartAt) -> Self {
+        Self::Asks(InAttempt::made(&*check.work, PartAsking { rule, at }))
     }
 }
 
@@ -176,8 +177,8 @@ impl<'s, P: Parts> InAttempt<PartAsking<P>> {
     /// # Errors
     ///
     /// `Mismatch`, `Level`, and what the rule refuses of the part.
-    pub fn answer(self, check: &mut Typing<'s>, part: Typed) -> Rule<PartStep<P>> {
-        let asking = self.taken(check)?;
+    pub fn answer(self, check: &mut Typing<'_, 's>, part: Typed) -> Rule<PartStep<P>> {
+        let asking = self.taken(&*check.work)?;
         let compared = match asking.at {
             PartAt::Any => Compared::Holds,
             PartAt::Type(expected) => {
@@ -205,7 +206,7 @@ impl<'s, P: Parts> InAttempt<PartAsking<P>> {
 impl<'s, P: Parts> PartAsking<P> {
     /// The part, its type compared, read and then taken; where the
     /// reading meets an unknown not solved, the step rests on what it met.
-    fn read_and_taken(self, check: &mut Typing<'s>, part: Typed) -> Rule<PartStep<P>> {
+    fn read_and_taken(self, check: &mut Typing<'_, 's>, part: Typed) -> Rule<PartStep<P>> {
         let start = check.converting().reading_starts();
         match self.rule.reads(check, &part) {
             Ok(read) => self.rule.taken(check, part, read),
@@ -220,7 +221,10 @@ impl<'s, P: Parts> PartAsking<P> {
                     met,
                     stopped: on,
                 };
-                Ok(PartStep::Rests(Box::new(InAttempt::made(check, rests))))
+                Ok(PartStep::Rests(Box::new(InAttempt::made(
+                    &*check.work,
+                    rests,
+                ))))
             }
             Err(refusal) => Err(refusal),
         }
@@ -241,15 +245,15 @@ impl<'s, P: Parts> InAttempt<PartRests<P>> {
     /// # Errors
     ///
     /// What the rule refuses of the part.
-    pub fn again(self, check: &mut Typing<'s>) -> Rule<PartStep<P>> {
-        let rests = self.taken(check)?;
+    pub fn again(self, check: &mut Typing<'_, 's>) -> Rule<PartStep<P>> {
+        let rests = self.taken(&*check.work)?;
         rests.asking.read_and_taken(check, rests.part)
     }
 
     /// The rule cannot go on: the part is given up, and the refusal is the
     /// unknown the reading stopped at.
-    pub fn refused(self, check: &mut Typing<'s>) -> Refusal {
-        let rests = match self.taken(check) {
+    pub fn refused(self, check: &mut Typing<'_, 's>) -> Refusal {
+        let rests = match self.taken(&*check.work) {
             Ok(rests) => rests,
             Err(wrong) => return wrong.into(),
         };
@@ -261,14 +265,14 @@ impl<'s, P: Parts> InAttempt<PartRests<P>> {
 impl<P: Parts> GoesOn for PartWaits<P> {
     type Step = PartStep<P>;
 
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<PartStep<P>> {
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Rule<PartStep<P>> {
         self.asking.read_and_taken(check, self.part)
     }
 }
 
 impl<P: Parts> crate::kernel::steps::waiting::sealed::Sealed for PartWaits<P> {}
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// Refuses unless a type fits another, by conversion alone: what a
     /// rule whose premises are parts checks of a type it read off a part
     /// against what it derives (the top of this module), which solves

@@ -28,6 +28,8 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::{Fresh, Local, Nesting, Typed, Value};
 
 /// A field of a local written since it was bound: the local, the field
@@ -112,7 +114,7 @@ fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Optio
     for field in 0..number as u32 {
         let current = match field_read(check, local, field) {
             Some(held) => Value::Local(held),
-            None => check.field_of(Value::Local(local), field)?,
+            None => check.typing().field_of(Value::Local(local), field)?,
         };
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, current)?;
     }
@@ -235,15 +237,15 @@ fn rebuilt(
     };
     // The record as it is, read along the path where a field is asked.
     let along = |check: &mut Walking<'_>, field: u32| -> Stopping<Typed> {
-        let mut at = check.variable(Fresh::NEW, base)?;
+        let mut at = check.typing().variable(Fresh::NEW, base)?;
         for &step in path.iter().chain(std::iter::once(&field)) {
             at = luminus_checker_tokens::checked::field_written(check, at, step)?;
         }
         Ok(at)
     };
-    let whole = path
-        .iter()
-        .try_fold(Value::Local(base), |at, &step| check.field_of(at, step))?;
+    let whole = path.iter().try_fold(Value::Local(base), |at, &step| {
+        check.typing().field_of(at, step)
+    })?;
     let mut parts = Vec::with_capacity(record.count);
     for field in 0..record.count as u32 {
         let field_type = check.converting().parameter(&telescope)?;
@@ -252,7 +254,7 @@ fn rebuilt(
         } else if rest.is_empty() {
             luminus_rules::Typing::part_apart(check, |check| {
                 let type_ = check.written_typed(field_type)?;
-                let expected = check.as_expected(&type_)?;
+                let expected = check.typing().as_expected(&type_)?;
                 crate::walk::entries::check_against(check, value, expected)
             })?
         } else {
@@ -264,7 +266,7 @@ fn rebuilt(
             })?
         };
         parts.push(Operand::Walked { node, part });
-        let given = check.field_of(whole, field)?;
+        let given = check.typing().field_of(whole, field)?;
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, given)?;
     }
     crate::construction::constructors::record_of(check, node, type_, parts)
@@ -319,10 +321,12 @@ pub(crate) fn whole<'s>(
         };
         let type_now = check.converting().parameter(now)?;
         let type_was = check.converting().parameter(was)?;
-        let as_it_was = check.field_of(Value::Local(local), field)?;
+        let as_it_was = check.typing().field_of(Value::Local(local), field)?;
         let (part, value) = match written.iter().rev().find(|&&(at, _)| at == field) {
             Some(&(_, held)) => (
-                luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, held))?,
+                luminus_rules::Typing::part_apart(check, |check| {
+                    check.typing().variable(Fresh::NEW, held)
+                })?,
                 Value::Local(held),
             ),
             None => {
@@ -335,7 +339,7 @@ pub(crate) fn whole<'s>(
                 )? {
                     luminus_checker_tokens::pieces::Unwritten::AsItWas => (
                         luminus_rules::Typing::part_apart(check, |check| {
-                            let whole = check.variable(Fresh::NEW, local)?;
+                            let whole = check.typing().variable(Fresh::NEW, local)?;
                             luminus_checker_tokens::checked::field_written(check, whole, field)
                         })?,
                         as_it_was,
@@ -345,7 +349,7 @@ pub(crate) fn whole<'s>(
                     luminus_checker_tokens::pieces::Unwritten::Decided => {
                         let part = luminus_rules::Typing::part_apart(check, |check| {
                             let typed = check.written_typed(type_now)?;
-                            let expected = check.as_expected(&typed)?;
+                            let expected = check.typing().as_expected(&typed)?;
                             let role = luminus_checker_state::unknowns::Purpose::Hole;
                             let (_, hole) = luminus_checker_asking::unify::unknown_at(
                                 check,
@@ -355,7 +359,7 @@ pub(crate) fn whole<'s>(
                             )?;
                             Ok::<_, luminus_checker_state::checker::Stop>(hole)
                         })?;
-                        let value = check.value(&part)?;
+                        let value = check.typing().value(&part)?;
                         (part, value)
                     }
                 }
@@ -389,5 +393,5 @@ pub(crate) fn used_whole<'s>(
     local: Local,
 ) -> Stopping<Typed> {
     let local = whole(check, node, name, local)?.unwrap_or(local);
-    Ok(check.variable(Fresh::NEW, local)?)
+    Ok(check.typing().variable(Fresh::NEW, local)?)
 }

@@ -11,7 +11,9 @@
 use crate::layer::Asking;
 use luminus_checker_state::checker::Stopping;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Local, Shape, Value};
 
@@ -41,7 +43,7 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
         return Ok(None);
     }
     let weak = check.converting().weak_head(type_)?;
-    let (shape, forced) = check.shape(weak)?;
+    let (shape, forced) = check.typing().shape(weak)?;
     let neutral = match shape {
         Shape::Rigid(of, arguments) => {
             return Ok(Some(Headed {
@@ -72,7 +74,7 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
         | Shape::Unknown { .. }
         | Shape::Literal(_) => return Ok(None),
     };
-    let shape = check.neutral(neutral);
+    let shape = check.typing().neutral(neutral);
     // A call of a definition that does not unfold is the former of a type.
     if let (Some(of), Some(arguments), None) = (
         shape.head.definition(),
@@ -89,7 +91,7 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
     let root = match shape.head {
         HeadShape::Local(local) => Rooted::Local(local),
         HeadShape::Definition(of) => Rooted::member(of.block, of.member),
-        HeadShape::Member(member) => match check.shape(member)? {
+        HeadShape::Member(member) => match check.typing().shape(member)? {
             (Shape::Rigid(of, _), _) => Rooted::member(of.block, of.member),
             _ => return Ok(None),
         },
@@ -119,7 +121,7 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
     // request waits for it.
     let mut fields = Vec::new();
     while let Some(at) = below {
-        let step = check.neutral(at);
+        let step = check.typing().neutral(at);
         match step.elimination {
             Some(EliminationShape::Project(field)) => fields.push(field),
             Some(EliminationShape::Case(..)) => {
@@ -337,7 +339,7 @@ fn matched(
     bound: &mut Bound,
 ) -> Stopping<Matched> {
     let asked = check.converting().force(asked)?;
-    let variable = match check.shape(asked)? {
+    let variable = match check.typing().shape(asked)? {
         (Shape::Unknown { unknown, .. }, _) => Some(Variable::Unknown(unknown)),
         (Shape::Local(local), _) if crate::token_requests::stands_for_last(check, asked) => {
             Some(Variable::Last(local))
@@ -355,8 +357,8 @@ fn matched(
         return compared(check, asked, theirs);
     }
     let theirs = check.converting().weak_head(theirs)?;
-    let (asked_shape, _) = check.shape(asked)?;
-    let (theirs_shape, _) = check.shape(theirs)?;
+    let (asked_shape, _) = check.typing().shape(asked)?;
+    let (theirs_shape, _) = check.typing().shape(theirs)?;
     let applied = (
         applied_data(check, asked_shape),
         applied_data(check, theirs_shape),
@@ -442,8 +444,8 @@ fn matched_tuple_types(
     theirs: Value,
     bound: &mut Bound,
 ) -> Stopping<Matched> {
-    let mut ones = check.open(asked)?;
-    let mut others = check.open(theirs)?;
+    let mut ones = check.typing().open(asked)?;
+    let mut others = check.typing().open(theirs)?;
     if ones.count() != others.count() {
         return Ok(Matched::No);
     }

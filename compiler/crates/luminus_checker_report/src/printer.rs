@@ -50,6 +50,7 @@
 //! the text.
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use std::sync::Arc;
 
 use luminus_diagnostics::{Message, Value as DataValue};
@@ -1503,7 +1504,7 @@ fn names_read(check: &mut Checker<'_>, term: Term) -> NamesRead {
             .flatten()
             .map(|(_, signs)| signs.into_iter().map(|sign| sign.name).collect());
         let constructors = constructors_of(check, type_);
-        let pointed = match check.pointed(type_).worded().flatten() {
+        let pointed = match check.typing().pointed(type_).worded().flatten() {
             Some(of) => crate::printer::field_signs(check, of)
                 .worded()
                 .flatten()
@@ -1521,7 +1522,7 @@ fn names_read(check: &mut Checker<'_>, term: Term) -> NamesRead {
     }
     let mut results = Vec::new();
     for target in targets {
-        let Some(given) = check.given_type_for_words(target).worded() else {
+        let Some(given) = check.typing().given_type_for_words(target).worded() else {
             continue;
         };
         if let Some(names) = constructors_of(check, given) {
@@ -1973,7 +1974,7 @@ pub fn constructor_field_signs(
     type_: Value,
     value: Option<Value>,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
-    let fields = check.fields_by_constructor(type_, value)?;
+    let fields = check.typing().fields_by_constructor(type_, value)?;
     signs_of(check, type_, fields)
 }
 
@@ -1984,7 +1985,7 @@ pub fn constructor_field_signs_at(
     type_: Value,
     constructor: luminus_rules::terms::ConstructorNumber,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
-    let fields = check.fields_at_constructor(type_, constructor)?;
+    let fields = check.typing().fields_at_constructor(type_, constructor)?;
     signs_of(check, type_, fields)
 }
 
@@ -1996,7 +1997,7 @@ fn signs_of(
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let Some(fields) = fields else {
         let weak = check.converting().weak_head(type_)?;
-        if let Some((unknown, _)) = check.shape(weak)?.0.unknown() {
+        if let Some((unknown, _)) = check.typing().shape(weak)?.0.unknown() {
             return Err(luminus_checker_state::checker::waits(unknown));
         }
         return Ok(None);
@@ -2019,5 +2020,5 @@ pub fn called_as_it_stands<'s>(
     value: Value,
 ) -> Result<Option<(luminus_rules::Mentioned<'s>, Option<Arguments>)>, Wrong> {
     let weak = check.converting().weak_head(value)?;
-    Ok(check.shape(weak)?.0.member_applied())
+    Ok(check.typing().shape(weak)?.0.member_applied())
 }

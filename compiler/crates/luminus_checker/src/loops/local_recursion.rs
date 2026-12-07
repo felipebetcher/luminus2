@@ -15,6 +15,7 @@ use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// The body of a function or a lambda written in a body, in work: a call
@@ -100,12 +101,13 @@ pub(crate) fn local_recursion<'s>(
     };
     let join = joined?;
     let subject = check.counting().subject();
-    let function = check.variable(Fresh::NEW, join)?;
+    let function = check.typing().variable(Fresh::NEW, join)?;
     let mut operands = Vec::with_capacity(parameters.len());
     for parameter in parameters {
         let local = *parameter;
-        let part =
-            luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
+        let part = luminus_rules::Typing::part_apart(check, |check| {
+            check.typing().variable(Fresh::NEW, local)
+        })?;
         operands.push(Operand::Walked { node, part });
     }
     let called = call_with(check, node, function, subject, operands, None)?;
@@ -128,7 +130,7 @@ fn recursive_join<'s>(
     // measure is found once its body is walked (`measure.rs`).
     let fueled = crate::termination::fuel::available(check);
     let mut made = None;
-    let declaring = check.join_begins(Fresh::NEW, interned);
+    let declaring = check.typing().join_begins(Fresh::NEW, interned);
     let written = match fueled {
         false => check.written_typed(type_)?,
         true => {
@@ -138,7 +140,8 @@ fn recursive_join<'s>(
             typed
         }
     };
-    let (binding, awaited) = declaring.answer(check, &mut writing.sequence, written)?;
+    let (binding, awaited) =
+        declaring.answer(&mut check.typing(), &mut writing.sequence, written)?;
     let join = binding.name();
     check.state.enter(None, binding.name());
     let depth = check.state.scope().len();
@@ -184,7 +187,7 @@ fn recursive_join<'s>(
             return Err(stop);
         }
     };
-    let calls = check.join_calls()?;
+    let calls = check.typing().join_calls()?;
     let place = check.state.place(at_node(node));
     let order = match fuel {
         // A function in a body is no loop: none of its calls waits.

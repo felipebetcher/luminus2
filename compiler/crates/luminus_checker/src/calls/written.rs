@@ -12,6 +12,7 @@ use luminus_checker_tokens::checked::{checked, stand_at};
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 
 /// The rule of a call over operands the checker gives, each filling the
@@ -89,7 +90,7 @@ fn tuple_written(
     expected: Expected,
 ) -> Stopping<Typed> {
     let weak = check.converting().weak_head(expected.type_())?;
-    let telescope = check.open(weak)?;
+    let telescope = check.typing().open(weak)?;
     let signs = check.converting().signature(&telescope)?;
     let mut filled: Vec<Option<Operand>> = (0..signs.len()).map(|_| None).collect();
     for (name, operand) in operands {
@@ -102,7 +103,7 @@ fn tuple_written(
     let left_out: Vec<bool> = filled.iter().map(Option::is_none).collect();
     let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &[])?;
     stand_at(check, at_node(node));
-    let step = check.tuple(Fresh::NEW, expected, signs.len())?;
+    let step = check.typing().tuple(Fresh::NEW, expected, signs.len())?;
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         let operand = filled[position].take();
@@ -148,7 +149,7 @@ pub(crate) fn given_back(
         return checked(check, node, called, result);
     }
     let asked_names: Vec<Option<String>> = {
-        let telescope = check.open(asked)?;
+        let telescope = check.typing().open(asked)?;
         check
             .converting()
             .signature(&telescope)?
@@ -157,7 +158,7 @@ pub(crate) fn given_back(
             .collect()
     };
     let has_names: Vec<Option<String>> = {
-        let telescope = check.open(has)?;
+        let telescope = check.typing().open(has)?;
         check
             .converting()
             .signature(&telescope)?
@@ -194,7 +195,7 @@ pub(crate) fn given_back(
         {
             continue;
         }
-        let Some(type_) = check.type_of_value(Value::Local(local))? else {
+        let Some(type_) = check.typing().type_of_value(Value::Local(local))? else {
             continue;
         };
         if matches!(
@@ -206,8 +207,9 @@ pub(crate) fn given_back(
         ) {
             continue;
         }
-        let part =
-            luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
+        let part = luminus_rules::Typing::part_apart(check, |check| {
+            check.typing().variable(Fresh::NEW, local)
+        })?;
         operands.push((name, Operand::Walked { node, part }));
     }
     tuple_written(check, node, operands, result)

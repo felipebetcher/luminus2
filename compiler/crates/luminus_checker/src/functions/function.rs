@@ -43,6 +43,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Children, FunctionWritten, Node, Pattern};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{
     Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Nesting, Refusal, Typed, Value,
@@ -191,7 +192,7 @@ impl SettledSignature {
         // settled, whether it is chosen at compile time, is of the
         // statement of the block that binds it, which ends it.
         read_since.left_open();
-        check.given_up(read);
+        check.typing().given_up(read);
         let mut binders = Vec::with_capacity(closed.len());
         for item in &closed {
             let Item::Closed(index, _) = *item else {
@@ -206,7 +207,7 @@ impl SettledSignature {
             });
         }
         let typed = check.written_over_locals(read_type, &binders, awaited)?;
-        let type_ = check.value(&typed)?;
+        let type_ = check.typing().value(&typed)?;
         let mut items = closed;
         items.extend(read_binders);
         Ok(Signature {
@@ -232,7 +233,7 @@ pub(crate) fn function<'s>(
     // With no body it is the function type its signature writes.
     if let Some(Form { body: None, .. }) = form(check.state.statement(), node) {
         let (typed, binders) = signature_walked(check, node, kind, awaited.signature)?;
-        let type_ = check.value(&typed)?;
+        let type_ = check.typing().value(&typed)?;
         warn_defaults(check, &binders, type_)?;
         let type_ = typed.type_();
         return Ok(Written {
@@ -300,7 +301,7 @@ pub(crate) fn signature(
         binders = read;
         Ok::<_, Stop>(typed)
     })?;
-    let type_ = check.value(&typed)?;
+    let type_ = check.typing().value(&typed)?;
     warn_defaults(check, &binders, type_)?;
     Ok(Signature {
         typed,
@@ -479,6 +480,7 @@ pub(crate) fn function_read<'s>(
     // The function is of the kind of the type its signature writes.
     let walk = |check: &mut Walking<'s>| {
         let function = check
+            .typing()
             .function_of(Fresh::NEW, &signature, binders.len(), awaited)
             .map_err(Stop::from);
         function.and_then(|step| {

@@ -44,6 +44,8 @@ use crate::walk::layer::Walking;
 use luminus_checker_state::checker::Stopping;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Node, PartWithEnds};
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
 
 /// What a path leaves where it gives its value.
@@ -385,7 +387,7 @@ fn valued(
         false => crate::blocks::block::block_value(check, node, value, expected).map(Given::Part),
     })?;
     let typed = match closed.given() {
-        Given::Named(local) => check.variable(Fresh::NEW, local)?,
+        Given::Named(local) => check.typing().variable(Fresh::NEW, local)?,
         Given::Part(typed) => typed,
         Given::Nothing => crate::blocks::block::block_value(check, node, None, expected)?,
     };

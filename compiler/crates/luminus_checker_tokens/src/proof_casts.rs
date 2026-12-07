@@ -54,6 +54,7 @@ use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, escaped, no
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
 use luminus_rules::terms::Kind;
 use luminus_rules::{
@@ -81,7 +82,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
     let mut family: Option<Typed> = None;
     let again = |check: &mut Tokens<'s>, family: &Option<Typed>| -> Stopping<Typed> {
         let family = family.as_ref().ok_or(luminus_rules::Wrong::malformed())?;
-        Ok(check.again(family)?)
+        Ok(check.typing().again(family)?)
     };
     let applied = |check: &mut Tokens<'s>, function: Typed, side: Value| {
         let subject = check.counting().subject();
@@ -94,11 +95,11 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
         })
     };
     let mut value = Some(value);
-    let step = check.tokens().cast(Fresh::NEW);
+    let step = check.tokens().typing().cast(Fresh::NEW);
     luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
         CastPart::From => {
             let made = family_of(check.tokens(), of, whole, leaf)?;
-            let function = check.tokens().again(&made)?;
+            let function = check.tokens().typing().again(&made)?;
             family = Some(made);
             applied(check.tokens(), function, from_side)
         }
@@ -107,7 +108,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
             applied(check.tokens(), function, to_side)
         }
         CastPart::Proof => {
-            let step = check.tokens().ap(Fresh::NEW);
+            let step = check.tokens().typing().ap(Fresh::NEW);
             luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
                 ApPart::Family => again(check.tokens(), &family),
                 ApPart::Left => Ok(luminus_checker_asking::unify::written_back(
@@ -159,7 +160,7 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
         |check, _| sort(check, None, false),
     );
     let (family_type, _) = family_type?;
-    let asked = check.as_expected(&family_type)?;
+    let asked = check.typing().as_expected(&family_type)?;
     let family = luminus_checker_asking::function_drivers::function_driven(
         check,
         (asked, None),
@@ -173,10 +174,11 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
                 .depth()
                 .innermost()
                 .ok_or(Wrong::malformed())?;
-            let over = luminus_rules::quote_abstracting(check, whole, leaf, level, &[], &[])
-                .map_err(escaped)?
-                .family;
-            let typed = check.infer_written(over, inside)?;
+            let over =
+                luminus_rules::quote_abstracting(&mut check.typing(), whole, leaf, level, &[], &[])
+                    .map_err(escaped)?
+                    .family;
+            let typed = check.typing().infer_written(over, inside)?;
             Ok(crate::checked::by_rule(check, typed, result)??)
         },
     );
@@ -198,7 +200,7 @@ fn proved(check: &mut Tokens<'_>, proof: Value, equation: [Value; 3]) -> Stoppin
         luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Local(local))
             if check.state.locals().contains_key(&local) =>
         {
-            Ok(check.variable(Fresh::NEW, local)?)
+            Ok(check.typing().variable(Fresh::NEW, local)?)
         }
         luminus_rules::Blocking::OnAVariable(_) => Ok(check.written_typed(proof)?),
         luminus_rules::Blocking::Whole
@@ -214,7 +216,7 @@ fn proved(check: &mut Tokens<'_>, proof: Value, equation: [Value; 3]) -> Stoppin
                 &equation,
             )?
             .0;
-            let expected = check.as_type(goal)?;
+            let expected = check.typing().as_type(goal)?;
             Ok(luminus_checker_asking::unify::written_back(
                 check, proof, expected,
             )?)
@@ -269,7 +271,7 @@ fn decided_equation(
 ) -> Stopping<Option<(Proof, Value)>> {
     let of = match of {
         Some(of) => Some(of),
-        None => check.type_of_value(other)?,
+        None => check.typing().type_of_value(other)?,
     };
     let Some(of) = of else {
         return Ok(None);
@@ -449,9 +451,10 @@ fn differing(
 /// Whether two values are applications of functions that do not
 /// convert, or not both applications.
 fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value)) -> Stopping<bool> {
-    let (Some((function, _)), Some((asked, _))) =
-        (check.application(one)?, check.application(other)?)
-    else {
+    let (Some((function, _)), Some((asked, _))) = (
+        check.typing().application(one)?,
+        check.typing().application(other)?,
+    ) else {
         return Ok(true);
     };
     Ok(!check.converts_where_it_stands(function, asked)?)
@@ -489,21 +492,22 @@ fn arguments(
     path: &mut Vec<Step>,
     pairs: &mut Vec<Pair>,
 ) -> Stopping<bool> {
-    let (Some((function, given)), Some((asked_function, asked))) =
-        (check.application(found)?, check.application(expected)?)
-    else {
+    let (Some((function, given)), Some((asked_function, asked))) = (
+        check.typing().application(found)?,
+        check.typing().application(expected)?,
+    ) else {
         return Ok(false);
     };
     if given.len() != asked.len() {
         return Ok(false);
     }
-    let Some(type_) = check.type_of_value(asked_function)? else {
+    let Some(type_) = check.typing().type_of_value(asked_function)? else {
         return Ok(false);
     };
     // Two functions of two types are no pair: no equation of them can be
     // stated, and the family over one of their arguments would be typed
     // by the other's binder.
-    if let Some(found_type) = check.type_of_value(function)?
+    if let Some(found_type) = check.typing().type_of_value(function)?
         && !check.converts_levels_aside_where_it_stands(found_type, type_)?
     {
         return Ok(false);
@@ -626,8 +630,8 @@ pub(crate) fn planned_where_equal(
     let mut planned = Vec::with_capacity(pairs.len());
     let mut current = found;
     for (path, proof, of) in pairs {
-        let from_side = check.at_path(current, &path)?;
-        let to_side = check.at_path(expected, &path)?;
+        let from_side = check.typing().at_path(current, &path)?;
+        let to_side = check.typing().at_path(expected, &path)?;
         if check.converts_where_it_stands(from_side, to_side)? {
             continue;
         }
@@ -641,9 +645,9 @@ pub(crate) fn planned_where_equal(
         {
             return Ok(None);
         }
-        let next = check.replaced(current, &path, to_side)?;
+        let next = check.typing().replaced(current, &path, to_side)?;
         let place = Value::Local(check.proof_binder(of));
-        let family = (check.replaced(current, &path, place)?, place);
+        let family = (check.typing().replaced(current, &path, place)?, place);
         planned.push((of, (from_side, to_side), family, proof, current));
         current = next;
     }
@@ -722,10 +726,10 @@ pub(crate) fn planned_along(
     let mut current = found;
     let mut planned = Vec::with_capacity(steps.len());
     for step in steps {
-        let from_side = check.at_path(current, &step.path)?;
-        let next = check.replaced(current, &step.path, step.to)?;
+        let from_side = check.typing().at_path(current, &step.path)?;
+        let next = check.typing().replaced(current, &step.path, step.to)?;
         let place = Value::Local(check.proof_binder(step.of));
-        let family = (check.replaced(current, &step.path, place)?, place);
+        let family = (check.typing().replaced(current, &step.path, place)?, place);
         planned.push((step.of, (from_side, step.to), family, step.proof, current));
         current = next;
     }
@@ -836,7 +840,7 @@ fn waiting_hole(
     goal: Value,
     types: (Value, Value),
 ) -> Stopping<Value> {
-    let goal = check.as_type(goal)?;
+    let goal = check.typing().as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
         check,
         goal,
@@ -852,7 +856,7 @@ fn waiting_hole(
         hole,
         luminus_checker_search::deciders::Failing::Cast(types.0, types.1, section),
     );
-    Ok(check.value(&typed)?)
+    Ok(check.typing().value(&typed)?)
 }
 
 /// The casts in turn over a value: the last is outermost, and each

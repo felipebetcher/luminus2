@@ -31,7 +31,10 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
+use luminus_rules::Reads;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Held, Value, Wrong};
 use value_open::ValueOpen;
@@ -395,7 +398,7 @@ fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged
             if ending != Ending::Statement || !crate::buildable(check, type_)? {
                 return Ok(Staged::NotMine);
             }
-            let expected = check.as_type(type_)?;
+            let expected = check.typing().as_type(type_)?;
             let (built, gave) =
                 luminus_rules::Typing::resumed(check, later.clone(), (), |check, ()| {
                     crate::called::built(check, node, expected)?
@@ -413,7 +416,7 @@ fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged
             crate::AnswerAtEnd::Token(local, path) => {
                 let mut value = Value::Local(local);
                 for &field in &path {
-                    value = check.field_of(value, field)?;
+                    value = check.typing().field_of(value, field)?;
                 }
                 (value, Some((local, path)))
             }
@@ -460,7 +463,7 @@ fn fixed_by(check: &mut Tokens<'_>, settled: crate::AnswerAtEnd, type_: Value) -
         crate::AnswerAtEnd::Token(local, path) => {
             let mut value = Value::Local(local);
             for &field in &path {
-                value = check.field_of(value, field)?;
+                value = check.typing().field_of(value, field)?;
             }
             match check.converting().type_of_waiting(value)? {
                 Some(held) => held,
@@ -525,10 +528,12 @@ fn used_at_binder(
     let (used, gave) = luminus_rules::Typing::resumed(check, later.clone(), (), |check, ()| {
         let subjects: Vec<luminus_rules::Subject> =
             path.iter().map(|_| check.counting().subject()).collect();
-        let mut part = check.variable(luminus_rules::Fresh::NEW, local)?;
+        let mut part = check.typing().variable(luminus_rules::Fresh::NEW, local)?;
         for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
             let whole = crate::checked::inferred_here(check, part)?;
-            part = check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?;
+            part = check
+                .typing()
+                .projection(luminus_rules::Fresh::NEW, whole, &subject, field)?;
         }
         Ok::<_, luminus_checker_state::checker::Stop>(part)
     })?;

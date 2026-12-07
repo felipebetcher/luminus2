@@ -27,7 +27,8 @@ use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::StatedLawsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::rules_only::TypeOfWaitingForRules;
-use luminus_typing::for_rules::TypingForRules;
+use luminus_typing::layer::HoldsTyping;
+use luminus_typing::rules_only::ShapeForRules;
 use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
@@ -137,7 +138,7 @@ impl<'s> Check<'s> {
                 if let (Some((at, of)), Some(binders)) = (part, &mut binders)
                     && given.len() == at as usize
                 {
-                    let variable = self.new_variable(of);
+                    let variable = self.typing().new_variable(of);
                     self.converting().give(binders, variable)?;
                     given.push(variable);
                     continue;
@@ -170,7 +171,7 @@ impl<'s> Check<'s> {
         if let Some((at, of)) = part
             && given.len() == at as usize
         {
-            given.push(self.new_variable(of));
+            given.push(self.typing().new_variable(of));
         }
         if given.len() != arity as usize {
             return Ok(false);

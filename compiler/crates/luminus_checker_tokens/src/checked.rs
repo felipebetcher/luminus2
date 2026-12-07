@@ -42,6 +42,7 @@ use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::SizedPart;
 use luminus_rules::terms::Known;
@@ -65,7 +66,7 @@ pub(crate) fn placeholder_at(
 
 /// A type left to be found, at a node: an unknown that is some type.
 pub fn unknown_type(check: &mut Tokens<'_>, at: At) -> Stopping<Typed> {
-    let (unknown, typed) = check.type_hole()?;
+    let (unknown, typed) = check.typing().type_hole()?;
     let place = check.state.place(at);
     luminus_checker_state::checker::unknowns(check)
         .entry_mut(unknown)
@@ -116,7 +117,7 @@ pub(crate) fn by_rule(
     expected: Expected,
 ) -> Stopping<luminus_rules::Checked> {
     let (found, wanted) = (typed.type_(), expected.type_());
-    let next = check.checked(typed, expected)?;
+    let next = check.typing().checked(typed, expected)?;
     if let luminus_rules::Next::Waits(_) = &next {
         // All or none, and neither is an answer here.
         crate::proof_casts::solved_beside(check, found, wanted)?;
@@ -128,7 +129,7 @@ pub(crate) fn by_rule(
 /// so that a type written back from it stands at the level it has. A
 /// sort written `lowest` is at the lowest level, and has no site.
 pub fn sort(check: &mut Tokens<'_>, class: Option<Class>, lowest: bool) -> Stopping<Typed> {
-    Ok(check.sort(Fresh::NEW, class, lowest)?)
+    Ok(check.typing().sort(Fresh::NEW, class, lowest)?)
 }
 
 /// A part where the rules infer, as the value a field is read of, a
@@ -163,11 +164,13 @@ pub fn path_mentioned(
 ) -> Stopping<Typed<Inferable>> {
     let mut subjects: Vec<luminus_rules::Subject> =
         fields.iter().map(|_| check.counting().subject()).collect();
-    let mut value = check.variable(Fresh::NEW, local)?;
+    let mut value = check.typing().variable(Fresh::NEW, local)?;
     for &field in fields {
         let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
         let whole = with_its_type(check, value, subject.began())?;
-        value = check.projection(Fresh::NEW, whole, &subject, field)?;
+        value = check
+            .typing()
+            .projection(Fresh::NEW, whole, &subject, field)?;
     }
     inferred_here(check, value)
 }
@@ -189,7 +192,9 @@ pub(crate) fn field_written_under(
     field: u32,
 ) -> Stopping<Typed> {
     let typed = inferred_here(check, typed)?;
-    Ok(check.projection(Fresh::NEW, typed, subject, field)?)
+    Ok(check
+        .typing()
+        .projection(Fresh::NEW, typed, subject, field)?)
 }
 
 /// The checker's driver of the rule of a call or of a tuple
@@ -255,9 +260,11 @@ pub fn called<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
     argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
     let function = inferred_here(check.tokens(), function)?;
-    let step = check
-        .checker()
-        .call(luminus_rules::Fresh::NEW, function, subject, count)?;
+    let step =
+        check
+            .checker()
+            .typing()
+            .call(luminus_rules::Fresh::NEW, function, subject, count)?;
     driven(check, Vec::new(), step, argument)
 }
 
@@ -271,6 +278,7 @@ pub fn tupled<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
 ) -> Stopping<Typed> {
     let step = check
         .checker()
+        .typing()
         .tuple(luminus_rules::Fresh::NEW, expected, count)?;
     driven(check, Vec::new(), step, field)
 }
@@ -290,11 +298,11 @@ fn steps<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
             CallStep::Asks(asking) => {
                 result_met(check.tokens(), &asking, &mut meets)?;
                 match argument(check, asking.parameter())?.into() {
-                    Answer::Given(part) => asking.answer(check.tokens(), part)?,
+                    Answer::Given(part) => asking.answer(&mut check.tokens().typing(), part)?,
                     Answer::Last(node) => {
                         searched_at.get_or_insert(node);
                         let position = asking.parameter().position;
-                        let (next, variable) = asking.answer_last(check.tokens())?;
+                        let (next, variable) = asking.answer_last(&mut check.tokens().typing())?;
                         crate::stands_for(check.tokens(), position, variable);
                         next
                     }
@@ -304,10 +312,10 @@ fn steps<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
                 if let Some(node) = searched_at {
                     crate::search_call(check.tokens(), node)?;
                 }
-                walked.go_on(check.tokens())?
+                walked.go_on(&mut check.tokens().typing())?
             }
             CallStep::AsksAgain(asking) => match argument(check, asking.parameter())?.into() {
-                Answer::Given(part) => asking.answer(check.tokens(), part)?,
+                Answer::Given(part) => asking.answer(&mut check.tokens().typing(), part)?,
                 Answer::Last(_) => return Err(luminus_rules::Wrong::malformed().into()),
             },
             CallStep::Waits(waiting) => {
@@ -336,7 +344,7 @@ fn result_met(
     if !written.get(position).copied().unwrap_or(false) {
         return Ok(());
     }
-    match asking.result_before(check)? {
+    match asking.result_before(&mut check.typing())? {
         Some(luminus_rules::Ahead::Result(result)) => {
             let expected = *expected;
             *meets = None;
@@ -522,7 +530,7 @@ pub fn sized(
     )?;
     let at = at_node(node);
     let mut cells = Some(cells);
-    let step = check.sized(Fresh::NEW);
+    let step = check.typing().sized(Fresh::NEW);
     luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
         SizedPart::Type => Ok(check.written_typed(array.type_)?),
         SizedPart::Statement => luminus_checker_asking::library::mentioned(check, array_length),
@@ -555,8 +563,8 @@ fn viewed(
     expected: Expected,
 ) -> Stopping<Result<Typed, Typed>> {
     let (Some(some), Some(wanted)) = (
-        check.pointed(walked.type_())?,
-        check.pointed(expected.type_())?,
+        check.typing().pointed(walked.type_())?,
+        check.typing().pointed(expected.type_())?,
     ) else {
         return Ok(Err(walked));
     };
@@ -564,7 +572,7 @@ fn viewed(
         return Ok(Err(walked));
     };
     // Viewed only where the value's former is the one asked.
-    let Some(value) = check.some_value(some)? else {
+    let Some(value) = check.typing().some_value(some)? else {
         return Ok(Err(walked));
     };
     if fields(check, wanted)?.is_some() || !same_former(check, value, wanted)? {
@@ -574,17 +582,17 @@ fn viewed(
     // asked fixes.
     let mut values: Vec<Value> = Vec::with_capacity(count - 1);
     for _ in 1..count {
-        let binder = check.view_binder(some, &values)?;
-        let asked = check.as_type(binder)?;
+        let binder = check.typing().view_binder(some, &values)?;
+        let asked = check.typing().as_type(binder)?;
         let value = luminus_rules::Typing::aside(check, |check| {
             let (_, typed) = unknown_at(check, asked, at_node(node), Purpose::Made)?;
-            let value = check.value(&typed)?;
-            check.given_up(typed);
+            let value = check.typing().value(&typed)?;
+            check.typing().given_up(typed);
             Ok::<_, Stop>(value)
         })?;
         values.push(value);
     }
-    let value_type = check.view_binder(some, &values)?;
+    let value_type = check.typing().view_binder(some, &values)?;
     if luminus_checker_asking::unify::fit(check, value_type, wanted)
         .refused_as_none()?
         .is_none()
@@ -598,7 +606,7 @@ fn viewed(
     // cell to its view asks (`luminus_typing`, `views.rs`). A value
     // the type asked left open is solved so; one it fixed otherwise is
     // refused, and the view stands at it, where no access is.
-    let address = check.value(&walked)?;
+    let address = check.typing().value(&walked)?;
     if let Some(content) = crate::address::held_at(check, node, address)?
         && let Some(Some(packed)) = luminus_checker_asking::heads::content_value(
             check,
@@ -607,7 +615,7 @@ fn viewed(
         )?
     {
         for (position, &value) in values.iter().enumerate() {
-            let given = check.field_of(packed, position as u32)?;
+            let given = check.typing().field_of(packed, position as u32)?;
             luminus_checker_asking::unify::fit(check, given, value).refused_as_none()?;
         }
     }
@@ -626,7 +634,7 @@ pub(crate) fn view_at(
 ) -> Stopping<Typed> {
     for &value in &values {
         let value = check.converting().read_through(value)?;
-        if let Some((unknown, _)) = check.shape(value)?.0.unknown() {
+        if let Some((unknown, _)) = check.typing().shape(value)?.0.unknown() {
             let step = crate::waiting::TokensStep::View {
                 node,
                 value: walked,
@@ -636,17 +644,17 @@ pub(crate) fn view_at(
             return crate::waiting::postpone(check, step, Some(expected), unknown, at_node(node));
         }
     }
-    let Some(some) = check.pointed(walked.type_())? else {
+    let Some(some) = check.typing().pointed(walked.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let value_type = check.view_binder(some, &values)?;
+    let value_type = check.typing().view_binder(some, &values)?;
     // `check.pointed` read the walked type as a `Pointer`.
     let pointer = check.state.proved(
         luminus_names::role_table::Role::Pointer,
         luminus_names::role_table::Role::Pointer,
     )?;
     let pointer = luminus_checker_asking::library::applied(check, pointer, &[value_type])?;
-    let step = check.view(Fresh::NEW, walked, values.len())?;
+    let step = check.typing().view(Fresh::NEW, walked, values.len())?;
     let typed = luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
         luminus_rules::ViewPart::Value(position) => {
             let value = *values

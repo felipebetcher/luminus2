@@ -43,6 +43,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Typed, Value};
@@ -79,13 +80,13 @@ pub(super) fn started(
     if !empty {
         return Ok(false);
     }
-    let Some(of) = check.pointed(at.type_())? else {
+    let Some(of) = check.typing().pointed(at.type_())? else {
         return Ok(false);
     };
     let Some(constructor) = constructor_number(check, of, name)? else {
         return Ok(false);
     };
-    let address = check.value(at)?;
+    let address = check.typing().value(at)?;
     let held = whole_empty(check, item, of, address)?;
     let (_, shell) = luminus_checker_tokens::pieces::cut_at(check, item, &held, Some(constructor))?;
     let mut given_in_scope = Vec::new();
@@ -99,7 +100,7 @@ pub(super) fn started(
                 crate::places::place::write_cell(check, item, field_at, value, false)?;
             }
             crate::places::cells::Field::Content(number, at) => {
-                check.given_up(at);
+                check.typing().given_up(at);
                 // An erased or `tracked` field has no cell: its value comes
                 // into scope with no name, and the mend takes it for that
                 // field where it is in scope, checked against the fields as
@@ -129,7 +130,7 @@ fn emptied(
     value: Node,
     (empty, count): (Node, Node),
 ) -> Stopping<bool> {
-    let Some(of) = check.pointed(at.type_())? else {
+    let Some(of) = check.typing().pointed(at.type_())? else {
         return Ok(false);
     };
     let Some(array) = luminus_checker_asking::library::array_type(check, of)? else {
@@ -137,10 +138,10 @@ fn emptied(
     };
     luminus_rules::Typing::aside(check, |check| {
         let cells = crate::places::arrays::repeated_cells(check, value, empty, count, array)?;
-        check.given_up(cells);
+        check.typing().given_up(cells);
         Ok::<_, luminus_checker_state::checker::Stop>(())
     })?;
-    let address = check.value(at)?;
+    let address = check.typing().value(at)?;
     whole_empty(check, item, of, address)?;
     Ok(true)
 }
@@ -194,15 +195,15 @@ pub(crate) fn binding(
     let typed = luminus_rules::Typing::part_apart(check, |check| {
         crate::walk::entries::written_type(check, type_node)
     })?;
-    let held = check.value(&typed)?;
-    check.given_up(typed);
+    let held = check.typing().value(&typed)?;
+    check.typing().given_up(typed);
     if check.converting().class_of(held)?.in_program != luminus_rules::Answer::Yes {
         return Ok(false);
     }
     let at = crate::places::cells::bind_empty(check, item, name, held)?;
-    let address = check.variable(luminus_rules::Fresh::NEW, at)?;
+    let address = check.typing().variable(luminus_rules::Fresh::NEW, at)?;
     let started = started(check, item, &address, value)?;
-    check.given_up(address);
+    check.typing().given_up(address);
     if !started {
         return Err(luminus_rules::Wrong::malformed().into());
     }

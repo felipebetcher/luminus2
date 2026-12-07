@@ -8,6 +8,7 @@
 
 use crate::forms::call::Callee;
 use crate::kernel::layer::Typing;
+use crate::kernel::layer::TypingKept;
 use crate::kernel::termination::arguments::Passed;
 use crate::kernel::termination::recursion::Argument;
 use crate::kernel::termination::recursion::CycleMention;
@@ -17,7 +18,6 @@ use crate::value::{Arguments, Global, Local};
 use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
 use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::{Declaration, Giving, Member, Read};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// What a body in work is the body of.
@@ -127,7 +127,304 @@ pub struct AwaitedSignature {
     pub(in crate::kernel) serial: u64,
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
+    /// Where a part stands that a driver walks later: the innermost body
+    /// and entry of a label in work. O(1).
+    pub(in crate::kernel) fn stood(&self) -> Stood {
+        Stood {
+            body: self
+                .kept
+                .recursion
+                .callers
+                .last()
+                .map(|caller| caller.serial),
+            label: self.kept.recursion.labels.last().map(|entry| entry.serial),
+        }
+    }
+
+    /// What each argument of each call of the join point in work in its
+    /// function is, of its binders; `ends` says its function is walked,
+    /// and it is in work no more.
+    pub(crate) fn join_body_calls(&mut self, ends: bool) -> Result<Vec<Box<[Passed]>>, Wrong> {
+        let caller = match self.kept.recursion.callers.last() {
+            Some(caller) if matches!(caller.body, Body::Join(_)) && !caller.ended => caller,
+            _ => return Err(Wrong::malformed()),
+        };
+        let (parameters, calls) = (
+            self.kept.recursion.parameters[caller.parameters].clone(),
+            caller.calls.clone(),
+        );
+        if ends {
+            // A join point its function never calls takes its binders
+            // from the calls after it alone: each stands for the least of
+            // what those give it. One that calls itself gives them other
+            // values on each turn, which no call outside it shows.
+            if let Some(Caller {
+                body: Body::Join(local),
+                ..
+            }) = self.kept.body_ends()
+                && calls.is_empty()
+            {
+                self.kept
+                    .recursion
+                    .joins_walked
+                    .push((local, parameters.clone()));
+            }
+        }
+        calls
+            .iter()
+            .map(|arguments| self.read_later(arguments, &parameters))
+            .collect()
+    }
+
+    /// What each argument is, those left to be read read now.
+    pub(super) fn read_later(
+        &mut self,
+        arguments: &[Argument],
+        parameters: &[Local],
+    ) -> Result<Box<[Passed]>, Wrong> {
+        arguments
+            .iter()
+            .map(|&argument| match argument {
+                Argument::Read(passed) => Ok(passed),
+                Argument::Later(value) => self.passed(value, parameters),
+            })
+            .collect()
+    }
+
+    /// Says that what may not end stands here, in the body in work, and
+    /// holds no field of a value: its definition may not end, and it is
+    /// refused where nothing runs.
+    pub(crate) fn may_not_end(&mut self) {
+        if let Some((member, _)) = self.kept.member_in_work() {
+            self.kept.recursion.not_ending.push((
+                member,
+                luminus_terms::Holds {
+                    at: Box::default(),
+                    through: None,
+                },
+            ));
+        }
+        self.count_kept_mut().may_not_end_here();
+    }
+
+    /// Says that a field was bound out of a value: it is a piece of
+    /// what that value is.
+    /// The rule of a mention, for a definition of the block in work
+    /// mentioned in a body: where its cycle is not whole, the mention is
+    /// logged.
+    pub(in crate::kernel) fn mention_in_cycle(&mut self, global: Global) {
+        let Some((caller, _)) = self.kept.member_in_work() else {
+            return;
+        };
+        if self.machine.block_of(global).is_some()
+            || self.machine.whole(self.writer, global.member())
+        {
+            return;
+        }
+        // A `type` declared ahead, before its statement, is no
+        // definition: the block holds it as the former it becomes.
+        if !match self
+            .machine
+            .declaration(self.writer, global)
+            .map(Declaration::giving)
+        {
+            Some(Giving::Body) => true,
+            Some(Giving::External | Giving::StaticCell | Giving::Data) | None => false,
+        } || self
+            .writer
+            .declaration(global.member())
+            .and_then(Declaration::former)
+            .is_some()
+        {
+            return;
+        }
+        self.kept.recursion.callee = Some(self.kept.recursion.mentions.len());
+        self.kept.recursion.mentions.push(CycleMention {
+            caller,
+            callee: global.member(),
+            place: self.count_kept().count_place(),
+            call: None,
+            handed: Box::default(),
+        });
+    }
+
+    /// The mention the function of a call is, where it was logged: the
+    /// function is the definition alone, mentioned last.
+    /// An erased callee not known yet was walked as no mention of a
+    /// member, and a member of the cycle can fill it only through a term
+    /// that names it, which is logged where it is written (`solve_to`):
+    /// a mention there is no call, and the cycle refuses it, so no call
+    /// of the cycle goes unseen.
+    pub(crate) fn callee_in_cycle(&mut self, callee: Callee) -> Result<Option<usize>, Wrong> {
+        let Some(mention) = self.kept.recursion.callee.take() else {
+            return Ok(None);
+        };
+        let callee = match callee {
+            Callee::Known(callee) => callee,
+            Callee::ErasedUnknown => return Ok(None),
+        };
+        let Some(neutral) = callee.neutral() else {
+            return Ok(None);
+        };
+        let node = self.machine.region()[neutral];
+        let (Some(definition), None, None) =
+            (node.head().definition(), node.of(), node.elimination())
+        else {
+            return Ok(None);
+        };
+        let global = definition.global();
+        let of_mention = self.machine.block_of(global).is_none()
+            && self.kept.recursion.mentions[mention].callee == global.member();
+        Ok(of_mention.then_some(mention))
+    }
+
+    /// Writes on a mention that it is the function of a call, with what
+    /// each argument is.
+    pub(crate) fn called_in_cycle(
+        &mut self,
+        mention: usize,
+        arguments: Arguments,
+        instances: Instances,
+    ) -> Result<(), Wrong> {
+        let (_, parameters) = self.kept.member_in_work().ok_or(Wrong::malformed())?;
+        let mut read = self.arguments_of(arguments, parameters)?;
+        // Inside the function of a join point, an argument read as no
+        // piece may be one of a binder of the join point, which the calls
+        // of it, written after, give what it stands for: it is read
+        // again when the mentions are taken.
+        let in_join = self
+            .kept
+            .recursion
+            .callers
+            .iter()
+            .any(|caller| matches!(caller.body, Body::Join(_)));
+        if in_join {
+            for (position, argument) in read.iter_mut().enumerate() {
+                if matches!(argument, Argument::Read(Passed::Other)) {
+                    let value = self
+                        .machine
+                        .region()
+                        .argument(arguments, position as u32)
+                        .ok_or(Wrong::malformed())?;
+                    *argument = Argument::Later(value);
+                }
+            }
+        }
+        let arguments = read;
+        self.kept
+            .recursion
+            .calls
+            .push((mention, parameters, arguments, instances));
+        Ok(())
+    }
+
+    /// A call whose function is a join point in work, kept with it; or a
+    /// label whose entry is walked, whose arguments are kept for its
+    /// parameters.
+    pub(crate) fn join_called(
+        &mut self,
+        callee: luminus_conversion::weak_head::Settled<luminus_conversion::weak_head::Forced>,
+        arguments: Arguments,
+    ) -> Result<(), Wrong> {
+        let Some(local) = callee.local() else {
+            return Ok(());
+        };
+        if let Some(at) = self
+            .kept
+            .recursion
+            .labels
+            .iter()
+            .rposition(|entry| entry.label == local)
+        {
+            if self.kept.recursion.labels[at].ended {
+                return Err(Wrong::Recursion);
+            }
+            let given = (0..arguments.count())
+                .map(|position| {
+                    self.machine
+                        .region()
+                        .argument(arguments, position)
+                        .ok_or(Wrong::malformed())
+                })
+                .collect::<Result<Box<[_]>, _>>()?;
+            self.kept.recursion.labels[at].calls.push(given);
+            return Ok(());
+        }
+        let Some(at) = self
+            .kept
+            .recursion
+            .callers
+            .iter()
+            .rposition(|caller| caller.body == Body::Join(local))
+        else {
+            // A join point whose function was walked: each binder stands
+            // for what the call gives it, among what the others gave.
+            if let Some(walked) = self
+                .kept
+                .recursion
+                .joins_walked
+                .iter()
+                .rposition(|(join, _)| *join == local)
+            {
+                let binders = self.kept.recursion.joins_walked[walked].1.clone();
+                for (position, binder) in binders.into_iter().enumerate() {
+                    let given = self
+                        .machine
+                        .region()
+                        .argument(arguments, position as u32)
+                        .ok_or(Wrong::malformed())?;
+                    match self
+                        .kept
+                        .recursion
+                        .stands_for
+                        .iter_mut()
+                        .rfind(|(parameter, _)| *parameter == binder)
+                    {
+                        Some((_, values)) => values.push(given),
+                        None => self.kept.recursion.stands_for.push((binder, vec![given])),
+                    }
+                }
+            }
+            return Ok(());
+        };
+        if self.kept.recursion.callers[at].ended {
+            return Err(Wrong::Recursion);
+        }
+        let parameters = self.kept.recursion.callers[at].parameters;
+        let arguments = self.arguments_of(arguments, parameters)?;
+        self.kept.recursion.callers[at].calls.push(arguments);
+        Ok(())
+    }
+
+    /// What each argument of a call is of the parameters of a body in
+    /// work, where the call stands, under what the branches around it
+    /// learned; an unknown is read when its statement ends.
+    fn arguments_of(
+        &mut self,
+        arguments: Arguments,
+        parameters: usize,
+    ) -> Result<Box<[Argument]>, Wrong> {
+        let parameters = self.kept.recursion.parameters[parameters].clone();
+        (0..arguments.count())
+            .map(|position| {
+                let value = self
+                    .machine
+                    .region()
+                    .argument(arguments, position)
+                    .ok_or(Wrong::malformed())?;
+                let forced = self.machine.force(self.writer, value)?;
+                Ok(if self.machine.flexible(forced).is_some() {
+                    Argument::Later(value)
+                } else {
+                    Argument::Read(self.passed(value, &parameters)?)
+                })
+            })
+            .collect()
+    }
+}
+
+impl TypingKept {
     /// The body in work ends: it is in work no more, and where its
     /// parameters were last stays for a walk taken up that stood in it.
     pub(in crate::kernel) fn body_ends(&mut self) -> Option<Caller> {
@@ -167,15 +464,6 @@ impl<'s> Typing<'s> {
             ended: false,
         });
         AwaitedBody { serial }
-    }
-
-    /// Where a part stands that a driver walks later: the innermost body
-    /// and entry of a label in work. O(1).
-    pub(in crate::kernel) fn stood(&self) -> Stood {
-        Stood {
-            body: self.recursion.callers.last().map(|caller| caller.serial),
-            label: self.recursion.labels.last().map(|entry| entry.serial),
-        }
     }
 
     /// Stands a walk taken up in the bodies and the entries of labels it
@@ -278,55 +566,6 @@ impl<'s> Typing<'s> {
         self.body_begins(Body::Join(local))
     }
 
-    /// What each argument of each call of the join point in work in its
-    /// function is, of its binders; `ends` says its function is walked,
-    /// and it is in work no more.
-    pub(crate) fn join_body_calls(&mut self, ends: bool) -> Result<Vec<Box<[Passed]>>, Wrong> {
-        let caller = match self.recursion.callers.last() {
-            Some(caller) if matches!(caller.body, Body::Join(_)) && !caller.ended => caller,
-            _ => return Err(Wrong::malformed()),
-        };
-        let (parameters, calls) = (
-            self.recursion.parameters[caller.parameters].clone(),
-            caller.calls.clone(),
-        );
-        if ends {
-            // A join point its function never calls takes its binders
-            // from the calls after it alone: each stands for the least of
-            // what those give it. One that calls itself gives them other
-            // values on each turn, which no call outside it shows.
-            if let Some(Caller {
-                body: Body::Join(local),
-                ..
-            }) = self.body_ends()
-                && calls.is_empty()
-            {
-                self.recursion
-                    .joins_walked
-                    .push((local, parameters.clone()));
-            }
-        }
-        calls
-            .iter()
-            .map(|arguments| self.read_later(arguments, &parameters))
-            .collect()
-    }
-
-    /// What each argument is, those left to be read read now.
-    pub(super) fn read_later(
-        &mut self,
-        arguments: &[Argument],
-        parameters: &[Local],
-    ) -> Result<Box<[Passed]>, Wrong> {
-        arguments
-            .iter()
-            .map(|&argument| match argument {
-                Argument::Read(passed) => Ok(passed),
-                Argument::Later(value) => self.passed(value, parameters),
-            })
-            .collect()
-    }
-
     /// The function whose rule starts is the body `awaited`, which must
     /// be the body in work. The answer says what that body is: of a
     /// definition, or of a join point, whose function is counted as one
@@ -372,22 +611,6 @@ impl<'s> Typing<'s> {
         }
     }
 
-    /// Says that what may not end stands here, in the body in work, and
-    /// holds no field of a value: its definition may not end, and it is
-    /// refused where nothing runs.
-    pub(crate) fn may_not_end(&mut self) {
-        if let Some((member, _)) = self.member_in_work() {
-            self.recursion.not_ending.push((
-                member,
-                luminus_terms::Holds {
-                    at: Box::default(),
-                    through: None,
-                },
-            ));
-        }
-        self.count_kept_mut().may_not_end_here();
-    }
-
     /// The innermost body in work of a definition.
     pub(crate) fn member_in_work(&self) -> Option<(Member, usize)> {
         self.recursion
@@ -398,115 +621,6 @@ impl<'s> Typing<'s> {
                 Body::Member(member) => Some((member, caller.parameters)),
                 Body::Join(_) => None,
             })
-    }
-
-    /// Says that a field was bound out of a value: it is a piece of
-    /// what that value is.
-    /// The rule of a mention, for a definition of the block in work
-    /// mentioned in a body: where its cycle is not whole, the mention is
-    /// logged.
-    pub(in crate::kernel) fn mention_in_cycle(&mut self, global: Global) {
-        let Some((caller, _)) = self.member_in_work() else {
-            return;
-        };
-        if self.state().block_of(global).is_some()
-            || self.state().whole(self.work(), global.member())
-        {
-            return;
-        }
-        // A `type` declared ahead, before its statement, is no
-        // definition: the block holds it as the former it becomes.
-        if !match self
-            .state()
-            .declaration(self.work(), global)
-            .map(Declaration::giving)
-        {
-            Some(Giving::Body) => true,
-            Some(Giving::External | Giving::StaticCell | Giving::Data) | None => false,
-        } || self
-            .work()
-            .declaration(global.member())
-            .and_then(Declaration::former)
-            .is_some()
-        {
-            return;
-        }
-        self.recursion.callee = Some(self.recursion.mentions.len());
-        self.recursion.mentions.push(CycleMention {
-            caller,
-            callee: global.member(),
-            place: self.count_kept().count_place(),
-            call: None,
-            handed: Box::default(),
-        });
-    }
-
-    /// The mention the function of a call is, where it was logged: the
-    /// function is the definition alone, mentioned last.
-    /// An erased callee not known yet was walked as no mention of a
-    /// member, and a member of the cycle can fill it only through a term
-    /// that names it, which is logged where it is written (`solve_to`):
-    /// a mention there is no call, and the cycle refuses it, so no call
-    /// of the cycle goes unseen.
-    pub(crate) fn callee_in_cycle(&mut self, callee: Callee) -> Result<Option<usize>, Wrong> {
-        let Some(mention) = self.recursion.callee.take() else {
-            return Ok(None);
-        };
-        let callee = match callee {
-            Callee::Known(callee) => callee,
-            Callee::ErasedUnknown => return Ok(None),
-        };
-        let Some(neutral) = callee.neutral() else {
-            return Ok(None);
-        };
-        let node = self.state().region()[neutral];
-        let (Some(definition), None, None) =
-            (node.head().definition(), node.of(), node.elimination())
-        else {
-            return Ok(None);
-        };
-        let global = definition.global();
-        let of_mention = self.state().block_of(global).is_none()
-            && self.recursion.mentions[mention].callee == global.member();
-        Ok(of_mention.then_some(mention))
-    }
-
-    /// Writes on a mention that it is the function of a call, with what
-    /// each argument is.
-    pub(crate) fn called_in_cycle(
-        &mut self,
-        mention: usize,
-        arguments: Arguments,
-        instances: Instances,
-    ) -> Result<(), Wrong> {
-        let (_, parameters) = self.member_in_work().ok_or(Wrong::malformed())?;
-        let mut read = self.arguments_of(arguments, parameters)?;
-        // Inside the function of a join point, an argument read as no
-        // piece may be one of a binder of the join point, which the calls
-        // of it, written after, give what it stands for: it is read
-        // again when the mentions are taken.
-        let in_join = self
-            .recursion
-            .callers
-            .iter()
-            .any(|caller| matches!(caller.body, Body::Join(_)));
-        if in_join {
-            for (position, argument) in read.iter_mut().enumerate() {
-                if matches!(argument, Argument::Read(Passed::Other)) {
-                    let value = self
-                        .state()
-                        .region()
-                        .argument(arguments, position as u32)
-                        .ok_or(Wrong::malformed())?;
-                    *argument = Argument::Later(value);
-                }
-            }
-        }
-        let arguments = read;
-        self.recursion
-            .calls
-            .push((mention, parameters, arguments, instances));
-        Ok(())
     }
 
     /// Says that the entry of a label is walked until `label_entered`:
@@ -551,105 +665,5 @@ impl<'s> Typing<'s> {
                 .collect();
             self.recursion.stands_for.push((local, given));
         }
-    }
-
-    /// A call whose function is a join point in work, kept with it; or a
-    /// label whose entry is walked, whose arguments are kept for its
-    /// parameters.
-    pub(crate) fn join_called(
-        &mut self,
-        callee: luminus_conversion::weak_head::Settled<luminus_conversion::weak_head::Forced>,
-        arguments: Arguments,
-    ) -> Result<(), Wrong> {
-        let Some(local) = callee.local() else {
-            return Ok(());
-        };
-        if let Some(at) = self
-            .recursion
-            .labels
-            .iter()
-            .rposition(|entry| entry.label == local)
-        {
-            if self.recursion.labels[at].ended {
-                return Err(Wrong::Recursion);
-            }
-            let given = (0..arguments.count())
-                .map(|position| {
-                    self.state()
-                        .region()
-                        .argument(arguments, position)
-                        .ok_or(Wrong::malformed())
-                })
-                .collect::<Result<Box<[_]>, _>>()?;
-            self.recursion.labels[at].calls.push(given);
-            return Ok(());
-        }
-        let Some(at) = self
-            .recursion
-            .callers
-            .iter()
-            .rposition(|caller| caller.body == Body::Join(local))
-        else {
-            // A join point whose function was walked: each binder stands
-            // for what the call gives it, among what the others gave.
-            if let Some(walked) = self
-                .recursion
-                .joins_walked
-                .iter()
-                .rposition(|(join, _)| *join == local)
-            {
-                let binders = self.recursion.joins_walked[walked].1.clone();
-                for (position, binder) in binders.into_iter().enumerate() {
-                    let given = self
-                        .state()
-                        .region()
-                        .argument(arguments, position as u32)
-                        .ok_or(Wrong::malformed())?;
-                    match self
-                        .recursion
-                        .stands_for
-                        .iter_mut()
-                        .rfind(|(parameter, _)| *parameter == binder)
-                    {
-                        Some((_, values)) => values.push(given),
-                        None => self.recursion.stands_for.push((binder, vec![given])),
-                    }
-                }
-            }
-            return Ok(());
-        };
-        if self.recursion.callers[at].ended {
-            return Err(Wrong::Recursion);
-        }
-        let parameters = self.recursion.callers[at].parameters;
-        let arguments = self.arguments_of(arguments, parameters)?;
-        self.recursion.callers[at].calls.push(arguments);
-        Ok(())
-    }
-
-    /// What each argument of a call is of the parameters of a body in
-    /// work, where the call stands, under what the branches around it
-    /// learned; an unknown is read when its statement ends.
-    fn arguments_of(
-        &mut self,
-        arguments: Arguments,
-        parameters: usize,
-    ) -> Result<Box<[Argument]>, Wrong> {
-        let parameters = self.recursion.parameters[parameters].clone();
-        (0..arguments.count())
-            .map(|position| {
-                let value = self
-                    .state()
-                    .region()
-                    .argument(arguments, position)
-                    .ok_or(Wrong::malformed())?;
-                let forced = self.evaluating(|machine, work| machine.force(work, value))?;
-                Ok(if self.state().flexible(forced).is_some() {
-                    Argument::Later(value)
-                } else {
-                    Argument::Read(self.passed(value, &parameters)?)
-                })
-            })
-            .collect()
     }
 }

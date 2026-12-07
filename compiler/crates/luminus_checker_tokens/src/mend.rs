@@ -29,6 +29,7 @@ use super::*;
 use crate::layer::Tokens;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 
 /// The token of the former `former` at an address mended from the
 /// pieces of its cut, where its shell is in scope, of a family of that
@@ -52,7 +53,8 @@ pub(crate) fn mended_at(
     let (live, _) = at_class(check, (&head, None), target.root)?;
     let mut shell = None;
     for held in live {
-        let Some([of, at, content, part, _, _, family]) = check.shell_parts(held.type_)? else {
+        let Some([of, at, content, part, _, _, family]) = check.typing().shell_parts(held.type_)?
+        else {
             continue;
         };
         if !crate::relation::is_at(check, node, at, target)? {
@@ -82,7 +84,8 @@ pub(crate) fn mended_at(
         ),
         asked => (asked, None),
     };
-    let Some([of, at, held_content, part, taken, kept, family]) = check.shell_parts(shell.type_)?
+    let Some([of, at, held_content, part, taken, kept, family]) =
+        check.typing().shell_parts(shell.type_)?
     else {
         return Ok(None);
     };
@@ -135,7 +138,8 @@ pub(crate) fn mended_at(
                 let Some(held) = piece_at(check, node, &below, (Some(family), former))? else {
                     return Err(missing(check, node, None, None));
                 };
-                let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
+                let Some([_, _, content, _]) = check.typing().family_parts(family, held.type_)?
+                else {
                     return Err(luminus_rules::Wrong::malformed().into());
                 };
                 let now = luminus_checker_asking::heads::content_value(
@@ -154,8 +158,8 @@ pub(crate) fn mended_at(
                         // value.
                         let now = match cell {
                             luminus_rules::FieldCell::Mentions => {
-                                let count = check.cell_binder_types(of, field, &[])?.len();
-                                check.field_of(now, count as u32 - 1)?
+                                let count = check.typing().cell_binder_types(of, field, &[])?.len();
+                                check.typing().field_of(now, count as u32 - 1)?
                             }
                             luminus_rules::FieldCell::None | luminus_rules::FieldCell::Type(_) => {
                                 now
@@ -299,9 +303,9 @@ pub(crate) fn mended_at(
                 Some(_) => record,
                 None => {
                     let typed = check.written_typed(record)?;
-                    let asked = check.as_type(of)?;
+                    let asked = check.typing().as_type(of)?;
                     let cast = crate::checked::checked(check, node, typed, asked)?;
-                    check.value(&cast)?
+                    check.typing().value(&cast)?
                 }
             };
             crate::pieces::content(check, node, of, Some(record))?
@@ -423,14 +427,14 @@ fn no_record(check: &mut Tokens<'_>, node: Node) -> Stop {
 pub(crate) fn held_value(check: &mut Tokens<'_>, held: &Held) -> Stopping<Value> {
     let mut value = Value::Local(held.local);
     for &step in &held.path {
-        value = check.field_of(value, step)?;
+        value = check.typing().field_of(value, step)?;
     }
     Ok(value)
 }
 
 /// Whether a token of `family` is of an empty cell, as it stands.
 fn holds_no_value(check: &mut Tokens<'_>, held: &Held, family: Value) -> Stopping<bool> {
-    let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
+    let Some([_, _, content, _]) = check.typing().family_parts(family, held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(matches!(
@@ -446,7 +450,7 @@ fn holds_no_value(check: &mut Tokens<'_>, held: &Held, family: Value) -> Stoppin
 /// A token of `family` emptied where it holds a value: forgotten
 /// (`moves.rs`, `forgotten`).
 fn emptied(check: &mut Tokens<'_>, node: Node, held: Held, family: Value) -> Stopping<Held> {
-    let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
+    let Some([_, _, content, _]) = check.typing().family_parts(family, held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     if matches!(
@@ -477,8 +481,8 @@ pub(crate) fn piece_at(
     let (live, _) = at_class(check, (former, None), target.root)?;
     for held in live {
         let parts = match family {
-            Some(family) => check.family_parts(family, held.type_)?,
-            None => check.access_parts(held.type_)?,
+            Some(family) => check.typing().family_parts(family, held.type_)?,
+            None => check.typing().access_parts(held.type_)?,
         };
         let Some([_, at, ..]) = parts else {
             continue;
@@ -516,7 +520,7 @@ enum Named {
 // tidy(as_it_stands): the tokens a shell names, each the local written there: a piece that is no
 // local, an unknown among them, names no token held
 fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Named>>> {
-    let Some(named) = check.named_pieces(taken)? else {
+    let Some(named) = check.typing().named_pieces(taken)? else {
         return Ok(Vec::new());
     };
     let mut tokens = Vec::with_capacity(named.len());
@@ -542,7 +546,7 @@ fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Nam
 /// takes two values as one where the type of the first has one value.
 /// O(the tokens of the scope).
 fn field_named(check: &mut Tokens<'_>, named: Value) -> Stopping<Option<Held>> {
-    let Some(type_) = check.type_of_value(named)? else {
+    let Some(type_) = check.typing().type_of_value(named)? else {
         return Ok(None);
     };
     for (_, held) in luminus_checker_asking::unify::live_held(check)? {
@@ -605,7 +609,7 @@ fn built_in_front(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.counting().began();
         let asked = check.written_typed(type_)?;
-        let asked = check.as_expected(&asked)?;
+        let asked = check.typing().as_expected(&asked)?;
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, asked.type_(), |check| {
                 crate::called::built(check, node, asked)?

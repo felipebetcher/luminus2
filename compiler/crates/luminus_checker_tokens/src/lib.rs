@@ -181,7 +181,9 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Budget, Fresh, Local, Typed, Value};
 
@@ -355,14 +357,18 @@ pub fn given_last(
     if !left_out.contains(&true) {
         return Ok(Vec::new());
     }
-    let asking = check.given_last(telescope, left_out, waits_for_its_type)?;
+    let asking = check
+        .typing()
+        .given_last(telescope, left_out, waits_for_its_type)?;
     let mut searched: Vec<usize> = Vec::new();
     for (position, type_) in asking.asked() {
         if is_fact(check, type_)? {
             searched.push(position);
         }
     }
-    Ok(asking.answer(check, &searched)?.unwrap_or_default())
+    Ok(asking
+        .answer(&mut check.typing(), &searched)?
+        .unwrap_or_default())
 }
 
 /// The variable that stands for a binder the call in work gives last,
@@ -1254,14 +1260,14 @@ pub(crate) fn owed_proof(
     goal: Value,
     (code, section, message): (Code, &'static str, Message),
 ) -> Stopping<Value> {
-    let goal = check.as_type(goal)?;
+    let goal = check.typing().as_type(goal)?;
     let (hole, typed) =
         luminus_checker_asking::unify::unknown_at(check, goal, at_node(node), Purpose::Hole)?;
     check.fails_saying(
         hole,
         luminus_checker_search::deciders::Failing::Said(code, section, message),
     );
-    Ok(check.value(&typed)?)
+    Ok(check.typing().value(&typed)?)
 }
 
 /// What the search found, as a step that must have it where it stands
@@ -1494,7 +1500,7 @@ fn contradiction_in_front(
         let mut decided = false;
         let bound = crate::in_front::write_in_front(check, statement, (), |check, ()| {
             let began = check.counting().began();
-            let asked = check.as_type(type_)?;
+            let asked = check.typing().as_type(type_)?;
             let (hole, value) = luminus_checker_asking::unify::unknown_at(
                 check,
                 asked,
@@ -1572,7 +1578,12 @@ pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value
     };
     for (position, &argument) in asked.arguments.iter().enumerate() {
         let weak = check.converting().weak_head(argument)?;
-        let whole = check.shape(weak)?.0.unknown().map(|(unknown, _)| unknown);
+        let whole = check
+            .typing()
+            .shape(weak)?
+            .0
+            .unknown()
+            .map(|(unknown, _)| unknown);
         for unknown in check.converting().unknowns_left(argument)? {
             let goal = match whole == Some(unknown) {
                 true => asked.types[position],
@@ -1598,7 +1609,7 @@ pub(crate) fn opened_content(check: &mut Tokens<'_>, node: Node, head: &Head) ->
     };
     let (live, _) = candidates(check, (&access, None))?;
     for held in live {
-        let Some([of, _, content, part]) = check.access_parts(held.type_)? else {
+        let Some([of, _, content, part]) = check.typing().access_parts(held.type_)? else {
             continue;
         };
         // Only a cell whose record has a field that reaches the token is
@@ -1632,7 +1643,7 @@ pub(crate) fn opened_content(check: &mut Tokens<'_>, node: Node, head: &Head) ->
                 luminus_rules::Piece::Token { type_, .. } => Some(type_),
                 luminus_rules::Piece::Cell {
                     value: Some(value), ..
-                } => check.type_of_value(value)?,
+                } => check.typing().type_of_value(value)?,
                 luminus_rules::Piece::Cell { value: None, .. } => None,
             };
             if let Some(type_) = type_
@@ -1670,7 +1681,7 @@ pub(crate) fn opened_alone(check: &mut Tokens<'_>, node: Node, head: &Head) -> S
         let Some(constructor) = crate::in_front::alone(check, weak)? else {
             continue;
         };
-        let Some(mut telescope) = check.fields_at(weak, constructor)? else {
+        let Some(mut telescope) = check.typing().fields_at(weak, constructor)? else {
             continue;
         };
         let mut holds = false;
@@ -1707,7 +1718,7 @@ fn held_where_hidden(check: &mut Tokens<'_>, head: &Head) -> Stopping<bool> {
         let Some(constructor) = crate::in_front::alone(check, weak)? else {
             continue;
         };
-        let Some(mut telescope) = check.fields_at(weak, constructor)? else {
+        let Some(mut telescope) = check.typing().fields_at(weak, constructor)? else {
             continue;
         };
         while telescope.given() < telescope.count() {
@@ -1751,7 +1762,7 @@ fn reaches(
     let telescope = match luminus_checker_report::printer::field_signs(check, weak)? {
         Some((fields, _)) => fields.telescope,
         None => match crate::in_front::alone(check, weak)? {
-            Some(constructor) => check.fields_at(weak, constructor)?,
+            Some(constructor) => check.typing().fields_at(weak, constructor)?,
             None => None,
         },
     };

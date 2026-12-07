@@ -26,6 +26,7 @@
 //! layers) for a mark, and O(what changed) to take it back.
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Typed, Value, Wrong};
 
 use crate::checker::Checker;
@@ -84,8 +85,8 @@ pub trait CheckerLayer<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s>
     ) -> Result<Value, E> {
         let typed = luminus_rules::Typing::computed(self, walk)?;
         let checker = self.checker();
-        let value = checker.rules.value(&typed);
-        checker.rules.given_up(typed);
+        let value = checker.rules.typing().value(&typed);
+        checker.rules.typing().given_up(typed);
         Ok(value?)
     }
 
@@ -179,6 +180,14 @@ macro_rules! layer {
             }
         })*
 
+        /// The layer lends the view of typing of the check below.
+        impl<'s> luminus_rules::HoldsTyping<'s> for $upper<'s> {
+            #[inline]
+            fn typing(&mut self) -> luminus_rules::Typing<'_, 's> {
+                luminus_rules::HoldsTyping::typing(&mut self.$below)
+            }
+        }
+
         /// An attempt marks this layer's own fields with those of the
         /// layers below, and ends them in the same order.
         impl<'s> luminus_rules::Driver<'s> for $upper<'s> {
@@ -186,10 +195,6 @@ macro_rules! layer {
                 <$upper<'s> as $crate::layer::OwnFields<'s>>::OwnMark,
                 <$lower<'s> as luminus_rules::Driver<'s>>::Mark,
             );
-
-            fn check(&mut self) -> &mut luminus_rules::Typing<'s> {
-                luminus_rules::Driver::check(&mut self.$below)
-            }
 
             fn before_attempt(&mut self) {
                 luminus_rules::Driver::before_attempt(&mut self.$below);

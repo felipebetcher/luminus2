@@ -10,6 +10,7 @@
 use crate::layer::Asking;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_reduced::{BinderForm, Node};
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Kind, Kinded, Unknown};
 use luminus_rules::{
     AwaitedBody, AwaitedSignature, BinderPart, BindersStep, Closing, DefaultPart, Environment,
@@ -111,15 +112,17 @@ pub fn function_type_driven<'s, L: crate::layer::ReachesAsking<'s>>(
 ) -> Stopping<(Typed, Kinded<Unknown>)> {
     let depth = check.asking().state.scope().len();
     let typed = (|| -> Stopping<(Typed, Kinded<Unknown>)> {
-        let step = check
-            .checker()
-            .function_type(Fresh::NEW, count, stated, builds, signature)?;
+        let step =
+            check
+                .checker()
+                .typing()
+                .function_type(Fresh::NEW, count, stated, builds, signature)?;
         let asking = binders_driven(check, step, &mut binder, &mut default, &mut bound)?;
         if let Some((position, local)) = asking.bound() {
             bound(check, position, local);
         }
         let walked = result(check, asking.inside())?;
-        let (typed, kind, _) = asking.answer(check.asking(), walked)?;
+        let (typed, kind, _) = asking.answer(&mut check.asking().typing(), walked)?;
         Ok((typed, kind))
     })();
     check.asking().state.leave(depth);
@@ -138,6 +141,7 @@ pub fn tuple_type_driven<'s, L: crate::layer::ReachesAsking<'s>>(
     let depth = check.asking().state.scope().len();
     let typed = check
         .checker()
+        .typing()
         .tuple_type(Fresh::NEW, count)
         .map_err(Stop::from)
         .and_then(|step| binders_driven(check, step, &mut binder, &mut default, &mut bound));
@@ -162,9 +166,9 @@ fn binders_driven<'s, L: crate::layer::ReachesAsking<'s>, E: Closing>(
                 }
                 let position = asking.position();
                 let part = binder(check, position, asking.inside())?;
-                let asking = asking.answer(check.asking(), part)?;
+                let asking = asking.answer(&mut check.asking().typing(), part)?;
                 let written = default(check, position, asking.inside(), asking.expected())?;
-                asking.answer(check.asking(), written)?
+                asking.answer(&mut check.asking().typing(), written)?
             }
             BindersStep::Waits(waiting) => crate::unify::went_on(check.asking(), *waiting)?,
             BindersStep::Closed(closed) => return Ok(closed),
@@ -192,7 +196,7 @@ pub fn driven<'s, L: crate::layer::ReachesAsking<'s>>(
                     entered(check, position, local, mark);
                 }
                 let named = name(check, asking.position());
-                asking.answer_stated(check.asking(), named)?
+                asking.answer_stated(&mut check.asking().typing(), named)?
             }
             FunctionStep::Body(asking) => {
                 for &(position, local, mark) in asking.entered() {
@@ -200,7 +204,7 @@ pub fn driven<'s, L: crate::layer::ReachesAsking<'s>>(
                 }
                 let body = body.take().ok_or(luminus_rules::Wrong::malformed())?;
                 let walked = body(check, asking.inside(), asking.expected())?;
-                asking.answer(check.asking(), walked)?
+                asking.answer(&mut check.asking().typing(), walked)?
             }
             FunctionStep::Waits(waiting) => crate::unify::went_on(check.asking(), *waiting)?,
             FunctionStep::Typed(typed) => return Ok(typed),
@@ -226,6 +230,7 @@ pub fn function_driven<'s, L: crate::layer::ReachesAsking<'s>>(
     let depth = check.asking().state.scope().len();
     let typed = check
         .checker()
+        .typing()
         .function(Fresh::NEW, expected, (stated, count), awaited)
         .map_err(Stop::from)
         .and_then(|step| driven(check, step, name, entered, body));

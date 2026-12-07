@@ -20,6 +20,7 @@ use luminus_names::marks::marking;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::Class;
 use luminus_rules::{Expected, Fresh, Nesting, Typed, Value};
 
@@ -31,14 +32,14 @@ pub(crate) fn former_applied<'s>(
     former: Node,
     typed: Typed,
 ) -> Stopping<Expected> {
-    let value = check.value(&typed)?;
+    let value = check.typing().value(&typed)?;
     let Some((_, None)) = luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )?
     else {
-        return Ok(check.as_expected(&typed)?);
+        return Ok(check.typing().as_expected(&typed)?);
     };
     let type_ = typed.type_();
     if luminus_checker_asking::shapes::kind(
@@ -47,7 +48,7 @@ pub(crate) fn former_applied<'s>(
         type_,
     )? != luminus_checker_asking::shapes::Kind::FunctionType
     {
-        return Ok(check.as_expected(&typed)?);
+        return Ok(check.typing().as_expected(&typed)?);
     };
     let telescope = check.converting().telescope(type_)?;
     let signs = check.converting().signature(&telescope)?;
@@ -63,7 +64,7 @@ pub(crate) fn former_applied<'s>(
             argument(check, former, None, parameter, &signs[position])
         },
     )?;
-    Ok(check.as_expected(&applied)?)
+    Ok(check.typing().as_expected(&applied)?)
 }
 
 /// A constructor of the type expected, with its entries: the parameters of
@@ -133,7 +134,7 @@ pub(crate) fn construct<'s>(
     ));
     let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &waiting)?;
     let head = luminus_checker_tokens::checked::inferred_here(check, head)?;
-    let step = check.call(Fresh::NEW, head, &subject, count_all)?;
+    let step = check.typing().call(Fresh::NEW, head, &subject, count_all)?;
     let built = luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
@@ -230,7 +231,7 @@ pub(crate) fn record_of(
     parts: Vec<Operand>,
 ) -> Stopping<Typed> {
     let written = check.written_typed(type_)?;
-    let expected = check.as_expected(&written)?;
+    let expected = check.typing().as_expected(&written)?;
     if check
         .converting()
         .settled_head(type_)?

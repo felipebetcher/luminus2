@@ -18,6 +18,7 @@ use crate::meetings::meeting::{End, Logged, Opening};
 use crate::walk::layer::Walking;
 use luminus_checker_asking::heads::{argument_types, arguments};
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Nesting, Value};
 
 /// The part of a value at a path, and the type of its binder there.
@@ -91,6 +92,7 @@ fn replaced(check: &mut Walking<'_>, value: Value, parts: &[(&[u32], Value)]) ->
         }
     }
     Ok(check
+        .typing()
         .with_arguments(value, &values)?
         .ok_or(luminus_rules::Wrong::malformed())?)
 }

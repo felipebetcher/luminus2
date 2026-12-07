@@ -29,10 +29,10 @@
 //! Time: O(1) beside the comparisons of its parts, and, for a shell,
 //! the layout of `T`.
 
+use crate::kernel::typed::TypedPartsForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
 use luminus_terms::WrittenPrimitive;
-use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::parts::{PartAt, PartStep, Parts};
@@ -43,7 +43,7 @@ use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of the value in a cell read for its tag: it asks the type
     /// it states, the token it looks at, then the value (`Tag`). O(1).
     pub fn tag(&mut self, node: Fresh) -> PartStep<Tag> {
@@ -119,7 +119,7 @@ impl Parts for Tag {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'_, 's>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -130,7 +130,7 @@ impl Parts for Tag {
     /// what comparing the value with its content refuses.
     fn taken<'s>(
         mut self: Box<Self>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -176,9 +176,8 @@ impl Parts for Tag {
                 // other no branch could say which constructor the cell
                 // holds.
                 let weak = check.converting().weak_head(value)?;
-                let constructor =
-                    check.evaluating(|machine, work| machine.constructor_of(work, weak))?;
-                if constructor.is_none() && check.state().region().path_of(weak).is_none() {
+                let constructor = check.machine.constructor_of(check.writer, weak)?;
+                if constructor.is_none() && check.machine.region().path_of(weak).is_none() {
                     return Err(Wrong::UnnamedInCell.into());
                 }
                 let primitive = WrittenPrimitive::Tag {

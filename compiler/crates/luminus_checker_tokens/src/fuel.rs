@@ -15,6 +15,7 @@ use luminus_checker_state::unknowns::Purpose;
 use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Local;
 use luminus_rules::Parameter;
 use luminus_rules::Typed;
@@ -220,7 +221,7 @@ fn inner_call(
 ) -> Stopping<Typed> {
     let (fuel, typed) =
         luminus_checker_asking::unify::unknown_at(check, parameter.expected, at, Purpose::Made)?;
-    let passed = check.value(&typed)?;
+    let passed = check.typing().value(&typed)?;
     let call = Call {
         fuel,
         passed,

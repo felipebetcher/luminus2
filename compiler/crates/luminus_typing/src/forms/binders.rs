@@ -63,6 +63,8 @@
 //! with the type's. Space: the binders written, one slot each, in one box
 //! that each step moves.
 
+use crate::kernel::typed::TypedPartsForRules;
+use crate::kernel::types::TypesForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::CheckedForRules;
 use luminus_conversion::rules_only::ClassForRules;
@@ -73,7 +75,6 @@ use luminus_count::rules_only::LogForRules;
 use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Binder, Class, Default, Kind, Kinded, Name, Read, Variable};
-use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::in_attempt::InAttempt;
@@ -140,11 +141,11 @@ pub trait Closing: crate::kernel::steps::waiting::sealed::Sealed + Sized {
     /// # Errors
     ///
     /// What the rule refuses of the whole.
-    fn closed<'s>(binders: Box<Binders<Self>>, check: &mut Typing<'s>) -> Rule<Self::Closed>;
+    fn closed<'s>(binders: Box<Binders<Self>>, check: &mut Typing<'_, 's>) -> Rule<Self::Closed>;
 
     /// A binder bound, for what the rule records of it beyond the
     /// telescope.
-    fn bound<'s>(&self, check: &mut Typing<'s>, local: Local);
+    fn bound<'s>(&self, check: &mut Typing<'_, 's>, local: Local);
 }
 
 /// The binders of a function type: what the function type states.
@@ -243,17 +244,13 @@ impl<E> Binders<E> {
 
 impl<'s, E: Closing> Binders<E> {
     /// The next binder, or the step after the last.
-    fn next(self: Box<Self>, check: &mut Typing<'s>) -> Rule<BindersStep<E>> {
+    fn next(self: Box<Self>, check: &mut Typing<'_, 's>) -> Rule<BindersStep<E>> {
         if self.position < self.count {
-            check
-                .work_mut()
-                .stand_in(self.node, self.inside(self.position));
+            check.writer.stand_in(self.node, self.inside(self.position));
             let asking = AskingBinder { binders: self };
-            return Ok(BindersStep::Binder(InAttempt::made(check, asking)));
+            return Ok(BindersStep::Binder(InAttempt::made(&*check.work, asking)));
         }
-        check
-            .work_mut()
-            .stand_in(self.node, self.inside(self.count));
+        check.writer.stand_in(self.node, self.inside(self.count));
         E::closed(self, check).map(BindersStep::Closed)
     }
 }
@@ -289,10 +286,10 @@ impl<'s, E: Closing> InAttempt<AskingBinder<E>> {
     /// the type refuses of the mark.
     pub fn answer(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: BinderPart,
     ) -> Rule<InAttempt<AskingDefault<E>>> {
-        let mut binders = self.taken(check)?.binders;
+        let mut binders = self.taken(&*check.work)?.binders;
         binders.bound = None;
         check.take(&part.type_)?;
         binders.levels.push(check.is_sort(part.type_.type_())?);
@@ -318,7 +315,7 @@ impl<'s, E: Closing> InAttempt<AskingBinder<E>> {
             part,
             type_: check.expected(type_),
         };
-        Ok(InAttempt::made(check, asking))
+        Ok(InAttempt::made(&*check.work, asking))
     }
 }
 
@@ -343,8 +340,8 @@ impl<'s, E: Closing> InAttempt<AskingDefault<E>> {
     /// # Errors
     ///
     /// `Misplaced`, `Mismatch`, and the unknown the comparison waits on.
-    pub fn answer(self, check: &mut Typing<'s>, default: DefaultPart) -> Rule<BindersStep<E>> {
-        let asking = self.taken(check)?;
+    pub fn answer(self, check: &mut Typing<'_, 's>, default: DefaultPart) -> Rule<BindersStep<E>> {
+        let asking = self.taken(&*check.work)?;
         let type_ = check.asked_at(asking.type_)?;
         match default {
             DefaultPart::Written => asking.finished(check, Default::Written),
@@ -381,7 +378,7 @@ impl<'s, E: Closing> InAttempt<AskingDefault<E>> {
 
 impl<'s, E: Closing> AskingDefault<E> {
     /// A default given, at the type of its binder: taken.
-    fn given(mut self, check: &mut Typing<'s>, given: Typed) -> Rule<BindersStep<E>> {
+    fn given(mut self, check: &mut Typing<'_, 's>, given: Typed) -> Rule<BindersStep<E>> {
         check.take(&given)?;
         if !self.part.constant {
             let position = self.binders.position;
@@ -395,7 +392,7 @@ impl<'s, E: Closing> AskingDefault<E> {
 
     /// The binder, its default answered: bound, and its binder opened in
     /// the writer, which stays open until the rule closes.
-    fn finished(self, check: &mut Typing<'s>, default: Default) -> Rule<BindersStep<E>> {
+    fn finished(self, check: &mut Typing<'_, 's>, default: Default) -> Rule<BindersStep<E>> {
         let Self {
             mut binders,
             part,
@@ -405,9 +402,9 @@ impl<'s, E: Closing> AskingDefault<E> {
         let mark = part.mark;
         let type_ = type_.type_();
         let type_term = check.here(&part.type_);
-        let local = check.state_mut().values().local(type_);
+        let local = check.machine.values().local(type_);
         check
-            .state_mut()
+            .machine
             .values()
             .give_in_frame(binders.frame, position as u32, local);
         if !part.constant
@@ -440,7 +437,7 @@ impl<'s, E: Closing> AskingDefault<E> {
 impl<E: Closing> GoesOn for BindersWaits<E> {
     type Step = BindersStep<E>;
 
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<BindersStep<E>> {
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Rule<BindersStep<E>> {
         self.asking.given(check, self.given)
     }
 }
@@ -454,14 +451,14 @@ impl Closing for OfFunctionType {
 
     fn closed<'s>(
         binders: Box<Binders<Self>>,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
     ) -> Rule<InAttempt<AskingResult>> {
-        Ok(InAttempt::made(check, AskingResult { binders }))
+        Ok(InAttempt::made(&*check.work, AskingResult { binders }))
     }
 
-    fn bound<'s>(&self, check: &mut Typing<'s>, local: Local) {
+    fn bound<'s>(&self, check: &mut Typing<'_, 's>, local: Local) {
         if self.of_signature {
-            check.parameter_of_caller(local);
+            check.kept.parameter_of_caller(local);
         }
     }
 }
@@ -469,7 +466,7 @@ impl Closing for OfFunctionType {
 impl Closing for OfTupleType {
     type Closed = Typed;
 
-    fn closed<'s>(binders: Box<Binders<Self>>, check: &mut Typing<'s>) -> Rule<Typed> {
+    fn closed<'s>(binders: Box<Binders<Self>>, check: &mut Typing<'_, 's>) -> Rule<Typed> {
         let Binders {
             node,
             environment,
@@ -478,10 +475,10 @@ impl Closing for OfTupleType {
             ..
         } = *binders;
         check.count_kept_mut().leave();
-        check.work_mut().stand_in(node, environment);
+        check.writer.stand_in(node, environment);
         // A tuple type stands at the `max` of the levels of its fields,
         // the lowest level for none.
-        let level = check.state_mut().values().highest(&levels);
+        let level = check.machine.values().highest(&levels);
         Ok(
             check.typed(node, Value::Sort(None, level), None, |builder| {
                 builder.tuple_type(&written_binders(&written)).term()
@@ -489,7 +486,7 @@ impl Closing for OfTupleType {
         )
     }
 
-    fn bound<'s>(&self, _: &mut Typing<'s>, _: Local) {}
+    fn bound<'s>(&self, _: &mut Typing<'_, 's>, _: Local) {}
 }
 
 impl AskingResult {
@@ -514,7 +511,7 @@ impl<'s> InAttempt<AskingResult> {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`, and the unknown a class waits on.
-    pub fn answer(self, check: &mut Typing<'s>, result: Typed) -> Rule<FunctionTyped> {
+    pub fn answer(self, check: &mut Typing<'_, 's>, result: Typed) -> Rule<FunctionTyped> {
         let Binders {
             node,
             environment,
@@ -524,10 +521,10 @@ impl<'s> InAttempt<AskingResult> {
             written,
             of,
             ..
-        } = *self.taken(check)?.binders;
+        } = *self.taken(&*check.work)?.binders;
         let taken = check.take(&result);
         check.count_kept_mut().leave();
-        check.work_mut().stand_in(node, environment);
+        check.writer.stand_in(node, environment);
         taken?;
         let result_level = check.is_sort(result.type_())?;
         let result_value = check.value(&result)?;
@@ -584,7 +581,7 @@ impl<'s> InAttempt<AskingResult> {
         // A function type stands at the `max` of the levels of its parts.
         let mut parts = levels.clone();
         parts.push(result_level);
-        let level = check.state_mut().values().highest(&parts);
+        let level = check.machine.values().highest(&parts);
         let result = check.here(&result);
         let written_kind = kind;
         let typed = check.typed(node, Value::Sort(None, level), None, |builder| {
@@ -595,13 +592,13 @@ impl<'s> InAttempt<AskingResult> {
         // The type of a constructor a rule writes: the rule of the
         // constructor reads the levels of its fields where it is declared.
         if of.builds.is_some() {
-            check.field_levels.insert(typed.term, levels.clone());
+            check.kept.field_levels.insert(typed.term, levels.clone());
         }
         Ok((typed, kind, levels))
     }
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The telescope of `count` binders, its first step: the position of
     /// a type is entered, and the writer stands in each binder's
     /// environment as the binder is asked.
@@ -612,8 +609,8 @@ impl<'s> Typing<'s> {
         (ghost, keys): (bool, bool),
         of: E,
     ) -> Rule<BindersStep<E>> {
-        let environment = self.work().environment(node);
-        let frame = self.state_mut().values().frame(environment, count);
+        let environment = self.writer.environment(node);
+        let frame = self.machine.values().frame(environment, count);
         let binders = Box::new(Binders {
             node,
             environment,
@@ -662,7 +659,7 @@ impl<'s> Typing<'s> {
     ) -> Rule<FunctionTypeStep<'s>> {
         let of_signature = match signature {
             Some(signature) => {
-                self.signature_of_caller(signature)?;
+                self.kept.signature_of_caller(signature)?;
                 true
             }
             None => false,
@@ -782,15 +779,13 @@ impl<'s> Function {
 
     /// The next binder, or the body once every binder is entered. A
     /// binder the type writes is entered here, with no step.
-    fn next(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<FunctionStep> {
+    fn next(mut self: Box<Self>, check: &mut Typing<'_, 's>) -> Rule<FunctionStep> {
         while self.position < self.count {
             let of = check.converting().next_binder(&self.telescope)?;
             let asked = check.converting().parameter(&self.telescope)?;
-            let local = check.state_mut().values().local(asked);
+            let local = check.machine.values().local(asked);
             check.converting().give(&mut self.telescope, local)?;
-            check
-                .work_mut()
-                .stand_in(self.node, self.inside(self.position));
+            check.writer.stand_in(self.node, self.inside(self.position));
             check.count_kept_mut().enter_type();
             let binder = OfType {
                 mark: of.mark,
@@ -803,7 +798,7 @@ impl<'s> Function {
                     function: self,
                     binder,
                 };
-                return Ok(FunctionStep::Binder(InAttempt::made(check, asking)));
+                return Ok(FunctionStep::Binder(InAttempt::made(&*check.work, asking)));
             };
             let written = *written.get(self.position).ok_or(Wrong::BinderCount)?;
             if written.mark != binder.mark {
@@ -811,9 +806,7 @@ impl<'s> Function {
             }
             self.entered_with(check, binder, written)?;
         }
-        check
-            .work_mut()
-            .stand_in(self.node, self.inside(self.count));
+        check.writer.stand_in(self.node, self.inside(self.count));
         let result = check.converting().result(&self.telescope)?;
         check.counting().lambda_result(result);
         let mark = check.count_kept().positions_entered();
@@ -827,7 +820,7 @@ impl<'s> Function {
             function: self,
             result: check.expected(result),
         };
-        Ok(FunctionStep::Body(InAttempt::made(check, asking)))
+        Ok(FunctionStep::Body(InAttempt::made(&*check.work, asking)))
     }
 
     /// A binder, as written or stated: its position is left, it is
@@ -835,7 +828,7 @@ impl<'s> Function {
     /// bound, held as its mark and the class of its type say.
     fn entered_with(
         &mut self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         binder: OfType,
         written: Binder,
     ) -> Rule<()> {
@@ -865,7 +858,7 @@ impl<'s> Function {
         self.written
             .push((check.bind_local(self.node, Some(local)), written));
         check
-            .state_mut()
+            .machine
             .values()
             .give_in_frame(self.frame, position as u32, local);
         // A binder of a function the checker runs is a constant.
@@ -879,7 +872,7 @@ impl<'s> Function {
             check.counting().bound(local, mark, None, 0);
         }
         if self.of_caller.is_some() {
-            check.parameter_of_caller(local);
+            check.kept.parameter_of_caller(local);
         }
         if self.called.contains(&(position as u32)) {
             check.count_kept_mut().call_through(local);
@@ -917,11 +910,15 @@ impl<'s> InAttempt<AskingFunctionBinder> {
     /// # Errors
     ///
     /// `KeyOutOfPlace`, and what writing the type back refuses.
-    pub fn answer_stated(self, check: &mut Typing<'s>, name: Option<Name>) -> Rule<FunctionStep> {
+    pub fn answer_stated(
+        self,
+        check: &mut Typing<'_, 's>,
+        name: Option<Name>,
+    ) -> Rule<FunctionStep> {
         let AskingFunctionBinder {
             mut function,
             binder,
-        } = self.taken(check)?;
+        } = self.taken(&*check.work)?;
         function.entered.clear();
         let type_ = check.stated(function.node, binder.asked, Value::sort(None), |_| None)?;
         let written = Binder {
@@ -943,13 +940,13 @@ impl<'s> InAttempt<AskingFunctionBinder> {
     /// `Misplaced`, `NotAType`.
     pub(crate) fn answer_written(
         self,
-        check: &mut Typing<'s>,
+        check: &mut Typing<'_, 's>,
         part: BinderPart,
     ) -> Rule<InAttempt<AskingFunctionDefault>> {
         let AskingFunctionBinder {
             mut function,
             binder,
-        } = self.taken(check)?;
+        } = self.taken(&*check.work)?;
         function.entered.clear();
         check.take(&part.type_)?;
         check.is_sort(part.type_.type_())?;
@@ -960,7 +957,7 @@ impl<'s> InAttempt<AskingFunctionBinder> {
             part,
             found: check.expected(found),
         };
-        Ok(InAttempt::made(check, asking))
+        Ok(InAttempt::made(&*check.work, asking))
     }
 }
 
@@ -987,8 +984,12 @@ impl<'s> InAttempt<AskingFunctionDefault> {
     ///
     /// `Misplaced`, `Mismatch`, `Mark`, and the unknown a comparison
     /// waits on.
-    pub(crate) fn answer(self, check: &mut Typing<'s>, default: DefaultPart) -> Rule<FunctionStep> {
-        let asking = self.taken(check)?;
+    pub(crate) fn answer(
+        self,
+        check: &mut Typing<'_, 's>,
+        default: DefaultPart,
+    ) -> Rule<FunctionStep> {
+        let asking = self.taken(&*check.work)?;
         let found = check.asked_at(asking.found)?;
         match default {
             DefaultPart::Written => asking.defaulted(check, Default::Written),
@@ -1013,7 +1014,7 @@ impl<'s> InAttempt<AskingFunctionDefault> {
 
 impl<'s> AskingFunctionDefault {
     /// A default given, at the type written: taken.
-    fn given(self, check: &mut Typing<'s>, given: Typed) -> Rule<FunctionStep> {
+    fn given(self, check: &mut Typing<'_, 's>, given: Typed) -> Rule<FunctionStep> {
         check.take(&given)?;
         let default = Default::Given(check.here(&given));
         self.defaulted(check, default)
@@ -1021,7 +1022,7 @@ impl<'s> AskingFunctionDefault {
 
     /// The default answered: the type written is compared with the type
     /// of the binder of the type.
-    fn defaulted(self, check: &mut Typing<'s>, default: Default) -> Rule<FunctionStep> {
+    fn defaulted(self, check: &mut Typing<'_, 's>, default: Default) -> Rule<FunctionStep> {
         match check.fit_or_waits(self.found.type_(), self.binder.asked)? {
             Compared::Holds => self.fitted(check, default),
             Compared::Waits(blocked, comparison) => {
@@ -1035,7 +1036,7 @@ impl<'s> AskingFunctionDefault {
 
     /// The type written fits the type's: the binder is entered, of a mark
     /// that is the type's.
-    fn fitted(self, check: &mut Typing<'s>, default: Default) -> Rule<FunctionStep> {
+    fn fitted(self, check: &mut Typing<'_, 's>, default: Default) -> Rule<FunctionStep> {
         let Self {
             mut function,
             binder,
@@ -1088,8 +1089,8 @@ impl<'s> InAttempt<AskingBody> {
     /// # Errors
     ///
     /// `Mismatch`, and the unknown the comparison waits on.
-    pub fn answer(self, check: &mut Typing<'s>, body: Typed) -> Rule<FunctionStep> {
-        let asking = self.taken(check)?;
+    pub fn answer(self, check: &mut Typing<'_, 's>, body: Typed) -> Rule<FunctionStep> {
+        let asking = self.taken(&*check.work)?;
         let result = check.asked_at(asking.result)?;
         if body.type_() != result {
             let compared = check.has_type_or_waits(body.type_(), result, |check| {
@@ -1109,7 +1110,7 @@ impl<'s> InAttempt<AskingBody> {
 impl<'s> AskingBody {
     /// The body, at the result type: taken, and the function ends and
     /// writes its node, stating what it ran.
-    fn ended(self, check: &mut Typing<'s>, body: Typed) -> Rule<FunctionStep> {
+    fn ended(self, check: &mut Typing<'_, 's>, body: Typed) -> Rule<FunctionStep> {
         let Self { function, result } = self;
         let Function {
             node,
@@ -1126,7 +1127,7 @@ impl<'s> AskingBody {
         if kind == Kinded::Is(Kind::Erased) {
             check.count_kept_mut().leave();
         }
-        check.work_mut().stand_in(node, environment);
+        check.writer.stand_in(node, environment);
         let ran = check.count_kept_mut().function_ends(begun);
         let body = check.here(&body);
         let written_kind = kind;
@@ -1141,7 +1142,7 @@ impl<'s> AskingBody {
 impl GoesOn for FunctionWaits {
     type Step = FunctionStep;
 
-    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<FunctionStep> {
+    fn go_on<'s>(self, check: &mut Typing<'_, 's>) -> Rule<FunctionStep> {
         match self {
             Self::Default(asking, given) => asking.given(check, given),
             Self::Written(asking, default) => asking.fitted(check, default),
@@ -1152,7 +1153,7 @@ impl GoesOn for FunctionWaits {
 
 impl crate::kernel::steps::waiting::sealed::Sealed for FunctionWaits {}
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The rule of a function (the top of this module): its first step.
     /// The type expected is a function type of its kind, `stated` where
     /// it states one, and of `count` binders. `body` is given where the
@@ -1192,11 +1193,11 @@ impl<'s> Typing<'s> {
         count: usize,
         body: Option<AwaitedBody>,
     ) -> Rule<FunctionStep> {
-        if type_.depth() != self.work().depth() {
+        if type_.depth() != self.writer.depth() {
             return Err(Wrong::Misplaced.into());
         }
         self.take_place(type_)?;
-        let Some((_, binders, _)) = self.work().form(type_.term()).function_type() else {
+        let Some((_, binders, _)) = self.writer.form(type_.term()).function_type() else {
             return Err(Wrong::malformed().into());
         };
         let written: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
@@ -1215,7 +1216,7 @@ impl<'s> Typing<'s> {
         of_type: Option<Vec<Binder>>,
         body: Option<AwaitedBody>,
     ) -> Rule<FunctionStep> {
-        let environment = self.work().environment(node);
+        let environment = self.writer.environment(node);
         let asked = self.asked_at(expected)?;
         let telescope = self
             .converting()
@@ -1234,7 +1235,7 @@ impl<'s> Typing<'s> {
             }
             (None, Some(kind)) => Kinded::Is(kind),
             (None, None) => {
-                let closure = self.state().region()[telescope.closure()];
+                let closure = self.machine.region()[telescope.closure()];
                 // The rule logs the kind as it stands: the replay reads
                 // one that waits.
                 match self.converting().kind_read(closure) {
@@ -1249,13 +1250,13 @@ impl<'s> Typing<'s> {
         if (telescope.count() - telescope.given()) as usize != count {
             return Err(Wrong::BinderCount.into());
         }
-        let frame = self.state_mut().values().frame(environment, count);
+        let frame = self.machine.values().frame(environment, count);
         // A function with a key is the whole value of a definition, which
         // is compiled once for each value of its keys.
         let whole_value = self.count_kept().at_value_of_definition();
         let called = self.called_through(telescope.closure())?;
         let of_caller = match body {
-            Some(body) => Some(self.function_of_caller(body)?),
+            Some(body) => Some(self.kept.function_of_caller(body)?),
             None => None,
         };
         let framed = match of_caller {

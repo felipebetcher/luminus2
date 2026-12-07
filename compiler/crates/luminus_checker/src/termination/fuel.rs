@@ -34,6 +34,8 @@ use luminus_checker_tokens::fuel::{Candidate, Made, type_argument};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::{BinderPart, DefaultPart, DefaultShape, Typed, Value};
 
 /// Whether the library gives a fuel: a run with no prelude gives none,
@@ -75,7 +77,7 @@ pub(crate) fn binder<'s>(
             )
         },
     )?;
-    let fuel_type = check.value(&type_)?;
+    let fuel_type = check.typing().value(&type_)?;
     let fuel_type = check.converting().weak_head(fuel_type)?;
     let mut parts = [None; 3];
     for (position, part) in parts.iter_mut().enumerate() {
@@ -153,7 +155,7 @@ pub(crate) fn fueled_type<'s>(
                 });
             }
             let at = telescope.borrow();
-            let shape = check.binder_shape(&at)?;
+            let shape = check.typing().binder_shape(&at)?;
             let parameter = check.converting().parameter(&at)?;
             drop(at);
             let name = shape.name.map(|name| check.rules.name(&name));
@@ -170,7 +172,7 @@ pub(crate) fn fueled_type<'s>(
             if position == count {
                 return Ok(DefaultPart::Found);
             }
-            let shape = check.binder_shape(&telescope.borrow())?;
+            let shape = check.typing().binder_shape(&telescope.borrow())?;
             Ok(match shape.default {
                 DefaultShape::Written => DefaultPart::Written,
                 DefaultShape::Found => DefaultPart::Found,
@@ -414,12 +416,12 @@ fn operand(
             let typed = match type_ {
                 Some(type_) => {
                     let written = check.written_typed(type_)?;
-                    let expected = check.as_expected(&written)?;
+                    let expected = check.typing().as_expected(&written)?;
                     crate::walk::entries::check_against(check, node, expected)
                 }
                 None => crate::walk::entries::infer(check, node),
             }?;
-            let value = check.value(&typed)?;
+            let value = check.typing().value(&typed)?;
             Ok::<_, luminus_checker_state::checker::Stop>((value, typed.type_()))
         });
         Ok(match read {

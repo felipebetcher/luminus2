@@ -23,6 +23,7 @@
 //! one application and one comparison for an atom.
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::{Numeric, Value};
 
 use crate::instances::{is_former, key_of};
@@ -132,7 +133,7 @@ pub fn lemma(
 // tidy(decides type_of_waiting): the type a view reads a value of
 pub fn range_of(check: &mut Asking<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
     let weak = check.converting().weak_head(atom)?;
-    let Some((_, arguments)) = check.application(weak)? else {
+    let Some((_, arguments)) = check.typing().application(weak)? else {
         return Ok(None);
     };
     let Some(&value) = arguments.last() else {

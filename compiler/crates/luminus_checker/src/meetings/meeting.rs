@@ -49,6 +49,7 @@ use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::{Reading as _, Stopping, Tried, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
@@ -402,7 +403,7 @@ pub(crate) fn end<'s>(
             true => crate::writes::exit(check, node, ends, closed, expected),
             false => match closed.given() {
                 crate::paths::path_end::Given::Named(local) => {
-                    let typed = check.variable(Fresh::NEW, local)?;
+                    let typed = check.typing().variable(Fresh::NEW, local)?;
                     luminus_checker_tokens::checked::checked(check, node, typed, expected)
                 }
                 crate::paths::path_end::Given::Part(_) | crate::paths::path_end::Given::Nothing => {
@@ -459,7 +460,7 @@ fn value_asked(check: &mut Walking<'_>, ends: usize, meeting: usize) -> Stopping
         return Ok(outside);
     }
     let typed = check.written_typed(here)?;
-    Ok(check.as_expected(&typed)?)
+    Ok(check.typing().as_expected(&typed)?)
 }
 
 /// The type an end's value is asked at once its meeting is decided: its
@@ -489,7 +490,7 @@ fn decided_asked(
     let written = check.meetings[meeting].written.clone();
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let weak = check.converting().weak_head(expected.type_())?;
-        let mut telescope = check.open(weak)?;
+        let mut telescope = check.typing().open(weak)?;
         for name in written {
             let local = crate::writes::current_local(check, name)?;
             if luminus_checker_asking::unify::give_fitted(
@@ -503,7 +504,7 @@ fn decided_asked(
                 return Ok(Tried::GivenUp(()));
             }
         }
-        Ok(Tried::Kept(check.parameter_expected(&telescope)?))
+        Ok(Tried::Kept(check.typing().parameter_expected(&telescope)?))
     })?;
     Ok(match tried {
         Tried::Kept(field) => field,

@@ -17,9 +17,11 @@ block, or of admission: those are `luminus_rules`'.
 Its code stands in four folders by concept, each read by those after
 it: `kernel/` (what every rule reads and makes), `cells/` (the rules of
 memory cells), `forms/` (every other rule of a form) and `finished/`
-(the driver of a finished term). `for_rules.rs` is the door of the
-whole layer, and the crate root re-exports each module other crates
-name by its old path.
+(the driver of a finished term). The layer is a part and a view
+(`compiler/architecture.md`, Who runs the rules): what only the layers
+above may call is a trait of its module, gathered under `rules_only`,
+and the crate root re-exports each module other crates name by its old
+path.
 
 **The seal.** A part a rule typed is a `Typed`, a type a rule asks a
 part at an `Expected`, and each rule that is a value has its steps.

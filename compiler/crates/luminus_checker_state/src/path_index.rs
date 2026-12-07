@@ -18,6 +18,7 @@
 //! search stands.
 
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::{Later, Local, Spot};
 
@@ -155,7 +156,7 @@ impl<'s> OnThePath<'s> for luminus_rules::Judged<'s> {
 /// there (`Counting::mark_later`).
 // tidy(decides check_later): the one mark, which the index reads the log at
 pub fn later(check: &mut Checker<'_>) -> Later {
-    let later = check.later();
+    let later = check.typing().later();
     if let Some(at) = later.stands_at() {
         check.counting().mark_later(at);
     }

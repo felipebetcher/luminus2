@@ -36,6 +36,7 @@ use luminus_names::operations::{HELD, Held, Operation};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 
@@ -277,14 +278,14 @@ fn applied(
             let mut telescope = check.converting().telescope(function)?;
             let mut values = Vec::new();
             for _ in 0..telescope.count() {
-                let name = check.binder_shape(&telescope)?.name;
-                let expected = check.parameter_expected(&telescope)?;
+                let name = check.typing().binder_shape(&telescope)?.name;
+                let expected = check.typing().parameter_expected(&telescope)?;
                 let role = luminus_checker_state::unknowns::Purpose::Binder {
                     name,
                     default: None,
                 };
                 let (unknown, typed) = crate::unify::unknown_at(check, expected, at, role)?;
-                let value = check.value(&typed)?;
+                let value = check.typing().value(&typed)?;
                 crate::unify::give_fitted(check, &mut telescope, value)?;
                 arguments.push((unknown, value, expected.type_()));
                 values.push(value);

@@ -77,14 +77,14 @@
 //! Space: two words and a tag a row.
 
 use crate::kernel::layer::{End, Kind, Levels, attempt, probe};
+use crate::kernel::reads::TypingReads;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::UndecidedForRules;
 use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
 use luminus_count::rules_only::LogForRules;
 use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::Unknown;
-use luminus_terms::{BinderLevel, Depth, Inferable, Read as _, Term};
-use luminus_work::layer::HoldsWork;
+use luminus_terms::{BinderLevel, Inferable, Read as _, Term};
 
 use crate::kernel::layer::Typing;
 use crate::value::{Environment, Refinement, Value};
@@ -114,7 +114,7 @@ pub enum ReadAs {
 /// rule typed (`shown`), and read-back to log what a value written back
 /// mentions (`written_read`). One implementation (`finished/given.rs`),
 /// so each call is static, and the kernel names no module of the driver.
-pub(crate) trait ReadsBack {
+pub trait ReadsBack {
     /// Reads a term written back by the driver of a finished term, where
     /// nothing is counted, as `read` says. A function in it is no body in
     /// work, since no rule of it is given the body awaited (`bodies.rs`,
@@ -167,38 +167,7 @@ impl<'a> Showing<'a> {
     }
 }
 
-impl<'s> Typing<'s> {
-    /// Makes the row of an open entry of a type, in the scope whose
-    /// environment is given. Only the writer makes an unknown, and each
-    /// of its makers makes the row with it. The environment holds a value
-    /// at each level the writer had a binder where it made the unknown:
-    /// a solution is written over those binders and read in that
-    /// environment, so the two are one scope. O(1).
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the environment holds more or fewer values than
-    /// the unknown has binders around it.
-    pub(crate) fn entry_made(
-        &mut self,
-        unknown: Unknown,
-        type_: Value,
-        (environment, refined): (Environment, Option<Refinement>),
-    ) -> Result<(), Wrong> {
-        if self.state().region().depth(environment) != self.work().unknown_depth(unknown) {
-            return Err(Wrong::malformed());
-        }
-        self.entries_mut().make(
-            unknown,
-            Entry::Of {
-                type_,
-                environment,
-                refined,
-            },
-        );
-        Ok(())
-    }
-
+impl<'s> Typing<'_, 's> {
     /// Owes the comparison of a value a node states that waits on an
     /// open entry with the entry written in its place, which the driver
     /// asks again once that one is given (`take_owed`): the two are one
@@ -214,55 +183,19 @@ impl<'s> Typing<'s> {
         self.owe_told(comparison, Some(on), Some(entry));
     }
 
-    /// Keeps what the part of a statement reserved in front gave, beside
-    /// the value of the entry that stands for the statement, which was
-    /// given it at once (`settle_reserved`). O(the members).
-    pub(crate) fn reserved_gave(
-        &mut self,
-        reserved: Unknown,
-        verdict: Verdict,
-        members: &[Leaned],
-    ) {
-        self.entries_mut()
-            .verdicts
-            .insert(reserved, (verdict, members.to_vec()));
-    }
-
-    /// Whether what a verdict leaned on makes the call a new value, where
-    /// a member is an action where `acts` holds at its number, as the end
-    /// of the block found them (`leaned_decided`).
-    pub fn leaned_decided_as(&self, leaned: Leaned, acts: &[bool]) -> bool {
-        self.entries()
-            .leaned_decided(leaned, |member| Some(acts[member.index()]))
-            .unwrap_or(false)
-    }
-
-    /// The entries the rules made since this was last asked, in the
-    /// order made, given up or not: whoever drives keeps what it knows of
-    /// each by its number. O(1) beside the list.
-    pub(crate) fn take_made(&mut self) -> Vec<Made> {
-        std::mem::take(&mut self.entries_mut().made)
-    }
-
     /// The questions of a kind that wait, kept since this was last asked,
     /// in the order asked: whoever drives asks each again once what it
     /// waits on is given (`kind_asked`). An attempt given up takes back
     /// those it kept. O(1) beside the list.
     pub fn take_kinds_waiting(&mut self) -> Vec<KindWaits> {
-        std::mem::take(&mut self.entries_mut().kinds_waiting)
+        std::mem::take(&mut self.entries.kinds_waiting)
     }
 
     /// The entries given a value since this was last asked, in the order
     /// given: what waits on each may go on. An attempt given up takes back
     /// those it gave. O(1) beside the list.
     pub fn take_given(&mut self) -> Vec<Unknown> {
-        std::mem::take(&mut self.entries_mut().told)
-    }
-
-    /// How many entries of a type are open: made, not given up, and given
-    /// no value. O(1).
-    pub(crate) fn entries_open(&self) -> usize {
-        self.entries().open
+        std::mem::take(&mut self.entries.told)
     }
 
     /// Gives up an open entry that no term holds, a question asked of a
@@ -275,21 +208,14 @@ impl<'s> Typing<'s> {
     /// `Given::NotOpen` where it is no open entry of a type, and
     /// `Given::Twice` where it has a value.
     pub fn give_up_entry(&mut self, unknown: Unknown) -> Result<(), Wrong> {
-        let Entry::Of { .. } = self.entries().row(unknown) else {
+        let Entry::Of { .. } = self.entries.row(unknown) else {
             return Err(Wrong::Given(Given::NotOpen));
         };
-        if self.work().solution(unknown).is_some() {
+        if self.writer.solution(unknown).is_some() {
             return Err(Wrong::Given(Given::Twice));
         }
-        self.entries_mut().give_up(unknown);
+        self.entries.give_up(unknown);
         Ok(())
-    }
-
-    /// Whether an entry was given up: made in an attempt given up, or
-    /// given up as no term holds it (`give_up_entry`). Nothing may give
-    /// it a value, and no stage answers for it. O(1).
-    pub fn entry_given_up(&self, unknown: Unknown) -> bool {
-        matches!(self.entries().row(unknown), Entry::GivenUp)
     }
 
     /// The level of the binder of a local, where the local is in an
@@ -301,8 +227,8 @@ impl<'s> Typing<'s> {
         local: crate::value::Local,
         environment: Environment,
     ) -> Option<BinderLevel> {
-        let level = self.state().region()[local].level()?;
-        (self.state().region().at_level(environment, level) == Some(Value::Local(local)))
+        let level = self.machine.region()[local].level()?;
+        (self.machine.region().at_level(environment, level) == Some(Value::Local(local)))
             .then_some(level)
     }
 
@@ -314,130 +240,19 @@ impl<'s> Typing<'s> {
         seen_from: Option<Unknown>,
     ) -> Option<BinderLevel> {
         let environment = match seen_from {
-            None => self.work().environment_now(),
+            None => self.writer.environment_now(),
             Some(unknown) => self.entry_environment(unknown)?,
         };
         self.level_in(local, environment)
-    }
-
-    /// How many values the scope of an entry of a type holds; none for
-    /// an entry of no type. O(1).
-    pub fn scope_depth(&self, unknown: Unknown) -> Option<Depth> {
-        Some(
-            self.state()
-                .region()
-                .depth(self.entry_environment(unknown)?),
-        )
-    }
-
-    /// The local at a level of the scope of an entry of a type, where the
-    /// value there is one. O(the frames walked).
-    // tidy(as_it_stands): a variable in scope, the local its binder made
-    pub fn scope_local(&self, unknown: Unknown, level: BinderLevel) -> Option<crate::value::Local> {
-        let environment = self.entry_environment(unknown)?;
-        self.state()
-            .region()
-            .at_level(environment, level)?
-            .as_it_stands()
-            .local()
     }
 
     /// Whether the scope of an entry is the scope now, or one it goes
     /// on from: the writer stands where every value of its environment
     /// is. False for an entry of no type. O(the frames walked).
     pub(super) fn scope_open(&mut self, unknown: Unknown) -> bool {
-        let now = self.work().environment_now();
+        let now = self.writer.environment_now();
         self.entry_environment(unknown)
-            .is_some_and(|home| self.environment_within(home, now))
-    }
-
-    /// Whether the scope of `inner` is that of `outer` or goes on from
-    /// it: the environment of `inner` holds the innermost value of that
-    /// of `outer` at its level. False for an entry of no type. O(the
-    /// frames walked).
-    pub fn scope_within(&self, outer: Unknown, inner: Unknown) -> bool {
-        let (Some(outer), Some(inner)) =
-            (self.entry_environment(outer), self.entry_environment(inner))
-        else {
-            return false;
-        };
-        self.environment_within(outer, inner)
-    }
-
-    /// Whether `inner` holds every value of `outer`, which it holds where
-    /// it holds the innermost at its level. O(the frames walked).
-    fn environment_within(&self, outer: Environment, inner: Environment) -> bool {
-        let region = self.state().region();
-        let Some(innermost) = region.depth(outer).innermost() else {
-            return true;
-        };
-        let value = region.at_level(outer, innermost);
-        value.is_some() && region.at_level(inner, innermost) == value
-    }
-
-    /// The environment of the scope of an open entry of a type. O(1).
-    pub fn entry_environment(&self, unknown: Unknown) -> Option<Environment> {
-        self.entries().environment(unknown)
-    }
-
-    /// Gives an open entry its value, a term of its scope, where a rule
-    /// showed the term's type: `showing` says what showed it, read in
-    /// O(1). It reaches no driver: what no rule typed is given by
-    /// `give_checked`. A checkpoint given up takes the value back.
-    ///
-    /// # Errors
-    ///
-    /// `Given` where the entry is no open entry of a type, has a value
-    /// already, or the value reads a binder opened after it was made;
-    /// `Given::Type` where what showed the type showed another.
-    pub(crate) fn fill_entry(
-        &mut self,
-        unknown: Unknown,
-        value: Inferable,
-        showing: Showing<'_>,
-    ) -> Result<(), Refusal> {
-        let (type_, environment, refined) = self.open_entry(unknown, value.term())?;
-        let shown = match showing.0 {
-            // A part made under a refinement the entry was not made under
-            // may be of its type only where that refinement holds.
-            Shows::Part(part) => {
-                part.made.environment == environment
-                    && part.type_ == type_
-                    && self.state().region().encloses(part.made.refined, refined)
-            }
-            Shows::Type(shown) => shown == type_,
-        };
-        if !shown {
-            return Err(Wrong::Given(Given::Type).into());
-        }
-        self.filled(unknown, value);
-        Ok(())
-    }
-
-    /// Gives an open entry its value, a term of its scope, where no rule
-    /// showed its type: the term is checked against the entry's type in
-    /// the entry's scope by the driver of a finished term, as a question
-    /// asked for its answer alone, so what the check made and logged is
-    /// taken back (`shown`) and whoever found the value is trusted for
-    /// nothing; a check that waits on another open entry gives nothing,
-    /// and the answer is what it waits on. A checkpoint given up takes the
-    /// value back. O(1) past checking the term.
-    ///
-    /// # Errors
-    ///
-    /// `Given` as `fill_entry`; `Given::Type` where checking the term
-    /// against the entry's type refuses it; what else that check refuses;
-    /// the bound of the check; and the unknown the check waits on.
-    pub(crate) fn give_checked(
-        &mut self,
-        unknown: Unknown,
-        value: Inferable,
-    ) -> Result<(), Refusal> {
-        let (type_, environment, refined) = self.open_entry(unknown, value.term())?;
-        self.refined_as(refined, |check| {
-            check.checked_given(unknown, value, type_, environment)
-        })?;
-        self.read_where_it_stood(unknown, value.term(), type_, (environment, refined))
+            .is_some_and(|home| crate::kernel::reads::environment_within(self.machine, home, now))
     }
 
     /// The solution of an entry made under a lambda, read where its hole
@@ -565,15 +380,15 @@ impl<'s> Typing<'s> {
             type_,
             environment,
             refined,
-        } = self.entries().row(unknown)
+        } = self.entries.row(unknown)
         else {
             return Err(Wrong::Given(Given::NotOpen));
         };
-        if self.work().solution(unknown).is_some() {
+        if self.writer.solution(unknown).is_some() {
             return Err(Wrong::Given(Given::Twice));
         }
-        let depth = self.work().unknown_depth(unknown);
-        if !depth.encloses(self.work().free_range(value)) {
+        let depth = self.writer.unknown_depth(unknown);
+        if !depth.encloses(self.writer.free_range(value)) {
             return Err(Wrong::Given(Given::OutOfScope));
         }
         Ok((type_, environment, refined))
@@ -583,14 +398,57 @@ impl<'s> Typing<'s> {
     /// to take back: the one writer of a value, behind `fill_entry` and
     /// `give_checked`. O(1).
     fn filled(&mut self, unknown: Unknown, value: Inferable) {
-        self.work_mut().fill(unknown, value);
+        self.writer.fill(unknown, value);
         self.noted_given(unknown);
     }
 
     /// Notes an entry given, for a checkpoint to take back. O(1).
     fn noted_given(&mut self, unknown: Unknown) {
-        self.entries_mut().note_given(unknown);
+        self.entries.note_given(unknown);
     }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait OpenEntriesForRules<'s> {
+    /// Keeps what the part of a statement reserved in front gave, beside
+    /// the value of the entry that stands for the statement, which was
+    /// given it at once (`settle_reserved`). O(the members).
+    fn reserved_gave(&mut self, reserved: Unknown, verdict: Verdict, members: &[Leaned]);
+
+    /// Gives an open entry its value, a term of its scope, where a rule
+    /// showed the term's type: `showing` says what showed it, read in
+    /// O(1). It reaches no driver: what no rule typed is given by
+    /// `give_checked`. A checkpoint given up takes the value back.
+    ///
+    /// # Errors
+    ///
+    /// `Given` where the entry is no open entry of a type, has a value
+    /// already, or the value reads a binder opened after it was made;
+    /// `Given::Type` where what showed the type showed another.
+    fn fill_entry(
+        &mut self,
+        unknown: Unknown,
+        value: Inferable,
+        showing: Showing<'_>,
+    ) -> Result<(), Refusal>;
+
+    /// Gives an open entry its value, a term of its scope, where no rule
+    /// showed its type: the term is checked against the entry's type in
+    /// the entry's scope by the driver of a finished term, as a question
+    /// asked for its answer alone, so what the check made and logged is
+    /// taken back (`shown`) and whoever found the value is trusted for
+    /// nothing; a check that waits on another open entry gives nothing,
+    /// and the answer is what it waits on. A checkpoint given up takes the
+    /// value back. O(1) past checking the term.
+    ///
+    /// # Errors
+    ///
+    /// `Given` as `fill_entry`; `Given::Type` where checking the term
+    /// against the entry's type refuses it; what else that check refuses;
+    /// the bound of the check; and the unknown the check waits on.
+    fn give_checked(&mut self, unknown: Unknown, value: Inferable) -> Result<(), Refusal>;
 
     /// Gives an entry the writer made to stand for a term under fewer
     /// binders (`Work::raise`), which the builder solved to that term as
@@ -599,12 +457,77 @@ impl<'s> Typing<'s> {
     /// (a part, a statement a rule wrote), so the term is not read again.
     /// It is new, so it is open, and the raise made it at the term's own
     /// depth. O(1).
-    pub(crate) fn give_part(&mut self, unknown: Unknown, type_: Value, environment: Environment) {
+    fn give_part(&mut self, unknown: Unknown, type_: Value, environment: Environment);
+
+    /// The entries the rules made since this was last asked, in the
+    /// order made, given up or not: whoever drives keeps what it knows of
+    /// each by its number. O(1) beside the list.
+    fn take_made(&mut self) -> Vec<Made>;
+
+    /// Makes the row of an open entry of a type, in the scope whose
+    /// environment is given. Only the writer makes an unknown, and each
+    /// of its makers makes the row with it. The environment holds a value
+    /// at each level the writer had a binder where it made the unknown:
+    /// a solution is written over those binders and read in that
+    /// environment, so the two are one scope. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the environment holds more or fewer values than
+    /// the unknown has binders around it.
+    fn entry_made(
+        &mut self,
+        unknown: Unknown,
+        type_: Value,
+        scope: (Environment, Option<Refinement>),
+    ) -> Result<(), Wrong>;
+}
+
+impl<'s> OpenEntriesForRules<'s> for Typing<'_, 's> {
+    fn reserved_gave(&mut self, reserved: Unknown, verdict: Verdict, members: &[Leaned]) {
+        self.entries
+            .verdicts
+            .insert(reserved, (verdict, members.to_vec()));
+    }
+
+    fn fill_entry(
+        &mut self,
+        unknown: Unknown,
+        value: Inferable,
+        showing: Showing<'_>,
+    ) -> Result<(), Refusal> {
+        let (type_, environment, refined) = self.open_entry(unknown, value.term())?;
+        let shown = match showing.0 {
+            // A part made under a refinement the entry was not made under
+            // may be of its type only where that refinement holds.
+            Shows::Part(part) => {
+                part.made.environment == environment
+                    && part.type_ == type_
+                    && self.machine.region().encloses(part.made.refined, refined)
+            }
+            Shows::Type(shown) => shown == type_,
+        };
+        if !shown {
+            return Err(Wrong::Given(Given::Type).into());
+        }
+        self.filled(unknown, value);
+        Ok(())
+    }
+
+    fn give_checked(&mut self, unknown: Unknown, value: Inferable) -> Result<(), Refusal> {
+        let (type_, environment, refined) = self.open_entry(unknown, value.term())?;
+        self.refined_as(refined, |check| {
+            check.checked_given(unknown, value, type_, environment)
+        })?;
+        self.read_where_it_stood(unknown, value.term(), type_, (environment, refined))
+    }
+
+    fn give_part(&mut self, unknown: Unknown, type_: Value, environment: Environment) {
         // Given at once, so no solution is ever written over its depth:
         // its row is the part's, and `entry_made`'s check is for an entry
         // that stays open.
         let refined = self.converting().refinement();
-        self.entries_mut().make(
+        self.entries.make(
             unknown,
             Entry::Of {
                 type_,
@@ -613,5 +536,29 @@ impl<'s> Typing<'s> {
             },
         );
         self.noted_given(unknown);
+    }
+
+    fn take_made(&mut self) -> Vec<Made> {
+        std::mem::take(&mut self.entries.made)
+    }
+
+    fn entry_made(
+        &mut self,
+        unknown: Unknown,
+        type_: Value,
+        (environment, refined): (Environment, Option<Refinement>),
+    ) -> Result<(), Wrong> {
+        if self.machine.region().depth(environment) != self.writer.unknown_depth(unknown) {
+            return Err(Wrong::malformed());
+        }
+        self.entries.make(
+            unknown,
+            Entry::Of {
+                type_,
+                environment,
+                refined,
+            },
+        );
+        Ok(())
     }
 }

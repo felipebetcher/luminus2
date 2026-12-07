@@ -25,6 +25,7 @@ use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{At, Export, Failure, Found, Gives, NotChecked, Stands};
 use luminus_reduced::{Declaring, Name, Node, StatementForm};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Acts, Declaration, Kind, Known, Member, Read};
 use luminus_rules::{Value, Wrong};
 use std::sync::Arc;
@@ -36,7 +37,7 @@ use std::sync::Arc;
 // tidy(drops_error): what a member is is decided by its type as soon as that is known, and where
 // that waits or is not read, where the block ends (`actions.rs`, `settle`)
 pub(crate) fn decide_by_type(check: &mut Walking<'_>, member: Member, type_: Value) {
-    let decided = match check.acts_by_type(type_) {
+    let decided = match check.typing().acts_by_type(type_) {
         Ok(true) => Some(true),
         Ok(false) => match check.converting().telescope(type_) {
             Ok(telescope) if telescope.kind() == Some(Kind::Erased) => Some(false),
@@ -735,7 +736,9 @@ fn state_instance(
             Message::new(text),
         )
     };
-    let declared = check.declared_type_of(luminus_rules::terms::Target::Own(member))?;
+    let declared = check
+        .typing()
+        .declared_type_of(luminus_rules::terms::Target::Own(member))?;
     // Read past the binders of each function type to the judgment or the
     // trait it gives.
     let read = check.read_goal_head(
@@ -926,5 +929,5 @@ fn definition_target(check: &Walking<'_>, name: &str) -> luminus_checker_state::
 
 /// What a declaration is by its type, for the place of its attributes.
 fn declared_kind(check: &mut Walking<'_>, type_: Value) -> Stopping<luminus_rules::Declared> {
-    Ok(check.declared_class(type_, false, None)?)
+    Ok(check.typing().declared_class(type_, false, None)?)
 }

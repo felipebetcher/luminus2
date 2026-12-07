@@ -8,13 +8,13 @@
 //! to check a call.
 
 use crate::kernel::layer::Typing;
+use crate::kernel::reads::TypingReads;
 use crate::value::{Elimination, Local, Neutral, Value};
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::MentionsForRules;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::Measure;
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -39,7 +39,7 @@ pub enum Passed {
     Progressed(u32),
 }
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// What a value is of `parameters`. O(the depth of the piece).
     // tidy(as_it_stands): read where the open entries of the statement are filled
     // (`take_mentions`), where the reading cannot wait
@@ -53,8 +53,8 @@ impl<'s> Typing<'s> {
         // it was reached by applying it.
         let (mut strict, mut applied) = (false, false);
         loop {
-            self.state_mut().step()?;
-            value = self.evaluating(|machine, work| machine.force(work, value))?;
+            self.machine.step()?;
+            value = self.machine.force(self.writer, value)?;
             match value {
                 Value::Local(local) => {
                     if let Some(position) = parameters.iter().position(|own| *own == local) {
@@ -65,12 +65,13 @@ impl<'s> Typing<'s> {
                             (false, false) => Passed::Same(position),
                         });
                     }
-                    if let Some(from) = self.state().region()[local].origin().taken_from() {
+                    if let Some(from) = self.machine.region()[local].origin().taken_from() {
                         (strict, applied) = (true, false);
                         value = from;
-                    } else if let Some(bound) = self.state_mut().opened_local(local) {
+                    } else if let Some(bound) = self.machine.opened_local(local) {
                         value = bound;
                     } else if let Some(at) = self
+                        .kept
                         .recursion
                         .stands_for
                         .iter()
@@ -79,7 +80,7 @@ impl<'s> Typing<'s> {
                         // A parameter of a label, or of a join point its
                         // function does not call, is the least of what the
                         // calls of it gave it.
-                        let given = self.recursion.stands_for[at].1.clone();
+                        let given = self.kept.recursion.stands_for[at].1.clone();
                         let mut least = None;
                         for value in given {
                             let passed = self.nested(|check| check.passed(value, parameters))?;
@@ -112,9 +113,7 @@ impl<'s> Typing<'s> {
                     }
                 }
                 Value::Neutral(neutral) => {
-                    if let Some(opened) =
-                        self.evaluating(|machine, work| machine.unfolded(work, neutral))?
-                    {
+                    if let Some(opened) = self.machine.unfolded(self.writer, neutral)? {
                         value = opened;
                     } else if let Some(cast) = self.cast_of(neutral) {
                         // A turn of a server loop gives its `Effects` cast
@@ -178,7 +177,7 @@ impl<'s> Typing<'s> {
         else {
             return Ok(Passed::Other);
         };
-        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let type_ = self.machine.type_by_rule(self.writer, global)?;
         let Some(closure) = self
             .converting()
             .weak_head(type_)?
@@ -256,11 +255,11 @@ impl<'s> Typing<'s> {
 
     /// The value a cast with nothing applied to it sees at another type.
     fn cast_of(&self, neutral: Neutral) -> Option<Value> {
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (Some(cast), None, None) = (node.head().cast(), node.of(), node.elimination()) else {
             return None;
         };
-        Some(self.state().region()[cast].value())
+        Some(self.machine.region()[cast].value())
     }
 
     /// What a value under casts is of `parameters` where it is the known
@@ -270,8 +269,8 @@ impl<'s> Typing<'s> {
     // (`take_mentions`), where the reading cannot wait
     fn progressed_cast(&mut self, mut value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
         loop {
-            self.state_mut().step()?;
-            value = self.evaluating(|machine, work| machine.force(work, value))?;
+            self.machine.step()?;
+            value = self.machine.force(self.writer, value)?;
             match value {
                 Value::Neutral(neutral) => match self.cast_of(neutral) {
                     Some(cast) => value = cast,
@@ -310,12 +309,12 @@ impl<'s> Typing<'s> {
     /// projection. O(the eliminations).
     // tidy(decides spine_step): the variable a piece is made of, the head of its spine
     fn made_of(&self, neutral: Neutral) -> Option<(Local, bool)> {
-        let local = self.state().region().piece_of(Value::Neutral(neutral))?;
+        let local = self.machine.region().piece_of(Value::Neutral(neutral))?;
         let mut at = neutral;
-        while let Some(of) = self.state().region()[at].of() {
+        while let Some(of) = self.machine.region()[at].of() {
             at = of;
         }
-        let projected = self.state().region()[at]
+        let projected = self.machine.region()[at]
             .elimination()
             .and_then(Elimination::projection)
             .is_some();

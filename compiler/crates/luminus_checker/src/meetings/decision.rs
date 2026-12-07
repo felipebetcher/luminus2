@@ -20,6 +20,8 @@ use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
@@ -153,7 +155,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
     let decided = match tuple {
         true => {
             let typed = result_type(check, meeting)?;
-            check.value(&typed)?
+            check.typing().value(&typed)?
         }
         false => check.meetings[meeting].value.type_(),
     };
@@ -348,7 +350,7 @@ pub(crate) fn give<'s>(
         // end no value reaches: the refutation stands in its place.
         End::Ended if tuple => {
             if let EndValue::Part(part) = value {
-                check.given_up(part);
+                check.typing().given_up(part);
             }
             return refuted(check, node, expected);
         }
@@ -362,7 +364,7 @@ pub(crate) fn give<'s>(
         EndValue::Part(_) => return Err(luminus_rules::Wrong::malformed().into()),
     };
     if !tuple {
-        let typed = check.variable(Fresh::NEW, value)?;
+        let typed = check.typing().variable(Fresh::NEW, value)?;
         return luminus_checker_tokens::checked::checked(check, node, typed, expected);
     }
     let mut opened = Vec::with_capacity(shared.len());
@@ -403,7 +405,7 @@ pub(crate) fn give<'s>(
         let part = if position < written.len() {
             crate::writes::current(check, written[position])?
         } else if position == written.len() {
-            check.variable(Fresh::NEW, value)?
+            check.typing().variable(Fresh::NEW, value)?
         } else if let Some(&one) = handed.get(after) {
             crate::loops::handed::current_standing(check, one.origin)?
         } else if let Some(&part) = opened.get(after - handed.len()) {

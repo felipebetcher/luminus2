@@ -65,6 +65,7 @@
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Class, Unknown};
 use luminus_rules::{Comparison, KindQuestion, Owed, Refinement, Value, Woken};
 
@@ -652,13 +653,13 @@ impl Unknowns {
 /// first, so none reads them short of what the rules told. O(what was
 /// told and what waited on it).
 pub(crate) fn told(check: &mut Checker<'_>) {
-    for waits in check.take_kinds_waiting() {
+    for waits in check.typing().take_kinds_waiting() {
         let unknowns = &mut crate::checker::unknowns(check);
         let place = unknowns.entry(waits.question.unknown()).place;
         let step = Waiting::new(Waits::Kind(waits.question), place);
         unknowns.wait_new(waits.on, step);
     }
-    for made in check.take_owed() {
+    for made in check.typing().take_owed() {
         let place = match made.entry {
             Some(entry) => crate::checker::unknowns(check).entry(entry).place,
             None => crate::checker::standing_place(check),
@@ -673,7 +674,7 @@ pub(crate) fn told(check: &mut Checker<'_>) {
             None => unknowns.woken_new(step),
         }
     }
-    for unknown in check.take_given() {
+    for unknown in check.typing().take_given() {
         crate::checker::unknowns(check).wake(unknown);
     }
 }

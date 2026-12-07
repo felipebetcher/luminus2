@@ -54,6 +54,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Nesting, Value};
 
@@ -408,14 +409,14 @@ fn open_arguments(
                 return Err(luminus_rules::Wrong::malformed().into());
             };
             let typed = check.written_typed(binder)?;
-            let expected = check.as_expected(&typed)?;
+            let expected = check.typing().as_expected(&typed)?;
             let (unknown, hole) = luminus_checker_asking::unify::unknown_at(
                 check,
                 expected,
                 at_node(node),
                 luminus_checker_state::unknowns::Purpose::Made,
             )?;
-            *value = check.value(&hole)?;
+            *value = check.typing().value(&hole)?;
             holes.push((unknown, at));
         }
     }
@@ -423,7 +424,10 @@ fn open_arguments(
         return Ok((type_, holes));
     }
     Ok((
-        check.with_arguments(type_, &values)?.unwrap_or(type_),
+        check
+            .typing()
+            .with_arguments(type_, &values)?
+            .unwrap_or(type_),
         holes,
     ))
 }

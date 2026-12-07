@@ -54,6 +54,7 @@ use luminus_checker_tokens::checked::Answer;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, Expected, Held, Parameter, Sign, Standing, Typed};
@@ -401,7 +402,7 @@ pub(crate) fn hole(
         .find(|(hole, _, _)| *hole == node)
         .copied();
     if let Some((_, _, local)) = of_signature {
-        let typed = check.variable(luminus_rules::Fresh::NEW, local)?;
+        let typed = check.typing().variable(luminus_rules::Fresh::NEW, local)?;
         return match expected {
             Some(expected) => {
                 luminus_checker_tokens::checked::checked(check, node, typed, expected)
@@ -413,7 +414,7 @@ pub(crate) fn hole(
         Some(expected) => expected,
         None => {
             let type_ = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
-            check.as_expected(&type_)?
+            check.typing().as_expected(&type_)?
         }
     };
     // A `_` in the place of a token is a request to the search; any

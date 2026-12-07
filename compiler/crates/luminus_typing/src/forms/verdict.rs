@@ -29,11 +29,10 @@ use luminus_terms::Read;
 use luminus_terms::Term;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Typing<'s> {
+impl<'s> Typing<'_, 's> {
     /// The reason a mention of a member gives the member in work, where
     /// the mention may run: a member of the block in work by its name, and
     /// any other where it is an action.
@@ -43,14 +42,14 @@ impl<'s> Typing<'s> {
         }
         let acts = self.counting().acts_of(global)?;
         let defined = match self
-            .state()
-            .declaration(self.work(), global)
+            .machine
+            .declaration(self.writer, global)
             .map(Declaration::giving)
         {
             Some(Giving::Body) => true,
             Some(Giving::External | Giving::StaticCell | Giving::Data) | None => false,
         };
-        if defined && self.state().block_of(global).is_none() {
+        if defined && self.machine.block_of(global).is_none() {
             self.count_kept_mut()
                 .reason(Reason::Member(global.member()), acts);
         } else if acts == Some(true) {
@@ -112,7 +111,7 @@ impl<'s> Typing<'s> {
         let verdict = self.counting().known(function, members)?;
         let named = match callee.neutral() {
             Some(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 node.head().definition().is_some() && node.elimination().is_none()
             }
             None => false,
@@ -126,67 +125,27 @@ impl<'s> Typing<'s> {
     /// text of the type, once for each function type: O(the type), and
     /// O(1) after.
     pub(super) fn called_through(&mut self, closure: Closure) -> Result<Vec<u32>, Wrong> {
-        let node = self.state().region()[closure];
-        let source = self.state().region()[node.instance()].source();
+        let node = self.machine.region()[closure];
+        let source = self.machine.region()[node.instance()].source();
         let key = (source, node.term());
-        if self.limits().tuning.shortcuts.kept
-            && let Some(&(start, end)) = self.typing_memos.called.get(&key)
+        if self.work.limits().tuning.shortcuts.kept
+            && let Some(&(start, end)) = self.kept.memos.called.get(&key)
         {
-            return Ok(self.typing_memos.called_positions[start as usize..end as usize].to_vec());
+            return Ok(self.kept.memos.called_positions[start as usize..end as usize].to_vec());
         }
         let mut called = Vec::new();
-        match self.state().block_at(source) {
-            None => calls_through(self.work(), node.term(), &mut called),
+        match self.machine.block_at(source) {
+            None => calls_through(self.writer, node.term(), &mut called),
             Some(block) => calls_through(&**block, node.term(), &mut called),
         }
         called.sort_unstable();
         called.dedup();
-        let positions = &mut self.typing_memos.called_positions;
+        let positions = &mut self.kept.memos.called_positions;
         let start = positions.len() as u32;
         positions.extend_from_slice(&called);
         let end = positions.len() as u32;
-        self.typing_memos.called.insert(key, (start, end));
+        self.kept.memos.called.insert(key, (start, end));
         Ok(called)
-    }
-
-    /// Checks what is stated of a member of the block in work against the
-    /// reasons its typing found (`take_reasons`): closed, and least.
-    ///
-    /// # Errors
-    ///
-    /// `ActionNotStated` where a reason holds and the member is stated no
-    /// action; `ActionNotWitnessed` where it is stated an action and no
-    /// reason shows it at its rank.
-    pub(crate) fn stated_action(
-        &mut self,
-        member: Member,
-        reasons: &[Reason],
-    ) -> Result<(), Wrong> {
-        let of = |other: Member| self.work().acts(other).unwrap_or_default();
-        let stated = of(member);
-        match stated {
-            Acts::No => {
-                let holds = reasons.iter().any(|reason| match reason {
-                    Reason::Own => true,
-                    Reason::Member(other) => of(*other).is_action(),
-                });
-                if holds {
-                    return Err(Wrong::ActionNotStated);
-                }
-            }
-            Acts::Yes { rank } => {
-                let witnessed = reasons.iter().any(|reason| match reason {
-                    Reason::Own => true,
-                    Reason::Member(other) => {
-                        matches!(of(*other), Acts::Yes { rank: below } if below < rank)
-                    }
-                });
-                if !witnessed {
-                    return Err(Wrong::ActionNotWitnessed);
-                }
-            }
-        }
-        Ok(())
     }
 }
 
@@ -231,5 +190,50 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
         }
         let mut part = |term: Term, more: u32| work.push((term, before, inside.under(more)));
         form.parts(|branch| reader.branch_form(branch), &mut part);
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait VerdictForRules<'s> {
+    /// Checks what is stated of a member of the block in work against the
+    /// reasons its typing found (`take_reasons`): closed, and least.
+    ///
+    /// # Errors
+    ///
+    /// `ActionNotStated` where a reason holds and the member is stated no
+    /// action; `ActionNotWitnessed` where it is stated an action and no
+    /// reason shows it at its rank.
+    fn stated_action(&mut self, member: Member, reasons: &[Reason]) -> Result<(), Wrong>;
+}
+
+impl<'s> VerdictForRules<'s> for Typing<'_, 's> {
+    fn stated_action(&mut self, member: Member, reasons: &[Reason]) -> Result<(), Wrong> {
+        let of = |other: Member| self.writer.acts(other).unwrap_or_default();
+        let stated = of(member);
+        match stated {
+            Acts::No => {
+                let holds = reasons.iter().any(|reason| match reason {
+                    Reason::Own => true,
+                    Reason::Member(other) => of(*other).is_action(),
+                });
+                if holds {
+                    return Err(Wrong::ActionNotStated);
+                }
+            }
+            Acts::Yes { rank } => {
+                let witnessed = reasons.iter().any(|reason| match reason {
+                    Reason::Own => true,
+                    Reason::Member(other) => {
+                        matches!(of(*other), Acts::Yes { rank: below } if below < rank)
+                    }
+                });
+                if !witnessed {
+                    return Err(Wrong::ActionNotWitnessed);
+                }
+            }
+        }
+        Ok(())
     }
 }

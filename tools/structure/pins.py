@@ -156,9 +156,10 @@ PINS = [
      "cycles of modules not cut yet; the split of form.rs put its modules in the cycle it was in"),
     ("modules_in_cycles", "luminus_tidy", 4,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_typing", 42,
+    ("modules_in_cycles", "luminus_typing", 43,
      "cycles of modules not cut yet; the move of typing into folders by concept and the split of "
-     "its long files put their modules in the cycle they were in"),
+     "its long files put their modules in the cycle they were in, and the shared reads of the "
+     "parts of work (`kernel::reads`) name the shapes of `shape.rs`, whose rules read the view"),
     ("modules_in_cycles", "luminus_values", 17,
      "cycles of modules not cut yet; the split of value.rs and evaluate.rs put their modules in "
      "the cycle they were in"),
@@ -190,7 +191,7 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_structures", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_syntax", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_terms", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
-    ("pub_items_only_own_crate", "luminus_typing", 15,
+    ("pub_items_only_own_crate", "luminus_typing", 13,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
      "field a checker crate's pattern of the whole tuple reads"),
     ("pub_items_only_own_crate", "luminus_values", 5,

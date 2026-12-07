@@ -32,6 +32,7 @@ use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{At, Constructor, Place};
 use luminus_reduced::{InductiveType, Name, Naming, Node, Statement};
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::{Kind, Member, TagWidth};
 use luminus_rules::{Fresh, Typed, Value, Wrong};
@@ -60,6 +61,7 @@ pub(super) fn type_definition(
 ) -> Stopping<()> {
     let class = match (class, declared) {
         (None, Some((type_, at))) => check
+            .typing()
             .class_declared(type_)
             .map_err(|refusal| blame(check, refusal.into(), at))?,
         (class, _) => class,
@@ -86,7 +88,7 @@ pub(super) fn type_definition(
             class,
             Some(luminus_rules::terms::Class::Ghost | luminus_rules::terms::Class::Tracked)
         );
-        let needs = check.own_needs_tag(former)?;
+        let needs = check.typing().own_needs_tag(former)?;
         if !held || erased || !needs {
             return Err(luminus_checker_state::attributes::does_not_fit(check, at));
         }
@@ -169,13 +171,13 @@ fn type_labelled<'s>(
         .inductive_type()
         .ok_or(Wrong::malformed())?;
     // The class of the type is known with its last constructor.
-    check.declares_types();
+    check.typing().declares_types();
     // The unknowns its own type makes, after those of a type declared for
     // it.
     let own = luminus_checker_state::checker::unknowns(check).made();
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
     let declared: Vec<Node> = declared.collect();
-    let sort = |check: &mut Walking<'_>| Ok(check.sort(Fresh::NEW, class, false)?);
+    let sort = |check: &mut Walking<'_>| Ok(check.typing().sort(Fresh::NEW, class, false)?);
     let mut binders_of = closed.to_vec();
     binders_of.extend(as_written(&all));
     let former_type = if binders_of.is_empty() {
@@ -204,7 +206,10 @@ fn type_labelled<'s>(
     }
     // The former stands at its declared type: what one of the two leaves
     // to find, the other fills, as a body fills the type of a definition.
-    let forming = match check.declare_former(former, &former_type, stated as u32, tag) {
+    let forming = match check
+        .typing()
+        .declare_former(former, &former_type, stated as u32, tag)
+    {
         Ok(fitted) => luminus_checker_asking::unify::fitted_at(check, fitted, at),
         Err(refusal) => Err(refusal.into()),
     };
@@ -292,7 +297,7 @@ fn type_labelled<'s>(
             .0
         };
         if !items.is_empty() {
-            let value = check.value(&type_)?;
+            let value = check.typing().value(&type_)?;
             crate::functions::function::warn_defaults(check, &items, value)?;
         }
         finish(check, first)?;
@@ -309,7 +314,7 @@ fn type_labelled<'s>(
         }
         let member = reserve(check, at);
         let name = form.name.map(|name| statement.text(name));
-        forming.declare_constructor(check, member, &type_, name)?;
+        forming.declare_constructor(&mut check.typing(), member, &type_, name)?;
         let run = &mut check.below.state;
         let written = Constructor {
             name: name.map(str::to_owned),
@@ -331,7 +336,7 @@ fn type_labelled<'s>(
     // The type has its last constructor: the kinds that read it while it
     // lacked some are found, which wakes what waited on them.
     let formed = forming
-        .ends(&mut check.rules)
+        .ends(&mut check.rules.typing())
         .map_err(|refusal| blame(check, refusal.into(), name))?;
     crate::walk::steps::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
@@ -342,7 +347,7 @@ fn type_labelled<'s>(
         .formers_owed
         .push((former, run.statement_index(), name));
     formed
-        .judged(&mut check.rules)
+        .judged(&mut check.rules.typing())
         .map_err(|refusal| blame(check, refusal.into(), name))
 }
 
@@ -487,7 +492,7 @@ fn at_parameters(
         count,
         |check, parameter| {
             let local = check.state.scope()[depth + parameter.position].local;
-            Ok::<_, Stop>(check.variable(Fresh::NEW, local)?)
+            Ok::<_, Stop>(check.typing().variable(Fresh::NEW, local)?)
         },
     )?;
     Ok(applied)

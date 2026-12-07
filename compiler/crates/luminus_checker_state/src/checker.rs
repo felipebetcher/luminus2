@@ -75,6 +75,7 @@
 //! (`Check::at_top`).
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::TypingReads;
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
@@ -144,10 +145,6 @@ impl<C> std::ops::DerefMut for Checker<'_, C> {
 impl<'s> luminus_rules::Driver<'s> for Checker<'s> {
     type Mark = Mark<'s>;
 
-    fn check(&mut self) -> &mut luminus_rules::Typing<'s> {
-        &mut self.rules
-    }
-
     fn before_attempt(&mut self) {
         crate::unknowns::told(self);
     }
@@ -184,6 +181,14 @@ impl<'s, C> Checker<'s, C> {
     /// The state and the rules' check, apart.
     pub fn state_and_rules(&mut self) -> (&mut CheckerState<'s>, &mut C) {
         (&mut self.state, &mut self.rules)
+    }
+}
+
+/// The checker lends the view of typing of the check it holds.
+impl<'s> luminus_rules::HoldsTyping<'s> for Checker<'s> {
+    #[inline]
+    fn typing(&mut self) -> luminus_rules::Typing<'_, 's> {
+        self.rules.typing()
     }
 }
 

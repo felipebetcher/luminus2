@@ -81,6 +81,7 @@
 use luminus_diagnostics::Value as Named;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Kind, Member, Read as _, Target};
 use luminus_rules::{BinderPart, DefaultPart, Local, Step, Typed, Value};
@@ -164,9 +165,14 @@ fn given(
 /// The type of a former of the block in work, read off its value.
 pub fn former_type(check: &mut Asking<'_>, former: Member) -> Stopping<Value> {
     let value = check.computed_value(|check| {
-        Ok::<_, Stop>(check.mention(luminus_rules::Fresh::NEW, Target::Own(former))?)
+        Ok::<_, Stop>(
+            check
+                .typing()
+                .mention(luminus_rules::Fresh::NEW, Target::Own(former))?,
+        )
     })?;
     Ok(check
+        .typing()
         .type_of_value(value)?
         .ok_or(luminus_rules::Wrong::malformed())?)
 }
@@ -252,7 +258,9 @@ pub fn logs_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Vec<Log>> {
         }
         let function = check.computed_value(|check| match block {
             Some(block) => luminus_checker_state::resolve::member(check, block, monoid),
-            None => Ok(check.mention(luminus_rules::Fresh::NEW, Target::Own(monoid))?),
+            None => Ok(check
+                .typing()
+                .mention(luminus_rules::Fresh::NEW, Target::Own(monoid))?),
         })?;
         let mut before = Vec::with_capacity(position + 1);
         for at in 0..=position {
@@ -261,16 +269,16 @@ pub fn logs_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Vec<Log>> {
         let (monoid, _) =
             crate::unify::applied(check, luminus_rules::Callee::Value(function), &before)?;
         let index = check.converting().argument_at(arguments, position as u32)?;
-        let Some(of) = check.type_of_value(index)? else {
+        let Some(of) = check.typing().type_of_value(index)? else {
             continue;
         };
         logs.push(Log {
             position,
             of,
-            unit: check.field_of(monoid, 0)?,
-            join: check.field_of(monoid, 1)?,
-            unit_right: check.field_of(monoid, 3)?,
-            associative: check.field_of(monoid, 4)?,
+            unit: check.typing().field_of(monoid, 0)?,
+            join: check.typing().field_of(monoid, 1)?,
+            unit_right: check.typing().field_of(monoid, 3)?,
+            associative: check.typing().field_of(monoid, 4)?,
         });
     }
     Ok(logs)
@@ -315,7 +323,7 @@ fn as_join(
     log: &Log,
     value: Value,
 ) -> Stopping<Option<(Placed, Placed)>> {
-    let Some((_, arguments)) = check.application(value)? else {
+    let Some((_, arguments)) = check.typing().application(value)? else {
         return Ok(None);
     };
     let of_index = indexed(check, stands, log, &arguments)?;
@@ -343,7 +351,7 @@ fn indexed(
 ) -> Stopping<Vec<usize>> {
     let mut positions = Vec::with_capacity(arguments.len());
     for (position, &argument) in arguments.iter().enumerate() {
-        if let Some(type_) = check.type_of_value(argument)?
+        if let Some(type_) = check.typing().type_of_value(argument)?
             && converts(check, stands, type_, log.of)?
         {
             positions.push(position);
@@ -431,7 +439,9 @@ pub fn answers(
     {
         return Ok(Answers::Apart);
     }
-    let index = check.replaced(asked, &[Step::Argument(at as u32)], taken.entry)?;
+    let index = check
+        .typing()
+        .replaced(asked, &[Step::Argument(at as u32)], taken.entry)?;
     Ok(Answers::Found(index, rest, taken))
 }
 
@@ -484,7 +494,7 @@ fn layer(
         }
         return Ok(Some(log.unit));
     }
-    let Some((_, arguments)) = check.application(index)? else {
+    let Some((_, arguments)) = check.typing().application(index)? else {
         return Ok(None);
     };
     // A join: the start is taken off its left side.
@@ -532,12 +542,12 @@ fn layer(
         // index as the casts before leave it, `x[join(start, entry)]`, is
         // the start joined with `x[entry]`.
         let variable = Value::Local(check.proof_binder(log.of));
-        let over = check.replaced(index, &at, variable)?;
+        let over = check.typing().replaced(index, &at, variable)?;
         let whole = joined(check, log, start, over)?;
         let variable_joined = joined(check, log, start, variable)?;
-        let through = check.replaced(index, &at, variable_joined)?;
+        let through = check.typing().replaced(index, &at, variable_joined)?;
         if converts(check, stands, whole, through)? {
-            return Ok(Some(check.replaced(index, &at, entry)?));
+            return Ok(Some(check.typing().replaced(index, &at, entry)?));
         }
         steps.truncate(mark);
     }

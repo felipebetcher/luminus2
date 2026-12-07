@@ -183,7 +183,7 @@ impl<'s> Working<'_, 's> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
+    pub fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
         let root = self.machine.root();
         Ok(self
             .machine
@@ -403,17 +403,20 @@ impl<'s, L: Layer<'s>> luminus_structures::setting::Setting<L> for StepsWhole {
 
 impl<'s, L: Layer<'s>> Nesting<'s> for L {}
 
-impl<'s> Work<'s> {
+impl<'s> Working<'_, 's> {
     /// The block in work with its open entries, as one part.
     fn block(&mut self) -> Block<'_, 's> {
         Block {
-            writer: &mut self.writer,
-            entries: &mut self.entries,
+            writer: self.writer,
+            entries: self.entries,
         }
     }
 }
 
-impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
+/// The parts of the layer of work mark themselves, so that whoever holds
+/// them lent apart (a view of a layer above) marks them as the layer
+/// would.
+impl<'s> crate::layer::CheckpointPart<'s> for Working<'_, 's> {
     type Mark = WorkMark<'s>;
 
     /// Marks this layer, to come back to with `back`. Every field is
@@ -452,6 +455,22 @@ impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
         self.kept.keep(kept);
         self.machine.keep(state);
         self.block().keep(block);
+    }
+}
+
+impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
+    type Mark = WorkMark<'s>;
+
+    fn checkpoint_mark(&mut self) -> WorkMark<'s> {
+        self.working().checkpoint_mark()
+    }
+
+    fn checkpoint_back(&mut self, mark: WorkMark<'s>, levels: Levels) {
+        self.working().checkpoint_back(mark, levels);
+    }
+
+    fn checkpoint_kept(&mut self, mark: WorkMark<'s>) {
+        self.working().checkpoint_kept(mark);
     }
 }
 

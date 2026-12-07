@@ -20,6 +20,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::terms::Class;
 use luminus_rules::{
     Asked, BinderPart, DefaultPart, Expected, Fresh, QuoteTarget, Shape, Sign, Typed, Value,
@@ -59,9 +60,9 @@ pub(crate) fn tuple<'s>(
 ) -> Stopping<Typed> {
     let weak = check.converting().weak_head(expected.type_())?;
     let mut opened = None;
-    let signs = match check.shape(weak)? {
+    let signs = match check.typing().shape(weak)? {
         (Shape::TupleType, weak) => {
-            let telescope = check.open(weak)?;
+            let telescope = check.typing().open(weak)?;
             let signs = check.converting().signature(&telescope)?;
             opened = Some(telescope);
             signs
@@ -143,7 +144,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
         // walk uses is counted there.
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, form.value))?;
         let typed = named(check, form.value, began, walked)?;
-        let value = check.value(&typed)?;
+        let value = check.typing().value(&typed)?;
         // A bare name holds the local it is, as it stands.
         let held = bare.and(check.converting().force(value)?.as_it_stands().local());
         fields.push(TupleField {
@@ -211,11 +212,17 @@ fn tuple_of<'s>(
                     naming.push((held, depth.deeper(before as u32).next_binder()));
                 }
             }
-            let term = quote_naming(check, type_, QuoteTarget::Here, &naming, &mut named)
-                .map_err(escaped)?;
+            let term = quote_naming(
+                &mut check.typing(),
+                type_,
+                QuoteTarget::Here,
+                &naming,
+                &mut named,
+            )
+            .map_err(escaped)?;
             let environment = check.writer().environment_now();
-            let typed = check.infer_written(term, environment)?;
-            let type_value = check.value(&typed)?;
+            let typed = check.typing().infer_written(term, environment)?;
+            let type_value = check.typing().value(&typed)?;
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
             // where its type does not already say it.
@@ -244,7 +251,7 @@ fn tuple_of<'s>(
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.state.enter(None, local),
     );
-    let expected = check.as_expected(&tuple_type?)?;
+    let expected = check.typing().as_expected(&tuple_type?)?;
     let count = fields.len();
     luminus_checker_tokens::checked::tupled(check, expected, count, |check, parameter| {
         let field = &mut fields[parameter.position];
@@ -252,7 +259,7 @@ fn tuple_of<'s>(
         // A field a pattern bound is its place, used where it stands.
         let typed = match (part, uses, held) {
             (Some(FieldPart::Walked(walked)), _, _) => walked,
-            (None, true, Some(local)) => check.variable(Fresh::NEW, local)?,
+            (None, true, Some(local)) => check.typing().variable(Fresh::NEW, local)?,
             _ => return Err(luminus_rules::Wrong::malformed().into()),
         };
         checked(check, node, typed, parameter.expected)

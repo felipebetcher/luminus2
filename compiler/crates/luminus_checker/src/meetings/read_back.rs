@@ -16,6 +16,8 @@ use crate::walk::layer::Walking;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsTyping;
+use luminus_rules::TypingReads;
 use luminus_rules::Value;
 
 /// Where the `match` at `node`, whose ends meet, is on a variable: the
@@ -161,14 +163,14 @@ pub(super) fn read_back(
         });
     }
     let typed = check.written_typed(type_)?;
-    let expected = check.as_expected(&typed)?;
+    let expected = check.typing().as_expected(&typed)?;
     let (_, hole) = luminus_checker_asking::unify::unknown_at(
         check,
         expected,
         at_node(node),
         luminus_checker_state::unknowns::Purpose::Made,
     )?;
-    let hole = check.value(&hole)?;
+    let hole = check.typing().value(&hole)?;
     let Some(unknown) = check.converting().waits_on(hole)? else {
         return Ok(None);
     };
