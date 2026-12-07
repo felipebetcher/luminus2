@@ -93,8 +93,11 @@ stands with no reason yet, for the step on the waits.
 
 ### 6. The rules and the language, in organised code. Not started.
 
-The waits, the order of a statement's end, the repair of records, the 68
-failures of the combinations, the six questions of the index the replay
+The waits, the order of a statement's end, the repair of records, the
+303 failures of the combinations and the 4 of the tunings that the
+closing run shows (`failing.md`, Where the certificate parts, in every
+meeting: 235 are one fault the certificate reports since it runs in
+every check, 68 are older), the six questions of the index the replay
 does not check, and the costs recorded in `failing.md`.
 
 ## The tasks left, each with its size

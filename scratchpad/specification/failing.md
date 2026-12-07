@@ -1545,13 +1545,66 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 | `library/linked_list.lus` | passes |
 
 The certificate checks, in every check, each answer the search's choice
-of a token rested on (`path_spent_for_choice`) against the replay, and
-nothing parts in the programs as written nor in the meetings and their
-rewrites. The questions of the index the search reads otherwise are
-not checked: `spent`, `spent_before`, `spent_through_field`,
-`opened_into_names`, `on_the_path` and `bound_at`
+of a token rested on (`path_spent_for_choice`) against the replay.
+Nothing parts in the programs as written, nor in the meetings a whole
+run makes (1,499 of 107,010). The questions of the index the search
+reads otherwise are not checked: `spent`, `spent_before`,
+`spent_through_field`, `opened_into_names`, `on_the_path` and `bound_at`
 (`luminus_checker_state`, `path_index.rs`). No program shows one of
 them parting from the count.
+
+### Where the certificate parts, in every meeting
+
+The closing run on `ed180db69` (`tunings=all pairs=all`, 24 minutes)
+says `meetings: 788 programs, 108304 checks, 303 failed`. 235 of them
+are one fault, in 19 programs: LUS9003, "the search answered whether
+this token was spent here otherwise than the count of the finished
+statement reads it". They begin at `4bc42dbc3`, which made the
+certificate run in every check and changed nothing else; before it the
+search's answer and the count's parted the same and no one compared
+them. That commit read only the meetings of a whole run.
+
+| Program | Checks that fault |
+|---|---|
+| `memory/variant_cells.lus` | 69 |
+| `matching/match_address.lus` | 64 |
+| `matching/address_of_no_name.lus`, `matching/address_of_a_path.lus` | 6 each |
+| `memory/`: `mend_after_a_write_through_a_field`, `fields`, `paths`, `full_of_a_cell_read_off_an_append`, `index_through_a_dependent_field`, `views`, `index_record`, `some_type_cells`, `packed`, `full_variant` | 6 each |
+| `tokens/`: `an_address_fixed_later`, `search`, `instance_at_a_field`, `opened_not_full`, `a_token_rebuilt_from_its_parts_is_the_one_the_shell_names` | 6 each |
+
+The features met: `under-default` 106, `binding-with-else` 105,
+`under-waiting-match` 104, `rows-behind-name` 38, `through-loop` 17.
+The smallest seen is a `match` on an address under the default row of
+another `match`:
+
+```lus
+match at {
+    .Full(value) { (n = 1, held = _) }
+    meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
+    .Empty0 { (n = 0, held = _) } } }
+}
+```
+
+LUS9003 at `held = _` of the first row, with the note "the branch that
+ends here does not use it". One program alone, in two seconds:
+`cargo test -p luminus_cli --test programs -- pairs=all matching/match_address.lus`.
+Not read further: which of the two readings is right is not known.
+
+The other 68 failed meetings are older than the certificate and say an
+error where the program as written has none: LUS4008 56
+(`memory/range_after_the_first_cell_of_a_token.lus` 18,
+`memory/mend_named_by_a_field.lus` 14, `memory/array_cut.lus`,
+`memory/mend_of_a_range_moved_into_a_larger_block.lus` and
+`tokens/a_written_entry_reads_a_binder_a_token_fixes.lus` 8 each, half
+of them `through-loop`), LUS4001 6 (`memory/binders.lus`) and LUS2002 6
+(`memory/mend_named_by_a_field.lus`).
+
+The same run says `programs: 875 programs, 4 failed`, each failing
+under a tuning since before `3cb883762`: `library/array_list.lus` and
+`examples/lend.lus`, which rests on it, say LUS4008 at 806 where what a
+solution wakes is taken up the first woken first or held to the end of
+its statement; `examples/lanes.lus` and `examples/tagged.lus` pass the
+budget `steps` with no shortcut, no collection and the smallest stacks.
 
 ## The cost of a check with no shortcut
 

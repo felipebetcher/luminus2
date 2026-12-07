@@ -63,6 +63,11 @@ A filter is a part of a path. What to run when:
 - Once, when the task is whole: the whole run, the fourth line, both
   nets and the tunings of a commit, about two minutes.
 - Once, when a phase closes: the closing run, the last line.
+- A change that reaches the search for tokens, the count or a check
+  that compares the two: `pairs=all` on the folders it reaches
+  (`memory/`, `matching/`, `tokens/`), about two minutes a folder. A
+  whole run makes one meeting in seventy, and a check turned on after
+  reading only those faulted in 235 of the others.
 - A commit that changes no behaviour (a move, a visibility, a comment)
   needs the build and the tidy, and no run of the programs.
 
