@@ -166,26 +166,26 @@ impl<K: Copy + Eq + Hash, V> Log for TrailedMap<K, V> {
 macro_rules! logs {
     ($logs:ident, $mark:ident; $($(#[$doc:meta])* $name:ident: $type:ty,)*) => {
         #[derive(Default)]
-        pub struct $logs {
+        pub(crate) struct $logs {
             $($(#[$doc])* pub(crate) $name: $type,)*
         }
 
-        pub struct $mark {
+        pub(crate) struct $mark {
             $($name: <$type as $crate::logs::Log>::Mark,)*
         }
 
         impl $logs {
-            pub fn mark(&mut self) -> $mark {
+            pub(crate) fn mark(&mut self) -> $mark {
                 $mark {
                     $($name: $crate::logs::Log::mark(&mut self.$name),)*
                 }
             }
 
-            pub fn keep(&mut self, mark: $mark) {
+            pub(crate) fn keep(&mut self, mark: $mark) {
                 $($crate::logs::Log::keep(&mut self.$name, mark.$name);)*
             }
 
-            pub fn truncate(&mut self, mark: $mark) {
+            pub(crate) fn truncate(&mut self, mark: $mark) {
                 $($crate::logs::Log::truncate(&mut self.$name, mark.$name);)*
             }
         }

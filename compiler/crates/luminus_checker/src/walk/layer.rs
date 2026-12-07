@@ -76,7 +76,7 @@ pub(crate) struct Walking<'s> {
 
 luminus_checker_state::layer!(Walking, below: Tokens, [Searching, Asking, Checker]);
 
-luminus_checker_state::frames! { WalkFrame<'s>;
+luminus_checker_state::frames! { pub(crate) WalkFrame<'s>;
     0 Ends(crate::writes::Ends<'s>),
     1 Loop(crate::loops::in_work::InWork<'s>),
     2 Recursive(crate::loops::local_recursion::Recursive<'s>),

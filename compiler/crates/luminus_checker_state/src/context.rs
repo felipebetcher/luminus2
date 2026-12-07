@@ -54,20 +54,21 @@ pub trait Framed<'s, F: Frame<'s>>: Sized + 's {
     fn unframed(frame: F) -> Option<Self>;
 }
 
-/// The frames of a layer, `frames!(Name<'s>; 0 Variant(Type), ...)`,
+/// The frames of a layer, `frames!(pub Name<'s>; 0 Variant(Type), ...)`,
 /// or `Name` where no kind holds a lifetime: the enum of a variant for
-/// each kind, numbered from 0, and each type `Framed` in it.
+/// each kind, numbered from 0, with the visibility written before its
+/// name, and each type `Framed` in it.
 #[macro_export]
 macro_rules! frames {
-    ($name:ident<'s>; $($kind:literal $variant:ident($type:ty),)*) => {
-        pub enum $name<'s> {
+    ($visibility:vis $name:ident<'s>; $($kind:literal $variant:ident($type:ty),)*) => {
+        $visibility enum $name<'s> {
             $($variant($type),)*
         }
 
         $crate::frames!(@impls $name<'s>, $name; $($kind $variant($type),)*);
     };
-    ($name:ident; $($kind:literal $variant:ident($type:ty),)*) => {
-        pub enum $name {
+    ($visibility:vis $name:ident; $($kind:literal $variant:ident($type:ty),)*) => {
+        $visibility enum $name {
             $($variant($type),)*
         }
 

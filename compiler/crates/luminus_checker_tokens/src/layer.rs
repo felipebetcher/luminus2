@@ -57,7 +57,7 @@ pub struct Tokens<'s> {
 
 luminus_checker_state::layer!(Tokens, below: Searching, [Asking, Checker]);
 
-luminus_checker_state::frames! { TokenFrame<'s>;
+luminus_checker_state::frames! { pub TokenFrame<'s>;
     0 Front(crate::in_front::Front<'s>),
     1 Statement(crate::in_front::OpenStatement),
     2 Fuel(crate::fuel::Fuel),

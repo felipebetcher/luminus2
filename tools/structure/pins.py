@@ -166,21 +166,18 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("pub_items_only_own_crate", "luminus_cache", 26,
      "the interface of a crate no crate uses yet, which its root re-exports"),
-    ("pub_items_only_own_crate", "luminus_checker", 14, "not narrowed yet to what other crates name"),
-    ("pub_items_only_own_crate", "luminus_checker_asking", 7,
-     "the layer's logs, which the logs! macro of luminus_checker_state writes `pub` for each call, "
-     "and what rustc asks to be public: a type in the interface of a public item"),
+    ("pub_items_only_own_crate", "luminus_checker", 8,
+     "fields the field_setting! macro of luminus_structures writes for each call"),
+    ("pub_items_only_own_crate", "luminus_checker_asking", 2,
+     "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_checker_report", 2,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
-    ("pub_items_only_own_crate", "luminus_checker_search", 7,
-     "the layer's logs, which the logs! macro of luminus_checker_state writes `pub` for each call, "
-     "and two fields the field_setting! macro writes"),
-    ("pub_items_only_own_crate", "luminus_checker_state", 7,
-     "the layer's logs, which the logs! macro writes `pub` for each call, and the wrapper "
-     "path_index.rs, not narrowed yet"),
-    ("pub_items_only_own_crate", "luminus_checker_tokens", 6,
-     "the layer's logs, which the logs! macro of luminus_checker_state writes `pub` for each call, "
-     "and what rustc asks to be public: a type in the interface of a public item"),
+    ("pub_items_only_own_crate", "luminus_checker_search", 2,
+     "two fields the field_setting! macro of luminus_structures writes"),
+    ("pub_items_only_own_crate", "luminus_checker_state", 2,
+     "the wrapper path_index.rs, not narrowed yet"),
+    ("pub_items_only_own_crate", "luminus_checker_tokens", 1,
+     "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_conversion", 10,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and "
      "two fields the field_setting! macro writes"),

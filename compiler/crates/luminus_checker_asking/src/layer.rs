@@ -44,7 +44,7 @@ pub struct Asking<'s> {
 
 luminus_checker_state::layer!(Asking, below: Checker, []);
 
-luminus_checker_state::frames! { AskingFrame;
+luminus_checker_state::frames! { pub AskingFrame;
     0 Call(GivenLast),
 }
 
