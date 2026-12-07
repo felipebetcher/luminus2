@@ -38,7 +38,7 @@ use luminus_terms::{
 };
 
 use crate::admission::check::Check;
-use luminus_conversion::layout_node::{LayoutField, LayoutNode, ScalarKind};
+use luminus_layout::{LayoutField, LayoutNode, ScalarKind};
 
 /// The mention a block states it read beside its terms, by the role a
 /// rule asks for and the member that role names (`Known::stating`), the

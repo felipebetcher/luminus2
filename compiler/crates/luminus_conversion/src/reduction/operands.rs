@@ -12,6 +12,7 @@
 
 use crate::layer::Converting;
 use crate::reduction::spine::{Spine, Stepped};
+use crate::rules_only::KnownForRules;
 use crate::value::{Elimination, Value};
 use luminus_work::run::Wrong;
 

@@ -1,7 +1,8 @@
 //! What conversion, the walk of a type and the facts about levels keep
 //! (`ConversionKept`): their answers beside the region, what the
 //! comparisons in work stand inside of, what the walks are reading, the
-//! facts about levels kept and how many were refused. A read or a write
+//! facts about levels kept and how many were refused, and the externals
+//! conversion opens and does not define. A read or a write
 //! that names this part alone is a method here, and takes this part
 //! alone; the facts about levels and their count of refusals are named
 //! by no other module.
@@ -24,6 +25,7 @@ use luminus_structures::Part;
 use crate::comparison::machine::Comparisons;
 use crate::evaluate::State;
 use crate::memos::{ConversionMemos, ValuesBeside, ValuesBesideMark};
+use crate::reduction::Externals;
 use crate::types::walk::Walking;
 
 /// What conversion, the walk of a type and the facts about levels keep.
@@ -50,6 +52,9 @@ pub struct ConversionKept<'s> {
     /// blames a comparison apart (`Level` or a mismatch), never whether
     /// it is apart.
     levels_refused: u32,
+    /// The externals conversion opens and does not define, set where the
+    /// check is made (`Externals`).
+    externals: Externals,
 }
 
 /// Where the facts about levels and their count of refusals stood at a
@@ -61,16 +66,23 @@ pub(crate) struct LevelsMark {
 
 impl<'s> ConversionKept<'s> {
     /// What conversion keeps at the start of a check, keeping the facts
-    /// about levels the rules ask where `keeping` is some.
+    /// about levels the rules ask where `keeping` is some, and computing
+    /// `layout` and `rep` by `externals`.
     #[must_use]
-    pub fn new(keeping: Option<Box<Keeping<'s>>>) -> Self {
+    pub fn new(keeping: Option<Box<Keeping<'s>>>, externals: Externals) -> Self {
         Self {
+            externals,
             memos: ConversionMemos::new(),
             comparisons: Comparisons::default(),
             walking: Walking::new(),
             keeping,
             levels_refused: 0,
         }
+    }
+
+    /// The externals conversion opens and does not define.
+    pub(crate) fn externals(&self) -> Externals {
+        self.externals
     }
 
     /// The answers conversion and the walk keep beside the values, each

@@ -92,7 +92,7 @@ impl<'s> Check<'s> {
             machine,
             entries,
             work,
-            conversion: ConversionKept::new(Some(Box::new(keeping))),
+            conversion: ConversionKept::new(Some(Box::new(keeping)), luminus_layout::EXTERNALS),
             count: CountKept::new(),
             typing: TypingKept::new(),
             ended: crate::admission::ends::Ended::default(),

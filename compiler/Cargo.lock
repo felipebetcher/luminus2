@@ -244,6 +244,7 @@ name = "luminus_count"
 version = "0.0.0"
 dependencies = [
  "luminus_conversion",
+ "luminus_layout",
  "luminus_structures",
  "luminus_terms",
  "luminus_values",
@@ -265,6 +266,17 @@ version = "0.0.0"
 dependencies = [
  "luminus_structures",
  "luminus_tidy",
+]
+
+[[package]]
+name = "luminus_layout"
+version = "0.0.0"
+dependencies = [
+ "luminus_conversion",
+ "luminus_structures",
+ "luminus_terms",
+ "luminus_values",
+ "luminus_work",
 ]
 
 [[package]]
@@ -299,6 +311,7 @@ version = "0.0.0"
 dependencies = [
  "luminus_conversion",
  "luminus_count",
+ "luminus_layout",
  "luminus_levels",
  "luminus_structures",
  "luminus_terms",
@@ -337,6 +350,7 @@ version = "0.0.0"
 dependencies = [
  "luminus_conversion",
  "luminus_count",
+ "luminus_layout",
  "luminus_structures",
  "luminus_terms",
  "luminus_values",
@@ -368,6 +382,7 @@ version = "0.0.0"
 dependencies = [
  "luminus_conversion",
  "luminus_count",
+ "luminus_layout",
  "luminus_structures",
  "luminus_terms",
  "luminus_typing",

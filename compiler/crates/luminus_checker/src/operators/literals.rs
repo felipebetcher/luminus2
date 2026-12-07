@@ -595,12 +595,9 @@ pub(crate) fn vector(
     if !check.checker.rules.is_vector_type(expected.type_())? {
         return Ok(None);
     }
-    let counted = check
-        .checker
-        .rules
-        .converting()
-        .lanes_counted(expected.type_())?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+    let counted =
+        luminus_rules::lanes_counted(&mut check.checker.rules.converting(), expected.type_())?
+            .ok_or(luminus_rules::Wrong::malformed())?;
     let lanes_expected = check
         .checker
         .rules
@@ -664,11 +661,11 @@ pub(crate) fn vector(
         }
         Some(written) => {
             let found = match natural::to_word(&written) {
-                Some(wanted) => check
-                    .checker
-                    .rules
-                    .converting()
-                    .lanes_of_count(expected.type_(), wanted)?,
+                Some(wanted) => luminus_rules::lanes_of_count(
+                    &mut check.checker.rules.converting(),
+                    expected.type_(),
+                    wanted,
+                )?,
                 None => None,
             };
             match found {

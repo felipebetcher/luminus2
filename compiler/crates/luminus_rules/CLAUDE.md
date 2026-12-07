@@ -26,8 +26,8 @@ thing meet in a check, and each has one place:
 Evaluating a term to compare it is part of checking.
 
 It depends on the crates of the layers beneath (`luminus_writer`,
-`luminus_typing`, `luminus_count`, `luminus_conversion`,
-`luminus_work`), on `luminus_terms`, `luminus_structures`,
+`luminus_typing`, `luminus_count`, `luminus_layout`,
+`luminus_conversion`, `luminus_work`), on `luminus_terms`, `luminus_structures`,
 `luminus_levels`, which keeps the facts about levels the rules ask and
 knows no value, and on `luminus_values`, which holds values and their
 evaluation and knows no rule. A block freezes

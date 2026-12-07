@@ -188,30 +188,6 @@ impl<'s> Converting<'_, 's> {
         Ok((arguments.count() == operands).then_some((operation, of)))
     }
 
-    /// A value read as a closed integer: whether it is below zero, and
-    /// its magnitude; none where it is not closed. O(what the reading
-    /// reads).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub(crate) fn closed_integer(
-        &mut self,
-        value: Value,
-    ) -> Result<Option<(bool, Vec<u32>)>, Wrong> {
-        let mut reader = Reader::new(None);
-        reader.extent = Extent::Linear { opens: true };
-        let Ok(read) = self.read_number(&mut reader, value, Sort::Integer)? else {
-            return Ok(None);
-        };
-        Ok(constant_of(&read).and_then(|constant| {
-            constant
-                .is_whole()
-                .then(|| constant.numerator().clone())
-                .map(|top| (top.is_negative(), top.magnitude()))
-        }))
-    }
-
     /// Whether a factor of a product is closed, each read apart: so a
     /// product conversion reads as an atom has registered no atom of its
     /// own factors, which it would be compared with.
@@ -961,4 +937,34 @@ fn half(reader: &mut Reader, whole: Form) -> u32 {
     );
     reader.source = source;
     unknown
+}
+
+/// What of `polynomials.rs` the layers of the rules above conversion run,
+/// and whoever drives the rules cannot: `luminus_rules` does not
+/// re-export it. Each method is written once, in the `impl` below.
+pub trait PolynomialsForRules<'s> {
+    /// A value read as a closed integer: whether it is below zero, and
+    /// its magnitude; none where it is not closed. O(what the reading
+    /// reads).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    fn closed_integer(&mut self, value: Value) -> Result<Option<(bool, Vec<u32>)>, Wrong>;
+}
+
+impl<'s> PolynomialsForRules<'s> for Converting<'_, 's> {
+    fn closed_integer(&mut self, value: Value) -> Result<Option<(bool, Vec<u32>)>, Wrong> {
+        let mut reader = Reader::new(None);
+        reader.extent = Extent::Linear { opens: true };
+        let Ok(read) = self.read_number(&mut reader, value, Sort::Integer)? else {
+            return Ok(None);
+        };
+        Ok(constant_of(&read).and_then(|constant| {
+            constant
+                .is_whole()
+                .then(|| constant.numerator().clone())
+                .map(|top| (top.is_negative(), top.magnitude()))
+        }))
+    }
 }

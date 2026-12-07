@@ -57,8 +57,9 @@
 use luminus_conversion::checked::ComputedArgument;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::CheckedForRules;
+use luminus_conversion::rules_only::ClassForRules;
 use luminus_conversion::rules_only::ConstructorsForRules;
-use luminus_conversion::rules_only::LayoutForRules;
+use luminus_conversion::rules_only::KnownForRules;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_count::layer::{HoldsCountKept, HoldsCounting};

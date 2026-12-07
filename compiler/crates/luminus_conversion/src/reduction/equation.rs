@@ -93,6 +93,12 @@
 //! call, as Lean's kernel reads a term again in its caches of the weak
 //! head by the term itself (`type_checker.cpp`, `whnf_core`, `whnf`).
 //!
+//! **The externals conversion opens and does not define.** `layout(T)`
+//! and `rep(T, v)` are computed by `luminus_layout`, above this crate:
+//! the check is made with the two functions (`Externals`), and a call of
+//! either goes through its pointer, behind the answer kept for its
+//! shape, so a call of a shape computed before reads no pointer.
+//!
 //! **A result that names no value.** Whether a result may name a value
 //! is read from its head: a record, two constructors of one field each,
 //! or a head that waits and may become one (`may_name`). A head that is
@@ -123,6 +129,7 @@ use crate::rules_only::AddressesForRules;
 use crate::rules_only::ConstructorsForRules;
 use crate::rules_only::EqualityForRules;
 use crate::rules_only::KnownForRules;
+use crate::rules_only::PolynomialsForRules;
 use crate::rules_only::QuestionsForRules;
 use crate::rules_only::ReadingsForRules;
 use crate::rules_only::TelescopeForRules;
@@ -132,9 +139,32 @@ use crate::arithmetic::numbers::Numeric;
 use crate::layer::Converting;
 use crate::memos::Computed;
 use crate::reduction::spine::{Spine, Stepped};
-use crate::value::{Elimination, Head, LiteralNode, Value};
+use crate::value::{Arguments, Elimination, Head, LiteralNode, RigidNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
+
+/// How a call of an external is computed, at the member called and the
+/// runs of its arguments: its value, or none where it is stuck.
+///
+/// # Errors
+///
+/// At the bound of the check, and for a value no typed term has.
+pub(crate) type Computes = for<'a, 'c, 's> fn(
+    &'a mut Converting<'c, 's>,
+    RigidNode,
+    &[Arguments],
+) -> Result<Option<Value>, Wrong>;
+
+/// The externals conversion opens and does not define: `layout(T)` and
+/// `rep(T, v)`, which `luminus_layout` computes over this crate's view.
+/// Whoever makes a check sets them (`ConversionKept::new`).
+#[derive(Clone, Copy)]
+pub struct Externals {
+    /// A call of `layout` (`Known::Layout`).
+    pub layout: Computes,
+    /// A call of `rep` (`Known::Rep`).
+    pub rep: Computes,
+}
 
 /// What of `equation.rs` the layers of the rules above conversion run,
 /// and whoever drives the rules cannot: `luminus_rules` does not
@@ -150,6 +180,9 @@ pub trait EquationForRules<'s> {
     ///
     /// At the bound of the check, and for a type no typed term has.
     fn names_no_value(&mut self, type_: Value) -> Result<bool, Wrong>;
+    /// Whether a value is the number of a variable of a fixed integer
+    /// type: `natural` or `integer` of it.
+    fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong>;
 }
 
 impl<'s> EquationForRules<'s> for Converting<'_, 's> {
@@ -167,6 +200,42 @@ impl<'s> EquationForRules<'s> for Converting<'_, 's> {
         }
         let result = self.result(&telescope)?;
         Ok(!self.may_name(result)?)
+    }
+
+    fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong> {
+        let Some(neutral) = self
+            .machine
+            .force(self.writer, value)?
+            .as_it_stands()
+            .neutral()
+        else {
+            return Ok(false);
+        };
+        let node = self.machine.region()[neutral];
+        let (None, Some(arguments), Some(rigid)) = (
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+            node.head().member(),
+        ) else {
+            return Ok(false);
+        };
+        let global = self.machine.region()[rigid].global();
+        if !matches!(
+            self.known_name(global),
+            Some(Known::NumberOf {
+                number: NumberOf::Natural { .. } | NumberOf::Integer { .. },
+                ..
+            })
+        ) || arguments.count() == 0
+        {
+            return Ok(false);
+        }
+        let read = self
+            .machine
+            .region()
+            .argument(arguments, arguments.count() - 1)
+            .ok_or(Wrong::malformed())?;
+        Ok(self.machine.force(self.writer, read)? == variable)
     }
 }
 
@@ -381,8 +450,14 @@ impl<'s> Converting<'_, 's> {
         call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
         match self.known_name(member.global()) {
-            Some(Known::Layout) => return self.layout_call(member, runs),
-            Some(Known::Rep { .. }) => return self.rep_call(member, runs),
+            Some(Known::Layout) => {
+                let layout = self.kept.externals().layout;
+                return layout(self, member, runs);
+            }
+            Some(Known::Rep { .. }) => {
+                let rep = self.kept.externals().rep;
+                return rep(self, member, runs);
+            }
             // In a run of the checker an allocation never fails.
             Some(Known::Allocates)
                 if self.rule_in_force(crate::value::RuleInForce::AllocationNeverFails) =>
@@ -1381,44 +1456,6 @@ impl<'s> Converting<'_, 's> {
             self.closed_integer(by)?,
             Some((false, magnitude)) if luminus_structures::natural::compare(&magnitude, &size).is_eq()
         ))
-    }
-
-    /// Whether a value is the number of a variable of a fixed integer
-    /// type: `natural` or `integer` of it.
-    pub(crate) fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong> {
-        let Some(neutral) = self
-            .machine
-            .force(self.writer, value)?
-            .as_it_stands()
-            .neutral()
-        else {
-            return Ok(false);
-        };
-        let node = self.machine.region()[neutral];
-        let (None, Some(arguments), Some(rigid)) = (
-            node.of(),
-            node.elimination().and_then(Elimination::arguments),
-            node.head().member(),
-        ) else {
-            return Ok(false);
-        };
-        let global = self.machine.region()[rigid].global();
-        if !matches!(
-            self.known_name(global),
-            Some(Known::NumberOf {
-                number: NumberOf::Natural { .. } | NumberOf::Integer { .. },
-                ..
-            })
-        ) || arguments.count() == 0
-        {
-            return Ok(false);
-        }
-        let read = self
-            .machine
-            .region()
-            .argument(arguments, arguments.count() - 1)
-            .ok_or(Wrong::malformed())?;
-        Ok(self.machine.force(self.writer, read)? == variable)
     }
 }
 

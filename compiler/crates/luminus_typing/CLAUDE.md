@@ -9,7 +9,7 @@ driver of a finished term here (`finished/walk.rs`, `infer` and
 checker.
 
 It depends on `luminus_count` (the layer beneath, where the rules log
-what they know), `luminus_conversion`, `luminus_work`, `luminus_values`,
+what they know), `luminus_layout`, `luminus_conversion`, `luminus_work`, `luminus_values`,
 `luminus_levels`, `luminus_terms` and `luminus_structures`. It knows
 nothing of the writer above it, of the end of a statement or of a
 block, or of admission: those are `luminus_rules`'.

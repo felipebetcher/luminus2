@@ -38,7 +38,7 @@ use crate::kernel::layer::Typing;
 use crate::kernel::steps::parts::{PartAt, PartStep, Parts};
 use crate::kernel::typed::Typed;
 use crate::value::Value;
-use luminus_conversion::layout::TagBytes;
+use luminus_layout::{TagBytes, tag_bytes};
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -70,7 +70,7 @@ impl<'s> Typing<'_, 's> {
                     // Only the cut of an access is known to leave the tag
                     // in the cell (`model/README.md`).
                     if !self.shell_of_access(family)?
-                        || self.converting().tag_bytes(of)? != TagBytes::Outside
+                        || tag_bytes(&mut self.converting(), of)? != TagBytes::Outside
                     {
                         return Err(Wrong::Tag.into());
                     }

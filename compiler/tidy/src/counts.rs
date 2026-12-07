@@ -16,11 +16,11 @@ use crate::workspace::Group;
 /// `tidy(`, after `//! ` for a mark of a module.
 #[rustfmt::skip]
 pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
-    ("//! as_it_stands", Group::Rules, 141),
+    ("//! as_it_stands", Group::Rules, 140),
     ("//! costless", Group::Base, 15),
     ("//! costless", Group::Syntax, 1),
     ("//! costless", Group::Source, 2),
-    ("//! costless", Group::Rules, 7),
+    ("//! costless", Group::Rules, 8),
     ("//! costless", Group::Solvers, 1),
     ("//! costless", Group::Checker, 7),
     ("//! costless", Group::Run, 2),
@@ -43,7 +43,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("//! scope decides plain", Group::Base, 1),
     ("//! scope decides type_of_waiting", Group::Base, 1),
     ("//! scope ends", Group::Base, 2),
-    ("//! scope ends", Group::Rules, 6),
+    ("//! scope ends", Group::Rules, 7),
     ("//! scope ends", Group::Solvers, 1),
     ("//! scope ends", Group::Checker, 7),
     ("//! scope handed_code", Group::Base, 1),
@@ -57,7 +57,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("//! tests_variant Postfix", Group::Source, 1),
     ("//! tests_variant StatementForm", Group::Source, 1),
     ("//! tests_variant Value", Group::Base, 6),
-    ("as_it_stands", Group::Rules, 50),
+    ("as_it_stands", Group::Rules, 51),
     ("as_it_stands", Group::Checker, 30),
     ("asked_whole", Group::Base, 7),
     ("asked_whole", Group::Rules, 1),

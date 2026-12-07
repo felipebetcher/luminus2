@@ -21,7 +21,7 @@
 //!   the axioms of `Seq#Index` over each function that builds one.
 //! - `Filled(v)`: a fact in scope, or `Solid` of the type at `v`; an
 //!   array, whose `Filled` computes to `FilledCells` of its cells
-//!   (`luminus_rules`, `rep.rs`), that a part, and nothing else of the
+//!   (`luminus_layout`, `rep.rs`), that a part, and nothing else of the
 //!   type, since its value is the list of its cells; a type whose layout
 //!   holds no array, `has_array(layout(T)) == .No` a part, by
 //!   `value_without_array_is_filled`; a value in hand by `held`, which

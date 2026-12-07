@@ -35,14 +35,15 @@
 //! Space: the C type, one node for each node of the layout that has bytes.
 
 use luminus_conversion::layer::HoldsConverting;
-use luminus_conversion::rules_only::LayoutForRules;
+use luminus_conversion::rules_only::ClassForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::{Class, Kind};
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
 use luminus_conversion::class::Answer;
-use luminus_conversion::layout::CType;
+use luminus_layout::CType;
+use luminus_layout::rules_only::LayoutForRules;
 use luminus_work::run::{Refusal, Wrong};
 
 /// The C type of a declared function that runs.
@@ -164,7 +165,7 @@ impl<'s> Check<'s> {
         let mut parameters = Vec::new();
         let mut binders = Vec::new();
         let mut before = None;
-        let mut laying = luminus_conversion::layout::Laying::new();
+        let mut laying = luminus_layout::Laying::new();
         let mut position = 0;
         while telescope.given() < telescope.count() {
             if variadic == Some(position) {

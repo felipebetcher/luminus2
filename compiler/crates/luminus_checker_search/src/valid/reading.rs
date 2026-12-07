@@ -225,12 +225,7 @@ pub(super) fn layout_of(
     };
     let layout = luminus_checker_asking::library::applied(&mut check.asking(), layout, &[held])?;
     let weak = check.checker.rules.converting().weak_head(layout)?;
-    Ok(check
-        .checker
-        .rules
-        .converting()
-        .layout_node(weak)?
-        .map(|_| weak))
+    Ok(luminus_rules::layout_node(&mut check.checker.rules.converting(), weak)?.map(|_| weak))
 }
 
 /// `size(T)` as a closed number.
@@ -374,13 +369,14 @@ fn value_here(
     start: u64,
 ) -> Stopping<Read> {
     let not_read = Ok(Err(Unread::Because(NOT_READ)));
-    let Some(node) = check.checker.rules.converting().layout_node(layout)? else {
+    let Some(node) = luminus_rules::layout_node(&mut check.checker.rules.converting(), layout)?
+    else {
         return not_read;
     };
     match node {
         LayoutNode::Scalar { kind, size, .. } => {
             let (Some(kind), Some(size)) = (
-                check.checker.rules.converting().scalar_kind(kind)?,
+                luminus_rules::scalar_kind(&mut check.checker.rules.converting(), kind)?,
                 closed_number(&mut check.checker.rules, size)?,
             ) else {
                 return not_read;
@@ -629,7 +625,7 @@ fn choices(check: &mut luminus_rules::Check<'_>, chain: Value) -> Stopping<u64> 
     let mut chain = chain;
     let mut count = 0u64;
     loop {
-        match check.converting().layout_node(chain)? {
+        match luminus_rules::layout_node(&mut check.converting(), chain)? {
             Some(LayoutNode::Choice { rest, .. }) => {
                 chain = rest;
                 count += 1;
@@ -796,7 +792,7 @@ fn chosen_record(
     let mut chain = chain;
     let mut at = 0u64;
     let record = loop {
-        match check.converting().layout_node(chain)? {
+        match luminus_rules::layout_node(&mut check.converting(), chain)? {
             Some(LayoutNode::Choice { record, .. }) if at == chosen => break record,
             Some(LayoutNode::Choice { rest, .. }) => {
                 chain = rest;
@@ -806,10 +802,12 @@ fn chosen_record(
             _ => return Ok(None),
         }
     };
-    Ok(match check.converting().layout_node(record)? {
-        Some(LayoutNode::Record { fields, .. }) => Some(fields),
-        _ => None,
-    })
+    Ok(
+        match luminus_rules::layout_node(&mut check.converting(), record)? {
+            Some(LayoutNode::Record { fields, .. }) => Some(fields),
+            _ => None,
+        },
+    )
 }
 
 /// The closed numbers of full bytes `number(n)`.
@@ -1308,7 +1306,7 @@ fn record(
     };
     let mut chain = chain;
     loop {
-        match check.checker.rules.converting().layout_node(chain)? {
+        match luminus_rules::layout_node(&mut check.checker.rules.converting(), chain)? {
             Some(LayoutNode::End {}) => break,
             Some(LayoutNode::Field {
                 offset,

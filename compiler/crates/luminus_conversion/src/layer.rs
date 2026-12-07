@@ -151,6 +151,26 @@ impl<'s> HoldsConverting<'s> for Converting<'_, 's> {
     }
 }
 
+/// What of work the rules above conversion write through its view
+/// (`luminus_layout`): the machine, and the writer with it, lent apart.
+/// `luminus_rules` does not re-export it. Each method is O(1).
+pub trait WorkForRules<'s> {
+    /// The machine of evaluation and the region.
+    fn state_mut(&mut self) -> &mut State<'s>;
+    /// The writer of the block in work and the machine, lent apart.
+    fn work_and_state(&mut self) -> (&mut Writer<'s>, &mut State<'s>);
+}
+
+impl<'s> WorkForRules<'s> for Converting<'_, 's> {
+    fn state_mut(&mut self) -> &mut State<'s> {
+        self.machine
+    }
+
+    fn work_and_state(&mut self) -> (&mut Writer<'s>, &mut State<'s>) {
+        (self.writer, self.machine)
+    }
+}
+
 impl<'s> Layer<'s> for Converting<'_, 's> {
     fn steps(&mut self) -> Steps<'_, 's> {
         luminus_work::layer::steps_of(self.machine)

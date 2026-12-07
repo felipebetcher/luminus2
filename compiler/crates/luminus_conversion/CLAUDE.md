@@ -12,5 +12,8 @@ It depends on `luminus_work` (the layer beneath, the block in work),
 `luminus_values`, `luminus_levels`, `luminus_terms` and
 `luminus_structures`. It knows nothing of the count of uses, of typing,
 of a `Typed`, of a step or of a statement: those are the crates of the
-rules above it. What it keeps is a part of the check (`luminus_rules`,
-`Check`), beside the parts of work.
+rules above it. `layout` and `rep` it opens and does not compute: it
+calls them through the two functions its part is made with
+(`Externals`), and names nothing of `luminus_layout`. What it keeps is
+a part of the check (`luminus_rules`, `Check`), beside the parts of
+work.

@@ -308,7 +308,7 @@ roles! {
     IntegerMaximum = "integer_maximum"
         known(of = Integer => Known::Operation { operation: Operation::Maximum, of }),
     // The declared formers the backend's table lays out, or the rules of
-    // a record in a cell read (`luminus_rules`, `layout.rs`, `cells.rs`),
+    // a record in a cell read (`luminus_layout`, `layout.rs`; `cells.rs`),
     // and `Frozen`, which the search for tokens thaws (`luminus_checker_tokens`, `frozen.rs`).
     Frozen = "Frozen": "function (T: Type = _, at: Pointer(T), content: Content(T)) -> ghost Type",
     Thread = "Thread"

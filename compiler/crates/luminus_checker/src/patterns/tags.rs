@@ -62,7 +62,7 @@ pub(super) fn in_cell(
     // away, nor where the layout is not known (`language/memory.md`, A
     // variant in a cell).
     if check.typing().shell_parts(held.type_)?.is_some() {
-        match check.checker.rules.converting().tag_bytes(of)? {
+        match luminus_rules::tag_bytes(&mut check.checker.rules.converting(), of)? {
             TagBytes::Outside => {}
             TagBytes::Niche => return Err(in_niche(&mut check.asking(), node, of)?),
             TagBytes::Unknown => {

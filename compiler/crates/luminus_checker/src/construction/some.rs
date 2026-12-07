@@ -401,7 +401,7 @@ pub(crate) fn of_cell(
         else {
             return Ok(None);
         };
-        if check.checker.rules.converting().lays_out(call)? == Some(true) {
+        if luminus_rules::lays_out(&mut check.checker.rules.converting(), call)? == Some(true) {
             left.push(position);
         }
     }

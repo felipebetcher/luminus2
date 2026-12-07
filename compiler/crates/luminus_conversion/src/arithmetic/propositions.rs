@@ -66,23 +66,6 @@ pub struct Related {
 }
 
 impl<'s> Converting<'_, 's> {
-    /// What one proposition says as a hypothesis of a hole, read alone:
-    /// the problem of its facts, with no goal. None where it meets an
-    /// unknown of whoever runs the rules.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub(crate) fn read_fact(&mut self, proposition: Value) -> Result<Option<Reading>, Wrong> {
-        let mut reader = Reader::new(None);
-        reader.source = Source::Hypothesis(0);
-        match self.proposition(&mut reader, proposition)? {
-            Ok(said) => reader.say(said),
-            Err(Unread) => return Ok(None),
-        }
-        Ok(Some(reader.reading()))
-    }
-
     /// What a hypothesis says of two values of one type, for the
     /// hypotheses the checker makes through a view (`language/proofs.md`,
     /// Hypotheses the checker makes, group 1) and for a niche: an `Equal`,
@@ -514,4 +497,30 @@ pub(super) fn facts_of(said: Said) -> Said {
         }
     }
     Said::Facts(facts)
+}
+
+/// What of `propositions.rs` the layers of the rules above conversion run,
+/// and whoever drives the rules cannot: `luminus_rules` does not
+/// re-export it. Each method is written once, in the `impl` below.
+pub trait PropositionsForRules<'s> {
+    /// What one proposition says as a hypothesis of a hole, read alone:
+    /// the problem of its facts, with no goal. None where it meets an
+    /// unknown of whoever runs the rules.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    fn read_fact(&mut self, proposition: Value) -> Result<Option<Reading>, Wrong>;
+}
+
+impl<'s> PropositionsForRules<'s> for Converting<'_, 's> {
+    fn read_fact(&mut self, proposition: Value) -> Result<Option<Reading>, Wrong> {
+        let mut reader = Reader::new(None);
+        reader.source = Source::Hypothesis(0);
+        match self.proposition(&mut reader, proposition)? {
+            Ok(said) => reader.say(said),
+            Err(Unread) => return Ok(None),
+        }
+        Ok(Some(reader.reading()))
+    }
 }

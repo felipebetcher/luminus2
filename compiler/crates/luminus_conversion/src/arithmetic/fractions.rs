@@ -58,6 +58,7 @@ use crate::arithmetic::reader::Unread;
 use crate::layer::Converting;
 use crate::rules_only::ConstructorsForRules;
 use crate::rules_only::KnownForRules;
+use crate::rules_only::PolynomialsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::value::{Global, Value};
 use luminus_structures::{Integer, Rational};

@@ -25,7 +25,7 @@
 //!
 //! What is read of each. `tag(W)` gives a `type` the tag shape with a
 //! tag of the bytes of `W`: the former states it (`Declaration::Former`)
-//! and `layout` reads it (`luminus_rules`, `layout.rs`). `inline(...)`
+//! and `layout` reads it (`luminus_layout`, `layout.rs`). `inline(...)`
 //! and `rarely_called` say how code is made, and there is no backend;
 //! `polarity` gives the polarity of each binder it names to the
 //! declaration of the former (`Declaration::External`), which the walk

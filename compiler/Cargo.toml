@@ -35,6 +35,7 @@ luminus_levels = { path = "crates/luminus_levels" }
 luminus_values = { path = "crates/luminus_values" }
 luminus_work = { path = "crates/luminus_work" }
 luminus_conversion = { path = "crates/luminus_conversion" }
+luminus_layout = { path = "crates/luminus_layout" }
 luminus_count = { path = "crates/luminus_count" }
 luminus_typing = { path = "crates/luminus_typing" }
 luminus_writer = { path = "crates/luminus_writer" }

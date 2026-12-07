@@ -156,7 +156,6 @@ use crate::rules_only::ConstructorsForRules;
 use crate::rules_only::EqualityForRules;
 use crate::rules_only::KindsForRules;
 use crate::rules_only::KnownForRules;
-use crate::rules_only::LayoutForRules;
 use crate::rules_only::MentionsForRules;
 use crate::rules_only::QuestionsForRules;
 use crate::rules_only::TelescopeForRules;

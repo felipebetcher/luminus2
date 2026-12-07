@@ -23,7 +23,7 @@ pub mod weak_head;
 pub use addresses::AddressesForRules;
 pub use cast::CastForRules;
 pub use checked::CheckedForRules;
-pub use equation::EquationForRules;
+pub use equation::{EquationForRules, Externals};
 pub use floats::FloatsForRules;
 pub use held::HeldForRules;
 pub use rules_of_computation::RulesOfComputationForRules;

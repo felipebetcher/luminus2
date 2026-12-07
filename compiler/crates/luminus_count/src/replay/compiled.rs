@@ -48,8 +48,9 @@ use luminus_conversion::checked::ComputedArgument;
 use luminus_conversion::class::Held;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::CheckedForRules;
-use luminus_conversion::rules_only::LayoutForRules;
+use luminus_conversion::rules_only::KnownForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
+use luminus_layout::rules_only::LayoutForRules;
 use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
@@ -506,7 +507,7 @@ impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
         let Some(words) = self.converting().layout_words(layout)? else {
             return Ok(true);
         };
-        let mut laying = luminus_conversion::layout::Laying::keeping_stuck();
+        let mut laying = luminus_layout::Laying::keeping_stuck();
         let laid = self.converting().laid(words, type_, &mut laying);
         let stuck = laying.stuck.unwrap_or_default();
         if laid?.is_some() {

@@ -62,8 +62,6 @@ pub use luminus_conversion::goals::Stops;
 pub use luminus_conversion::judgment::{FactRead, JudgedFacts, Judgment, Premises};
 pub use luminus_conversion::layer::ConversionReads;
 pub use luminus_conversion::layer::HoldsConverting;
-pub use luminus_conversion::layout::TagBytes;
-pub use luminus_conversion::layout_node::{LayoutNode, ScalarKind};
 pub use luminus_conversion::numbers::Numeric;
 pub use luminus_conversion::telescope::Telescope;
 pub use luminus_conversion::undecided::Conversion;
@@ -79,6 +77,10 @@ pub use luminus_count::log::{
     Began, FoundFor, MarkInside, Nowhere, StatementDepth, Subject, WalkGave, WalkHeld,
 };
 pub use luminus_count::paths;
+pub use luminus_layout::{
+    LayoutNode, ScalarKind, TagBytes, lanes_counted, lanes_of_count, layout_node, lays_out,
+    scalar_kind, tag_bytes,
+};
 pub use luminus_structures::Stacks;
 pub use luminus_typing::binders::{BindersStep, Closing, FunctionStep};
 pub use luminus_typing::brackets::Driver;

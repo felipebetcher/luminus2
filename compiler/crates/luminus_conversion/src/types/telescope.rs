@@ -52,87 +52,6 @@ impl<'s> Converting<'_, 's> {
         self.telescope_or(type_, Wrong::NotAFunction)
     }
 
-    /// The fields of a head read, where it is a record: of a `Settled`
-    /// head, or of a value read as it stands by a reader that says so.
-    // tidy(as_it_stands): the type the row of an equality stands for, read as the equality was
-    pub(crate) fn record_read(
-        &mut self,
-        head: impl Into<AsItStands>,
-    ) -> Result<Option<Record>, Wrong> {
-        let former = match head.into().value() {
-            Value::TupleType(closure) => {
-                return Ok(Some(Record {
-                    telescope: Some(self.telescope_of(closure)?),
-                    parameters: 0,
-                    constructor: None,
-                }));
-            }
-            Value::Rigid(rigid) => self.machine.region()[rigid],
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(None),
-        };
-        // Eta reads a value as its constructor at its fields: only where
-        // values are one by their constructors. A class of a quotient is
-        // no record, and only a `match` reads its value.
-        if self.values_of(former.global()).by_constructors().is_none() {
-            return Ok(None);
-        }
-        // A proof of an equality is read by the fields of what the
-        // equality stands for.
-        if let Some(equality) = self.equality_of(former) {
-            return match self.row(equality)? {
-                Some(crate::types::equality::Row::Fields(telescope, parameters)) => {
-                    Ok(Some(Record {
-                        telescope: Some(telescope),
-                        parameters,
-                        constructor: None,
-                    }))
-                }
-                // The type the row stands for, read as it stands as the
-                // equality was.
-                Some(crate::types::equality::Row::Type(type_)) => self.nested(|check| {
-                    let read = check.weak_head(type_)?.as_it_stands();
-                    check.record_read(read)
-                }),
-                _ => Ok(None),
-            };
-        }
-        let Some((_, parameters, _)) = self
-            .machine
-            .declaration(self.writer, former.global())
-            .and_then(Declaration::former)
-        else {
-            return Ok(None);
-        };
-        // A `type` with an index has no eta: which constructor a value
-        // is of says what its indices are.
-        if former.given().count() != parameters {
-            return Ok(None);
-        }
-        let [mention] = self
-            .machine
-            .constructor_mentions(self.writer, former.mention())[..]
-        else {
-            return Ok(None);
-        };
-        let constructor = RigidNode::new(mention, former.arguments());
-        let (telescope, _) = self.fields_of(former, mention)?;
-        Ok(Some(Record {
-            telescope,
-            parameters,
-            constructor: Some(constructor),
-        }))
-    }
-
     /// A telescope that shows a row of an `Equal` over its binders.
     pub(super) fn telescope_with_row(
         &mut self,
@@ -447,6 +366,9 @@ pub trait TelescopeForRules<'s> {
     ///
     /// `ArgumentCount` where every binder has a value.
     fn give(&mut self, telescope: &mut Telescope, value: impl Into<Value>) -> Result<(), Wrong>;
+    /// The fields of a head read, where it is a record: of a `Settled`
+    /// head, or of a value read as it stands by a reader that says so.
+    fn record_read(&mut self, head: impl Into<AsItStands>) -> Result<Option<Record>, Wrong>;
 }
 
 impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
@@ -606,5 +528,81 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
             .give_in_frame(telescope.frame, telescope.given, value);
         telescope.given += 1;
         Ok(())
+    }
+
+    // tidy(as_it_stands): the type the row of an equality stands for, read as the equality was
+    fn record_read(&mut self, head: impl Into<AsItStands>) -> Result<Option<Record>, Wrong> {
+        let former = match head.into().value() {
+            Value::TupleType(closure) => {
+                return Ok(Some(Record {
+                    telescope: Some(self.telescope_of(closure)?),
+                    parameters: 0,
+                    constructor: None,
+                }));
+            }
+            Value::Rigid(rigid) => self.machine.region()[rigid],
+            Value::Sort(..)
+            | Value::Constructed(_)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(None),
+        };
+        // Eta reads a value as its constructor at its fields: only where
+        // values are one by their constructors. A class of a quotient is
+        // no record, and only a `match` reads its value.
+        if self.values_of(former.global()).by_constructors().is_none() {
+            return Ok(None);
+        }
+        // A proof of an equality is read by the fields of what the
+        // equality stands for.
+        if let Some(equality) = self.equality_of(former) {
+            return match self.row(equality)? {
+                Some(crate::types::equality::Row::Fields(telescope, parameters)) => {
+                    Ok(Some(Record {
+                        telescope: Some(telescope),
+                        parameters,
+                        constructor: None,
+                    }))
+                }
+                // The type the row stands for, read as it stands as the
+                // equality was.
+                Some(crate::types::equality::Row::Type(type_)) => self.nested(|check| {
+                    let read = check.weak_head(type_)?.as_it_stands();
+                    check.record_read(read)
+                }),
+                _ => Ok(None),
+            };
+        }
+        let Some((_, parameters, _)) = self
+            .machine
+            .declaration(self.writer, former.global())
+            .and_then(Declaration::former)
+        else {
+            return Ok(None);
+        };
+        // A `type` with an index has no eta: which constructor a value
+        // is of says what its indices are.
+        if former.given().count() != parameters {
+            return Ok(None);
+        }
+        let [mention] = self
+            .machine
+            .constructor_mentions(self.writer, former.mention())[..]
+        else {
+            return Ok(None);
+        };
+        let constructor = RigidNode::new(mention, former.arguments());
+        let (telescope, _) = self.fields_of(former, mention)?;
+        Ok(Some(Record {
+            telescope,
+            parameters,
+            constructor: Some(constructor),
+        }))
     }
 }

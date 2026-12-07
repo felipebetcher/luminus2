@@ -151,12 +151,12 @@ pub enum Known {
     /// `layout(T)`, a declared function of one type to `Layout`, a `type`
     /// of no binder whose twelve constructors are those of
     /// `language/memory.md`, Layout: the checker computes it
-    /// (`luminus_rules`, `layout.rs`).
+    /// (`luminus_layout`, `layout.rs`).
     Layout,
     /// `rep(T, value)`, a declared function of a type and a value of it,
     /// with `layout` beside it: the value seen through the layout of its
     /// type, which the checker computes by that layout
-    /// (`luminus_rules`, `rep.rs`).
+    /// (`luminus_layout`, `rep.rs`).
     Rep { layout: Target },
     /// What `rep` of the member `rep` gives at a kind of layout whose
     /// words are written by the library, each a definition: of the cells

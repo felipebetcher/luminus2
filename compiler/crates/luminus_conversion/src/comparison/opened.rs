@@ -46,6 +46,7 @@ use crate::comparison::machine::Answer;
 use crate::comparison::stack::Mode;
 use crate::layer::Converting;
 use crate::rules_only::ReadingsForRules;
+use crate::rules_only::TelescopeForRules;
 use crate::value::{Closure, Elimination, Head, Neutral, Value};
 use luminus_terms::Unknown;
 use luminus_work::layer::Nesting;

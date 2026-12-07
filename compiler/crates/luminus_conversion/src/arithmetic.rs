@@ -20,4 +20,6 @@ mod stated_laws;
 
 // What the rules above run of these modules (`crate::rules_only`).
 pub use number_layers::NumberLayersForRules;
+pub use polynomials::PolynomialsForRules;
+pub use propositions::PropositionsForRules;
 pub use stated_laws::StatedLawsForRules;

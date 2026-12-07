@@ -65,6 +65,7 @@
 //! noted (`Readings::met`), and the one maker of "apart" or of a refutation answers blocked where its
 //! reading met one (`different_after`, `Failure::refuted`)
 
+use crate::rules_only::KnownForRules;
 use crate::rules_only::NumberLayersForRules;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;

@@ -189,7 +189,8 @@ pub fn rule_stands(
         limits,
         in_force,
     );
-    let mut conversion = luminus_conversion::kept::ConversionKept::new(None);
+    let mut conversion =
+        luminus_conversion::kept::ConversionKept::new(None, luminus_layout::EXTERNALS);
     let mut check = RuleCheck {
         writer: &mut writer,
         machine: &mut machine,

@@ -8,6 +8,7 @@ log once a statement is finished and once the member is whole.
 
 It depends on `luminus_conversion` (the layer beneath, which it asks
 the class and the kind of a type, and the refinement in force),
+`luminus_layout`, which it asks the layout of a type a copy reads,
 `luminus_work`, `luminus_values`, `luminus_levels`, `luminus_terms` and
 `luminus_structures`. It knows nothing of typing, of a `Typed`, of a
 step, of a bracket or of a statement: what a rule takes of a part is

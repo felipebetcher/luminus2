@@ -7,7 +7,7 @@ so "the writer writes terms, the rules type them" holds by the boundary
 of this crate.
 
 It depends on `luminus_typing` (the layer beneath), `luminus_count`,
-`luminus_conversion`, `luminus_work`, `luminus_values`,
-`luminus_terms` and `luminus_structures`. It knows
+`luminus_layout`, `luminus_conversion`, `luminus_work`,
+`luminus_values`, `luminus_terms` and `luminus_structures`. It knows
 nothing of the end of a statement or of a block, or of admission:
 those are `luminus_rules`'.

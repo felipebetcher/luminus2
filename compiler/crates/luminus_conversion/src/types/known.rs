@@ -181,95 +181,6 @@ impl<'s> Converting<'_, 's> {
         Ok(found)
     }
 
-    /// The member the block in work states it read beside its terms in
-    /// the role `stating` of the member `member` of `block`, and its
-    /// mention evaluated, checked to be stated that role of that member,
-    /// so whoever gave it is taken on trust in nothing. None where there
-    /// is no such mention. O(1) past evaluating the
-    /// mention.
-    ///
-    /// # Errors
-    ///
-    /// `NoRule` where the mention is of a member of another role or that
-    /// names another member, and the bound of the check.
-    // tidy(as_it_stands): a stated mention evaluated, of a block that stood: a member or a
-    // definition at its head
-    pub(crate) fn stated_mention(
-        &mut self,
-        stating: Stating,
-        named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Result<Option<StatedMention>, Wrong> {
-        let value = match self.stated_read(stating, named)? {
-            None => return Ok(None),
-            Some(mention) => self.evaluate(mention, Environment::EMPTY)?,
-        };
-        // A member alone: a definition waits as its head until opened.
-        // A stated mention evaluated, of a block that stood: its head is a
-        // member or a definition, read as it stands.
-        let found = match value.as_it_stands().application(self.machine.region()) {
-            Some(node) => node.global(),
-            None => match value {
-                Value::Neutral(neutral) => {
-                    let node = self.machine.region()[neutral];
-                    match (node.head(), node.elimination(), node.of()) {
-                        (Head::Member(rigid), None, _) => self.machine.region()[rigid].global(),
-                        (Head::Definition(mention), None, None) => mention.global(),
-                        _ => return Err(Wrong::NoRule),
-                    }
-                }
-                // A member applied is read above.
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Err(Wrong::NoRule),
-            },
-        };
-        let names = match stating {
-            Stating::Rule => Some(found),
-            Stating::Instance(_)
-            | Stating::View
-            | Stating::NaturalOf
-            | Stating::IntegerOf
-            | Stating::FromBits
-            | Stating::RepWord(_)
-            | Stating::Fraction
-            | Stating::Law(_)
-            | Stating::Packing { .. }
-            | Stating::Layout
-            | Stating::Replicate
-            | Stating::Whole
-            | Stating::SizeOf => match self.known_name(found).and_then(Known::stating) {
-                Some((stated, Some(target))) if stated == stating => {
-                    Some(self.companion(found, target)?)
-                }
-                Some((stated, None)) if stated == stating => None,
-                _ => return Err(Wrong::NoRule),
-            },
-        };
-        let same = match (names, named) {
-            (Some(names), Some((block, member))) => {
-                self.machine
-                    .block_of(names)
-                    .is_some_and(|of| Arc::ptr_eq(of, block))
-                    && names.member() == member
-            }
-            (None, None) => true,
-            _ => false,
-        };
-        if !same {
-            return Err(Wrong::NoRule);
-        }
-        Ok(Some((found, value)))
-    }
-
     /// The member the block in work read in the role `stating` of
     /// `named`. It is the one its row answers (`stated.rs`), from the rows
     /// the driver gives; a rule's lemma names itself. The mention is
@@ -600,11 +511,49 @@ pub trait KnownForRules<'s> {
     /// A known former alone, as a value: the mention of it by a rule,
     /// read under the reading `at` (`State::unsited`).
     fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong>;
+    /// The member `layout` the block states it read (`Stating::Layout`),
+    /// as the call of no type; none where the run plays no `layout`.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where what is stated is no `layout`, `Unanswered` where
+    /// the run plays `layout` and no member before the block does
+    /// (`RowsInForce::member`), and the bound of the check.
+    fn layout_member(&mut self) -> Result<Option<RigidNode>, Wrong>;
+    /// The member the block in work states it read beside its terms in
+    /// the role `stating` of the member `member` of `block`, and its
+    /// mention evaluated, checked to be stated that role of that member,
+    /// so whoever gave it is taken on trust in nothing. None where there
+    /// is no such mention. O(1) past evaluating the
+    /// mention.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where the mention is of a member of another role or that
+    /// names another member, and the bound of the check.
+    fn stated_mention(
+        &mut self,
+        stating: Stating,
+        named: Option<(&'s Arc<Block>, Member)>,
+    ) -> Result<Option<StatedMention>, Wrong>;
 }
 
 impl<'s> KnownForRules<'s> for Converting<'_, 's> {
     fn known_name(&self, global: Global) -> Option<Known> {
         self.machine.known(self.writer, global)
+    }
+
+    // tidy(as_it_stands): the member `layout` stated, evaluated, of a block that stood: a member
+    // at its head
+    fn layout_member(&mut self) -> Result<Option<RigidNode>, Wrong> {
+        let Some((_, value)) = self.stated_mention(Stating::Layout, None)? else {
+            return Ok(None);
+        };
+        Ok(self
+            .weak_head(value)?
+            .as_it_stands()
+            .member_applied(self.machine.region())
+            .map(|rigid| RigidNode::new(rigid.mention(), None)))
     }
 
     fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
@@ -748,5 +697,83 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
     fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong> {
         let mention = self.machine.unsited(global, at)?;
         Ok(Value::Rigid(self.machine.rigid_member(mention)))
+    }
+
+    // tidy(as_it_stands): a stated mention evaluated, of a block that stood: a member or a
+    // definition at its head
+    fn stated_mention(
+        &mut self,
+        stating: Stating,
+        named: Option<(&'s Arc<Block>, Member)>,
+    ) -> Result<Option<StatedMention>, Wrong> {
+        let value = match self.stated_read(stating, named)? {
+            None => return Ok(None),
+            Some(mention) => self.evaluate(mention, Environment::EMPTY)?,
+        };
+        // A member alone: a definition waits as its head until opened.
+        // A stated mention evaluated, of a block that stood: its head is a
+        // member or a definition, read as it stands.
+        let found = match value.as_it_stands().application(self.machine.region()) {
+            Some(node) => node.global(),
+            None => match value {
+                Value::Neutral(neutral) => {
+                    let node = self.machine.region()[neutral];
+                    match (node.head(), node.elimination(), node.of()) {
+                        (Head::Member(rigid), None, _) => self.machine.region()[rigid].global(),
+                        (Head::Definition(mention), None, None) => mention.global(),
+                        _ => return Err(Wrong::NoRule),
+                    }
+                }
+                // A member applied is read above.
+                Value::Rigid(_)
+                | Value::Constructed(_)
+                | Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Err(Wrong::NoRule),
+            },
+        };
+        let names = match stating {
+            Stating::Rule => Some(found),
+            Stating::Instance(_)
+            | Stating::View
+            | Stating::NaturalOf
+            | Stating::IntegerOf
+            | Stating::FromBits
+            | Stating::RepWord(_)
+            | Stating::Fraction
+            | Stating::Law(_)
+            | Stating::Packing { .. }
+            | Stating::Layout
+            | Stating::Replicate
+            | Stating::Whole
+            | Stating::SizeOf => match self.known_name(found).and_then(Known::stating) {
+                Some((stated, Some(target))) if stated == stating => {
+                    Some(self.companion(found, target)?)
+                }
+                Some((stated, None)) if stated == stating => None,
+                _ => return Err(Wrong::NoRule),
+            },
+        };
+        let same = match (names, named) {
+            (Some(names), Some((block, member))) => {
+                self.machine
+                    .block_of(names)
+                    .is_some_and(|of| Arc::ptr_eq(of, block))
+                    && names.member() == member
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            return Err(Wrong::NoRule);
+        }
+        Ok(Some((found, value)))
     }
 }

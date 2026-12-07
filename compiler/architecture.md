@@ -21,10 +21,11 @@ its count. The tidy reads this table against the manifests.
 | `luminus_values` | base | values and their evaluation: values and their nodes, environments, the region and what a reading read, the state of a check and the machine (`evaluate/`), collection, numbers as values | levels, terms, structures |
 | `luminus_work` | rules | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the view of these parts of the check | values, levels, terms, structures |
 | `luminus_conversion` | rules | the second layer of the rules: weak head, the rules of computation in force and the steps a comparison opens (`reduction/`), conversion and what it leaves blocked (`comparison/`), what conversion asks of a type (`types/`), and the reading of numbers (`arithmetic/`) | work, values, levels, terms, structures |
-| `luminus_count` | rules | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | conversion, work, values, terms, structures |
-| `luminus_typing` | rules | the fourth layer of the rules: `Typed`, `Expected` and the steps, which only it makes, the brackets, the open entries, quote and what may not end (`kernel/`), the rules of memory cells (`cells/`), every other rule of a form (`forms/`), and the driver of a finished term (`finished/`) | count, conversion, work, values, terms, structures |
-| `luminus_writer` | rules | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | typing, count, conversion, work, values, terms, structures |
-| `luminus_rules` | rules, facade | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | writer, typing, count, conversion, work, values, levels, terms, structures |
+| `luminus_layout` | rules | how a type lies in memory: `layout(T)` and `rep(T, v)`, the externals conversion opens and does not define, which it reaches through the two functions the check is made with (`Externals`), and how a value crosses to C | conversion, work, values, terms, structures |
+| `luminus_count` | rules | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | layout, conversion, work, values, terms, structures |
+| `luminus_typing` | rules | the fourth layer of the rules: `Typed`, `Expected` and the steps, which only it makes, the brackets, the open entries, quote and what may not end (`kernel/`), the rules of memory cells (`cells/`), every other rule of a form (`forms/`), and the driver of a finished term (`finished/`) | count, layout, conversion, work, values, terms, structures |
+| `luminus_writer` | rules | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | typing, count, layout, conversion, work, values, terms, structures |
+| `luminus_rules` | rules, facade | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | writer, typing, count, layout, conversion, work, values, levels, terms, structures |
 | `luminus_diagnostics` | base | errors as data, and how one is written | structures |
 | `luminus_syntax` | syntax | tokens and the tree of the source | diagnostics, structures |
 | `luminus_reduced` | source | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |
@@ -122,6 +123,7 @@ the parts side by side, none inside another:
 |---|---|---|---|
 | Work | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, and beside them (`WorkKept`) the attempts, the limits, the rows and the rules of computation in force, made with the check | evaluating, the attempts, the entries, the rows |
 | Conversion | `luminus_conversion` | `ConversionKept`: the answers of conversion and the walk beside the region, the comparisons and walks in work, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
+| The layout | `luminus_layout` | none | `layout(T)` and `rep(T, v)` over conversion's view, which conversion reaches through `Externals`, held in its part; the C type of a value |
 | The count | `luminus_count` | `CountKept`: the log of the count of uses, where the walk stands, the faults found, what the replays leave, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
 | Typing | `luminus_typing` | `TypingKept`: what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
 | The writer | `luminus_writer` | none | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
@@ -191,7 +193,7 @@ Each concept is a part and a view of the parts, and forwards nothing:
   that only the concepts after it may call is a method of a trait
   declared beside its body, one for each module (`SitesForRules`), and
   gathered under the crate's `rules_only` (`luminus_conversion::rules_only`,
-  `luminus_count::rules_only`, `luminus_typing::rules_only`), which
+  `luminus_layout::rules_only`, `luminus_count::rules_only`, `luminus_typing::rules_only`), which
   `luminus_rules` does not re-export. A part is made by a function of
   its crate (`new_work`, `ConversionKept::new`, `CountKept::new`,
   `TypingKept::new`), which only the check calls and no driver can

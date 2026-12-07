@@ -2,9 +2,9 @@
 //! place their constructors are numbered (`language/memory.md`, Layout;
 //! the prelude, `Layout` and `Scalar`).
 //!
-//! `layout.rs` writes a layout through `Check::layout_value`; `rep.rs`,
+//! `layout.rs` writes a layout through `layout_value`; `rep.rs`,
 //! the decider of `Valid` and whoever else reads one read it through
-//! `Check::layout_node` and `Check::scalar_kind`; `known.rs` checks the
+//! `layout_node` and `scalar_kind`; `known.rs` checks the
 //! library's `Layout` against `LayoutNode::SHAPES`. So which number is
 //! which constructor, and which fields it has, is written once, in the
 //! table of `layout_nodes!` below.
@@ -15,9 +15,11 @@
 //! tidy(raw_constructor_number): the table of the constructors of `Layout` and of the kind of a
 //! scalar
 
-use crate::layer::Converting;
-use crate::value::{Rigid, Value};
+use luminus_conversion::layer::Converting;
+use luminus_conversion::rules_only::WorkForRules;
 use luminus_terms::ConstructorNumber;
+use luminus_values::value::{Rigid, Value};
+use luminus_work::layer::ReadsWork;
 use luminus_work::run::Wrong;
 
 /// What a field of a constructor of `Layout` is.
@@ -133,78 +135,83 @@ constructors! {
 /// The constructor of the flag of a number: `.Yes` for signed, `.No`
 /// for unsigned.
 pub(crate) fn flag(signed: bool) -> ConstructorNumber {
-    crate::enumerations::Bool::of(signed).number()
+    luminus_values::enumerations::Bool::of(signed).number()
 }
 
-impl<'s> Converting<'_, 's> {
-    /// The node a value of `Layout` is at its weak head; none where it
-    /// is no constructor.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn layout_node(&mut self, value: Value) -> Result<Option<LayoutNode<Value>>, Wrong> {
-        Ok(self
-            .constructor_and_fields(value)?
-            .and_then(|(number, fields)| LayoutNode::from_parts(number, &fields)))
-    }
+/// The node a value of `Layout` is at its weak head; none where it
+/// is no constructor.
+///
+/// # Errors
+///
+/// At the bound of the check.
+pub fn layout_node(
+    check: &mut Converting<'_, '_>,
+    value: Value,
+) -> Result<Option<LayoutNode<Value>>, Wrong> {
+    Ok(constructor_and_fields(check, value)?
+        .and_then(|(number, fields)| LayoutNode::from_parts(number, &fields)))
+}
 
-    /// The kind a value of the kind of a scalar is at its weak head; none
-    /// where it is no constructor.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn scalar_kind(&mut self, value: Value) -> Result<Option<ScalarKind<Value>>, Wrong> {
-        Ok(self
-            .constructor_and_fields(value)?
-            .and_then(|(number, fields)| ScalarKind::from_parts(number, &fields)))
-    }
+/// The kind a value of the kind of a scalar is at its weak head; none
+/// where it is no constructor.
+///
+/// # Errors
+///
+/// At the bound of the check.
+pub fn scalar_kind(
+    check: &mut Converting<'_, '_>,
+    value: Value,
+) -> Result<Option<ScalarKind<Value>>, Wrong> {
+    Ok(constructor_and_fields(check, value)?
+        .and_then(|(number, fields)| ScalarKind::from_parts(number, &fields)))
+}
 
-    /// The node of `Layout`, a value of its former `layout`.
-    pub(crate) fn layout_value(
-        &mut self,
-        layout: Rigid,
-        node: LayoutNode<Value>,
-    ) -> Result<Value, Wrong> {
-        let (number, fields) = node.parts();
-        let arguments = self.machine.run_of(&fields);
-        let layout = self.machine.region()[layout];
-        Ok(self
-            .machine
-            .constructed(self.writer, layout, number, arguments)?)
-    }
+/// The node of `Layout`, a value of its former `layout`.
+pub(crate) fn layout_value(
+    check: &mut Converting<'_, '_>,
+    layout: Rigid,
+    node: LayoutNode<Value>,
+) -> Result<Value, Wrong> {
+    let (number, fields) = node.parts();
+    let arguments = check.state_mut().run_of(&fields);
+    let layout = check.state().region()[layout];
+    let (writer, machine) = check.work_and_state();
+    Ok(machine.constructed(writer, layout, number, arguments)?)
+}
 
-    /// The kind of a scalar, a value of its former `kind`.
-    pub(crate) fn scalar_kind_value(
-        &mut self,
-        kind: Rigid,
-        node: ScalarKind<Value>,
-    ) -> Result<Value, Wrong> {
-        let (number, fields) = node.parts();
-        let arguments = self.machine.run_of(&fields);
-        let kind = self.machine.region()[kind];
-        Ok(self
-            .machine
-            .constructed(self.writer, kind, number, arguments)?)
-    }
+/// The kind of a scalar, a value of its former `kind`.
+pub(crate) fn scalar_kind_value(
+    check: &mut Converting<'_, '_>,
+    kind: Rigid,
+    node: ScalarKind<Value>,
+) -> Result<Value, Wrong> {
+    let (number, fields) = node.parts();
+    let arguments = check.state_mut().run_of(&fields);
+    let kind = check.state().region()[kind];
+    let (writer, machine) = check.work_and_state();
+    Ok(machine.constructed(writer, kind, number, arguments)?)
+}
 
-    /// The number of the constructor a value of a `type` of no parameter
-    /// is at its weak head, and its fields.
-    fn constructor_and_fields(&mut self, value: Value) -> Result<Option<Numbered>, Wrong> {
-        let value = self.weak_head(value)?;
-        let Some(node) = self.machine.constructor_of(self.writer, value)? else {
-            return Ok(None);
-        };
-        let (number, given) = (node.number(), node.fields());
-        let fields = (0..given.count())
-            .map(|position| {
-                self.machine
-                    .region()
-                    .argument(given, position)
-                    .ok_or(Wrong::malformed())
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Some((number, fields)))
-    }
+/// The number of the constructor a value of a `type` of no parameter
+/// is at its weak head, and its fields.
+fn constructor_and_fields(
+    check: &mut Converting<'_, '_>,
+    value: Value,
+) -> Result<Option<Numbered>, Wrong> {
+    let value = check.weak_head(value)?;
+    let (writer, machine) = check.work_and_state();
+    let Some(node) = machine.constructor_of(writer, value)? else {
+        return Ok(None);
+    };
+    let (number, given) = (node.number(), node.fields());
+    let fields = (0..given.count())
+        .map(|position| {
+            check
+                .state()
+                .region()
+                .argument(given, position)
+                .ok_or(Wrong::malformed())
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Some((number, fields)))
 }

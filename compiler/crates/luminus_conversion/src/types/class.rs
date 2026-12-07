@@ -1028,9 +1028,24 @@ pub trait ClassForRules<'s> {
         result: Value,
         least: bool,
     ) -> Rule<Kind>;
+    /// Whether a value of a type is in the program; none where its class
+    /// waits on an unknown, which a comparison that asked waits on.
+    ///
+    /// # Errors
+    ///
+    /// What the class refuses but a wait, and the bound of the check.
+    fn in_program(&mut self, type_: Value) -> Result<Option<Answer>, Wrong>;
 }
 
 impl<'s> ClassForRules<'s> for Converting<'_, 's> {
+    fn in_program(&mut self, type_: Value) -> Result<Option<Answer>, Wrong> {
+        match self.class_of(type_) {
+            Ok(class) => Ok(Some(class.in_program)),
+            Err(Refusal::Stuck(_)) => Ok(None),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+        }
+    }
+
     fn marks_one(
         &mut self,
         left: Option<Class>,
