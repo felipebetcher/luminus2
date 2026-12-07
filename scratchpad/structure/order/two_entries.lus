@@ -1,0 +1,10 @@
+// Rows 8 and 9: two entries of one call meet at one unknown, a word and a
+// number, and the same with the entries the other way.
+external same: ghost function (T: Type = _, a: T, b: T) -> Unit;
+external word: function () -> u64;
+word_first = ghost function (n: Natural) -> Unit {
+    same(a = word(), b = n)
+};
+number_first = ghost function (n: Natural) -> Unit {
+    same(a = n, b = word())
+};

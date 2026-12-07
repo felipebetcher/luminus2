@@ -564,3 +564,206 @@ read.
 - **The six decisions follow the sources, not the text.** If the text
   takes another rule for row 26, a hypothesis that fits once its slot is
   read, the giving way is right, and row 26 moves to B.
+
+# Part two: the six places that could not wait
+
+Read on `main` at `5f95ef98c`. No code of the compiler changed; the
+probe and its outputs were taken off. Rows 3, 8, 9 and 12, and the
+readers r1 and r2. Making each wait was refuted by runs for five of them
+(r2 was not tried). This part says what
+reads them where they stand, whether their answer depends on an order,
+and what the sources do.
+
+## Bottom line
+
+- **Seven readers cannot wait, not the 35 walks.** A run with a probe
+  (each wait recorded where it is made, printed where it is said as a
+  fault) finds one reader for row 3, one for row 12, one for r1, and four
+  for rows 8 and 9. Each reads, where it stands, the type of a part kept
+  with its type open.
+- **None of the five is a dependence on the order of the work.** Each is
+  read once, where the walk reaches it in the order written, and no wake
+  takes it up. Each is a dependence on the order written: rows 8 and 9
+  are shown by a program written two ways, the others are argued. That
+  is the rule the sources keep. Lean, GHC and rustc read a part against
+  its expected type as that type stands. The first part read fixes an
+  unknown, and a second reading, a coercion or a pack, is tried only
+  against a type known there. None of them waits.
+- **The rule is one sentence of the text.** A part is read against its
+  expected type as that type stands where the part is read, in the order
+  written. The five places then answer by the text, with a reason in
+  place of `answered_now`. After that, `answered_now` has no caller, and
+  Order 6 can close.
+- **r2 is not shown either way.** No program reaches it.
+- **Rows 61 and 64 follow the order written too.** The text's reading,
+  "not proved there", is the answer at the place the text names, and a
+  later solution does not reach back.
+
+## 9. The readers that cannot wait
+
+The probe: `checker::waits` recorded, for each unknown, the stack where
+its last wait was made. `blame_ended` printed that stack where it said a
+wait as a fault (LUS9003). Each move was applied again on its own, run
+on the programs it faulted, and taken off.
+
+| Row | Faults read | Distinct readers | The reader |
+|---|---|---|---|
+| 8, 9 (Order 4) | 6, in 7 programs | 4 | `construction/some.rs`, `packs`, through `pieces::fields`, in `places/cells.rs`, `initialized`. `call/checked.rs`, `cells_where_array`, in `checked`. `function_drivers.rs`, `function_type_driven`, where the rule of a function type reads its result's type. `termination/fuel.rs`, `gap`, the numeric type of a measure's candidate |
+| 3 | 1, a `_` that ends a branch of a `match`, the shape of `memory/valid.lus` | 1 | `unify.rs`, `head_of`, through `entered_scope`, where the block of the branch enters its scope and reads the heads of what is in it |
+| 12 | 8, in 8 programs | 1 | `call.rs`, `given_last`, the rules' `Typing::given_last`, at a call of the join point (`writes.rs`, `patterns/tree.rs`, `loops/calls.rs`) |
+| r1 | 984 printed; 652 programs fail, with 7,356 reports of LUS9003 | 1 | `places/cells.rs`, `initialized`: `former_call(…, Content)` of the type expected, which asks whether a part is made `.Initialized` |
+| r2 | not tried | — | — |
+
+So seven readers in all. Each reads the type of a part kept with its type
+open: the step's placeholder has the open type expected, and the next
+rule that types the form around it reads that type where it stands.
+Making the readers wait would move the wall one rule further out each
+time. Each of the seven is itself a rule that writes as it reads.
+
+## 10. Why 471 programs fail and do not fault under Order 4
+
+The guess holds. 467 of the 471 fail on the same three lines of the
+library, which every program checks:
+
+- `library/prelude.lus` 2916, `Self(.Initialized(value))` in `Full`.
+- `library/bytes.lus` 516, `filled: Filled(value)`.
+- `library/bytes.lus` 539, `Exact(…, filled: Filled(value), …)`.
+
+In each, `value` is a name checked against `?T`, the implicit type
+parameter of `.Initialized` or `Filled`. Kept as `Step::Inferred`, it
+leaves `?T` open. Where the statement ends, `settled_statement` runs the
+stages first: `?T` is a binder `T: Type = _`, and no stage answers it.
+The default `= _` leaves it, and it is LUS2002 ("cannot infer `T`",
+1,418 reports). Only after that do the walks that chose take up the
+form, with its own type (`ends.rs`, `settled_statement`: the stages, then
+`chooses`). Taking the form's own type at the end is too late: the
+stages, which stand between, read the unknown first. The other four
+fail first with LUS9003 (`matching/refined_sum_occurrence.lus`,
+`memory/repeated_cells.lus`, §9), LUS2045 (`propositions/rule_four.lus`)
+and LUS2001 (`elaboration/messages.lus`).
+
+## 11. Whether each is a dependence
+
+A dependence on the order of the work (an order of `Woken`) needs the
+place to be read from a step taken up on a wake. None of the five is:
+each is reached where the walk stands, in the order the text is
+written (rows 8 and 9 979 and 5,267 times, r1 3,219 and 14,659, §2). The
+whole run checks every program under `FirstFirst` and `AtStatementEnd`,
+and it failed under them only at 806 (§4), which Order 1 closed.
+
+A dependence on the order written exists, and is shown:
+
+- **Row 9.** `scratchpad/structure/order/two_entries_packed.lus`:
+  `same(a = x, b = y)`, with `x: Counted(count = .Zero)` and `y` of the
+  some-type `Counted`, is LUS2001. The first entry fixes `T` to the full
+  type, and the some-type is then no value of it. `same(a = y, b = x)` is
+  accepted: `T` is the some-type, and `x` is packed. The same under every
+  tuning.
+- **Row 8.** `two_entries.lus`, a word and a `Natural` at one `T` of a
+  ghost function, is accepted written either way, under every tuning. I
+  did not read why the second entry is accepted in both. So no program
+  is shown for row 8. It is reached at the same place as row 9
+  (`check_inferred`, §2), and the same rule covers it.
+- **Row 3.** A `_` whose class a later entry fixes to `tracked` is a hole
+  where it is read, and would be a request after. Argued, not written.
+- **Row 12.** A join point whose class a later statement fixes is
+  decided early. Argued, not written.
+- **r1.** A part whose expected type a later entry fixes to `Content(T)`
+  is not made `.Initialized`. It is the same question as rows 8 and 9:
+  which reading of a part the expected type's head asks for.
+- **r2.** `fields_of` reads the declared type of a constructor. No
+  program reaches it with an unknown (Order 0). Not shown either way.
+
+## 12. What the sources do
+
+Read in `reference/repos`, unless marked recalled.
+
+- **A literal (row 8's neighbour).**
+  - Lean, `Elab/BuiltinTerm.lean`, `elabNumLit`: the type is the
+    expected type, or a new synthetic unknown, and an `OfNat type n`
+    instance unknown is made at once. A default instance closes it at
+    the end (`synthesizeSyntheticMVars`). It does not wait.
+  - rustc, `fn_ctxt/checks.rs`, an unsuffixed integer: the expected
+    integer type, or the expected `IntVar`, or a new one. `fallback.rs`:
+    "unconstrained ints are replaced with `i32`". It does not wait.
+  - GHC, `Tc/Solver/Default.hs`, `applyDefaultingRules`: defaulting at
+    the top, after solving. It does not wait.
+  - The code here does the same for a literal (`Choice::Number` where
+    the definition ends). Row 8 is not a literal: it is a word read as a
+    number, a coercion.
+- **A coercion or a pack (rows 8, 9, r1).**
+  - Lean, `Term/TermElabM.lean`, `mkCoe`: a coercion is tried only after
+    the types fail to unify. An expected type that is an unknown unifies,
+    so the value's own type fixes it, and no coercion is tried.
+    `.undef` postpones only a coercion whose types are both there but
+    undetermined.
+  - Lean, `elabAnonymousCtor`: `tryPostponeIfNoneOrMVar`. It postpones,
+    since an anonymous constructor has no type of its own to give. The
+    forms of rows 8 and 9 have one.
+  - Agda, `Rules/Term.hs`, `postponeTypeCheckingProblem_` for a lambda
+    and for an expression whose type is blocked: read, for those forms
+    only.
+- **A `_` of unknown class (row 3).**
+  - Lean, `elabHole`: a natural unknown of the expected type at once.
+    There is no class to read.
+  - Idris 2, a hole takes the multiplicity of where it stands: recalled.
+- **A join point (row 12).** Lean's `do` gives a join point the type of
+  the `do` block, read where it is made. GHC's join points are made in
+  Core, after inference. Both recalled.
+- **A member of a role (r1).**
+  - Lean, `Elab/App.lean`, `resolveLValLoop`: `tryPostponeIfMVar`, then
+    default instances "to unblock it", then a refusal.
+  - rustc, `fn_ctxt/_impl.rs`, `structurally_resolve_type`: a type still
+    a variable is E0282, "type must be known at this point".
+  - Neither reads an unknown as "not a member". Lean postpones where it
+    can. Here, r1 is reached in the same place as rows 8 and 9, a part
+    against its expected type, and Lean does not postpone that (`mkCoe`).
+
+## 13. The rule, in the text's terms
+
+"A part is read against its expected type as that type stands where the
+part is read, and the parts of a statement are read in the order
+written. Where the expected type is not known there, the part's own type
+fixes it. A value is packed, a word read as a number, a value made
+`.Initialized`, and a `_` made a request only against an expected type
+known there. A join point's class is read where the join point is made."
+
+It goes in `syntax.md`, Application, after One order. Some value of a
+type (`syntax.md`), A cell and its content (`memory.md`), the words of
+`values.md` and Holes then each point to it.
+
+## 14. The move
+
+- The text, one commit: the sentences of §13, and a line in each of the
+  four places that point to it.
+- A reason in `waited.rs`: the expected type as it stands where the part
+  is read, in the order written (`ForGood` or `Juncture`).
+- The places: rows 3 (`entries.rs`), 8 and 9 (`forms.rs`, two), 12
+  (`decided_early.rs`), and r1 (`roles.rs`, its `as_it_stands` mark).
+  Each changes its way and its mark, with no change of answer.
+- Order 6 then: `answered_now` has no caller, and is deleted.
+- Size: 2 files of the text and 6 of the code; about 40 lines, so
+  120 to 160 by the record of this step. No program changes its answer;
+  the quick run and `pairs.sh memory`.
+- r2 stays as it is, a reader of the rules marked `as_it_stands`: no
+  program reaches it, and moving it would change the error of a method
+  of the rules' trait (§7, move 5).
+
+## 15. Rows 61 and 64
+
+The text: a decision that waits where paths meet is not proved there.
+The meeting is read where the paths meet, a point of the walk in the
+order written. A solution later in the same statement, a later entry of
+the call that holds the `match`, could make the part the same or the
+path contradict. The meeting has been read by then, and does not see it.
+So the answer follows the order written, as for the five above. It does
+not follow the order of the work: the meeting is read at its own point,
+and a `Meet` step taken up on a wake reads after the solution. That is
+the only way a wake reaches it, and no program shows it (none faulted
+or changed under the two orders of `Woken`).
+
+A rule that would not follow the order written: the meeting's decision
+waits to the end of its statement. What follows the meeting in the
+statement reads the token it leaves, where it stands. That is the wall
+of §9 again, and the 21 programs of Order 5 meet it. No program was
+written for a later entry that changes the meeting; this is argued.
