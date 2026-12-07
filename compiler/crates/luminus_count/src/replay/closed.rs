@@ -218,7 +218,7 @@ impl<'s> Analysis<'s> for Closed {
         check: &mut Counting<'_, 's>,
         paths: &Paths,
         _blamed: &mut Spot,
-        events: &[Event],
+        _events: &[Event],
         using: &Using,
     ) -> Rule<()> {
         let Binder { closed, refused } = self.binders[using.binder as usize];
@@ -230,7 +230,7 @@ impl<'s> Analysis<'s> for Closed {
         }
         // What the checker computes mentions no variable of the program
         // bound outside it, but a type, in which one is erased.
-        let computes = paths.computes(events);
+        let computes = paths.computes();
         if paths.before_constant(using.binder)
             && !closed
             && computes != Some(Computes::UpToVariables)
@@ -295,6 +295,11 @@ impl<'s> Analysis<'s> for Closed {
 impl<'s> Counting<'_, 's> {
     /// The end of the outermost constant standing: what its part
     /// computes to is a value form, or it is `Stuck` (`constant.rs`).
+    /// The standing is the engine's (`Paths::constant`); its event is read
+    /// here for what the engine does not hold: the value computed, its
+    /// place, and whether a subject is the content of a cell of static
+    /// memory, judged by its form (`Computes::Content`), which the engine
+    /// enters as any value it computes (`Computes::WhereFree`).
     fn constant_whole(&mut self, events: &[Event], event: u32) -> Rule<()> {
         let (type_, value, place, computes) = match events[event as usize] {
             Event::EnterConstant {

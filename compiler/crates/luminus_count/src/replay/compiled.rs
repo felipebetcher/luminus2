@@ -187,57 +187,17 @@ impl<'s> Analysis<'s> for Compiled {
         check: &mut Counting<'_, 's>,
         paths: &Paths,
         blamed: &mut Spot,
-        events: &[Event],
+        _events: &[Event],
         entered: Entered,
     ) -> Rule<()> {
-        if paths.standing_of(entered).is_none() || self.beside.is_empty() {
+        let Some(standing) = paths.standing_of(entered) else {
+            return Ok(());
+        };
+        if self.beside.is_empty() {
             return Ok(());
         }
         let owed = std::mem::take(&mut self.beside);
-        // A constant standing is entered as a constant, or as a subject
-        // the checker computes (`replay.rs`, `enter_constant_at`).
-        let type_ = match events[entered.event as usize] {
-            Event::EnterConstant { type_, .. }
-            | Event::EnterSubject {
-                kind: crate::log::SubjectKind::Computed { type_, .. },
-                ..
-            } => type_,
-            Event::Nothing
-            | Event::Holding
-            | Event::HoldsNothing
-            | Event::EnterHeld { .. }
-            | Event::EnterResult { .. }
-            | Event::EnterSubject { .. }
-            | Event::Leave
-            | Event::Bind { .. }
-            | Event::Use { .. }
-            | Event::Begins
-            | Event::MayNotEnd { .. }
-            | Event::Front { .. }
-            | Event::EndFront
-            | Event::ErasedMention { .. }
-            | Event::Copy { .. }
-            | Event::Call { .. }
-            | Event::Look { .. }
-            | Event::Reason(_)
-            | Event::Member(_)
-            | Event::EndMember
-            | Event::Leans { .. }
-            | Event::Function { .. }
-            | Event::EndFunction { .. }
-            | Event::Branches
-            | Event::Branch
-            | Event::Unreached
-            | Event::JoinEnds { .. }
-            | Event::JoinCalled { .. }
-            | Event::GivenBack { .. }
-            | Event::Refine { .. }
-            | Event::EndBranch { .. }
-            | Event::EndBranches
-            | Event::Oblige(..)
-            | Event::Part { .. } => return Err(Wrong::malformed().into()),
-        };
-        if check.holds_code(type_)? {
+        if check.holds_code(standing.type_)? {
             for owed in owed {
                 self.owe(check, blamed, owed)?;
             }

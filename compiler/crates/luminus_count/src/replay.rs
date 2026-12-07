@@ -212,11 +212,16 @@ struct Match {
 }
 
 /// The outermost constant standing in work: the event that entered it,
-/// and the first binder bound inside it.
+/// the first binder bound inside it, and the standing as the engine
+/// entered it, whether as a constant or as a subject the checker computes
+/// (`enter_constant_at`): its type and what it computes. An analysis
+/// reads the standing here, not from the event.
 #[derive(Clone, Copy)]
 struct Computing {
     event: u32,
     first: u32,
+    type_: Value,
+    computes: Computes,
 }
 
 /// Where the replay stands on the paths.
@@ -401,13 +406,10 @@ impl Paths {
             .is_some_and(|computing| binder < computing.first)
     }
 
-    /// What the outermost constant standing computes, as its event wrote
-    /// it; none where no constant stands or it is a subject.
-    fn computes(&self, events: &[Event]) -> Option<Computes> {
-        match events.get(self.constant?.event as usize) {
-            Some(Event::EnterConstant { computes, .. }) => Some(*computes),
-            _ => None,
-        }
+    /// What the outermost constant standing computes, as the engine
+    /// entered it; none where no constant stands.
+    fn computes(&self) -> Option<Computes> {
+        self.constant.map(|computing| computing.computes)
     }
 }
 
@@ -962,6 +964,9 @@ impl<'s> Counting<'_, 's> {
                     SubjectKind::Held { type_, mark } => {
                         self.enter_held_at(&mut replay.paths, (type_, mark, Given::name()), index)?;
                     }
+                    // A content of a cell of static memory too: its
+                    // value is judged by its form where the standing ends
+                    // (`closed.rs`, `constant_whole`).
                     SubjectKind::Computed { type_, .. } => {
                         self.enter_constant_at(
                             &mut replay.paths,
@@ -1393,7 +1398,7 @@ impl<'s> Counting<'_, 's> {
             | Computes::UpToVariables
             | Computes::WhereFree
             | Computes::Content => {
-                self.count.computing(paths, index);
+                self.count.computing(paths, index, type_, computes);
                 None
             }
         };
@@ -1695,11 +1700,13 @@ impl CountKept {
 
     /// Enters the outermost constant standing at the event `index`, where
     /// none is in work.
-    fn computing(&self, paths: &mut Paths, index: usize) {
+    fn computing(&self, paths: &mut Paths, index: usize, type_: Value, computes: Computes) {
         if paths.constant.is_none() {
             paths.constant = Some(Computing {
                 event: index as u32,
                 first: paths.binders.len() as u32,
+                type_,
+                computes,
             });
         }
     }
