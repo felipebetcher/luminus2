@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 0d43e98ad+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on b25a74c93. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_cache	store	2	0	0
 luminus_cache	worth	1	0	0
@@ -122,18 +122,18 @@ luminus_checker_search	one_constructor	0	0	0
 luminus_checker_search	table	1	0	0
 luminus_checker_search	contradiction	0	0	0
 luminus_checker_search	report	0	0	0
-luminus_checker_state	operations	6	0	0
-luminus_checker_state	main_of_build	4	0	0
-luminus_checker_state	kept	4	0	0
+luminus_checker_state	operations	5	0	0
+luminus_checker_state	main_of_build	3	0	0
+luminus_checker_state	kept	3	0	0
 luminus_checker_state	context	0	0	0
-luminus_checker_state	attributes	4	0	1
-luminus_checker_state	dependents	4	0	2
-luminus_checker_state	path_index	4	0	4
-luminus_checker_state	roles	5	0	1
-luminus_checker_state	resolve	4	0	0
-luminus_checker_state	termination	4	1	2
-luminus_checker_state	checker	3	5	25
-luminus_checker_state	unknowns	2	24	0
+luminus_checker_state	attributes	3	0	1
+luminus_checker_state	dependents	3	0	2
+luminus_checker_state	unknowns	4	0	26
+luminus_checker_state	path_index	3	0	1
+luminus_checker_state	roles	4	0	1
+luminus_checker_state	resolve	3	0	0
+luminus_checker_state	termination	3	1	2
+luminus_checker_state	checker	2	31	4
 luminus_checker_state	holder	0	4	0
 luminus_checker_state	members	1	1	0
 luminus_checker_state	scope	0	0	0

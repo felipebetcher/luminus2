@@ -1,4 +1,4 @@
-# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 0d43e98ad+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
+# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on b25a74c93. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
 unit	rank	item	module	role	pairs	covered_percent	one_type	through_a_type	separate	way	other_modules
 luminus_checker	1	luminus_checker::walk::root::Walking	walk::root	names up	12	6.8	0	0	12	move up, or hand it what it needs (escalation, callback)	definitions::local:2,blocks::binding:1,definitions::block:1,definitions::expected_types:1
 luminus_checker	2	luminus_checker::walk::root::Walking::<'s>::new	walk::root	names up	12	13.6	0	0	12	move up, or hand it what it needs (escalation, callback)	definitions::local:2,blocks::binding:1,definitions::block:1,definitions::expected_types:1
@@ -64,18 +64,23 @@ luminus_checker_goals	5	luminus_checker_goals::in_work::asked_further_out	in_wor
 luminus_checker_propositions	1	luminus_checker_propositions::valid::valid_value	valid	names up	13	100.0	0	0	13	move up, or hand it what it needs (escalation, callback)	valid::reading:13
 luminus_checker_report	1	luminus_checker_report::blame::said	blame	named from below	2	100.0	0	0	2	move down (demotion)	copies:1,usage:1
 luminus_checker_search	1	luminus_checker_search::driver::proved_from	driver	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	cases:1
-luminus_checker_state	1	luminus_checker_state::checker::Checker	checker	named from below	15	42.9	0	15	0	move down (demotion)	unknowns:12,holder:3
-luminus_checker_state	2	luminus_checker_state::checker::unknowns	checker	named from below	7	62.9	0	0	7	move down (demotion)	unknowns:7
-luminus_checker_state	3	luminus_checker_state::unknowns::failed_before	unknowns	names up	2	68.6	0	0	2	move up, or hand it what it needs (escalation, callback)	path_index:2
-luminus_checker_state	4	luminus_checker_state::termination::Cycles	termination	named from below	2	74.3	0	2	0	move down (demotion)	checker:2
-luminus_checker_state	5	luminus_checker_state::dependents::Dependents	dependents	named from below	2	80.0	0	2	0	move down (demotion)	checker:2
-luminus_checker_state	6	luminus_checker_state::unknowns::Purpose	unknowns	names up	1	82.9	0	0	1	move up, or hand it what it needs (escalation, callback)	checker:1
-luminus_checker_state	7	luminus_checker_state::unknowns::a_part_failed	unknowns	names up	1	85.7	0	0	1	move up, or hand it what it needs (escalation, callback)	path_index:1
-luminus_checker_state	8	luminus_checker_state::unknowns::told	unknowns	names up	1	88.6	0	0	1	move up, or hand it what it needs (escalation, callback)	checker:1
-luminus_checker_state	9	luminus_checker_state::termination::walks_again	termination	names up	1	91.4	0	1	0	move up, or hand it what it needs (escalation, callback)	roles:1
-luminus_checker_state	10	luminus_checker_state::path_index::here	path_index	named from below	1	94.3	0	0	1	move down (demotion)	checker:1
-luminus_checker_state	11	luminus_checker_state::members::Own	members	names up	1	97.1	0	0	1	move up, or hand it what it needs (escalation, callback)	attributes:1
-luminus_checker_state	12	luminus_checker_state::holder::HoldsChecker::set_aside	holder	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	checker:1
+luminus_checker_state	1	luminus_checker_state::checker::unknowns	checker	names up	13	35.1	0	0	13	move up, or hand it what it needs (escalation, callback)	unknowns:13
+luminus_checker_state	2	luminus_checker_state::checker::Checker	checker	names up	3	43.2	0	3	0	move up, or hand it what it needs (escalation, callback)	dependents:1,termination:1,unknowns:1
+luminus_checker_state	3	luminus_checker_state::checker::Checker	checker	named from below	3	51.4	0	3	0	move down (demotion)	holder:3
+luminus_checker_state	4	luminus_checker_state::checker::Checker::<'s>::new	checker	names up	3	59.5	0	3	0	move up, or hand it what it needs (escalation, callback)	dependents:1,termination:1,unknowns:1
+luminus_checker_state	5	luminus_checker_state::checker::standing_of	checker	names up	2	64.9	0	0	2	move up, or hand it what it needs (escalation, callback)	unknowns:2
+luminus_checker_state	6	luminus_checker_state::checker::step	checker	names up	2	70.3	0	0	2	move up, or hand it what it needs (escalation, callback)	unknowns:2
+luminus_checker_state	7	luminus_checker_state::unknowns::told	unknowns	named from below	1	73.0	0	1	0	move down (demotion)	checker:1
+luminus_checker_state	8	luminus_checker_state::unknowns::Unknowns::give_up	unknowns	named from below	1	75.7	0	1	0	move down (demotion)	checker:1
+luminus_checker_state	9	luminus_checker_state::unknowns::Unknowns::keep	unknowns	named from below	1	78.4	0	1	0	move down (demotion)	checker:1
+luminus_checker_state	10	luminus_checker_state::unknowns::Unknowns::mark	unknowns	named from below	1	81.1	0	1	0	move down (demotion)	checker:1
+luminus_checker_state	11	luminus_checker_state::unknowns::Unknowns::made	unknowns	named from below	1	83.8	0	1	0	move down (demotion)	checker:1
+luminus_checker_state	12	luminus_checker_state::unknowns::Unknowns::start	unknowns	named from below	1	86.5	0	0	1	move down (demotion)	checker:1
+luminus_checker_state	13	luminus_checker_state::unknowns::Mark	unknowns	named from below	1	89.2	0	0	1	move down (demotion)	checker:1
+luminus_checker_state	14	luminus_checker_state::termination::walks_again	termination	names up	1	91.9	0	1	0	move up, or hand it what it needs (escalation, callback)	roles:1
+luminus_checker_state	15	luminus_checker_state::path_index::here	path_index	named from below	1	94.6	0	0	1	move down (demotion)	checker:1
+luminus_checker_state	16	luminus_checker_state::members::Own	members	names up	1	97.3	0	0	1	move up, or hand it what it needs (escalation, callback)	attributes:1
+luminus_checker_state	17	luminus_checker_state::holder::HoldsChecker::set_aside	holder	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	checker:1
 luminus_checker_theories	1	luminus_checker_theories::equality::of_atoms	equality	names up	21	34.4	0	0	21	move up, or hand it what it needs (escalation, callback)	equality::exchange:8,conditional:6,equality::rounds:3,held:2
 luminus_checker_theories	2	luminus_checker_theories::equality::closure	equality	names up	14	57.4	0	0	14	move up, or hand it what it needs (escalation, callback)	conditional:6,equality::rounds:6,equality::exchange:1,token_facts:1
 luminus_checker_theories	3	luminus_checker_theories::equality::exchange::Exchange	equality::exchange	named from below	11	75.4	0	0	11	move down (demotion)	equality::rounds:6,conditional:3,equality:2

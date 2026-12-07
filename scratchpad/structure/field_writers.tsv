@@ -1,4 +1,4 @@
-# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on 0d43e98ad+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
+# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on b25a74c93. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
 package	struct	field	visibility	functions	set	lend	files	modules	crates	within_only	same_name	writing_modules
 luminus_checker_state	checker::Checker	rules	pub	651	0	651	148	149	9	0	12	luminus_checker::blocks::binding,luminus_checker::blocks::block,luminus_checker::calls::call,luminus_checker::calls::entries,luminus_checker::calls::written,luminus_checker::construction::constructors,luminus_checker::construction::some,luminus_checker::construction::tuples,…
 luminus_checker_state	checker::Checker	members	pub	104	0	104	60	60	9	0	20	luminus_checker::blocks::block,luminus_checker::definitions::block,luminus_checker::definitions::expected_types,luminus_checker::definitions::local,luminus_checker::definitions::roles,luminus_checker::definitions::statement,luminus_checker::definitions::types,luminus_checker::loops::entry,…
@@ -569,7 +569,7 @@ luminus_conversion	types::telescope::Telescope	kind	pub	2	2	0	1	1	1	0	30	luminus
 luminus_conversion	types::telescope::Telescope	row	pub	2	2	0	1	1	1	0	1	luminus_conversion::types::telescope
 luminus_conversion	types::walk::Walking	comparing	private	2	0	2	1	1	1	0	2	luminus_conversion::types::walk
 luminus_conversion	types::walk::Walking	inside	private	2	0	2	1	1	1	0	21	luminus_conversion::types::walk
-luminus_count	log::Event::EnterConstant	type_	pub(crate)	2	0	2	1	1	1	0	100	luminus_count::log::writes
+luminus_count	log::Event::EnterConstant	type_	pub(crate)	2	0	2	1	1	1	0	101	luminus_count::log::writes
 luminus_count	log::Event::EnterConstant	value	pub(crate)	2	0	2	1	1	1	0	75	luminus_count::log::writes
 luminus_count	log::Holds	members	private	2	0	2	1	1	1	0	20	luminus_count::log
 luminus_count	log::Holds	verdict	private	2	2	0	1	1	1	0	4	luminus_count::log
@@ -957,7 +957,7 @@ luminus_conversion	arithmetic::reader::Reader	shapes	pub(in arithmetic)	1	0	1	1	
 luminus_conversion	arithmetic::reader::Reading	problem	pub	1	0	1	1	1	1	7	3	luminus_conversion::arithmetic::held_reading
 luminus_conversion	comparison::arguments::ArgumentsRest	cursor	private	1	0	1	1	1	1	0	10	luminus_conversion::comparison::arguments
 luminus_conversion	comparison::arguments::BindersRest	position	pub(in comparison)	1	1	0	1	1	1	0	18	luminus_conversion::comparison::machine
-luminus_conversion	comparison::arguments::BindersRest	type_	pub(in comparison)	1	1	0	1	1	1	0	100	luminus_conversion::comparison::arguments
+luminus_conversion	comparison::arguments::BindersRest	type_	pub(in comparison)	1	1	0	1	1	1	0	101	luminus_conversion::comparison::arguments
 luminus_conversion	comparison::arguments::TelescopesRest	answer	pub(in comparison)	1	1	0	1	1	1	0	11	luminus_conversion::comparison::machine
 luminus_conversion	comparison::arguments::TelescopesRest	left	pub(in comparison)	1	0	1	1	1	1	0	37	luminus_conversion::comparison::machine
 luminus_conversion	comparison::arguments::TelescopesRest	parameter	pub(in comparison)	1	1	0	1	1	1	0	3	luminus_conversion::comparison::arguments
@@ -994,7 +994,7 @@ luminus_conversion	types::mentions::Walk	values_only	private	1	1	0	1	1	1	0	0	lum
 luminus_conversion	types::telescope::Telescope	count	pub	1	1	0	1	1	1	0	42	luminus_conversion::types::equality
 luminus_conversion	types::telescope::Telescope	given	pub	1	1	0	1	1	1	0	16	luminus_conversion::types::telescope
 luminus_conversion	types::walk::Walking	any	private	1	0	1	1	1	1	0	1	luminus_conversion::types::walk
-luminus_count	faults::Fault	type_	pub	1	1	0	1	1	1	0	100	luminus_count::replay::runs
+luminus_count	faults::Fault	type_	pub	1	1	0	1	1	1	0	101	luminus_count::replay::runs
 luminus_count	here::Positions	read_back	private	1	1	0	1	1	1	0	1	luminus_count::here
 luminus_count	here::Positions	serials	private	1	1	0	1	1	1	0	2	luminus_count::here
 luminus_count	log::Capture	path	pub(crate)	1	0	1	1	1	1	0	18	luminus_count::log::writes
@@ -1003,7 +1003,7 @@ luminus_count	log::CountKept	paths	private	1	0	1	1	1	1	0	8	luminus_count::log::k
 luminus_count	log::CountKept	stamped	private	1	1	0	1	1	1	0	0	luminus_count::log::kept
 luminus_count	log::Event::Bind	field	pub(crate)	1	0	1	1	1	1	0	14	luminus_count::log::counting
 luminus_count	log::Event::Bind	place	pub(crate)	1	0	1	1	1	1	0	51	luminus_count::log::counting
-luminus_count	log::Event::EnterConstant	computes	pub(crate)	1	0	1	1	1	1	0	2	luminus_count::log::writes
+luminus_count	log::Event::EnterConstant	computes	pub(crate)	1	0	1	1	1	1	0	3	luminus_count::log::writes
 luminus_count	log::OwedKind	now	private	1	1	0	1	1	1	0	1	luminus_count::log::rules
 luminus_count	log::SubjectKind::Taken	constructors	pub	1	0	1	1	1	1	0	11	luminus_count::log::writes
 luminus_count	paths::index::Index	read	private	1	1	0	1	1	1	0	17	luminus_count::paths::index
@@ -1011,7 +1011,7 @@ luminus_count	paths::index::Index	stamp	private	1	1	0	1	1	1	0	2	luminus_count::p
 luminus_count	replay::At::Project	field	private	1	0	1	1	1	1	0	14	luminus_count::replay
 luminus_count	replay::At::Project	mark	private	1	0	1	1	1	1	0	63	luminus_count::replay
 luminus_count	replay::At::Project	named	private	1	0	1	1	1	1	0	7	luminus_count::replay
-luminus_count	replay::At::Project	type_	private	1	0	1	1	1	1	0	100	luminus_count::replay
+luminus_count	replay::At::Project	type_	private	1	0	1	1	1	1	0	101	luminus_count::replay
 luminus_count	replay::Binder	ends	private	1	1	0	1	1	1	0	12	luminus_count::replay
 luminus_count	replay::Engine	counted	private	1	0	1	1	1	1	0	5	luminus_count::replay
 luminus_count	replay::Engine	ended	private	1	1	0	1	1	1	0	9	luminus_count::replay
@@ -1383,7 +1383,7 @@ luminus_values	nodes::LiteralNode::Offset	rest	pub	1	0	1	1	1	1	0	18	luminus_valu
 luminus_values	nodes::LiteralNode::Word	magnitude	pub	1	0	1	1	1	1	0	3	luminus_values::nodes::tables::collect
 luminus_values	nodes::LiteralNode::Word	of	pub	1	0	1	1	1	1	0	41	luminus_values::nodes::tables::collect
 luminus_values	nodes::LocalNode	level	pub(crate)	1	1	0	1	1	1	0	11	luminus_values::nodes::tables
-luminus_values	nodes::LocalNode	type_	pub(crate)	1	0	1	1	1	1	0	100	luminus_values::nodes::tables::collect
+luminus_values	nodes::LocalNode	type_	pub(crate)	1	0	1	1	1	1	0	101	luminus_values::nodes::tables::collect
 luminus_values	nodes::Magnitude::Large	length	pub	1	0	1	1	1	1	0	2	luminus_values::nodes::tables::collect
 luminus_values	nodes::Magnitude::Large	start	pub	1	0	1	1	1	1	0	24	luminus_values::nodes::tables::collect
 luminus_values	nodes::NeutralNode	compared	pub(crate)	1	1	0	1	1	1	0	0	luminus_values::nodes::tables
@@ -1445,7 +1445,7 @@ luminus_writer	proof::ProofPart::NoBranch	scrutinee	pub	1	0	1	1	1	1	0	16	luminus
 luminus_writer	proof::ProofPart::Step	0	pub	1	0	1	1	1	1	0	926	luminus_checker_goals::answer
 luminus_writer	proof::ProofPart::Tuple	0	pub	1	0	1	1	1	1	0	926	luminus_checker_goals::answer
 luminus_writer	proof::ProofPart::TupleType	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_goals::answer
-luminus_writer	proof::ProofStep	type_	pub	1	0	1	1	1	1	0	100	luminus_checker_goals::answer
+luminus_writer	proof::ProofStep	type_	pub	1	0	1	1	1	1	0	101	luminus_checker_goals::answer
 luminus_writer	proof::ProofStep	value	pub	1	0	1	1	1	1	0	75	luminus_checker_goals::answer
 luminus_writer	proof::TakenOver	arguments	pub	1	0	1	1	1	1	0	20	luminus_checker_goals::answer
 luminus_writer	proof::TakenOver	binders	pub	1	0	1	1	1	1	0	38	luminus_checker_goals::answer
@@ -1487,14 +1487,14 @@ luminus_checker	construction::some::Argument::Walked	0	private	0	0	0	0	0	0	0	926
 luminus_checker	construction::tuples::FieldPart::Walked	0	private	0	0	0	0	0	0	0	926	
 luminus_checker	construction::tuples::TupleField	held	private	0	0	0	0	0	0	0	24	
 luminus_checker	construction::tuples::TupleField	name	private	0	0	0	0	0	0	0	79	
-luminus_checker	construction::tuples::TupleField	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker	construction::tuples::TupleField	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker	definitions::definition::TypeEnds::Alone	0	pub(in definitions)	0	0	0	0	0	0	0	926	
 luminus_checker	definitions::expected_types::Reading	member	private	0	0	0	0	0	0	0	21	
 luminus_checker	definitions::expected_types::Reading	role	private	0	0	0	0	0	0	0	5	
 luminus_checker	definitions::local::Closed	constant	private	0	0	0	0	0	0	0	20	
 luminus_checker	definitions::local::Closed	local	pub(crate)	0	0	0	0	0	0	0	30	
 luminus_checker	definitions::local::Closed	name	pub(crate)	0	0	0	0	0	0	0	79	
-luminus_checker	definitions::local::Closed	type_	pub(crate)	0	0	0	0	0	0	0	100	
+luminus_checker	definitions::local::Closed	type_	pub(crate)	0	0	0	0	0	0	0	101	
 luminus_checker	definitions::local::FoundLevel	before	private	0	0	0	0	0	0	0	13	
 luminus_checker	definitions::local::FoundLevel	index	private	0	0	0	0	0	0	0	6	
 luminus_checker	definitions::local::Function::InBody	0	pub(crate)	0	0	0	0	0	0	0	926	
@@ -1533,14 +1533,14 @@ luminus_checker	functions::function::Form	label	private	0	0	0	0	0	0	0	6
 luminus_checker	functions::function::Form	result	private	0	0	0	0	0	0	0	31	
 luminus_checker	functions::function::SettledSignature	binders	private	0	0	0	0	0	0	0	38	
 luminus_checker	functions::function::SettledSignature	read_since	private	0	0	0	0	0	0	0	0	
-luminus_checker	functions::function::SettledSignature	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker	functions::function::SettledSignature	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker	functions::function::SettledSignature	typed	private	0	0	0	0	0	0	0	5	
 luminus_checker	functions::function::Signature	binders	private	0	0	0	0	0	0	0	38	
-luminus_checker	functions::function::Signature	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker	functions::function::Signature	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker	functions::function::Signature	typed	private	0	0	0	0	0	0	0	5	
 luminus_checker	functions::function::Signature	unsettled	private	0	0	0	0	0	0	0	4	
 luminus_checker	functions::function::Written	signature	pub(crate)	0	0	0	0	0	0	0	1	
-luminus_checker	functions::function::Written	type_	pub(crate)	0	0	0	0	0	0	0	100	
+luminus_checker	functions::function::Written	type_	pub(crate)	0	0	0	0	0	0	0	101	
 luminus_checker	functions::function::Written	typed	pub(crate)	0	0	0	0	0	0	0	5	
 luminus_checker	functions::signatures::SourceBinders	binders	private	0	0	0	0	0	0	0	38	
 luminus_checker	functions::signatures::SourceBinders	parameters	private	0	0	0	0	0	0	0	30	
@@ -1588,7 +1588,7 @@ luminus_checker	meetings::meeting::Change::ReadEarly	0	pub(crate)	0	0	0	0	0	0	0	
 luminus_checker	meetings::meeting::Crossing	logs	pub(in meetings)	0	0	0	0	0	0	0	8	
 luminus_checker	meetings::meeting::Crossing	origin	pub(in meetings)	0	0	0	0	0	0	0	4	
 luminus_checker	meetings::meeting::Crossing	outside	pub(in meetings)	0	0	0	0	0	0	0	5	
-luminus_checker	meetings::meeting::Crossing	type_	pub(in meetings)	0	0	0	0	0	0	0	100	
+luminus_checker	meetings::meeting::Crossing	type_	pub(in meetings)	0	0	0	0	0	0	0	101	
 luminus_checker	meetings::meeting::Decided	crosses	pub(in meetings)	0	0	0	0	0	0	0	0	
 luminus_checker	meetings::meeting::Decided	read	pub(in meetings)	0	0	0	0	0	0	0	17	
 luminus_checker	meetings::meeting::Decided	shared	pub(in meetings)	0	0	0	0	0	0	0	6	
@@ -1654,7 +1654,7 @@ luminus_checker	patterns::rows::Join	names	pub(in patterns)	0	0	0	0	0	0	0	26
 luminus_checker	patterns::rows::Kind::Through	0	pub(in patterns)	0	0	0	0	0	0	0	926	
 luminus_checker	patterns::rows::Kind::Variant	0	pub(in patterns)	0	0	0	0	0	0	0	926	
 luminus_checker	patterns::rows::Kind::Variant	1	pub(in patterns)	0	0	0	0	0	0	0	133	
-luminus_checker	patterns::rows::Place	type_	pub(in patterns)	0	0	0	0	0	0	0	100	
+luminus_checker	patterns::rows::Place	type_	pub(in patterns)	0	0	0	0	0	0	0	101	
 luminus_checker	patterns::rows::Row	gives	pub(in patterns)	0	0	0	0	0	0	0	3	
 luminus_checker	patterns::rows::Rows	address	pub(in patterns)	0	0	0	0	0	0	0	4	
 luminus_checker	patterns::rows::Rows	block	pub(in patterns)	0	0	0	0	0	0	0	13	
@@ -1690,7 +1690,7 @@ luminus_checker	places::place::At::Packed	0	private	0	0	0	0	0	0	0	926
 luminus_checker	places::place::At::Value	0	private	0	0	0	0	0	0	0	926	
 luminus_checker	places::place::Named	name	pub(in places)	0	0	0	0	0	0	0	79	
 luminus_checker	places::place::Named	rest	pub(in places)	0	0	0	0	0	0	0	18	
-luminus_checker	places::place::Named	type_	pub(in places)	0	0	0	0	0	0	0	100	
+luminus_checker	places::place::Named	type_	pub(in places)	0	0	0	0	0	0	0	101	
 luminus_checker	places::place::Place	root	pub(crate)	0	0	0	0	0	0	0	8	
 luminus_checker	places::place::Reached::At	0	private	0	0	0	0	0	0	0	926	
 luminus_checker	places::place::Reached::Named	0	private	0	0	0	0	0	0	0	926	
@@ -1871,7 +1871,7 @@ luminus_checker_asking	heads::Part	carried	pub	0	0	0	0	0	0	0	8
 luminus_checker_asking	heads::Part	entry	pub	0	0	0	0	0	0	0	7	
 luminus_checker_asking	heads::Part	follows	pub	0	0	0	0	0	0	0	2	
 luminus_checker_asking	heads::Part	log	pub	0	0	0	0	0	0	0	3	
-luminus_checker_asking	heads::Part	type_	pub	0	0	0	0	0	0	0	100	
+luminus_checker_asking	heads::Part	type_	pub	0	0	0	0	0	0	0	101	
 luminus_checker_asking	heads::Part	unknown	pub	0	0	0	0	0	0	0	16	
 luminus_checker_asking	heads::Path	answers	pub	0	0	0	0	0	0	0	8	
 luminus_checker_asking	heads::Path	types	pub	0	0	0	0	0	0	0	13	
@@ -1884,7 +1884,7 @@ luminus_checker_asking	heads::WriterLevel	0	private	0	0	0	0	0	0	0	926
 luminus_checker_asking	instances::ByStages	0	pub	0	0	0	0	0	0	0	926	
 luminus_checker_asking	library::ArrayType	held	pub	0	0	0	0	0	0	0	24	
 luminus_checker_asking	library::ArrayType	length	pub	0	0	0	0	0	0	0	2	
-luminus_checker_asking	library::ArrayType	type_	pub	0	0	0	0	0	0	0	100	
+luminus_checker_asking	library::ArrayType	type_	pub	0	0	0	0	0	0	0	101	
 luminus_checker_asking	log_entries::Answers::Found	0	pub	0	0	0	0	0	0	0	926	
 luminus_checker_asking	log_entries::Answers::Found	1	pub	0	0	0	0	0	0	0	133	
 luminus_checker_asking	log_entries::Answers::Found	2	pub	0	0	0	0	0	0	0	18	
@@ -1919,7 +1919,7 @@ luminus_checker_asking	token_requests::Headed	function	pub	0	0	0	0	0	0	0	14
 luminus_checker_asking	token_requests::Headed	head	private	0	0	0	0	0	0	0	18	
 luminus_checker_asking	token_requests::Held	local	pub	0	0	0	0	0	0	0	30	
 luminus_checker_asking	token_requests::Held	path	pub	0	0	0	0	0	0	0	18	
-luminus_checker_asking	token_requests::Held	type_	pub	0	0	0	0	0	0	0	100	
+luminus_checker_asking	token_requests::Held	type_	pub	0	0	0	0	0	0	0	101	
 luminus_checker_asking	token_requests::Rooted::Local	0	pub	0	0	0	0	0	0	0	926	
 luminus_checker_asking	token_requests::Rooted::Member	0	pub	0	0	0	0	0	0	0	926	
 luminus_checker_asking	token_requests::Variable::Last	0	pub	0	0	0	0	0	0	0	926	
@@ -1928,7 +1928,7 @@ luminus_checker_asking	unify::AtLast::Waits	0	pub	0	0	0	0	0	0	0	926
 luminus_checker_asking	unify::Hypothesis	entered	private	0	0	0	0	0	0	0	9	
 luminus_checker_asking	unify::Hypothesis	order	private	0	0	0	0	0	0	0	8	
 luminus_checker_asking	unify::Hypothesis	position	private	0	0	0	0	0	0	0	18	
-luminus_checker_asking	unify::Hypothesis	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_asking	unify::Hypothesis	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_asking	unify::Hypothesis	value	private	0	0	0	0	0	0	0	75	
 luminus_checker_asking	unify::Indexed	binder	private	0	0	0	0	0	0	0	14	
 luminus_checker_asking	unify::Indexed	entered	private	0	0	0	0	0	0	0	9	
@@ -1948,7 +1948,7 @@ luminus_checker_asking	unify::Token	head	pub	0	0	0	0	0	0	0	18
 luminus_checker_asking	unify::Token	local	pub	0	0	0	0	0	0	0	30	
 luminus_checker_asking	unify::Token	path	pub	0	0	0	0	0	0	0	18	
 luminus_checker_asking	unify::Token	position	private	0	0	0	0	0	0	0	18	
-luminus_checker_asking	unify::Token	type_	pub	0	0	0	0	0	0	0	100	
+luminus_checker_asking	unify::Token	type_	pub	0	0	0	0	0	0	0	101	
 luminus_checker_asking	view::Asking	asking	pub	0	0	0	0	0	0	0	9	
 luminus_checker_asking	view::Asking	checker	pub	0	0	0	0	0	0	0	4	
 luminus_checker_asking	view::Mark	frames	private	0	0	0	0	0	0	0	10	
@@ -2002,7 +2002,7 @@ luminus_checker_goals	goal::Goal	at	private	0	0	0	0	0	0	0	42
 luminus_checker_goals	goal::Goal	given	private	0	0	0	0	0	0	0	16	
 luminus_checker_goals	goal::Goal	own	private	0	0	0	0	0	0	0	9	
 luminus_checker_goals	goal::Goal	parameters	private	0	0	0	0	0	0	0	30	
-luminus_checker_goals	goal::Goal	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_goals	goal::Goal	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_goals	goal::Goal	within	private	0	0	0	0	0	0	0	1	
 luminus_checker_goals	goal::Split::Condition	0	pub	0	0	0	0	0	0	0	926	
 luminus_checker_goals	goal::Split::Equality	left	pub	0	0	0	0	0	0	0	37	
@@ -2053,7 +2053,7 @@ luminus_checker_propositions	disjunction::Case	number	private	0	0	0	0	0	0	0	9
 luminus_checker_propositions	disjunction::Chain	decided	private	0	0	0	0	0	0	0	6	
 luminus_checker_propositions	disjunction::Chain	goal	private	0	0	0	0	0	0	0	7	
 luminus_checker_propositions	disjunction::Chain	last	private	0	0	0	0	0	0	0	10	
-luminus_checker_propositions	disjunction::Chain	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_propositions	disjunction::Chain	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_propositions	disjunction::Level	decision	private	0	0	0	0	0	0	0	0	
 luminus_checker_propositions	disjunction::Level	variable	private	0	0	0	0	0	0	0	8	
 luminus_checker_propositions	valid::Unread::Because	0	private	0	0	0	0	0	0	0	926	
@@ -2115,7 +2115,7 @@ luminus_checker_report	usage::Stopped::Operation	0	pub	0	0	0	0	0	0	0	926
 luminus_checker_search	cases::Split	ancestry	private	0	0	0	0	0	0	0	0	
 luminus_checker_search	cases::Split	count	private	0	0	0	0	0	0	0	42	
 luminus_checker_search	cases::Split	former	private	0	0	0	0	0	0	0	16	
-luminus_checker_search	cases::Split	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_search	cases::Split	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_search	cases::Split	variable	private	0	0	0	0	0	0	0	8	
 luminus_checker_search	cases::Waited::Value	root	pub	0	0	0	0	0	0	0	8	
 luminus_checker_search	cases::Waited::Value	through	pub	0	0	0	0	0	0	0	8	
@@ -2144,7 +2144,7 @@ luminus_checker_state	attributes::Entry	says	private	0	0	0	0	0	0	0	1
 luminus_checker_state	attributes::Shape::ByName	0	private	0	0	0	0	0	0	0	926	
 luminus_checker_state	attributes::Shape::OneOf	0	private	0	0	0	0	0	0	0	926	
 luminus_checker_state	attributes::Target::Definition	function	pub	0	0	0	0	0	0	0	14	
-luminus_checker_state	attributes::Target::Definition	type_	pub	0	0	0	0	0	0	0	100	
+luminus_checker_state	attributes::Target::Definition	type_	pub	0	0	0	0	0	0	0	101	
 luminus_checker_state	checker::CheckAsked	0	pub	0	0	0	0	0	0	0	926	
 luminus_checker_state	checker::Checker	dependents	pub(crate)	0	0	0	0	0	0	1	1	
 luminus_checker_state	checker::Failed	0	private	0	0	0	0	0	0	0	926	
@@ -2319,7 +2319,7 @@ luminus_checker_theories	equality::Calls::Seen	count	private	0	0	0	0	0	0	0	42
 luminus_checker_theories	equality::Calls::Seen	element	private	0	0	0	0	0	0	0	3	
 luminus_checker_theories	equality::Given	after_steps	private	0	0	0	0	0	0	0	0	
 luminus_checker_theories	equality::Given	proof	private	0	0	0	0	0	0	0	10	
-luminus_checker_theories	equality::Given	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_theories	equality::Given	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_theories	equality::Goal::Equal	left	private	0	0	0	0	0	0	0	37	
 luminus_checker_theories	equality::Goal::Equal	of	private	0	0	0	0	0	0	0	41	
 luminus_checker_theories	equality::Goal::Equal	right	private	0	0	0	0	0	0	0	33	
@@ -2332,7 +2332,7 @@ luminus_checker_theories	equality::Lemmas	symmetry	private	0	0	0	0	0	0	0	0
 luminus_checker_theories	equality::Lemmas	transitivity	private	0	0	0	0	0	0	0	0	
 luminus_checker_theories	equality::Opened	goal	private	0	0	0	0	0	0	0	7	
 luminus_checker_theories	equality::Read	callee	private	0	0	0	0	0	0	0	10	
-luminus_checker_theories	equality::Read	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_theories	equality::Read	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_theories	equality::exchange::Pair	asked	private	0	0	0	0	0	0	0	15	
 luminus_checker_theories	equality::exchange::Pair	held	private	0	0	0	0	0	0	0	24	
 luminus_checker_theories	equality::exchange::Pair	hypotheses	private	0	0	0	0	0	0	0	22	
@@ -2413,7 +2413,7 @@ luminus_checker_tokens	in_front::Reached	kept	pub	0	0	0	0	0	0	0	15
 luminus_checker_tokens	in_front::Reached	local	pub	0	0	0	0	0	0	0	30	
 luminus_checker_tokens	in_front::Reached	path	pub	0	0	0	0	0	0	0	18	
 luminus_checker_tokens	in_front::Reached	reserved	private	0	0	0	0	0	0	0	3	
-luminus_checker_tokens	in_front::Reached	type_	pub	0	0	0	0	0	0	0	100	
+luminus_checker_tokens	in_front::Reached	type_	pub	0	0	0	0	0	0	0	101	
 luminus_checker_tokens	in_front::Reservation	reserved	pub	0	0	0	0	0	0	0	3	
 luminus_checker_tokens	in_front::Reservation	serial	pub	0	0	0	0	0	0	0	7	
 luminus_checker_tokens	in_front::Writing	depth	pub	0	0	0	0	0	0	0	17	
@@ -2431,7 +2431,7 @@ luminus_checker_tokens	moves::Taken::Waits	on	pub(crate)	0	0	0	0	0	0	0	6
 luminus_checker_tokens	moves::cases::Cased::Token	0	pub(crate)	0	0	0	0	0	0	0	926	
 luminus_checker_tokens	moves::cases::Scrutinee	numbers	private	0	0	0	0	0	0	0	14	
 luminus_checker_tokens	moves::cases::Scrutinee	through	private	0	0	0	0	0	0	0	8	
-luminus_checker_tokens	moves::cases::Scrutinee	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_tokens	moves::cases::Scrutinee	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_tokens	moves::cases::Scrutinee	value	private	0	0	0	0	0	0	0	75	
 luminus_checker_tokens	moves::cases::Scrutinee	variable	private	0	0	0	0	0	0	0	8	
 luminus_checker_tokens	moves::frozen::Thawed	address	pub	0	0	0	0	0	0	0	4	
@@ -2500,7 +2500,7 @@ luminus_checker_tokens	view::TokensKept	search_above	private	0	0	0	0	0	0	0	0
 luminus_checker_tokens	waits::stages::Boundary	0	private	0	0	0	0	0	0	0	926	
 luminus_checker_tokens	waits::stages::Open	place	private	0	0	0	0	0	0	0	51	
 luminus_checker_tokens	waits::stages::Open	role	private	0	0	0	0	0	0	0	5	
-luminus_checker_tokens	waits::stages::Open	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_tokens	waits::stages::Open	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_tokens	waits::stages::Open	unknown	private	0	0	0	0	0	0	0	16	
 luminus_checker_tokens	waits::stages::Over	listed	private	0	0	0	0	0	0	0	0	
 luminus_checker_tokens	waits::stages::Over	then	private	0	0	0	0	0	0	0	5	
@@ -2513,14 +2513,14 @@ luminus_checker_tokens	waits::waiting::Claim	on	private	0	0	0	0	0	0	0	6
 luminus_checker_tokens	waits::waiting::Claim	reserved	private	0	0	0	0	0	0	0	3	
 luminus_checker_tokens	waits::waiting::Claim	then	private	0	0	0	0	0	0	0	5	
 luminus_checker_tokens	waits::waiting::Claim	token	private	0	0	0	0	0	0	0	10	
-luminus_checker_tokens	waits::waiting::Claim	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_tokens	waits::waiting::Claim	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_tokens	waits::waiting::Claim	until	private	0	0	0	0	0	0	0	1	
 luminus_checker_tokens	waits::waiting::First::Bound	0	private	0	0	0	0	0	0	0	926	
 luminus_checker_tokens	waits::waiting::First::Named	0	private	0	0	0	0	0	0	0	926	
 luminus_checker_tokens	waits::waiting::Moves	from	private	0	0	0	0	0	0	0	17	
 luminus_checker_tokens	waits::waiting::Moves	node	private	0	0	0	0	0	0	0	62	
 luminus_checker_tokens	waits::waiting::Moves	then	private	0	0	0	0	0	0	0	5	
-luminus_checker_tokens	waits::waiting::Moves	type_	private	0	0	0	0	0	0	0	100	
+luminus_checker_tokens	waits::waiting::Moves	type_	private	0	0	0	0	0	0	0	101	
 luminus_checker_tokens	waits::waiting::MovesKept	mark	private	0	0	0	0	0	0	0	63	
 luminus_checker_tokens	waits::waiting::MovesKept	names	private	0	0	0	0	0	0	0	26	
 luminus_checker_tokens	waits::waiting::MovesKept	until	private	0	0	0	0	0	0	0	1	
@@ -2932,7 +2932,7 @@ luminus_conversion	types::class::TypeClass	proposition	pub	0	0	0	0	0	0	0	2
 luminus_conversion	types::class::TypeClass	used_once	pub	0	0	0	0	0	0	0	0	
 luminus_conversion	types::constructors::Constructed	fields	pub	0	0	0	0	0	0	0	30	
 luminus_conversion	types::constructors::Constructed	inside	pub	0	0	0	0	0	0	0	21	
-luminus_conversion	types::constructors::Constructed	type_	pub	0	0	0	0	0	0	0	100	
+luminus_conversion	types::constructors::Constructed	type_	pub	0	0	0	0	0	0	0	101	
 luminus_conversion	types::constructors::Constructed	value	pub	0	0	0	0	0	0	0	75	
 luminus_conversion	types::constructors::ConstructorsLaid::Alone	0	pub	0	0	0	0	0	0	0	926	
 luminus_conversion	types::constructors::ConstructorsLaid::Untagged	0	pub	0	0	0	0	0	0	0	926	
@@ -2962,10 +2962,10 @@ luminus_conversion	types::goals::GoalHead::Result	0	pub	0	0	0	0	0	0	0	926
 luminus_conversion	types::goals::GoalHead::Stopped	0	pub	0	0	0	0	0	0	0	926	
 luminus_conversion	types::goals::GoalHead::Stopped	1	pub	0	0	0	0	0	0	0	133	
 luminus_conversion	types::goals::GoalHead::Waits	0	pub	0	0	0	0	0	0	0	926	
-luminus_conversion	types::goals::GoalRead::FunctionType	0	pub	0	0	0	0	0	0	0	926	
-luminus_conversion	types::goals::GoalRead::Meets	0	pub	0	0	0	0	0	0	0	926	
-luminus_conversion	types::goals::GoalRead::Result	0	pub	0	0	0	0	0	0	0	926	
-luminus_conversion	types::goals::GoalRead::Waits	0	pub	0	0	0	0	0	0	0	926	
+luminus_conversion	types::goals::GoalRead::FunctionType	0	pub(crate)	0	0	0	0	0	0	0	926	
+luminus_conversion	types::goals::GoalRead::Meets	0	pub(crate)	0	0	0	0	0	0	0	926	
+luminus_conversion	types::goals::GoalRead::Result	0	pub(crate)	0	0	0	0	0	0	0	926	
+luminus_conversion	types::goals::GoalRead::Waits	0	pub(crate)	0	0	0	0	0	0	0	926	
 luminus_conversion	types::goals::Sign	asked	pub	0	0	0	0	0	0	0	15	
 luminus_conversion	types::goals::Sign	mark	pub	0	0	0	0	0	0	0	63	
 luminus_conversion	types::goals::Sign	name	pub	0	0	0	0	0	0	0	79	
@@ -2982,7 +2982,7 @@ luminus_conversion	types::judgment::FactAsked::Part	1	private	0	0	0	0	0	0	0	133
 luminus_conversion	types::judgment::FactAsked::Premise	0	private	0	0	0	0	0	0	0	926	
 luminus_conversion	types::judgment::FactRead::Fact	binders	pub	0	0	0	0	0	0	0	38	
 luminus_conversion	types::judgment::FactRead::Fact	place	pub	0	0	0	0	0	0	0	51	
-luminus_conversion	types::judgment::FactRead::Fact	type_	pub	0	0	0	0	0	0	0	100	
+luminus_conversion	types::judgment::FactRead::Fact	type_	pub	0	0	0	0	0	0	0	101	
 luminus_conversion	types::judgment::FactRead::Owed	failing	pub	0	0	0	0	0	0	0	1	
 luminus_conversion	types::judgment::FactRead::Owed	premise	pub	0	0	0	0	0	0	0	0	
 luminus_conversion	types::judgment::JudgedFacts::Among	0	pub	0	0	0	0	0	0	0	926	
@@ -2997,7 +2997,7 @@ luminus_conversion	types::judgment::Reached	inside	pub(crate)	0	0	0	0	0	0	0	21
 luminus_conversion	types::judgment::Subject::Judged	0	private	0	0	0	0	0	0	0	926	
 luminus_conversion	types::known::FieldInstance	field	pub	0	0	0	0	0	0	0	14	
 luminus_conversion	types::known::FieldInstance	record	pub	0	0	0	0	0	0	0	11	
-luminus_conversion	types::known::FieldInstance	type_	pub	0	0	0	0	0	0	0	100	
+luminus_conversion	types::known::FieldInstance	type_	pub	0	0	0	0	0	0	0	101	
 luminus_conversion	types::known::Premise::Fact	0	pub	0	0	0	0	0	0	0	926	
 luminus_conversion	types::known::Premise::Judged	0	pub	0	0	0	0	0	0	0	926	
 luminus_conversion	types::known::Premise::Judged	1	pub	0	0	0	0	0	0	0	133	
@@ -3033,7 +3033,7 @@ luminus_conversion	types::walk::Part	mark	pub(in types)	0	0	0	0	0	0	0	63
 luminus_conversion	types::walk::Part	of_a_sort	pub(in types)	0	0	0	0	0	0	0	0	
 luminus_conversion	types::walk::Part	place	private	0	0	0	0	0	0	0	51	
 luminus_conversion	types::walk::Part	polarity	pub(in types)	0	0	0	0	0	0	0	1	
-luminus_conversion	types::walk::Part	type_	pub(in types)	0	0	0	0	0	0	0	100	
+luminus_conversion	types::walk::Part	type_	pub(in types)	0	0	0	0	0	0	0	101	
 luminus_conversion	types::walk::Part	variable	pub(in types)	0	0	0	0	0	0	0	8	
 luminus_conversion	types::walk::Picked::Constructor	0	private	0	0	0	0	0	0	0	926	
 luminus_conversion	types::walk::Picked::Constructor	1	private	0	0	0	0	0	0	0	133	
@@ -3084,7 +3084,7 @@ luminus_count	here::Around	flows	private	0	0	0	0	0	0	0	1
 luminus_count	here::Around	set_aside	private	0	0	0	0	0	0	0	0	
 luminus_count	here::Around	tracked	private	0	0	0	0	0	0	0	2	
 luminus_count	here::Counted	beside	private	0	0	0	0	0	0	0	4	
-luminus_count	here::Counted	computes	private	0	0	0	0	0	0	0	2	
+luminus_count	here::Counted	computes	private	0	0	0	0	0	0	0	3	
 luminus_count	here::Counted	in_checked	private	0	0	0	0	0	0	0	0	
 luminus_count	here::Counted	in_tracked	private	0	0	0	0	0	0	0	0	
 luminus_count	here::Counted	standing	private	0	0	0	0	0	0	0	6	
@@ -3093,14 +3093,14 @@ luminus_count	here::Here	in_type	private	0	0	0	0	0	0	0	0
 luminus_count	here::Here	read_back	private	0	0	0	0	0	0	0	1	
 luminus_count	here::LambdaTypes	0	private	0	0	0	0	0	0	0	926	
 luminus_count	here::SetAside::Counted	0	pub(crate)	0	0	0	0	0	0	0	926	
-luminus_count	here::SetAside::Erased	type_	pub(crate)	0	0	0	0	0	0	0	100	
-luminus_count	here::Standing::Constant	computes	pub	0	0	0	0	0	0	0	2	
-luminus_count	here::Standing::Constant	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	here::SetAside::Erased	type_	pub(crate)	0	0	0	0	0	0	0	101	
+luminus_count	here::Standing::Constant	computes	pub	0	0	0	0	0	0	0	3	
+luminus_count	here::Standing::Constant	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	here::Standing::Held	inside	pub	0	0	0	0	0	0	0	21	
 luminus_count	here::Standing::Held	mark	pub	0	0	0	0	0	0	0	63	
-luminus_count	here::Standing::Held	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	here::Standing::Held	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	here::Standing::Result	inside	pub	0	0	0	0	0	0	0	21	
-luminus_count	here::Standing::Result	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	here::Standing::Result	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	here::Stood	around	private	0	0	0	0	0	0	0	6	
 luminus_count	here::Stood	constant	private	0	0	0	0	0	0	0	20	
 luminus_count	here::Stood	erased	private	0	0	0	0	0	0	0	10	
@@ -3172,7 +3172,7 @@ luminus_count	log::CountStood	walk	private	0	0	0	0	0	0	0	3
 luminus_count	log::DefinitionBegun	around	pub	0	0	0	0	0	0	0	6	
 luminus_count	log::DefinitionBegun	entry	pub	0	0	0	0	0	0	0	7	
 luminus_count	log::DefinitionBegun	mark	pub	0	0	0	0	0	0	0	63	
-luminus_count	log::DefinitionBegun	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::DefinitionBegun	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Entry	0	private	0	0	0	0	0	0	0	926	
 luminus_count	log::Event::Bind	computed	pub(crate)	0	0	0	0	0	0	0	4	
 luminus_count	log::Event::Bind	inside	pub(crate)	0	0	0	0	0	0	0	21	
@@ -3196,9 +3196,9 @@ luminus_count	log::Event::EndFunction	place	pub(crate)	0	0	0	0	0	0	0	51
 luminus_count	log::Event::EnterConstant	place	pub(crate)	0	0	0	0	0	0	0	51	
 luminus_count	log::Event::EnterHeld	mark	pub(crate)	0	0	0	0	0	0	0	63	
 luminus_count	log::Event::EnterHeld	to	pub(crate)	0	0	0	0	0	0	0	13	
-luminus_count	log::Event::EnterHeld	type_	pub(crate)	0	0	0	0	0	0	0	100	
+luminus_count	log::Event::EnterHeld	type_	pub(crate)	0	0	0	0	0	0	0	101	
 luminus_count	log::Event::EnterResult	place	pub(crate)	0	0	0	0	0	0	0	51	
-luminus_count	log::Event::EnterResult	type_	pub(crate)	0	0	0	0	0	0	0	100	
+luminus_count	log::Event::EnterResult	type_	pub(crate)	0	0	0	0	0	0	0	101	
 luminus_count	log::Event::EnterSubject	kind	pub(crate)	0	0	0	0	0	0	1	30	
 luminus_count	log::Event::EnterSubject	place	pub(crate)	0	0	0	0	0	0	0	51	
 luminus_count	log::Event::ErasedMention	place	pub(crate)	0	0	0	0	0	0	0	51	
@@ -3246,33 +3246,33 @@ luminus_count	log::LoggedSoFar	events	private	0	0	0	0	0	0	0	3
 luminus_count	log::LoggedSoFar	lambdas	private	0	0	0	0	0	0	0	3	
 luminus_count	log::MarkInside	0	private	0	0	0	0	0	0	0	926	
 luminus_count	log::Obligation::Belongs	sort	pub	0	0	0	0	0	0	0	2	
-luminus_count	log::Obligation::Belongs	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::Belongs	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Obligation::CalledThrough	value	pub	0	0	0	0	0	0	0	75	
-luminus_count	log::Obligation::Computed	type_	pub	0	0	0	0	0	0	0	100	
-luminus_count	log::Obligation::Copied	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::Computed	type_	pub	0	0	0	0	0	0	0	101	
+luminus_count	log::Obligation::Copied	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Obligation::Defaulted	given	pub	0	0	0	0	0	0	0	16	
 luminus_count	log::Obligation::Defaulted	kind	pub	0	0	0	0	0	0	0	30	
 luminus_count	log::Obligation::Defaulted	mark	pub	0	0	0	0	0	0	0	63	
-luminus_count	log::Obligation::Defaulted	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::Defaulted	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Obligation::DefaultedField	given	pub	0	0	0	0	0	0	0	16	
 luminus_count	log::Obligation::DefaultedField	mark	pub	0	0	0	0	0	0	0	63	
 luminus_count	log::Obligation::DefaultedField	result	pub	0	0	0	0	0	0	0	31	
-luminus_count	log::Obligation::DefaultedField	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::DefaultedField	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Obligation::Fits	mark	pub	0	0	0	0	0	0	0	63	
-luminus_count	log::Obligation::Fits	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::Fits	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Obligation::Found	found	pub	0	0	0	0	0	0	0	16	
 luminus_count	log::Obligation::Found	standing	pub	0	0	0	0	0	0	0	6	
-luminus_count	log::Obligation::Found	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::Found	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Obligation::Found	unknown	pub	0	0	0	0	0	0	0	16	
-luminus_count	log::Obligation::InProgram	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::InProgram	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Obligation::NoOpened	mark	pub	0	0	0	0	0	0	0	63	
-luminus_count	log::Obligation::NoOpened	type_	pub	0	0	0	0	0	0	0	100	
-luminus_count	log::Obligation::NotCounted	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::NoOpened	type_	pub	0	0	0	0	0	0	0	101	
+luminus_count	log::Obligation::NotCounted	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Obligation::Unchanged	mark	pub	0	0	0	0	0	0	0	63	
-luminus_count	log::Obligation::Unchanged	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::Unchanged	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Obligation::Unchosen	kind	pub	0	0	0	0	0	0	0	30	
 luminus_count	log::Obligation::Unchosen	mark	pub	0	0	0	0	0	0	0	63	
-luminus_count	log::Obligation::Unchosen	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::Obligation::Unchosen	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::Opened	0	private	0	0	0	0	0	0	0	926	
 luminus_count	log::Opened	1	private	0	0	0	0	0	0	0	133	
 luminus_count	log::OwedKind	question	private	0	0	0	0	0	0	0	1	
@@ -3294,20 +3294,20 @@ luminus_count	log::StatementDepth	2	private	0	0	0	0	0	0	0	18
 luminus_count	log::Subject	0	pub(crate)	0	0	0	0	0	0	0	926	
 luminus_count	log::Subject	1	pub(crate)	0	0	0	0	0	0	0	133	
 luminus_count	log::Subject	2	pub(crate)	0	0	0	0	0	0	0	18	
-luminus_count	log::SubjectKind::Callee	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::SubjectKind::Callee	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::SubjectKind::Computed	content	pub	0	0	0	0	0	0	0	4	
-luminus_count	log::SubjectKind::Computed	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::SubjectKind::Computed	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::SubjectKind::Computed	value	pub	0	0	0	0	0	0	0	75	
 luminus_count	log::SubjectKind::Held	mark	pub	0	0	0	0	0	0	0	63	
-luminus_count	log::SubjectKind::Held	type_	pub	0	0	0	0	0	0	0	100	
-luminus_count	log::SubjectKind::Opened	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::SubjectKind::Held	type_	pub	0	0	0	0	0	0	0	101	
+luminus_count	log::SubjectKind::Opened	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::SubjectKind::Project	field	pub	0	0	0	0	0	0	0	14	
 luminus_count	log::SubjectKind::Project	mark	pub	0	0	0	0	0	0	0	63	
-luminus_count	log::SubjectKind::Project	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::SubjectKind::Project	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::SubjectKind::Project	whole	pub	0	0	0	0	0	0	0	7	
 luminus_count	log::SubjectKind::Taken	environment	pub	0	0	0	0	0	0	0	15	
 luminus_count	log::SubjectKind::Taken	in_cell	pub	0	0	0	0	0	0	0	1	
-luminus_count	log::SubjectKind::Taken	type_	pub	0	0	0	0	0	0	0	100	
+luminus_count	log::SubjectKind::Taken	type_	pub	0	0	0	0	0	0	0	101	
 luminus_count	log::WalkGave	attempt	private	0	0	0	0	0	0	0	6	
 luminus_count	log::WalkGave	members	private	0	0	0	0	0	0	0	20	
 luminus_count	log::WalkGave	new_value_stands	private	0	0	0	0	0	0	0	0	
@@ -3324,12 +3324,12 @@ luminus_count	logged::LoggedEvent::Bound	local	pub(crate)	0	0	0	0	0	0	0	30
 luminus_count	logged::LoggedEvent::Bound	of	pub(crate)	0	0	0	0	0	0	0	41	
 luminus_count	logged::LoggedEvent::JoinCalled	local	pub(crate)	0	0	0	0	0	0	0	30	
 luminus_count	logged::LoggedEvent::JoinEnds	local	pub(crate)	0	0	0	0	0	0	0	30	
-luminus_count	logged::LoggedEvent::Opened	type_	pub(crate)	0	0	0	0	0	0	0	100	
+luminus_count	logged::LoggedEvent::Opened	type_	pub(crate)	0	0	0	0	0	0	0	101	
 luminus_count	logged::LoggedEvent::Placed	erased	pub(crate)	0	0	0	0	0	0	0	10	
 luminus_count	logged::LoggedEvent::Placed	record	pub(crate)	0	0	0	0	0	0	0	11	
 luminus_count	logged::LoggedEvent::Projected	field	pub(crate)	0	0	0	0	0	0	0	14	
 luminus_count	logged::LoggedEvent::Projected	mark	pub(crate)	0	0	0	0	0	0	0	63	
-luminus_count	logged::LoggedEvent::Projected	type_	pub(crate)	0	0	0	0	0	0	0	100	
+luminus_count	logged::LoggedEvent::Projected	type_	pub(crate)	0	0	0	0	0	0	0	101	
 luminus_count	logged::LoggedEvent::Use	local	pub(crate)	0	0	0	0	0	0	0	30	
 luminus_count	logged::LoggedEvent::Use	place	pub(crate)	0	0	0	0	0	0	0	51	
 luminus_count	paths::index::Answer	local	pub(crate)	0	0	0	0	0	0	0	30	
@@ -3378,8 +3378,10 @@ luminus_count	replay::Binder	depth	private	0	0	0	0	0	0	0	17
 luminus_count	replay::Binder	held	private	0	0	0	0	0	0	0	24	
 luminus_count	replay::Binder	local	private	0	0	0	0	0	0	0	30	
 luminus_count	replay::Binder	place	private	0	0	0	0	0	0	0	51	
+luminus_count	replay::Computing	computes	private	0	0	0	0	0	0	0	3	
 luminus_count	replay::Computing	event	private	0	0	0	0	0	0	0	4	
 luminus_count	replay::Computing	first	private	0	0	0	0	0	0	0	16	
+luminus_count	replay::Computing	type_	private	0	0	0	0	0	0	0	101	
 luminus_count	replay::Entered	event	private	0	0	0	0	0	0	0	4	
 luminus_count	replay::Entered	position	private	0	0	0	0	0	0	0	18	
 luminus_count	replay::Frame	beside	private	0	0	0	0	0	0	0	4	
@@ -3403,7 +3405,7 @@ luminus_count	replay::compiled::Copy	values	pub	0	0	0	0	0	0	0	20
 luminus_count	replay::compiled::Owed::Copy	0	private	0	0	0	0	0	0	0	926	
 luminus_count	replay::compiled::Owed::Layout	local	private	0	0	0	0	0	0	0	30	
 luminus_count	replay::compiled::Owed::Layout	place	private	0	0	0	0	0	0	0	51	
-luminus_count	replay::compiled::Owed::Layout	type_	private	0	0	0	0	0	0	0	100	
+luminus_count	replay::compiled::Owed::Layout	type_	private	0	0	0	0	0	0	0	101	
 luminus_count	replay::region::Branches	began	private	0	0	0	0	0	0	0	1	
 luminus_count	replay::region::Open	binder	private	0	0	0	0	0	0	0	14	
 luminus_count	replay::region::Open	cells	private	0	0	0	0	0	0	0	12	
@@ -3722,7 +3724,7 @@ luminus_names	outside::Instance::RestsOn	0	pub	0	0	0	0	0	0	0	926
 luminus_names	outside::Instance::RestsOn	1	pub	0	0	0	0	0	0	0	133	
 luminus_names	role_table::ConstructorsRead::Named	0	pub	0	0	0	0	0	0	0	926	
 luminus_names	role_table::Expected	constructors	pub	0	0	0	0	0	0	0	11	
-luminus_names	role_table::Expected	type_	pub	0	0	0	0	0	0	0	100	
+luminus_names	role_table::Expected	type_	pub	0	0	0	0	0	0	0	101	
 luminus_reduced	file::ReducedFile	statements	private	0	0	0	0	0	0	0	9	
 luminus_reduced	file::ReducedFile	tree	private	0	0	0	0	0	0	0	3	
 luminus_reduced	form::Attribute	arguments	pub	0	0	0	0	0	0	0	20	
@@ -3941,12 +3943,12 @@ luminus_rules	copies::Sequence	slots	private	0	0	0	0	0	0	0	7
 luminus_rules	copies::Sequence	statements	private	0	0	0	0	0	0	0	9	
 luminus_rules	copies::Statement::Bind	constant	private	0	0	0	0	0	0	0	20	
 luminus_rules	copies::Statement::Bind	mark	private	0	0	0	0	0	0	0	63	
-luminus_rules	copies::Statement::Bind	type_	private	0	0	0	0	0	0	0	100	
+luminus_rules	copies::Statement::Bind	type_	private	0	0	0	0	0	0	0	101	
 luminus_rules	copies::Statement::Bind	value	private	0	0	0	0	0	0	0	75	
 luminus_rules	copies::Statement::Case	rest	private	0	0	0	0	0	0	0	18	
 luminus_rules	copies::Statement::Case	scrutinee	private	0	0	0	0	0	0	0	16	
 luminus_rules	copies::Statement::Join	rest	private	0	0	0	0	0	0	0	18	
-luminus_rules	copies::Statement::Join	type_	private	0	0	0	0	0	0	0	100	
+luminus_rules	copies::Statement::Join	type_	private	0	0	0	0	0	0	0	101	
 luminus_rules	copies::Statement::Join	value	private	0	0	0	0	0	0	0	75	
 luminus_rules	copies::Statement::Open	names	private	0	0	0	0	0	0	0	26	
 luminus_rules	copies::Statement::Open	value	private	0	0	0	0	0	0	0	75	
@@ -4252,12 +4254,12 @@ luminus_terms	builder::ArmsBound::Quotient	respects	pub	0	0	0	0	0	0	0	3
 luminus_terms	builder::Bound::Bind	constant	pub	0	0	0	0	0	0	0	20	
 luminus_terms	builder::Bound::Bind	mark	pub	0	0	0	0	0	0	0	63	
 luminus_terms	builder::Bound::Bind	name	pub	0	0	0	0	0	0	0	79	
-luminus_terms	builder::Bound::Bind	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	builder::Bound::Bind	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	builder::Bound::Bind	value	pub	0	0	0	0	0	0	0	75	
 luminus_terms	builder::Bound::Case	0	pub	0	0	0	0	0	0	0	926	
 luminus_terms	builder::Bound::Join	ends	pub	0	0	0	0	0	0	0	12	
 luminus_terms	builder::Bound::Join	name	pub	0	0	0	0	0	0	0	79	
-luminus_terms	builder::Bound::Join	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	builder::Bound::Join	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	builder::Bound::Join	value	pub	0	0	0	0	0	0	0	75	
 luminus_terms	builder::Bound::Open	names	pub	0	0	0	0	0	0	0	26	
 luminus_terms	builder::Bound::Open	value	pub	0	0	0	0	0	0	0	75	
@@ -4285,25 +4287,25 @@ luminus_terms	declaration::Binder	constant	pub	0	0	0	0	0	0	0	20
 luminus_terms	declaration::Binder	default	pub	0	0	0	0	0	0	0	18	
 luminus_terms	declaration::Binder	mark	pub	0	0	0	0	0	0	0	63	
 luminus_terms	declaration::Binder	name	pub	0	0	0	0	0	0	0	79	
-luminus_terms	declaration::Binder	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	declaration::Binder	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	declaration::Declaration::Constructor	former	pub	0	0	0	0	0	0	0	16	
 luminus_terms	declaration::Declaration::Constructor	name	pub	0	0	0	0	0	0	0	79	
 luminus_terms	declaration::Declaration::Constructor	number	pub	0	0	0	0	0	0	0	9	
-luminus_terms	declaration::Declaration::Constructor	type_	pub	0	0	0	0	0	0	0	100	
-luminus_terms	declaration::Declaration::Declared	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	declaration::Declaration::Constructor	type_	pub	0	0	0	0	0	0	0	101	
+luminus_terms	declaration::Declaration::Declared	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	declaration::Declaration::Definition	body	pub	0	0	0	0	0	0	0	24	
-luminus_terms	declaration::Declaration::Definition	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	declaration::Declaration::Definition	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	declaration::Declaration::External	depth	pub	0	0	0	0	0	0	0	17	
 luminus_terms	declaration::Declaration::External	mark	pub	0	0	0	0	0	0	0	63	
 luminus_terms	declaration::Declaration::External	on_values	pub	0	0	0	0	0	0	0	3	
 luminus_terms	declaration::Declaration::External	polarities	pub	0	0	0	0	0	0	0	2	
-luminus_terms	declaration::Declaration::External	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	declaration::Declaration::External	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	declaration::Declaration::External	variadic	pub	0	0	0	0	0	0	0	1	
 luminus_terms	declaration::Declaration::Former	parameters	pub	0	0	0	0	0	0	0	30	
 luminus_terms	declaration::Declaration::Former	tag	pub	0	0	0	0	0	0	0	4	
-luminus_terms	declaration::Declaration::Former	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	declaration::Declaration::Former	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	declaration::Declaration::StaticCell	call	pub	0	0	0	0	0	0	0	10	
-luminus_terms	declaration::Declaration::StaticCell	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	declaration::Declaration::StaticCell	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	declaration::Default::Given	0	pub	0	0	0	0	0	0	0	926	
 luminus_terms	declaration::Holds	at	pub	0	0	0	0	0	0	0	42	
 luminus_terms	declaration::Holds	through	pub	0	0	0	0	0	0	0	8	
@@ -4340,18 +4342,18 @@ luminus_terms	form::Form::FunctionType	binders	pub	0	0	0	0	0	0	0	38
 luminus_terms	form::Form::FunctionType	kind	pub	0	0	0	0	0	0	0	30	
 luminus_terms	form::Form::FunctionType	result	pub	0	0	0	0	0	0	0	31	
 luminus_terms	form::Form::List	items	pub	0	0	0	0	0	0	0	12	
-luminus_terms	form::Form::List	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	form::Form::List	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	form::Form::Match	0	pub	0	0	0	0	0	0	0	926	
 luminus_terms	form::Form::Mention	0	pub	0	0	0	0	0	0	0	926	
 luminus_terms	form::Form::Mention	1	pub	0	0	0	0	0	0	0	133	
 luminus_terms	form::Form::Number	magnitude	pub	0	0	0	0	0	0	0	3	
 luminus_terms	form::Form::Number	negative	pub	0	0	0	0	0	0	0	3	
-luminus_terms	form::Form::Number	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	form::Form::Number	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	form::Form::Offset	by	pub	0	0	0	0	0	0	0	5	
 luminus_terms	form::Form::Offset	rest	pub	0	0	0	0	0	0	0	18	
-luminus_terms	form::Form::Offset	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	form::Form::Offset	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	form::Form::Primitive	primitive	pub	0	0	0	0	0	0	0	0	
-luminus_terms	form::Form::Primitive	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	form::Form::Primitive	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	form::Form::Projection	field	pub	0	0	0	0	0	0	0	14	
 luminus_terms	form::Form::Projection	value	pub	0	0	0	0	0	0	0	75	
 luminus_terms	form::Form::Sequence	result	pub	0	0	0	0	0	0	0	31	
@@ -4530,12 +4532,12 @@ luminus_terms	statements::Rest	names	pub	0	0	0	0	0	0	0	26
 luminus_terms	statements::SequenceStatement::Bind	constant	pub	0	0	0	0	0	0	0	20	
 luminus_terms	statements::SequenceStatement::Bind	mark	pub	0	0	0	0	0	0	0	63	
 luminus_terms	statements::SequenceStatement::Bind	name	pub	0	0	0	0	0	0	0	79	
-luminus_terms	statements::SequenceStatement::Bind	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	statements::SequenceStatement::Bind	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	statements::SequenceStatement::Bind	value	pub	0	0	0	0	0	0	0	75	
 luminus_terms	statements::SequenceStatement::Case	0	pub	0	0	0	0	0	0	0	926	
 luminus_terms	statements::SequenceStatement::Join	ends	pub	0	0	0	0	0	0	0	12	
 luminus_terms	statements::SequenceStatement::Join	name	pub	0	0	0	0	0	0	0	79	
-luminus_terms	statements::SequenceStatement::Join	type_	pub	0	0	0	0	0	0	0	100	
+luminus_terms	statements::SequenceStatement::Join	type_	pub	0	0	0	0	0	0	0	101	
 luminus_terms	statements::SequenceStatement::Join	value	pub	0	0	0	0	0	0	0	75	
 luminus_terms	statements::SequenceStatement::Open	names	pub	0	0	0	0	0	0	0	26	
 luminus_terms	statements::SequenceStatement::Open	value	pub	0	0	0	0	0	0	0	75	
@@ -4620,12 +4622,12 @@ luminus_typing	cells::cut_and_mend::Mend::Pieces	node	pub	0	0	0	0	0	0	0	62
 luminus_typing	cells::cut_and_mend::Mend::Pieces	pieces	pub	0	0	0	0	0	0	0	4	
 luminus_typing	cells::cut_and_mend::Mend::Pieces	place	pub	0	0	0	0	0	0	0	51	
 luminus_typing	cells::cut_and_mend::Mend::Pieces	shell	pub	0	0	0	0	0	0	0	1	
-luminus_typing	cells::cut_and_mend::Mend::Pieces	type_	pub	0	0	0	0	0	0	0	100	
+luminus_typing	cells::cut_and_mend::Mend::Pieces	type_	pub	0	0	0	0	0	0	0	101	
 luminus_typing	cells::cut_and_mend::Mend::Shell	access	pub	0	0	0	0	0	0	0	2	
 luminus_typing	cells::cut_and_mend::Mend::Shell	count	pub	0	0	0	0	0	0	0	42	
 luminus_typing	cells::cut_and_mend::Mend::Shell	node	pub	0	0	0	0	0	0	0	62	
 luminus_typing	cells::cut_and_mend::Mend::Shell	place	pub	0	0	0	0	0	0	0	51	
-luminus_typing	cells::cut_and_mend::Mend::Shell	type_	pub	0	0	0	0	0	0	0	100	
+luminus_typing	cells::cut_and_mend::Mend::Shell	type_	pub	0	0	0	0	0	0	0	101	
 luminus_typing	cells::cut_and_mend::Mend::Shell	way	pub	0	0	0	0	0	0	0	4	
 luminus_typing	cells::cut_and_mend::Mend::Type	count	pub	0	0	0	0	0	0	0	42	
 luminus_typing	cells::cut_and_mend::Mend::Type	node	pub	0	0	0	0	0	0	0	62	
@@ -4644,7 +4646,7 @@ luminus_typing	cells::cut_and_mend::Piece::Cell	value	pub	0	0	0	0	0	0	0	75
 luminus_typing	cells::cut_and_mend::Piece::Token	field	pub	0	0	0	0	0	0	0	14	
 luminus_typing	cells::cut_and_mend::Piece::Token	scaled	pub	0	0	0	0	0	0	0	0	
 luminus_typing	cells::cut_and_mend::Piece::Token	single	pub	0	0	0	0	0	0	0	1	
-luminus_typing	cells::cut_and_mend::Piece::Token	type_	pub	0	0	0	0	0	0	0	100	
+luminus_typing	cells::cut_and_mend::Piece::Token	type_	pub	0	0	0	0	0	0	0	101	
 luminus_typing	cells::cut_and_mend::Piece::Token	value	pub	0	0	0	0	0	0	0	75	
 luminus_typing	cells::divided::DividedPieces	fields	pub	0	0	0	0	0	0	0	30	
 luminus_typing	cells::divided::DividedPieces	places	pub	0	0	0	0	0	0	0	12	
@@ -4662,7 +4664,7 @@ luminus_typing	cells::frame::Frame	constructor	pub(in cells)	0	0	0	0	0	0	0	18
 luminus_typing	cells::frame::Frame	parameters	private	0	0	0	0	0	0	0	30	
 luminus_typing	cells::frame::FrameBinder	local	pub(in cells)	0	0	0	0	0	0	0	30	
 luminus_typing	cells::frame::FrameBinder	mark	pub(in cells)	0	0	0	0	0	0	0	63	
-luminus_typing	cells::frame::FrameBinder	type_	pub(in cells)	0	0	0	0	0	0	0	100	
+luminus_typing	cells::frame::FrameBinder	type_	pub(in cells)	0	0	0	0	0	0	0	101	
 luminus_typing	cells::lists_and_arrays::Items	count	private	0	0	0	0	0	0	0	42	
 luminus_typing	cells::lists_and_arrays::Items	ends	private	0	0	0	0	0	0	0	12	
 luminus_typing	cells::lists_and_arrays::Items	item	private	0	0	0	0	0	0	0	7	
@@ -4671,7 +4673,7 @@ luminus_typing	cells::lists_and_arrays::Items	node	private	0	0	0	0	0	0	0	62
 luminus_typing	cells::lists_and_arrays::ItemsEnd::Array	cells	private	0	0	0	0	0	0	0	12	
 luminus_typing	cells::lists_and_arrays::ItemsEnd::Array	head	private	0	0	0	0	0	0	0	18	
 luminus_typing	cells::lists_and_arrays::ItemsEnd::List	head	private	0	0	0	0	0	0	0	18	
-luminus_typing	cells::lists_and_arrays::ItemsEnd::List	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	cells::lists_and_arrays::ItemsEnd::List	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	cells::lists_and_arrays::RepeatedItem	cells	private	0	0	0	0	0	0	0	12	
 luminus_typing	cells::lists_and_arrays::RepeatedItem	head	private	0	0	0	0	0	0	0	18	
 luminus_typing	cells::lists_and_arrays::RepeatedItem	node	private	0	0	0	0	0	0	0	62	
@@ -4680,12 +4682,12 @@ luminus_typing	cells::lists_and_arrays::Sized::Cells	arguments	pub	0	0	0	0	0	0	0
 luminus_typing	cells::lists_and_arrays::Sized::Cells	array	pub	0	0	0	0	0	0	0	1	
 luminus_typing	cells::lists_and_arrays::Sized::Cells	node	pub	0	0	0	0	0	0	0	62	
 luminus_typing	cells::lists_and_arrays::Sized::Cells	statement	pub	0	0	0	0	0	0	0	19	
-luminus_typing	cells::lists_and_arrays::Sized::Cells	type_	pub	0	0	0	0	0	0	0	100	
+luminus_typing	cells::lists_and_arrays::Sized::Cells	type_	pub	0	0	0	0	0	0	0	101	
 luminus_typing	cells::lists_and_arrays::Sized::Length	array	pub	0	0	0	0	0	0	0	1	
 luminus_typing	cells::lists_and_arrays::Sized::Length	node	pub	0	0	0	0	0	0	0	62	
 luminus_typing	cells::lists_and_arrays::Sized::Length	parts	pub	0	0	0	0	0	0	0	11	
 luminus_typing	cells::lists_and_arrays::Sized::Statement	node	pub	0	0	0	0	0	0	0	62	
-luminus_typing	cells::lists_and_arrays::Sized::Statement	type_	pub	0	0	0	0	0	0	0	100	
+luminus_typing	cells::lists_and_arrays::Sized::Statement	type_	pub	0	0	0	0	0	0	0	101	
 luminus_typing	cells::lists_and_arrays::Sized::Type	node	pub	0	0	0	0	0	0	0	62	
 luminus_typing	cells::tags::Tag	node	private	0	0	0	0	0	0	0	62	
 luminus_typing	cells::views::View	at	private	0	0	0	0	0	0	0	42	
@@ -4703,15 +4705,15 @@ luminus_typing	finished::walk::CaseRead	respects	private	0	0	0	0	0	0	0	3
 luminus_typing	finished::walk::CaseRead	scrutinee	private	0	0	0	0	0	0	0	16	
 luminus_typing	finished::walk::Statement::Bind	constant	private	0	0	0	0	0	0	0	20	
 luminus_typing	finished::walk::Statement::Bind	mark	private	0	0	0	0	0	0	0	63	
-luminus_typing	finished::walk::Statement::Bind	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	finished::walk::Statement::Bind	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	finished::walk::Statement::Bind	value	private	0	0	0	0	0	0	0	75	
 luminus_typing	finished::walk::Statement::Case	constructor	private	0	0	0	0	0	0	0	18	
 luminus_typing	finished::walk::Statement::Case	count	private	0	0	0	0	0	0	0	42	
 luminus_typing	finished::walk::Statement::Join	order	private	0	0	0	0	0	0	0	8	
-luminus_typing	finished::walk::Statement::Join	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	finished::walk::Statement::Join	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	finished::walk::Statement::Join	value	private	0	0	0	0	0	0	0	75	
 luminus_typing	finished::walk::Statement::Label	entry	private	0	0	0	0	0	0	0	7	
-luminus_typing	finished::walk::Statement::Label	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	finished::walk::Statement::Label	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	finished::walk::Statement::Open	count	private	0	0	0	0	0	0	0	42	
 luminus_typing	finished::walk::Statement::Open	value	private	0	0	0	0	0	0	0	75	
 luminus_typing	forms::binders::AskingBinder	binders	private	0	0	0	0	0	0	0	38	
@@ -4719,7 +4721,7 @@ luminus_typing	forms::binders::AskingBody	function	private	0	0	0	0	0	0	0	14
 luminus_typing	forms::binders::AskingBody	result	private	0	0	0	0	0	0	0	31	
 luminus_typing	forms::binders::AskingDefault	binders	private	0	0	0	0	0	0	0	38	
 luminus_typing	forms::binders::AskingDefault	part	private	0	0	0	0	0	0	0	14	
-luminus_typing	forms::binders::AskingDefault	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	forms::binders::AskingDefault	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	forms::binders::AskingFunctionBinder	binder	private	0	0	0	0	0	0	0	14	
 luminus_typing	forms::binders::AskingFunctionBinder	function	private	0	0	0	0	0	0	0	14	
 luminus_typing	forms::binders::AskingFunctionDefault	binder	private	0	0	0	0	0	0	0	14	
@@ -4729,7 +4731,7 @@ luminus_typing	forms::binders::AskingFunctionDefault	part	private	0	0	0	0	0	0	0	
 luminus_typing	forms::binders::BinderPart	constant	pub	0	0	0	0	0	0	0	20	
 luminus_typing	forms::binders::BinderPart	mark	pub	0	0	0	0	0	0	0	63	
 luminus_typing	forms::binders::BinderPart	name	pub	0	0	0	0	0	0	0	79	
-luminus_typing	forms::binders::BinderPart	type_	pub	0	0	0	0	0	0	0	100	
+luminus_typing	forms::binders::BinderPart	type_	pub	0	0	0	0	0	0	0	101	
 luminus_typing	forms::binders::Binders	count	private	0	0	0	0	0	0	0	42	
 luminus_typing	forms::binders::Binders	environment	private	0	0	0	0	0	0	0	15	
 luminus_typing	forms::binders::Binders	frame	private	0	0	0	0	0	0	0	7	
@@ -4888,7 +4890,7 @@ luminus_typing	forms::join::DeclaringLabel	raised	private	0	0	0	0	0	0	0	9
 luminus_typing	forms::join::DeclaringLabel	result	private	0	0	0	0	0	0	0	31	
 luminus_typing	forms::join::JoinBinding	at	private	0	0	0	0	0	0	0	42	
 luminus_typing	forms::join::JoinBinding	local	private	0	0	0	0	0	0	0	30	
-luminus_typing	forms::join::JoinBinding	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	forms::join::JoinBinding	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	forms::join::JoinBinding	written	private	0	0	0	0	0	0	0	31	
 luminus_typing	forms::join::JoinFunction	binding	private	0	0	0	0	0	0	0	5	
 luminus_typing	forms::join::JoinFunction	function	private	0	0	0	0	0	0	0	14	
@@ -4897,7 +4899,7 @@ luminus_typing	forms::join::LabelBinding	local	private	0	0	0	0	0	0	0	30
 luminus_typing	forms::join::LabelBinding	parameters	private	0	0	0	0	0	0	0	30	
 luminus_typing	forms::join::LabelBinding	raised	private	0	0	0	0	0	0	0	9	
 luminus_typing	forms::join::LabelBinding	result	private	0	0	0	0	0	0	0	31	
-luminus_typing	forms::join::LabelBinding	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	forms::join::LabelBinding	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	forms::join::LabelBinding	written	private	0	0	0	0	0	0	0	31	
 luminus_typing	forms::join::LabelEntry	binding	private	0	0	0	0	0	0	0	5	
 luminus_typing	forms::join::LabelEntry	entry	private	0	0	0	0	0	0	0	7	
@@ -4906,7 +4908,7 @@ luminus_typing	forms::join::LabelTyped	name	private	0	0	0	0	0	0	0	79
 luminus_typing	forms::join::LabelTyped	parameters	private	0	0	0	0	0	0	0	30	
 luminus_typing	forms::join::LabelTyped	raised	private	0	0	0	0	0	0	0	9	
 luminus_typing	forms::join::LabelTyped	result	private	0	0	0	0	0	0	0	31	
-luminus_typing	forms::join::LabelTyped	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	forms::join::LabelTyped	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	forms::join::LabelTyped	written	private	0	0	0	0	0	0	0	31	
 luminus_typing	forms::main_type::Binder::Address	0	private	0	0	0	0	0	0	0	926	
 luminus_typing	forms::main_type::Binder::Cell	0	private	0	0	0	0	0	0	0	926	
@@ -4914,7 +4916,7 @@ luminus_typing	forms::main_type::Binder::First	0	private	0	0	0	0	0	0	0	926
 luminus_typing	forms::matching::AskingBranch	offered	private	0	0	0	0	0	0	0	0	
 luminus_typing	forms::matching::AskingBranch	split	private	0	0	0	0	0	0	0	7	
 luminus_typing	forms::matching::AskingBranchAt	respecting	private	0	0	0	0	0	0	0	1	
-luminus_typing	forms::matching::AskingBranchAt	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	forms::matching::AskingBranchAt	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	forms::matching::AskingBranchAt	value	private	0	0	0	0	0	0	0	75	
 luminus_typing	forms::matching::AskingHypothesis	binding	private	0	0	0	0	0	0	0	5	
 luminus_typing	forms::matching::AskingHypothesis	split	private	0	0	0	0	0	0	0	7	
@@ -5171,7 +5173,7 @@ luminus_typing	kernel::readback::shape::StatementShape::Bind	binding	pub(in kern
 luminus_typing	kernel::readback::shape::StatementShape::Bind	constant	pub(in kernel::readback)	0	0	0	0	0	0	0	20	
 luminus_typing	kernel::readback::shape::StatementShape::Bind	mark	pub(in kernel::readback)	0	0	0	0	0	0	0	63	
 luminus_typing	kernel::readback::shape::StatementShape::Bind	name	pub(in kernel::readback)	0	0	0	0	0	0	0	79	
-luminus_typing	kernel::readback::shape::StatementShape::Bind	type_	pub(in kernel::readback)	0	0	0	0	0	0	0	100	
+luminus_typing	kernel::readback::shape::StatementShape::Bind	type_	pub(in kernel::readback)	0	0	0	0	0	0	0	101	
 luminus_typing	kernel::readback::shape::StatementShape::Bind	value	pub(in kernel::readback)	0	0	0	0	0	0	0	75	
 luminus_typing	kernel::readback::shape::StatementShape::Case	branches	pub(in kernel::readback)	0	0	0	0	0	0	0	15	
 luminus_typing	kernel::readback::shape::StatementShape::Case	case	pub(in kernel::readback)	0	0	0	0	0	0	0	1	
@@ -5182,7 +5184,7 @@ luminus_typing	kernel::readback::shape::StatementShape::Join	binding	pub(in kern
 luminus_typing	kernel::readback::shape::StatementShape::Join	ends	pub(in kernel::readback)	0	0	0	0	0	0	0	12	
 luminus_typing	kernel::readback::shape::StatementShape::Join	name	pub(in kernel::readback)	0	0	0	0	0	0	0	79	
 luminus_typing	kernel::readback::shape::StatementShape::Join	parameters	pub(in kernel::readback)	0	0	0	0	0	0	0	30	
-luminus_typing	kernel::readback::shape::StatementShape::Join	type_	pub(in kernel::readback)	0	0	0	0	0	0	0	100	
+luminus_typing	kernel::readback::shape::StatementShape::Join	type_	pub(in kernel::readback)	0	0	0	0	0	0	0	101	
 luminus_typing	kernel::readback::shape::StatementShape::Join	value	pub(in kernel::readback)	0	0	0	0	0	0	0	75	
 luminus_typing	kernel::readback::shape::StatementShape::Match	arms	pub(in kernel::readback)	0	0	0	0	0	0	0	4	
 luminus_typing	kernel::readback::shape::StatementShape::Match	case	pub(in kernel::readback)	0	0	0	0	0	0	0	1	
@@ -5341,7 +5343,7 @@ luminus_typing	kernel::termination::recursion::RecursionMark	not_ending	private	
 luminus_typing	kernel::typed::CheckedWaits	expected	private	0	0	0	0	0	0	0	24	
 luminus_typing	kernel::typed::CheckedWaits	found	private	0	0	0	0	0	0	0	16	
 luminus_typing	kernel::typed::Expected	attempt	private	0	0	0	0	0	0	0	6	
-luminus_typing	kernel::typed::Expected	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	kernel::typed::Expected	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	kernel::typed::HoldsWhat	0	private	0	0	0	0	0	0	0	926	
 luminus_typing	kernel::typed::Made	attempt	private	0	0	0	0	0	0	0	6	
 luminus_typing	kernel::typed::Made	binder	private	0	0	0	0	0	0	0	14	
@@ -5354,7 +5356,7 @@ luminus_typing	kernel::typed::Mismatched	0	pub	0	0	0	0	0	0	0	926
 luminus_typing	kernel::typed::Mismatched	1	pub	0	0	0	0	0	0	0	133	
 luminus_typing	kernel::typed::Typed	made	private	0	0	0	0	0	0	4	10	
 luminus_typing	kernel::typed::Typed	term	private	0	0	0	0	0	0	0	3	
-luminus_typing	kernel::typed::Typed	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	kernel::typed::Typed	type_	private	0	0	0	0	0	0	0	101	
 luminus_typing	kernel::typed::Typed	value	private	0	0	0	0	0	0	0	75	
 luminus_typing	kernel::types::Fields	constructor	pub	0	0	0	0	0	0	0	18	
 luminus_typing	kernel::types::Fields	count	pub	0	0	0	0	0	0	0	42	
@@ -5649,7 +5651,7 @@ luminus_work	entries::EntriesMark	rows	private	0	0	0	0	0	0	0	14
 luminus_work	entries::EntriesMark	told	private	0	0	0	0	0	0	0	4	
 luminus_work	entries::Entry::Of	environment	pub	0	0	0	0	0	0	0	15	
 luminus_work	entries::Entry::Of	refined	pub	0	0	0	0	0	0	0	15	
-luminus_work	entries::Entry::Of	type_	pub	0	0	0	0	0	0	0	100	
+luminus_work	entries::Entry::Of	type_	pub	0	0	0	0	0	0	0	101	
 luminus_work	entries::KindWaits	on	pub	0	0	0	0	0	0	0	6	
 luminus_work	entries::KindWaits	question	pub	0	0	0	0	0	0	0	1	
 luminus_work	entries::Leaned::Member	0	pub	0	0	0	0	0	0	0	926	

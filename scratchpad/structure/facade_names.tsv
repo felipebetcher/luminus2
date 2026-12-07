@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on 0d43e98ad+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on b25a74c93. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
@@ -156,8 +156,6 @@ luminus_rules	Fault	luminus_count::faults::Fault	struct	luminus_count	1	luminus_
 luminus_rules	FaultKind	luminus_work::run::FaultKind	enum	luminus_work	1	luminus_checker_report	
 luminus_rules	Fitted	luminus_typing::kernel::steps::waiting::Fitted	struct	luminus_typing	1	luminus_checker_asking	
 luminus_rules	FunctionStep	luminus_typing::forms::binders::FunctionStep	enum	luminus_typing	1	luminus_checker_asking	
-luminus_rules	Given	luminus_work::run::Given	enum	luminus_work	1	luminus_checker_state	
-luminus_rules	GoalRead	luminus_conversion::types::goals::GoalRead	enum	luminus_conversion	1	luminus_checker_state	
 luminus_rules	GoesOn	luminus_typing::kernel::steps::waiting::GoesOn	trait	luminus_typing	1	luminus_checker_asking	
 luminus_rules	HeldGoal	luminus_conversion::arithmetic::held_reading::HeldGoal	struct	luminus_conversion	1	luminus_checker_theories	
 luminus_rules	HeldReading	luminus_conversion::arithmetic::held_reading::HeldReading	struct	luminus_conversion	1	luminus_checker_theories	
@@ -234,6 +232,7 @@ luminus_rules	WalkHeld	luminus_count::log::WalkHeld	struct	luminus_count	1	lumin
 luminus_rules	Woken	luminus_work::run::Woken	enum	luminus_work	1	luminus_checker_state	luminus_cli
 luminus_rules	attempt	luminus_typing::kernel::layer::attempt	function	luminus_typing	1	luminus_checker_state	
 luminus_rules	attempts	luminus_typing::kernel::layer::attempts	function	luminus_typing	1	luminus_checker_state	
+luminus_rules	goal_head	luminus_conversion::types::goals::goal_head	function	luminus_conversion	1	luminus_checker_state	
 luminus_rules	integer_spelling	luminus_values::numbers::integer_spelling	function	luminus_values	1	luminus_checker	
 luminus_rules	lanes_counted	luminus_layout::layout::lanes_counted	function	luminus_layout	1	luminus_checker	
 luminus_rules	lanes_of_count	luminus_layout::layout::lanes_of_count	function	luminus_layout	1	luminus_checker	
