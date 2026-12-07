@@ -107,7 +107,10 @@
 //! which stands where it comes to be placed. The replay reads the slot
 //! asked when it gets there, counting only the uses logged by that stamp,
 //! and says a difference as a fault of the compiler (`replay.rs`,
-//! `certify`).
+//! `certify`). An answer given while the end of a binding before it was
+//! not known (`unsure`) stays through the reading again of the log, and
+//! is checked as any other: no answer the search rested on goes
+//! unchecked.
 //!
 //! Time: reading the log, O(1) for each event read, and where a `match`
 //! ends O(the ranges of branches that never returned read inside it); a
@@ -320,9 +323,12 @@ impl Index {
             kept = kept.min(unsure);
             self.unsure = None;
         }
-        // The mark of a part walked later comes from no event: of an event
-        // that stands, read again, it stays. An answer kept was read of
-        // what is read again, and goes with it.
+        // The mark of a part walked later, and an answer the search rested
+        // on, come from no event: of an event that stands, read again,
+        // each stays. An answer given while a binding's end was not known
+        // was given as the path then read, and the replay checks it under
+        // the end found since: what the search did on it is done, and
+        // stands only where the count reads the path so.
         let mut standing = Vec::new();
         while let Some((event, _)) = self.undo.last()
             && *event >= kept
@@ -330,7 +336,7 @@ impl Index {
             let Some((event, undo)) = self.undo.pop() else {
                 break;
             };
-            if matches!(undo, Undo::Later(_)) && event < cut {
+            if matches!(undo, Undo::Later(_) | Undo::Answer(_)) && event < cut {
                 standing.push((event, undo));
             } else {
                 self.undo_one(undo, kept);

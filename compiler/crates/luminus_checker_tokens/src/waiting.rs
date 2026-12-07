@@ -500,15 +500,15 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
     // A token the block binds is used only inside it, and every use there
     // is on the path to its end: the search reads it so, and not where
     // the step stood, where the path ends before the block's own uses.
+    // A token bound before the block is not asked: read so, its path
+    // would hold what was written after the step, and a request that
+    // waits is answered as where it stands, its moves in front of its
+    // statement (`language/tokens.md`, A request that waits).
     let standing = luminus_checker_state::path_index::StandingAt(None);
     let live = luminus_structures::setting::with(check, standing, |check| {
-        luminus_checker_asking::unify::live_held(check)
+        luminus_checker_asking::unify::live_held_of(check, |_, position, _| Ok(position >= depth))
     });
-    let mut left: Vec<Held> = live?
-        .into_iter()
-        .filter(|(position, _)| *position >= depth)
-        .map(|(_, held)| held)
-        .collect();
+    let mut left: Vec<Held> = live?.into_iter().map(|(_, held)| held).collect();
     for position in depth..check.state.scope().len() {
         let local = check.state.scope()[position].local;
         let type_ = check.local_type(local);

@@ -354,7 +354,7 @@ pub(crate) fn paths_begin(check: &mut Walking<'_>, meeting: usize) -> Stopping<(
         return Ok(());
     }
     let mut starts = Vec::new();
-    for (_, held) in luminus_checker_asking::unify::live_held_of(check, |check, type_| {
+    for (_, held) in luminus_checker_asking::unify::live_held_of(check, |check, _, type_| {
         Ok(!luminus_checker_asking::log_entries::log_positions(check, type_)?.is_empty())
     })? {
         starts.push(held);
