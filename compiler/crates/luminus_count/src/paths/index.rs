@@ -508,7 +508,7 @@ impl Index {
             | LoggedEvent::Front { .. }
             | LoggedEvent::FrontEnd
             | LoggedEvent::Projected { .. }
-            | LoggedEvent::Opened
+            | LoggedEvent::Opened { .. }
             | LoggedEvent::Placed { erased: true, .. }
             | LoggedEvent::Other => None,
         };
@@ -610,7 +610,7 @@ impl Index {
             LoggedEvent::Front { .. }
             | LoggedEvent::FrontEnd
             | LoggedEvent::Projected { .. }
-            | LoggedEvent::Opened
+            | LoggedEvent::Opened { .. }
             | LoggedEvent::BranchEnd
             | LoggedEvent::Unreached
             | LoggedEvent::JoinEnds { .. }
@@ -699,8 +699,9 @@ impl Index {
         uses.iter().rev().any(|&used| {
             self.on_the_path(check, used, standing)
                 && counted(check, used.0, standing)
-                && stands_after(check, used.0)
-                    .is_some_and(|before| matches!(check.logged(before), LoggedEvent::Opened))
+                && stands_after(check, used.0).is_some_and(|before| {
+                    matches!(check.logged(before), LoggedEvent::Opened { .. })
+                })
         })
     }
 
@@ -776,8 +777,14 @@ impl Index {
                     LoggedEvent::Projected { field, type_, mark } => {
                         read.push((field, type_, mark));
                     }
-                    // A record a pattern opens is not used: its names are.
-                    LoggedEvent::Opened => continue 'uses,
+                    // A record a pattern opens is used as the count says
+                    // (`paths.rs`, `opening_uses`), and else by its names.
+                    LoggedEvent::Opened { type_ } => {
+                        if check.opening_uses(type_)? {
+                            break;
+                        }
+                        continue 'uses;
+                    }
                     LoggedEvent::Use { .. }
                     | LoggedEvent::Bound { .. }
                     | LoggedEvent::Branches
@@ -818,7 +825,7 @@ fn reads_reach(event: LoggedEvent) -> bool {
             | LoggedEvent::Front { .. }
             | LoggedEvent::FrontEnd
             | LoggedEvent::Projected { .. }
-            | LoggedEvent::Opened
+            | LoggedEvent::Opened { .. }
             | LoggedEvent::Placed { erased: true, .. }
             | LoggedEvent::Other
     )

@@ -71,13 +71,16 @@ pub enum LoggedEvent {
     FrontEnd,
     /// A subject read through a field of it, with the type and the
     /// mark of the field, which say how the field is held inside it, and
-    /// one a pattern opened into names, as their rules said.
+    /// one a pattern opened into names, as their rules said, with the
+    /// type of the record opened.
     Projected {
         field: u32,
         type_: Value,
         mark: Option<Class>,
     },
-    Opened,
+    Opened {
+        type_: Value,
+    },
     /// The record `record` placed here, as the replay reads it: where
     /// nothing is counted where `erased`.
     Placed {
@@ -151,9 +154,9 @@ impl<'s> Counting<'s> {
                 ..
             } => LoggedEvent::Projected { field, type_, mark },
             Event::EnterSubject {
-                kind: SubjectKind::Opened { .. },
+                kind: SubjectKind::Opened { type_ },
                 ..
-            } => LoggedEvent::Opened,
+            } => LoggedEvent::Opened { type_ },
             Event::Nothing
             | Event::Holding
             | Event::HoldsNothing

@@ -22,12 +22,16 @@
 //! one, or one holds the other (`spends`). The replay keeps the slots it
 //! filled as a tree, where a slot meets those above and below it
 //! (`replay/uses.rs`, `consume`); the index asks of each use on the path.
+//! Opening a record uses nothing of it, as each field is used through
+//! the name the pattern gives it; a record of no field has no name to
+//! carry its use, and opening it uses it whole (`opening_uses`).
 //!
 //! Time: `binding_ends`, that of `built` (kept in the memo of the walk);
 //! `binding_ends_logged` adds, where the refinement in force is another,
 //! O(the refinements between the two) twice; `held_through`, the class
 //! of each field read; `spends`, O(the fields of the shorter path), and
-//! `held_through` where the two meet. Space: nothing.
+//! `held_through` where the two meet; `opening_uses`, a lookup of the
+//! record. Space: nothing.
 
 pub mod index;
 pub mod skeleton;
@@ -94,6 +98,18 @@ impl<'s> Counting<'s> {
             held = self.held(mark, type_, held)?;
         }
         Ok(held)
+    }
+
+    /// Whether opening a record of type `type_` into names uses it whole:
+    /// where it has no field.
+    ///
+    /// # Errors
+    ///
+    /// What reading the record of the type refuses.
+    pub fn opening_uses(&mut self, type_: Value) -> Rule<bool> {
+        Ok(self
+            .record(type_)?
+            .is_some_and(|record| record.fields() == 0))
     }
 }
 

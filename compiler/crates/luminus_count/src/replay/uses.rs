@@ -470,10 +470,8 @@ impl<'s> Analysis<'s> for Uses {
         }
         let refused = match (base, held) {
             (At::Opened { event }, _) => {
-                // Opening a record uses nothing of it: each field is used
-                // through the name the pattern gives it, or by its path. A
-                // record of no field has no name to carry its use: opening
-                // it uses it whole.
+                // Opening a record uses it as `opening_uses` says
+                // (`paths.rs`); else its fields are used by their names.
                 let Event::EnterSubject {
                     kind: SubjectKind::Opened { type_ },
                     ..
@@ -481,12 +479,9 @@ impl<'s> Analysis<'s> for Uses {
                 else {
                     return Err(Wrong::malformed().into());
                 };
-                let no_field = check
-                    .record(type_)?
-                    .is_some_and(|record| record.fields() == 0);
                 let node = self.locate(binder, &path);
                 self.opened.insert(event, node);
-                if !no_field {
+                if !check.opening_uses(type_)? {
                     return Ok(());
                 }
                 None
