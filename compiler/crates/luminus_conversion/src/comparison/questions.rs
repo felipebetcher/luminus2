@@ -23,8 +23,8 @@
 
 use crate::comparison::arguments::ArgumentsThen;
 use crate::comparison::machine::Answer;
-use crate::comparison::machine::Mode;
 use crate::comparison::readings::No;
+use crate::comparison::stack::Mode;
 use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::{Beside, Blocked, Difference};
 use crate::layer::Aside;

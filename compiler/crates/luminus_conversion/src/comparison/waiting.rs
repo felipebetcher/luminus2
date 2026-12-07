@@ -28,10 +28,10 @@
 //! answers blocked where its reading met one (`different_after`, `Failure::refuted`)
 
 use crate::comparison::machine::Answer;
-use crate::comparison::machine::Cursor;
-use crate::comparison::machine::Mode;
-use crate::comparison::machine::Rest;
-use crate::comparison::machine::Step;
+use crate::comparison::stack::Cursor;
+use crate::comparison::stack::Mode;
+use crate::comparison::stack::Rest;
+use crate::comparison::stack::Step;
 use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;

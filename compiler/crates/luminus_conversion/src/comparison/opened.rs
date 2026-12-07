@@ -43,7 +43,7 @@
 //! answers blocked where its reading met one (`different_after`, `Failure::refuted`)
 
 use crate::comparison::machine::Answer;
-use crate::comparison::machine::Mode;
+use crate::comparison::stack::Mode;
 use crate::layer::Converting;
 use crate::rules_only::ReadingsForRules;
 use crate::value::{Closure, Elimination, Head, Neutral, Value};
