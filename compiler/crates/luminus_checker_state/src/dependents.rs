@@ -20,7 +20,12 @@ use luminus_structures::Map;
 /// A type or a value that holds an unknown with no solution yet may come
 /// to name more than it names as it is entered: its local is kept apart
 /// (`ByLocalNamed::open`) and asked of the local at each question until what it
-/// holds is solved, and then entered by what it names.
+/// holds is solved, and then entered by what it names. An unknown of a
+/// type of one value counts too (`Check::unknown_left`, not
+/// `unknown_read`): the question is what is named, and a cast is written
+/// "where nothing else in scope names `b`" (`language/theory.md`,
+/// Conversion and equality), so a proof that names a local names it, as
+/// a proof written does.
 ///
 /// Time: O(the types, or values, of the binders that entered the scope
 /// since the last question) to enter, then O(the dependents of one local,

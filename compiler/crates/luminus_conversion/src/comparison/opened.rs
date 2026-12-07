@@ -90,8 +90,9 @@ impl<'s> Converting<'s> {
     }
 
     /// The unknown not solved yet that an argument of the held call at the
-    /// bottom of the spine of `neutral` holds: once it is solved the call
-    /// may be closed, so what read it as open waits on it. O(the
+    /// bottom of the spine of `neutral` holds, whatever its type: once it
+    /// is solved the call may be closed (`is_closed`, `unknown_left`), so
+    /// what read it as open waits on it. O(the
     /// arguments).
     fn held_waits(&mut self, neutral: Neutral) -> Result<Option<Unknown>, Wrong> {
         let spine = self.spine(neutral);
