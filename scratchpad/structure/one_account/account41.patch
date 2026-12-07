@@ -1,0 +1,103 @@
+diff --git a/compiler/crates/luminus_rules_use_count/src/log/kept.rs b/compiler/crates/luminus_rules_use_count/src/log/kept.rs
+index 5a283919e..0b580afe2 100644
+--- a/compiler/crates/luminus_rules_use_count/src/log/kept.rs
++++ b/compiler/crates/luminus_rules_use_count/src/log/kept.rs
+@@ -295,6 +295,7 @@ impl CountKept {
+ 
+     /// Forgets the log: its events and its records. O(1).
+     pub(crate) fn clear_log(&mut self) {
++        crate::paths::index::FINISHED.with(|finished| finished.set(0));
+         self.events.clear();
+         self.statics_at_value.clear();
+         self.stamps.clear();
+diff --git a/compiler/crates/luminus_rules_use_count/src/paths/index.rs b/compiler/crates/luminus_rules_use_count/src/paths/index.rs
+index d53b5e32c..f6c6b5028 100644
+--- a/compiler/crates/luminus_rules_use_count/src/paths/index.rs
++++ b/compiler/crates/luminus_rules_use_count/src/paths/index.rs
+@@ -1169,11 +1169,72 @@ fn counted(check: &Counting<'_, '_>, at: u32, standing: Option<u32>) -> bool {
+     true
+ }
+ 
++thread_local! {
++    pub(crate) static FINISHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++}
++
+ impl Counting<'_, '_> {
++    fn account_41(&mut self) {
++        use crate::entries::EntriesForRules as _;
++        use crate::log::LogForRules as _;
++        use crate::log::{Event, SubjectKind};
++        use luminus_rules_conversion::class::Held;
++        if std::env::var_os("ONE_ACCOUNT_41").is_none() || self.all_found() {
++            return;
++        }
++        let length = self.count.events().len();
++        let from = FINISHED.with(std::cell::Cell::get).min(length);
++        let (mut entry, mut later) = (false, false);
++        let stuck = |answer: &Rule<_>| matches!(answer, Err(luminus_rules_block_in_work::run::Refusal::Stuck(_)));
++        for at in from..length {
++            match self.count.events()[at] {
++                Event::EnterHeld { type_, mark, .. } => {
++                    entry |= stuck(&self.converting().held(mark, type_, Held::Linear));
++                }
++                Event::EnterResult { type_, .. }
++                | Event::EnterConstant { type_, .. } => {
++                    entry |= stuck(&self.converting().held(None, type_, Held::Linear));
++                }
++                Event::Function { kind, .. } => {
++                    entry |= stuck(&self.kind_value(kind).map(|_| Held::Linear));
++                }
++                Event::Bind { local, mark, .. } => {
++                    entry |= stuck(&self.binding_ends(local).map(|_| Held::Linear));
++                    let type_ = self.machine.region()[local].type_();
++                    later |= stuck(&self.converting().held(mark, type_, Held::Linear));
++                }
++                Event::EnterSubject {
++                    kind:
++                        SubjectKind::Callee { type_ }
++                        | SubjectKind::Taken { type_, .. }
++                        | SubjectKind::Opened { type_ },
++                    ..
++                } => {
++                    later |= stuck(&self.converting().held(None, type_, Held::Linear));
++                }
++                Event::EnterSubject {
++                    kind: SubjectKind::Held { type_, mark },
++                    ..
++                } => {
++                    entry |= stuck(&self.converting().held(mark, type_, Held::Linear));
++                }
++                Event::EnterSubject {
++                    kind: SubjectKind::Computed { type_, .. },
++                    ..
++                } => {
++                    entry |= stuck(&self.converting().held(None, type_, Held::Linear));
++                }
++                _ => {}
++            }
++        }
++        eprintln!("ACCOUNT41 {entry} {later} {}", length - from);
++    }
++
+     /// Reads the log as far as it is, and answers a question of the
+     /// index. The index is taken out of the count while it is asked, as
+     /// what it reads is the count's.
+     fn asked<T>(&mut self, question: impl FnOnce(&Index, &mut Self) -> T) -> T {
++        self.account_41();
+         let mut index = std::mem::take(self.count.index_mut());
+         index.read_log(self);
+         let answer = question(&index, self);
+diff --git a/compiler/crates/luminus_rules_use_count/src/replay.rs b/compiler/crates/luminus_rules_use_count/src/replay.rs
+index 7656154ad..ecfe98542 100644
+--- a/compiler/crates/luminus_rules_use_count/src/replay.rs
++++ b/compiler/crates/luminus_rules_use_count/src/replay.rs
+@@ -783,6 +783,9 @@ impl<'s> Counting<'_, 's> {
+             .take()
+             .unwrap_or_else(|| Box::new(Engine::new()));
+         self.run_engine(&mut engine, false);
++        if !engine.ended {
++            crate::paths::index::FINISHED.with(|finished| finished.set(self.count.log_length() as usize));
++        }
+         self.count.replayed_mut().engine = Some(engine);
+     }
+ 

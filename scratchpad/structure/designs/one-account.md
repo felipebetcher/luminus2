@@ -567,6 +567,64 @@ changes the final run too. Without it the search's driver stops at the
 first class that waits, and something past it answers the questions:
 two readings again.
 
+### Account 4.1: where the classes are read
+
+The hypothesis was that `Paths` and `Uses` could keep the type and the
+mark of what they enter, and ask the class where a use reads it. What
+was read decides against it.
+
+**Each class `Paths` and `Uses` read, and who first needs it:**
+
+| Where it is asked | What it decides | Who first reads the answer | Can it move |
+|---|---|---|---|
+| `enter_held_at` (`held_standing`), and the walk's own `enter_held` | whether the position is entered erased (`None`), and its `At` | every event inside: `here().erased()` makes a binding `ghost`, drops a use, erases what is entered below | no: it decides which positions are entered |
+| `enter_constant_at` (`computes_of`) | whether a constant is computed or erased (`At::Unheld`), and the standing of what the checker computes (`Paths::constant`) | the next use (`before_constant`), at once | no: it changes `Paths` at the entry |
+| `EnterResult` (`held_at`) | the result's `At`; `result_entered` | the analyses at the entry itself, and `flow` of the next entry | no |
+| `Function` (`kind_value`) | whether the body is erased | every event of the body | no |
+| `Bind` (`binding_ends`) | whether the path ends there (`Skeleton`, `Paths::ending`) | the next event: `never_returns` | no: the index's `unsure` |
+| `Bind` (`held`, `held_bound`) | `Binder::held` | its uses (`held_through`) and its scope's end (`close`) | yes |
+| `subject_held`, at the subject's `Leave` | how the names bound inside are held | the `Bind` of each name | yes |
+| `subject_at`, a callee | `At::Unheld` or `At::Callee` | its use, the next event | yes |
+| `Uses::used` (`held_through`) | whether a use fills its slot | the use itself | it is already where the use reads it |
+
+**Where a class's refusal is said, and in which order.** The walk asks
+each entry's class as it enters it (`log/rules.rs`, `enter_held`). It
+refuses at once what a known class refuses, and where the class waits it
+logs the position as counted and held alone. The replay asks again,
+event by event in placement order, and stops at the first refusal: a
+`Wrong` ends the run at the event's place (`Replay::blamed`); a class
+that still waits is the fault `Waits` there (`run_engine`). Moving the
+three reads that can move would move such a refusal from the binding to
+the first use or the scope's end, and with it its line.
+
+**The sources.** rustc runs the borrow check on MIR built after type
+inference (`rustc_borrowck`, `mir_borrowck` over `mir_promoted`;
+`rustc-dev-guide`, `borrow-check.md`). Whether a value is copied or
+moved is known from its type before any check of resources begins, and
+nothing is deferred. The Iris proof mode fixes a hypothesis as
+persistent or spatial when it is introduced (`envs` has the two
+contexts `Γp` and `Γs`). It solves the ground classes of a term before a
+tactic and the rest after its unification. It never closes a goal with a
+hypothesis or a goal that is an evar (`ltac_tactics.v`, the note on type
+class search; `iAssumption`; the `is_evar` guards). Both decide the class
+of a resource where it comes in, and wait for it, not for a use.
+
+**The count** (`one_account/account41.patch`, `account41.py`; the
+quick run on `147107558`): of the 145,140 questions the search asks
+where an entry is open, 105,250 (73%) meet, past the last statement the
+engine finished, a class that waits in a read that cannot move. 14,256
+meet one in a read that could move, and none of them meets only those.
+Moving the three reads frees no question. Past the last finished
+statement lie a median of 193 events, 11,684 at most.
+
+**What the search's driver would answer there.** At an entry whose class
+waits, it can only take the walk's choice: the position counted, held
+alone, its class asked again at the replay. That is what the index reads
+now, and the final run may read it otherwise, which the certificate
+says. It is the index's `unsure` made general: three questions in four
+would rest on it. 4.1 lands no code, and 4.2, whose undos serve 4.3's
+driver alone, waits on the decision this number asks for.
+
 ### The commits, in order
 
 Each leaves `main` passing (the quick run, `pairs.sh` on the folders
