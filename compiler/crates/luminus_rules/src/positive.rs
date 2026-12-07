@@ -202,9 +202,10 @@ impl<'s> Check<'s> {
         };
         let root = self.machine.root();
         for &former in formers {
-            let mention = self.evaluating(|machine, work| {
-                machine.mention_of(work, root, Target::Own(former), None)
-            })?;
+            let mention = {
+                self.machine
+                    .mention_of(&self.writer, root, Target::Own(former), None)
+            }?;
             let (node, parameters) = self.converting().at_variables(mention)?;
             let broken = self.constructors_stand(&mut reading, node, parameters.len() as u32)?;
             if broken.is_some() {
@@ -317,7 +318,7 @@ impl<'s> Check<'s> {
     // beneath the question, which waits on it
     fn strictly(&mut self, reading: &mut Reading, type_: Value) -> Rule<bool> {
         self.state_mut().step()?;
-        let type_ = self.evaluating(|machine, work| machine.force(work, type_))?;
+        let type_ = self.machine.force(&self.writer, type_)?;
         self.nested(|check| {
             // As written: an unknown is read below, where it waits.
             if let Some(node) = type_.as_it_stands().application(check.machine.region()) {
@@ -481,8 +482,7 @@ impl<'s> Check<'s> {
             }
             Head::Local(local) => {
                 if self.machine.region()[local].value().is_some()
-                    && let Some(opened) =
-                        self.evaluating(|machine, work| machine.unfolded(work, neutral))?
+                    && let Some(opened) = self.machine.unfolded(&self.writer, neutral)?
                 {
                     return self.strictly(reading, opened);
                 }
@@ -542,14 +542,14 @@ impl<'s> Check<'s> {
         chain: &[(Neutral, Option<Elimination>)],
     ) -> Rule<Option<Value>> {
         let (head, _) = *chain.first().ok_or(Wrong::malformed())?;
-        let Some(mut opened) = self.evaluating(|machine, work| machine.unfolded(work, head))?
-        else {
-            return Ok(self.evaluating(|machine, work| machine.unfolded(work, neutral))?);
+        let Some(mut opened) = self.machine.unfolded(&self.writer, head)? else {
+            return Ok(self.machine.unfolded(&self.writer, neutral)?);
         };
         for &(_, elimination) in &chain[1..] {
             let elimination = elimination.ok_or(Wrong::malformed())?;
             opened = self
-                .evaluating(|machine, work| machine.eliminate_value(work, opened, elimination))?;
+                .machine
+                .eliminate_value(&self.writer, opened, elimination)?;
         }
         Ok(Some(opened))
     }
@@ -709,10 +709,11 @@ impl<'s> Check<'s> {
                 .member_applied(self.machine.region()),
             None => None,
         };
-        let motive = self.evaluating(|machine, work| {
-            let motive = machine.case_at(work, node, cursor)?.motive();
-            machine.branch_body(work, node, motive, &[scrutinee])
-        })?;
+        let motive = {
+            let motive = self.machine.case_at(&self.writer, node, cursor)?.motive();
+            self.machine
+                .branch_body(&self.writer, node, motive, &[scrutinee])
+        }?;
         let chooses = self.occurs(reading, scrutinee, true)? || {
             let sought = reading.sought;
             let mut globals = Vec::new();
@@ -752,17 +753,17 @@ impl<'s> Check<'s> {
         // what an arm reads of the scrutinee's type is that constructor's.
         if !chooses && !again && !in_cell {
             let weak = self.converting().weak_head(scrutinee)?;
-            if let Some((number, fields)) =
-                self.evaluating(|machine, work| machine.taken(work, weak))?
-            {
+            if let Some((number, fields)) = self.machine.taken(&self.writer, weak)? {
                 let count = fields.count() as usize;
-                let mut branch = self.evaluating(|machine, work| {
-                    machine.case_taken(work, (closure, cursor), (number, count), weak)
-                })?;
+                let mut branch = {
+                    self.machine
+                        .case_taken(&self.writer, (closure, cursor), (number, count), weak)
+                }?;
                 for elimination in after {
-                    branch = self.evaluating(|machine, work| {
-                        machine.eliminate_value(work, branch, *elimination)
-                    })?;
+                    branch = {
+                        self.machine
+                            .eliminate_value(&self.writer, branch, *elimination)
+                    }?;
                 }
                 reading.matches.push((node, cursor));
                 let stands = self.strictly(reading, branch);
@@ -791,16 +792,20 @@ impl<'s> Check<'s> {
         reading.matches.push((node, cursor));
         let mut stands = Ok(true);
         for arm in arms {
-            let mut branch = self.evaluating(|machine, work| match arm {
-                Ok((number, fields, value)) => {
-                    machine.case_taken(work, (closure, cursor), (number, fields), value)
-                }
-                Err(default) => machine.enter_branch(work, node, default, &[]),
-            })?;
+            let mut branch = match arm {
+                Ok((number, fields, value)) => self.machine.case_taken(
+                    &self.writer,
+                    (closure, cursor),
+                    (number, fields),
+                    value,
+                ),
+                Err(default) => self.machine.enter_branch(&self.writer, node, default, &[]),
+            }?;
             for elimination in after {
-                branch = self.evaluating(|machine, work| {
-                    machine.eliminate_value(work, branch, *elimination)
-                })?;
+                branch = {
+                    self.machine
+                        .eliminate_value(&self.writer, branch, *elimination)
+                }?;
             }
             stands = self.strictly(reading, branch);
             if !matches!(stands, Ok(true)) {
@@ -912,16 +917,15 @@ impl<'s> Check<'s> {
                 else {
                     return Ok(None);
                 };
-                self.evaluating(|machine, work| {
-                    machine.evaluate(work, mention.reading(), body, Environment::EMPTY)
-                })?
+                {
+                    self.machine
+                        .evaluate(&self.writer, mention.reading(), body, Environment::EMPTY)
+                }?
             }
-            Itself::Join { head, .. } => {
-                match self.evaluating(|machine, work| machine.unfolded(work, head))? {
-                    Some(function) => function,
-                    None => return Ok(None),
-                }
-            }
+            Itself::Join { head, .. } => match self.machine.unfolded(&self.writer, head)? {
+                Some(function) => function,
+                None => return Ok(None),
+            },
         };
         let Some(closure) = self.converting().settled_head(function)?.function() else {
             return Ok(None);

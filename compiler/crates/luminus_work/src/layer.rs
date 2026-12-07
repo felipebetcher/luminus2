@@ -182,13 +182,6 @@ pub trait HoldsWork<'s>: ReadsWork<'s> {
     fn entries_mut(&mut self) -> &mut Entries;
     /// What work keeps beside them.
     fn work_kept_mut(&mut self) -> &mut WorkKept<'s>;
-
-    /// Asks the machine of evaluation with the block in work it reads,
-    /// the two lent at once. O(1) beside what `ask` costs.
-    fn evaluating<T>(&mut self, ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T) -> T {
-        let working = self.working();
-        ask(working.machine, working.writer)
-    }
 }
 
 /// A check at some layer, or a view of one: what the walks of the rules

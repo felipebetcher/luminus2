@@ -220,7 +220,7 @@ impl<'s> Check<'s> {
         }
         let layout = self.converting().layout_member()?;
         let layout = layout
-            .map(|node| self.evaluating(|machine, work| machine.member_at(work, node)))
+            .map(|node| self.machine.member_at(&self.writer, node))
             .transpose()?;
         let mut copies = Copies::default();
         let mut stopped = Vec::new();
@@ -361,7 +361,7 @@ impl<'s> Check<'s> {
         let mut declared = self.converting().telescope_of(closure)?;
         // The declared type, given what the body's binders are given: its
         // result at the copy.
-        let stated = self.evaluating(|machine, work| machine.declared_type(work, copy.mention))?;
+        let stated = self.machine.declared_type(&self.writer, copy.mention)?;
         let Some(stated) = self.converting().settled_head(stated)?.function_type() else {
             return Err(Wrong::malformed().into());
         };
@@ -677,12 +677,14 @@ impl<'s> Check<'s> {
             parts.push(at(function));
         }
         let head = self
-            .evaluating(|machine, work| machine.evaluate(work, instance, function, environment))?;
+            .machine
+            .evaluate(&self.writer, instance, function, environment)?;
         let mut values = Vec::with_capacity(arguments.len());
         for &argument in arguments {
-            values.push(self.evaluating(|machine, work| {
-                machine.argument(work, instance, argument, environment)
-            })?);
+            values.push({
+                self.machine
+                    .argument(&self.writer, instance, argument, environment)
+            }?);
         }
         let named = self.counting().definition_named(head)?;
         // As it stands: an unknown at the head is read by its type
@@ -706,9 +708,7 @@ impl<'s> Check<'s> {
             | Value::Over(_)
             | Value::Literal(_)) => {
                 let type_ = match mention {
-                    Some(mention) => {
-                        Some(self.evaluating(|machine, work| machine.declared_type(work, mention))?)
-                    }
+                    Some(mention) => Some(self.machine.declared_type(&self.writer, mention)?),
                     None => self.converting().type_of_waiting(other)?,
                 };
                 match type_ {
@@ -734,9 +734,13 @@ impl<'s> Check<'s> {
             // A call of a function the checker runs is a constant.
             Some(Kind::Checked) => {
                 let arguments = self.state_mut().run_of(&values);
-                let call = self.evaluating(|machine, work| {
-                    machine.eliminate_value(work, head, crate::value::Elimination::Apply(arguments))
-                })?;
+                let call = {
+                    self.machine.eliminate_value(
+                        &self.writer,
+                        head,
+                        crate::value::Elimination::Apply(arguments),
+                    )
+                }?;
                 return Ok(self.counting().stuck_at(call, None)?.map(CopyFails::Stuck));
             }
             // A call of an erased or a tracked function is no code.
@@ -813,7 +817,7 @@ impl<'s> Check<'s> {
         variadic: Option<u32>,
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
-        let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
+        let type_ = self.machine.declared_type(&self.writer, mention)?;
         let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok(None);
         };
@@ -845,7 +849,7 @@ impl<'s> Check<'s> {
         let Some(call) = layout else {
             return Ok(None);
         };
-        let layout = self.evaluating(|machine, work| machine.member_at(work, call))?;
+        let layout = self.machine.member_at(&self.writer, call)?;
         let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
         crossed.push(Crossed {
@@ -937,12 +941,8 @@ impl<'s> Check<'s> {
                     constant,
                     value,
                 } => {
-                    let type_ = self.evaluating(|machine, work| {
-                        machine.evaluate(work, instance, type_, inside)
-                    })?;
-                    let bound = self.evaluating(|machine, work| {
-                        machine.argument(work, instance, value, inside)
-                    })?;
+                    let type_ = { self.machine.evaluate(&self.writer, instance, type_, inside) }?;
+                    let bound = { self.machine.argument(&self.writer, instance, value, inside) }?;
                     if constant {
                         if let Some(stuck) = self.counting().stuck_at(bound, Some(type_))? {
                             return Ok(Some(CopyFails::Stuck(stuck)));
@@ -961,12 +961,9 @@ impl<'s> Check<'s> {
                 }
                 Statement::Open { value, names } => {
                     parts.push(here(value));
-                    let opened = self.evaluating(|machine, work| {
-                        machine.argument(work, instance, value, inside)
-                    })?;
+                    let opened = { self.machine.argument(&self.writer, instance, value, inside) }?;
                     for field in 0..names {
-                        let projected =
-                            self.evaluating(|machine, work| machine.project(work, opened, field))?;
+                        let projected = self.machine.project(&self.writer, opened, field)?;
                         self.state_mut()
                             .values()
                             .give_in_frame(frame, given + field, projected);
@@ -983,9 +980,7 @@ impl<'s> Check<'s> {
                     }
                 }
                 Statement::Join { type_, value, rest } => {
-                    let type_ = self.evaluating(|machine, work| {
-                        machine.evaluate(work, instance, type_, inside)
-                    })?;
+                    let type_ = { self.machine.evaluate(&self.writer, instance, type_, inside) }?;
                     let join = self.state_mut().values().local(type_);
                     self.state_mut().values().give_in_frame(frame, given, join);
                     given += 1;
@@ -1056,8 +1051,9 @@ impl<'s> Check<'s> {
             environment: inside,
         };
         parts.push(here(scrutinee));
-        let taken =
-            self.evaluating(|machine, work| machine.evaluate(work, instance, scrutinee, inside))?;
+        let taken = self
+            .machine
+            .evaluate(&self.writer, instance, scrutinee, inside)?;
         let taken = self.converting().settled_head(taken)?;
         let count = arms.len() + usize::from(default.is_some()) + usize::from(into.is_some());
         if let Some(local) = taken.local()
@@ -1068,7 +1064,7 @@ impl<'s> Check<'s> {
         }
         let taken = taken.value();
         let constructor = into.map(|(_, _, (constructor, ..))| constructor);
-        match self.evaluating(|machine, work| machine.taken(work, taken))? {
+        match self.machine.taken(&self.writer, taken)? {
             Some((number, arguments)) if Some(number) == constructor => {
                 let Some((frame, given, (_, names, hypotheses))) = into else {
                     return Err(Wrong::malformed().into());
@@ -1105,16 +1101,22 @@ impl<'s> Check<'s> {
                 else {
                     return Ok(CaseWalked::Ends(None));
                 };
-                let (environment, body) = self.evaluating(|machine, work| {
-                    let form = machine.branch_form(work, instance, arm);
+                let (environment, body) = {
+                    let form = self.machine.branch_form(&self.writer, instance, arm);
                     let fields = (form.names.len() - form.hypotheses.len()) as u32;
                     let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
                     let body = form.body;
                     Ok::<_, Wrong>((
-                        machine.under_names(work, instance, inside, of_fields, form)?,
+                        self.machine.under_names(
+                            &self.writer,
+                            instance,
+                            inside,
+                            of_fields,
+                            form,
+                        )?,
                         body,
                     ))
-                })?;
+                }?;
                 parts.push(Part2 {
                     term: body,
                     environment,
