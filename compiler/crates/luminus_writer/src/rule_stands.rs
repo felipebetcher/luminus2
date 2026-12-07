@@ -95,7 +95,6 @@ use luminus_values::enumerations::ListForm;
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
-use crate::layer::Writing;
 use crate::value::{Environment, Instance, Local, Region, Value};
 use luminus_conversion::undecided::Conversion;
 use luminus_structures::Map;
@@ -191,19 +190,13 @@ pub fn rule_stands(
         in_force,
     );
     let mut conversion = luminus_conversion::kept::ConversionKept::new(None);
-    let mut count = luminus_count::log::CountKept::new();
-    let mut typing = luminus_typing::layer::TypingKept::new();
-    let mut check = crate::layer::writing_of(
-        luminus_work::layer::Working {
-            writer: &mut writer,
-            machine: &mut machine,
-            entries: &mut entries,
-            kept: &mut work,
-        },
-        &mut conversion,
-        &mut count,
-        &mut typing,
-    );
+    let mut check = RuleCheck {
+        writer: &mut writer,
+        machine: &mut machine,
+        entries: &mut entries,
+        work: &mut work,
+        conversion: &mut conversion,
+    };
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
     if !rule.read_by_conversion() {
@@ -823,7 +816,42 @@ enum Computed {
 
 type Asked<'s, T> = Result<T, Refusal>;
 
-impl<'s> Writing<'_, 's> {
+/// The check of a rule at work: the parts of work and what conversion
+/// keeps, which is all it reads. Made by `rule_stands` alone, over parts
+/// of its own, in O(1).
+struct RuleCheck<'c, 's> {
+    writer: &'c mut luminus_work::builder::Writer<'s>,
+    machine: &'c mut crate::evaluate::State<'s>,
+    entries: &'c mut luminus_work::entries::Entries,
+    work: &'c mut luminus_work::kept::WorkKept<'s>,
+    conversion: &'c mut luminus_conversion::kept::ConversionKept<'s>,
+}
+
+impl<'s> HoldsConverting<'s> for RuleCheck<'_, 's> {
+    fn converting(&mut self) -> luminus_conversion::layer::Converting<'_, 's> {
+        luminus_conversion::layer::converting_of(
+            luminus_work::layer::Working {
+                writer: self.writer,
+                machine: self.machine,
+                entries: self.entries,
+                kept: self.work,
+            },
+            self.conversion,
+        )
+    }
+}
+
+impl<'s> luminus_work::layer::Layer<'s> for RuleCheck<'_, 's> {
+    fn steps(&mut self) -> luminus_work::layer::Steps<'_, 's> {
+        luminus_work::layer::steps_of(self.machine)
+    }
+
+    fn walk_stack(&mut self) -> &mut GrowingStack {
+        self.machine.stack()
+    }
+}
+
+impl<'s> RuleCheck<'_, 's> {
     /// A rule at a new variable for each parameter of its lemma.
     fn rule_opened(&mut self, rule: &'s Arc<Rule>) -> Asked<'s, Opened> {
         let lemma = self.converting().rule_lemma(rule)?.ok_or(Wrong::NoRule)?;

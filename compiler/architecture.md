@@ -174,8 +174,14 @@ Each concept is a part and a view of the parts, and forwards nothing:
   which no driver can name). The check's lenders of typing and of the
   writer name every field, so a part added does not compile until it
   says whether those views, and so the mark of an attempt, hold it.
-  Code given a view back, as a closure of a rule, is written over the
-  view (`&mut Converting<'_, 's>`), not over what lent it.
+  A group of a concept's rules that reads fewer parts takes the view of
+  those it reads: the open entries' rules that read only the parts of
+  work are methods of the view of work (`OpenEntriesForRules` on
+  `Working`), and the check of whether a lemma states a rule holds the
+  parts of work and conversion's and makes no other (`luminus_writer`,
+  `rule_stands.rs`). Code given a view back, as a closure of a rule, is
+  written over the view (`&mut Converting<'_, 's>`), not over what lent
+  it.
 - An operation a driver may call is a public method of the view. One
   that only the concepts after it may call is a method of a trait
   declared beside its body, one for each module (`SitesForRules`), and

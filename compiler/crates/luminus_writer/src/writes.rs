@@ -19,6 +19,7 @@ use luminus_count::rules_only::LogReadsForRules;
 use luminus_count::rules_only::{BeganForRules, WalkGaveForRules};
 use luminus_typing::layer::HoldsTyping;
 use luminus_typing::reads::TypingReads;
+use luminus_typing::rules_only::CheckedEntriesForRules;
 use luminus_typing::rules_only::DecidedForRules;
 use luminus_typing::rules_only::GivenForRules;
 use luminus_typing::rules_only::HoldsForRules;
@@ -580,7 +581,7 @@ impl<'s> Writing<'_, 's> {
         let term = self
             .solution_of(unknown, part.term(), type_)
             .map_err(escaped)?;
-        self.typing()
+        self.working()
             .fill_entry(unknown, term, Showing::of_type(type_))?;
         // What the part holds is taken where the unknown was.
         let holding = part.holding_taken();
@@ -1017,7 +1018,7 @@ impl<'s> Writing<'_, 's> {
             Verdict::Term | Verdict::Undecided => {
                 let (term, made) = self.writer.raise(reserved.part, name.outside());
                 if let Some(made) = made {
-                    self.typing().give_part(made, shown, reserved.environment);
+                    self.working().give_part(made, shown, reserved.environment);
                     self.counting()
                         .made_as(made, luminus_work::entries::MadeAs::Raised);
                 }
@@ -1034,9 +1035,9 @@ impl<'s> Writing<'_, 's> {
         if verdict == Verdict::Undecided {
             self.typing.lean_binding(local, members);
         }
-        self.typing()
+        self.working()
             .fill_entry(reserved.value, term, Showing::of_type(shown))?;
-        self.typing()
+        self.working()
             .reserved_gave(reserved.value, verdict, members);
         Ok(held)
     }
@@ -1108,7 +1109,7 @@ impl<'s> Writing<'_, 's> {
                 .solution_of(late.unknown, late.value, shown)
                 .map_err(escaped)?,
         };
-        self.typing()
+        self.working()
             .fill_entry(late.unknown, term, Showing::of_type(shown))
     }
 }

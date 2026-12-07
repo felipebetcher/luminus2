@@ -16,7 +16,7 @@ use luminus_terms::{
     Binder, Block, Declaration, Default, Inferable, Kind, Measure, Member, Read, Target, Term,
     TermBuilder, Variable,
 };
-use luminus_typing::rules_only::OpenEntriesForRules;
+use luminus_typing::rules_only::CheckedEntriesForRules;
 use luminus_work::layer::ReadsWork;
 use std::sync::Arc;
 

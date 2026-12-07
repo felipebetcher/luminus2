@@ -382,7 +382,7 @@ impl<'s> Writing<'_, 's> {
             Ok(checked) => checked,
             Err(escape) => return Ok(Err(escape)),
         };
-        self.typing()
+        self.working()
             .fill_entry(unknown, term, luminus_typing::entries::Showing::part(&read))?;
         Ok(Ok(()))
     }

@@ -391,7 +391,7 @@ impl<'s> crate::admission::check::Check<'s> {
         {
             return Err(luminus_work::run::Wrong::malformed());
         }
-        self.typing()
+        self.working()
             .entry_made(unknown, type_, (Environment::EMPTY, None))
     }
 }

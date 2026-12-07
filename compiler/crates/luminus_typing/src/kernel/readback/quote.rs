@@ -65,6 +65,7 @@
 
 use crate::kernel::entries::OpenEntriesForRules;
 use crate::kernel::readback::shape::ShapeForRules;
+use crate::kernel::readback::shape::ShapeReads;
 use crate::kernel::reads::TypingReads;
 use crate::kernel::types::TypesForRules;
 use luminus_conversion::layer::HoldsConverting;
@@ -82,6 +83,7 @@ use luminus_terms::{
     Inferable, JoinEnds, Kind, Primitive, Read as _, RestBound, Site, TakeBound, Target as Mention,
     Term, TermBuilder, Unknown, WrittenPrimitive,
 };
+use luminus_work::layer::HoldsWork;
 use std::collections::BTreeMap;
 
 use crate::kernel::layer::Typing;
@@ -1664,7 +1666,7 @@ impl Quote {
         builder.attach(detached);
         // An entry made at the unknown's own type, read in a scope inside
         // its own, shows the solution's type.
-        check.fill_entry(
+        check.working().fill_entry(
             unknown,
             solution,
             crate::kernel::entries::Showing::of_type(type_),

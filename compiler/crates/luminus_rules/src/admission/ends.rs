@@ -1087,7 +1087,7 @@ macro_rules! reads_of {
         }
         fn take_made(&mut self) -> Vec<Made> {
             let $check = self;
-            luminus_typing::layer::HoldsTyping::typing($unique).take_made()
+            luminus_work::layer::HoldsWork::working($unique).take_made()
         }
         fn quote_settled(&mut self, value: Value, target: Target) -> Result<Term, Escape> {
             let $check = self;

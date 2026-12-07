@@ -45,6 +45,7 @@ pub mod rules_only {
     pub use crate::forms::proposition::PropositionForRules;
     pub use crate::forms::sequence::SequenceForRules;
     pub use crate::forms::verdict::VerdictForRules;
+    pub use crate::kernel::entries::CheckedEntriesForRules;
     pub use crate::kernel::entries::OpenEntriesForRules;
     pub use crate::kernel::entries::ReadsBack;
     pub use crate::kernel::layer::LayerReadsForRules;

@@ -50,7 +50,8 @@ impl<'s> Typing<'_, 's> {
     ) -> Result<(Unknown, Term), Wrong> {
         let (unknown, term) = self.writer.builder.unknown();
         let refined = self.converting().refinement();
-        self.entry_made(unknown, type_, (environment, refined))?;
+        self.working()
+            .entry_made(unknown, type_, (environment, refined))?;
         self.counting()
             .made_as(unknown, luminus_work::entries::MadeAs::Here);
         Ok((unknown, term.term()))
@@ -196,7 +197,8 @@ impl<'s> Typing<'_, 's> {
         // It stands in the other's scope, under the other's refinement.
         let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
         let refined = self.entries.refinement(other).flatten();
-        self.entry_made(unknown, type_, (environment, refined))?;
+        self.working()
+            .entry_made(unknown, type_, (environment, refined))?;
         self.counting().made_as(
             unknown,
             luminus_work::entries::MadeAs::Beside {

@@ -82,6 +82,7 @@ use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
 use luminus_count::rules_only::EntriesForRules;
 use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::{Checkable, Form, Inferable, Read, Term, TermBuilder, Unknown};
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::waiting::Compared;
@@ -746,7 +747,8 @@ impl<'s> Typing<'_, 's> {
     fn raised_from<C: Checkable, D: Checkable>(&mut self, term: C, part: &Typed<D>) -> C {
         let (term, made) = self.writer.raise(term, part.made.depth);
         if let Some(unknown) = made {
-            self.give_part(unknown, part.type_, part.made.environment);
+            self.working()
+                .give_part(unknown, part.type_, part.made.environment);
             self.counting()
                 .made_as(unknown, luminus_work::entries::MadeAs::Raised);
         }

@@ -46,7 +46,7 @@ use crate::value::{
 };
 use luminus_conversion::telescope::Telescope;
 use luminus_terms::Default;
-use luminus_work::layer::Nesting;
+use luminus_work::layer::{Nesting, ReadsWork};
 use luminus_work::run::{Refusal, Wrong};
 
 /// A member as a mention reads it: its block and the reading of that
@@ -852,13 +852,6 @@ impl<'s> Typing<'_, 's> {
         )?))
     }
 
-    /// The mention the reading of a block stands under; none for the
-    /// block in work.
-    #[must_use]
-    pub(super) fn under_mention(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
-        self.machine.under(instance)
-    }
-
     /// The binders of a function type, of a function or of a tuple type,
     /// with none given. For a function, `result` is its body; a tuple type
     /// has none.
@@ -979,44 +972,6 @@ impl<'s> Typing<'_, 's> {
             self.converting().give(&mut telescope, variable)?;
         }
         Ok(None)
-    }
-
-    /// The case a reader of a sequence stands at, and its arms.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the reader stands at no case.
-    pub(super) fn arms_at(&self, reader: &SequenceReader) -> Result<Arms, Wrong> {
-        let case = self
-            .machine
-            .case_at(self.writer, reader.closure, reader.cursor.word())?;
-        Ok(Arms {
-            sequence: reader.closure,
-            cursor: reader.cursor,
-            inside: reader.sequence.inside(),
-            motive: case.motive(),
-        })
-    }
-
-    /// The body of a function, once every binder has a value, not
-    /// evaluated.
-    ///
-    /// # Errors
-    ///
-    /// `ArgumentCount` where a binder has none.
-    pub(super) fn body(&self, telescope: &Telescope) -> Result<Body, Wrong> {
-        if telescope.given() != telescope.count() {
-            return Err(Wrong::ArgumentCount);
-        }
-        let node = self.machine.region()[telescope.closure()];
-        let (_, _, Some(term)) = self.machine.shape(self.writer, node)? else {
-            return Err(Wrong::malformed());
-        };
-        Ok(Body(ClosureNode::new(
-            node.instance(),
-            term,
-            luminus_conversion::layer::Converting::inside(telescope),
-        )))
     }
 
     /// A value read as a function at its arguments, as it stands: a
@@ -1863,39 +1818,6 @@ impl<'s> Typing<'_, 's> {
         }
         Ok(variables)
     }
-
-    /// The result of a sequence whose statements were all read, not
-    /// evaluated.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where a statement is left.
-    pub(super) fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
-        let closure = reader.closure;
-        let Some((statements, result)) = self
-            .machine
-            .form(self.writer, closure.instance(), closure.term())
-            .sequence()
-        else {
-            return Err(Wrong::malformed());
-        };
-        if statements.read(reader.cursor).is_some() {
-            return Err(Wrong::malformed());
-        }
-        Ok(Body(ClosureNode::new(
-            closure.instance(),
-            result,
-            reader.sequence.inside(),
-        )))
-    }
-}
-
-impl<'s> Typing<'_, 's> {
-    /// Whether a reading is that of the block in work.
-    #[must_use]
-    pub(super) fn is_root(&self, instance: Instance) -> bool {
-        instance == self.machine.root()
-    }
 }
 
 impl<'s> Typing<'_, 's> {
@@ -1958,3 +1880,86 @@ pub(crate) fn mentioned<'s>(state: &State<'s>, mention: crate::value::Mention) -
         reading: mention.reading(),
     }
 }
+
+/// What the reading back of values reads of the parts of work alone,
+/// through a shared borrow: whoever holds them reads it so. Written once,
+/// here; private to the reading back, of which each read is a step.
+pub(super) trait ShapeReads<'s>: ReadsWork<'s> {
+    /// The mention the reading of a block stands under; none for the
+    /// block in work.
+    #[must_use]
+    fn under_mention(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
+        self.state().under(instance)
+    }
+
+    /// The case a reader of a sequence stands at, and its arms.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the reader stands at no case.
+    fn arms_at(&self, reader: &SequenceReader) -> Result<Arms, Wrong> {
+        let case = self
+            .state()
+            .case_at(self.work(), reader.closure, reader.cursor.word())?;
+        Ok(Arms {
+            sequence: reader.closure,
+            cursor: reader.cursor,
+            inside: reader.sequence.inside(),
+            motive: case.motive(),
+        })
+    }
+
+    /// The body of a function, once every binder has a value, not
+    /// evaluated.
+    ///
+    /// # Errors
+    ///
+    /// `ArgumentCount` where a binder has none.
+    fn body(&self, telescope: &Telescope) -> Result<Body, Wrong> {
+        if telescope.given() != telescope.count() {
+            return Err(Wrong::ArgumentCount);
+        }
+        let node = self.state().region()[telescope.closure()];
+        let (_, _, Some(term)) = self.state().shape(self.work(), node)? else {
+            return Err(Wrong::malformed());
+        };
+        Ok(Body(ClosureNode::new(
+            node.instance(),
+            term,
+            luminus_conversion::layer::Converting::inside(telescope),
+        )))
+    }
+
+    /// The result of a sequence whose statements were all read, not
+    /// evaluated.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a statement is left.
+    fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
+        let closure = reader.closure;
+        let Some((statements, result)) = self
+            .state()
+            .form(self.work(), closure.instance(), closure.term())
+            .sequence()
+        else {
+            return Err(Wrong::malformed());
+        };
+        if statements.read(reader.cursor).is_some() {
+            return Err(Wrong::malformed());
+        }
+        Ok(Body(ClosureNode::new(
+            closure.instance(),
+            result,
+            reader.sequence.inside(),
+        )))
+    }
+
+    /// Whether a reading is that of the block in work.
+    #[must_use]
+    fn is_root(&self, instance: Instance) -> bool {
+        instance == self.state().root()
+    }
+}
+
+impl<'s, R: ReadsWork<'s>> ShapeReads<'s> for R {}

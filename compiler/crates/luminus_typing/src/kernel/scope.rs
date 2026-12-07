@@ -405,7 +405,7 @@ impl<'s> Typing<'_, 's> {
             return Err(Wrong::Misplaced);
         };
         if let Some(unknown) = unknown {
-            self.give_part(unknown, type_, environment);
+            self.working().give_part(unknown, type_, environment);
             self.counting()
                 .made_as(unknown, luminus_work::entries::MadeAs::Raised);
         }
