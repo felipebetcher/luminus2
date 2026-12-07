@@ -364,7 +364,7 @@ pub(crate) fn empty_type(check: &mut Searching<'_>) -> Stopping<Option<Value>> {
 /// (LUS3002 where it is not proved); not mine for any other goal.
 pub(crate) fn closure(check: &mut Searching<'_>, goal: &deciders::Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
-    if let Some(on) = check.unknown_left(type_)? {
+    if let Some(on) = check.unknown_read(type_, &[])? {
         return Ok(match on == goal.hole() {
             true => Answer::NotMine,
             false => Answer::Waits(on),
@@ -463,7 +463,7 @@ pub(crate) fn of_atoms(
     let hypotheses = &held.hypotheses().to_vec();
     let mut equations = Vec::new();
     for &(proof, type_) in hypotheses {
-        if check.unknown_left(type_)?.is_none() && check.equal_sides(type_)?.is_some() {
+        if check.unknown_read(type_, &[])?.is_none() && check.equal_sides(type_)?.is_some() {
             equations.push((proof, type_));
         }
     }
@@ -2058,7 +2058,7 @@ fn given_after(
     // and a lemma of several facts gives one.
     let mut work = vec![(proof, type_, Vec::new())];
     while let Some((proof, type_, inside)) = work.pop() {
-        if check.unknown_left(type_)?.is_some() {
+        if check.unknown_read(type_, &[])?.is_some() {
             continue;
         }
         if let Some([of, left, right]) = check.equal_sides(type_)? {
