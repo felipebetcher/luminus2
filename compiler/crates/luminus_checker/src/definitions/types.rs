@@ -310,7 +310,7 @@ fn type_labelled<'s>(
         };
         if !items.is_empty() {
             let value = check.typing().value(&type_)?;
-            crate::functions::function::warn_defaults(&mut check.asking(), &items, value)?;
+            crate::functions::function::warn_defaults(check, &items, value)?;
         }
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_name);

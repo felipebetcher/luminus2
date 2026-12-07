@@ -1996,6 +1996,14 @@ answer read off a written form, a reader of the rules that says "no" of
 an unknown (106 marks of `as_it_stands`), or a walk that reads in
 another sequence than the text.
 
+A join point whose class waits is decided before its body as one that
+carries nothing used once (`meetings/decided_early.rs`,
+`decided_unless_carried`; the order's row 12, met 65 times on the quick
+run). Its calls read the meeting where they stand, so it cannot be left
+to its ends (26 programs fault so), and its place is no boundary the
+text names: the text says nothing of what a join point carries before
+its body fixes the class.
+
 ## Readers of a value as it stands with no reason yet
 
 `Value` is closed (`luminus_values`, `value.rs`): above values, a value's

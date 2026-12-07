@@ -134,10 +134,6 @@ pub enum Juncture {
 pub enum Later {
     /// The rules judge the class once it is known.
     ClassJudged,
-    /// The order is pressed where a column waited on the same unknown.
-    ColumnPressed,
-    /// The driver asks the decider of the head.
-    DeciderOfHead,
     /// The stages or the search ask it again where its statement ends.
     StatementEnds,
 }

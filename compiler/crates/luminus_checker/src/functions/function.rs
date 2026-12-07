@@ -40,7 +40,7 @@ use luminus_checker_asking::function_drivers::{Item, argument_holes, driven, of_
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
-use luminus_checker_state::waited::Waited;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -242,7 +242,7 @@ pub(crate) fn function<'s>(
     if let Some(Form { body: None, .. }) = form(check.checker.here.statement(), node) {
         let (typed, binders) = signature_walked(check, node, kind, awaited.signature)?;
         let type_ = check.typing().value(&typed)?;
-        warn_defaults(&mut check.asking(), &binders, type_)?;
+        warn_defaults(check, &binders, type_)?;
         let type_ = typed.type_();
         return Ok(Written {
             typed,
@@ -310,7 +310,7 @@ pub(crate) fn signature(
         Ok::<_, Stop>(typed)
     })?;
     let type_ = check.typing().value(&typed)?;
-    warn_defaults(&mut check.asking(), &binders, type_)?;
+    warn_defaults(check, &binders, type_)?;
     Ok(Signature {
         typed,
         type_,
@@ -721,26 +721,58 @@ pub(crate) fn open_binder(
 
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
-/// function, and of a constructor, whose fields are its binders.
-// tidy(waits answered_now): a solution under which no stage answers a binder left out: LUS2053, a
-// warning, is not said
+/// function, and of a constructor, whose fields are its binders. Where
+/// whether a stage answers a binder waits, it is read where the
+/// statement ends (`members_owed.rs`, `defaults_owed`).
 pub(crate) fn warn_defaults(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut Walking<'_>,
     binders: &[Item],
     type_: Value,
 ) -> Stopping<()> {
-    // The warning is said where no stage can answer the binder (`language/
-    // syntax.md`, What is left out): where that waits, nothing is said.
-    let found_by_no_rule = match check
-        .checker
-        .rules
-        .converting()
-        .defaults_no_call_finds(type_)
-        .decided()
-        .answered_now()?
-    {
-        Some(Ok(found)) => found,
-        Some(Err(Refused { .. })) | None => return Ok(()),
+    match defaults_found_by_no_stage(&mut check.asking(), type_)? {
+        AnswerOrWait::Answer(positions) => say_defaults(&mut check.asking(), binders, positions),
+        AnswerOrWait::Waits(_) => {
+            check.statement_owed.defaults(binders.to_vec(), type_);
+            Ok(())
+        }
+    }
+}
+
+/// The warning of `warn_defaults`, read where the statement ends, after
+/// its stages: what still waits there is an unknown its end said it could
+/// not infer, and nothing more is said of it.
+pub(crate) fn defaults_owed(
+    check: &mut Walking<'_>,
+    binders: &[Item],
+    type_: Value,
+) -> Stopping<()> {
+    match defaults_found_by_no_stage(&mut check.asking(), type_)? {
+        AnswerOrWait::Answer(positions) => say_defaults(&mut check.asking(), binders, positions),
+        AnswerOrWait::Waits(_) => Ok(()),
+    }
+}
+
+/// The places among the binders of `type_` of each that writes `= _` and
+/// that no stage can answer (`language/syntax.md`, What is left out), or
+/// the unknown that decides it.
+fn defaults_found_by_no_stage(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    type_: Value,
+) -> Stopping<AnswerOrWait<Vec<usize>>> {
+    let found_by_no_rule = match Waited::keeping(
+        check
+            .checker
+            .rules
+            .converting()
+            .defaults_no_call_finds(type_)
+            .decided(),
+    ) {
+        Ok(AnswerOrWait::Answer(Ok(found))) => found,
+        Ok(AnswerOrWait::Answer(Err(Refused { .. }))) => {
+            return Ok(AnswerOrWait::Answer(Vec::new()));
+        }
+        Ok(AnswerOrWait::Waits(on)) => return Ok(AnswerOrWait::Waits(on)),
+        Err(ended) => return Err(ended.into()),
     };
     // A binder of a trait the table of instances fills is found there,
     // and one whose type a decider answers is decided (`luminus_checker_search`, `driver.rs`).
@@ -753,11 +785,22 @@ pub(crate) fn warn_defaults(
         .and_then(|table| {
             Ok(table || luminus_checker_asking::unify::answers(&mut check.asking(), type_, true)?)
         });
-        let answered = answered.answered_now()?.unwrap_or(true);
-        if !answered {
-            positions.push(position);
+        match Waited::keeping(answered) {
+            Ok(AnswerOrWait::Answer(true)) => {}
+            Ok(AnswerOrWait::Answer(false)) => positions.push(position),
+            Ok(AnswerOrWait::Waits(on)) => return Ok(AnswerOrWait::Waits(on)),
+            Err(ended) => return Err(ended.into()),
         }
     }
+    Ok(AnswerOrWait::Answer(positions))
+}
+
+/// LUS2053 at each binder of `positions`.
+fn say_defaults(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    binders: &[Item],
+    positions: Vec<usize>,
+) -> Stopping<()> {
     let statement = check.checker.here.statement();
     for position in positions {
         let Some(Item::Binder(binder)) = binders.get(position) else {

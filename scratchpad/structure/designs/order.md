@@ -181,10 +181,10 @@ it reads when that value is an unknown.
 | 8 | `number_expected` | an unknown type expected is no number | the type comes out `Natural`: the word is read as a number | the head of the type expected | the statement's end | R | `number_expected.lus` and `number_entry.lus` pass in both text orders and all 3 orders: a write waits on the local's type, and an entry is not read against an open binder there | 979 / 5,267 |
 | 9 | `check_inferred` | an unknown type expected is no some-type; the form's type fixes it | the type comes out a some-type: the value is packed | the head of the type expected | the statement's end | R | as row 8 | 979 / 5,267 |
 | 10 | `warn_defaults` | LUS2053 is not said | no stage answers the binder | the stages of the binder | the definition's end | L for every verdict, R for the warning | not written | 11 / 32 |
-| 12 | `decided_unless_carried` | a join point whose class waits carries nothing used once, so the meeting is decided early | the class comes out tracked: the meeting waits for its ends | the class of the join point's result | where paths meet | R | not written | 65 / 8 |
+| 12 | `decided_unless_carried` | a join point whose class waits carries nothing used once, so the meeting is decided early | the class comes out tracked: the meeting waits for its ends | the class of the join point's result | none the code can take: the meeting is decided before the join point's body, whose calls read it where they stand; leaving it to the ends made 26 programs fault (LUS9003), and the place is no boundary the text names. It stays answered now (Order 2) | R | not written | 65 / 8 |
 | 13 | `decided_if_read` | an unknown in the type expected holds no occurrence of the scrutinee | a solution puts the scrutinee there | the head of the type expected | the `match`, as written (§3) | R | not written | 1 / 0 |
-| 21 | `servers::decided` | a probe that waits is "no server turn", so the measure must go down | a solution makes it a turn | the probe's unknown | where the measure is decided (`order.rs`, `decide`, already under `pressed`) | R: it can only refuse | not written | 0 / 0 |
-| 22 | `waits::named` | a probe that waits is "not named" | the same, for a signal | the probe's unknown | as row 21 | R: it can only refuse | not written | 0 / 0 |
+| 21 | `servers::decided` | a probe that waits is "no server turn", so the measure must go down | a solution makes it a turn | the probe's unknown | the call of the loop, where paths meet (`calls.rs`, `turn_at_call`): the probe decides what the call carries, so it is read where the call is walked, not where the measure is decided | R: it can only refuse | not written | 0 / 0 |
+| 22 | `waits::named` | a probe that waits is "not named" | the same, for a signal | the probe's unknown | as row 21 (`waits.rs`, `named_where_paths_meet`) | R: it can only refuse | not written | 0 / 0 |
 | 26 | `from_table` | the table gives way where the slot waits | a hypothesis would answer what the table would have | the slot | the statement's end | L: a hypothesis whose fit waits does not fit (row 76), so the giving way answers nothing before the end | `table_slot.lus`: passes in both text orders and all 3 orders; the hypothesis `s: Shown(Fixed)` does not take the binder | 21 / 8 |
 | 55 | `edge_of_token` | an edge not decided is cut as not the token's | the edge is the token's | the decision of the edge | the request's answer, which already waits on the same decision (row 65) | R | the cut beside it is the 806 dependence (§4) | 0 / 6 |
 | 62 | `motive_read_off` | the motive is constant | a solution puts the scrutinee in the type expected | the head of the type expected | the `match`, as written | R | not written | 102 / 132 |
@@ -432,17 +432,30 @@ read.
      programs. No other program moved.
    - It leaves the order between wakes to the run, and the reading of a
      count as written (rows 55 and 60).
-2. **The places with a boundary read under `pressed`: rows 3, 7, 10, 12,
-   21, 22, 20 and 41.**
-   - The change: each returns its wait (`keeping`). The boundary's step
-     reads it under `pressed`: the statement's end for 3, the
-     definition's end for 7 and 10, where paths meet for 12, and where
-     the measure is decided for 20, 21 and 22. Row 41 waits as the hole
-     of row 40 does.
-   - Size: 8 files, about 150 lines, 2 signatures (`decided` and `named`
-     return the wait).
-   - It moves 8 of the 15 R to K or B, and 2 of the 6 L to B.
-   - It leaves rows 8 and 9, 13 and 62, 55, and the readers.
+2. **The places with a boundary read under `pressed`: rows 3, 7, 10,
+   21, 22, 20 and 41.** Done (Order 2), but row 12.
+   - The change: each keeps its wait. Row 3 postpones the `_` as a
+     `Step::Check`, so the statement's end presses it. Rows 7 and 10 are
+     owed to the statement's end (`members_owed.rs`), read after the
+     definition ended (`ends.rs`, `finish`): open there is LUS2002, said
+     by the end. Rows 21 and 22 pass the wait up to the call of the loop,
+     read there under `pressed` where paths meet. Row 20 passes it up to
+     `decide`. Row 41 waits as the hole of row 40 does. A probe's wait on
+     an unknown its own attempt made answers no (`none_where_made_since`).
+   - The design said where the measure is decided for 21 and 22. The
+     code said otherwise: the probe decides what the call carries, so it
+     is read where the call is walked, a call of a loop, which the text
+     names among the places paths meet.
+   - Row 12 is not moved. Its call stands before the join point's body,
+     whose calls read the meeting where they stand: leaving the meeting
+     to its ends made 26 programs fault (LUS9003), and pressing there
+     would force a default at a place the text does not name.
+   - `Later::ColumnPressed` and `Later::DeciderOfHead` went with their
+     readers.
+   - Size: 12 files, about 170 lines; no program changes its answer.
+     Rows 7, 20, 21, 22 and 41 are reached by no program, so no run tests
+     them.
+   - It leaves rows 8 and 9, 12, 13 and 62, 55, and the readers.
 3. **Rows 55 and r4 wait on the decision, as row 65 does.**
    - Size: `sliced.rs` and `pieces.rs`, about 30 lines, 1 signature.
    - It moves 2 R to K.

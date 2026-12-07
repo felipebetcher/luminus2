@@ -96,12 +96,7 @@ fn join_called<'s>(
     // A turn of a server loop gives the `Effects` it carries through
     // `progressed` (`servers.rs`).
     let server = match loop_depth(check, join) {
-        Some(_) => crate::termination::servers::progressed_at(
-            &mut check.searching(),
-            node,
-            join,
-            &answered,
-        )?,
+        Some(_) => turn_at_call(check, node, join, &answered)?,
         None => None,
     };
     let progressed = match &server {
@@ -301,4 +296,22 @@ pub(super) fn call_on_path<'s>(
         (Some(opened), answered),
         entries,
     )
+}
+
+/// Whether a call of a loop from inside it is a turn of a server loop
+/// (`servers.rs`, `progressed_at`), read where its paths meet: a probe
+/// that waits presses what it waits on, and is LUS2002 where that fixes
+/// nothing (`language/syntax.md`, Where paths meet).
+// tidy(forces_wait paths_meet): a call of a loop, whose probe of a turn reads what the paths to it
+// leave
+fn turn_at_call(
+    check: &mut Walking<'_>,
+    node: Node,
+    join: luminus_rules::Local,
+    answered: &[luminus_checker_asking::heads::Answered],
+) -> Stopping<Option<crate::termination::servers::Turn>> {
+    let at = luminus_checker_tokens::waits::stages::Boundary::paths_meet();
+    luminus_checker_tokens::waits::stages::pressed(check, at, |check| {
+        crate::termination::servers::progressed_at(&mut check.searching(), node, join, answered)
+    })
 }

@@ -201,12 +201,20 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             Marking::Holding { .. } => Err(holding_out_of_place(&mut check.checker, node)),
             Marking::Plain | Marking::Sort(..) => Err(luminus_rules::Wrong::malformed().into()),
         },
-        Expression::Hole => hole(
-            &mut lend!(check, Tokens),
-            &mut check.statement_walk,
-            node,
-            None,
-        ),
+        Expression::Hole => {
+            match hole(
+                &mut lend!(check, Tokens),
+                &mut check.statement_walk,
+                node,
+                None,
+            )? {
+                Ok(typed) => Ok(typed),
+                Err((on, expected)) => {
+                    let step = Step::Check { node, expected };
+                    postpone(check, step, Some(expected), on, at_node(node))
+                }
+            }
+        }
         Expression::Type { .. } => crate::definitions::local::unbound_type(check, None, node),
         // `Self` names a `type` and `self` a function only in its body.
         Expression::SelfType => Err(check.checker.error_found_by(
@@ -432,12 +440,20 @@ pub(crate) fn check_form<'s>(
                 None => match_(check, node, scrutinee, branches, expected),
             }
         }
-        Expression::Hole => hole(
-            &mut lend!(check, Tokens),
-            &mut check.statement_walk,
-            node,
-            Some(expected),
-        ),
+        Expression::Hole => {
+            match hole(
+                &mut lend!(check, Tokens),
+                &mut check.statement_walk,
+                node,
+                Some(expected),
+            )? {
+                Ok(typed) => Ok(typed),
+                Err((on, expected)) => {
+                    let step = Step::Check { node, expected };
+                    postpone(check, step, Some(expected), on, at_node(node))
+                }
+            }
+        }
         Expression::Block { items, has_value } => {
             let writes = crate::writes::writing_part(
                 check,

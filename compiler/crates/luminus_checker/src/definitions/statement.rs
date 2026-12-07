@@ -24,7 +24,7 @@ use luminus_checker_state::checker::{
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::members::Own;
 use luminus_checker_state::resolve::{no_field, stands_for};
-use luminus_checker_state::waited::Waited;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{At, Export, Failure, Found, Gives, NotChecked, Stands};
@@ -761,8 +761,6 @@ pub(crate) fn state_budget(
 /// instance rests on it (`luminus_checker_state`, `resolve.rs`, `Members::instance`).
 ///
 /// Time: the binders of the type, and three lookups.
-// tidy(waits answered_now): a later part that fixes the head of the type of an `instance` to a
-// declared former: it is refused as no trait
 fn state_instance(
     check: &mut Walking<'_>,
     attribute: Option<Node>,
@@ -779,6 +777,35 @@ fn state_instance(
         check.checker.members.instance_failed(written, statement);
         return outcome;
     };
+    // The slot is read where the definition ends (`language/tokens.md`,
+    // The table of instances): a head that waits here is owed to the end
+    // of the statement.
+    if let AnswerOrWait::Waits(_) = instance_stated(check, node, member)? {
+        check.statement_owed.instance(node, member);
+    }
+    outcome
+}
+
+/// An instance whose slot waited where it was written, read where its
+/// statement ends: a head still open there is LUS2002 for its unknown, as
+/// any unknown the end of a definition leaves.
+pub(crate) fn instance_owed(check: &mut Walking<'_>, node: Node, member: Member) -> Stopping<()> {
+    match instance_stated(check, node, member)? {
+        AnswerOrWait::Answer(()) => Ok(()),
+        AnswerOrWait::Waits(on) => Err(luminus_checker_asking::unify::cannot_infer(
+            check.asking().checker,
+            on,
+        )),
+    }
+}
+
+/// The slot of an instance, read off its declared type, and the instance
+/// stated there; the unknown its head waits on, where it does.
+fn instance_stated(
+    check: &mut Walking<'_>,
+    node: Node,
+    member: Member,
+) -> Stopping<AnswerOrWait<()>> {
     let does_not_fit = |check: &mut Walking<'_>, text: &'static str| {
         check.checker.error_found_by(
             Code::AttributeDoesNotFit,
@@ -813,12 +840,15 @@ fn state_instance(
     // The slot of an instance is read where its declaration stands, at the
     // top level, which names its trait and its former as written: a type
     // whose head waits there names neither.
-    let slot = match Waited::answered_now(luminus_checker_asking::instances::slot_of(
+    let slot = match Waited::keeping(luminus_checker_asking::instances::slot_of(
         check.asking().checker,
         type_,
-    ))?
-    .flatten()
-    {
+    )) {
+        Ok(AnswerOrWait::Answer(slot)) => slot,
+        Ok(AnswerOrWait::Waits(on)) => return Ok(AnswerOrWait::Waits(on)),
+        Err(ended) => return Err(ended.into()),
+    };
+    let slot = match slot {
         Some(slot) => slot,
         None => {
             return Err(does_not_fit(
@@ -888,7 +918,7 @@ fn state_instance(
         }
     }
     check.checker.members.instance_declared(slot, member);
-    outcome
+    Ok(AnswerOrWait::Answer(()))
 }
 
 /// The name the rules know a member to be, of the block in work where

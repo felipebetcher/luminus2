@@ -216,6 +216,7 @@ fn made_progress(
     node: Node,
     turn: &Progressed,
 ) -> Stopping<bool> {
+    let made = luminus_checker_state::checker::unknowns(check.checker).made();
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(
             check.asking().checker,
@@ -246,6 +247,7 @@ fn made_progress(
             &mut check.searching(),
             node,
             progress,
+            made,
         )?))
     })?;
     match tried {
@@ -278,11 +280,17 @@ fn sides_convert(check: &mut Asking<'_, '_>, goal: Value) -> Stopping<bool> {
     check.converts_with_parts_open(left, right)
 }
 
-/// A goal decided quietly where the call stands, nothing of it kept.
+/// A goal decided quietly where the call stands, nothing of it kept. A
+/// probe that waits on an unknown made before the attempt (`made`)
+/// passes the wait up, to the call, where paths meet (`calls.rs`,
+/// `turn_at_call`); one made since is the probe's own, and answers no.
 // tidy(decides quietly): that a turn of a loop made progress, where the call stands
-// tidy(waits answered_now): a solution under which the call is a turn of a server loop: it was read
-// as none, and its measure must go down
-fn decided(check: &mut Searching<'_, '_>, node: Node, goal: Value) -> Stopping<Decided> {
+fn decided(
+    check: &mut Searching<'_, '_>,
+    node: Node,
+    goal: Value,
+    made: usize,
+) -> Stopping<Decided> {
     Ok(
         match luminus_checker_search::driver::quietly(
             check,
@@ -291,12 +299,10 @@ fn decided(check: &mut Searching<'_, '_>, node: Node, goal: Value) -> Stopping<D
             None,
             |_, _| (),
         )
-        .answered_now()?
+        .none_where_made_since(made)?
         {
             Some(Quietly::Proved(_)) => Decided::Yes,
             Some(Quietly::Stopped(budget)) => Decided::Stopped(budget),
-            // A probe that waits says nothing of the turn: the call is no
-            // turn of a server loop, and its measure must go down.
             Some(Quietly::Refuted(()) | Quietly::NoAnswer) | None => Decided::No,
         },
     )

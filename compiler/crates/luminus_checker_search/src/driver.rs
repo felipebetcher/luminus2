@@ -57,7 +57,7 @@
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::Failing;
 use luminus_checker_state::checker::Checker;
-use luminus_checker_state::waited::{AnswerOrWait, Later, Unwritten, Waited};
+use luminus_checker_state::waited::{AnswerOrWait, Unwritten, Waited};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -820,21 +820,22 @@ fn written(
             Danger::None => {}
         }
     }
-    match check
-        .rules
-        .writing()
-        .solve_proof(hole, goal.binders_opened(), &proof.steps, &proof.result)
-        .owed(Later::DeciderOfHead)
-    {
-        Ok(Some(escaped)) => match escaped.keeping() {
+    // A proof whose writing waits, on an unknown other than the hole,
+    // waits on it as the hole does.
+    match Waited::keeping(check.rules.writing().solve_proof(
+        hole,
+        goal.binders_opened(),
+        &proof.steps,
+        &proof.result,
+    )) {
+        Ok(AnswerOrWait::Answer(escaped)) => match escaped.keeping() {
             Ok(AnswerOrWait::Answer(())) => Ok(Written::Done),
             Err(Unwritten::Occurs) => Ok(Written::Occurs),
             Ok(AnswerOrWait::Waits(on)) if on != hole => Ok(Written::Waits(on)),
             Ok(AnswerOrWait::Waits(_)) | Err(_) => Ok(Written::Refused),
         },
-        // A proof the rules refuse for what it waits on is not written
-        // where the hole stands: the driver asks the decider of the head.
-        Ok(None) => Ok(Written::Refused),
+        Ok(AnswerOrWait::Waits(on)) if on != hole => Ok(Written::Waits(on)),
+        Ok(AnswerOrWait::Waits(_)) => Ok(Written::Refused),
         Err(refused) => Err(blame(check, refused.into(), goal.at())),
     }
 }

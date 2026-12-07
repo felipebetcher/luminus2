@@ -9,7 +9,8 @@
 //! each member owed its end each time an attempt may let it end.
 
 use crate::definitions::roles::role_owed;
-use crate::definitions::statement::state_budget;
+use crate::definitions::statement::{instance_owed, state_budget};
+use crate::functions::function::defaults_owed;
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::said;
@@ -25,13 +26,18 @@ luminus_structures::parts! {
     /// the end of the next statement of a block where it can
     /// (`members_end`) and the rest where the statement ends; and the
     /// definitions that may be names the rules know, each stated once its
-    /// cycle of calls is closed (`roles.rs`, `state_role`). Logs that only
+    /// cycle of calls is closed (`roles.rs`, `state_role`), the instances
+    /// whose slot waited where they were written (`statement.rs`,
+    /// `instance_owed`), and the binders whose warning waited
+    /// (`function.rs`, `defaults_owed`). Logs that only
     /// grow, as every log an attempt may be open over.
     #[derive(Default)]
     pub(crate) struct StatementOwed, pub(crate) StatementOwedMark {
         bodies: luminus_checker_state::logs::Appended<luminus_rules::Defined>,
         members_owed: luminus_checker_state::logs::Appended<luminus_rules::MemberOwed>,
         known_owed: luminus_checker_state::logs::Appended<(crate::definitions::roles::RoleOwed, Member)>,
+        instances_owed: luminus_checker_state::logs::Appended<(luminus_abstract_syntax::Node, Member)>,
+        defaults_owed: luminus_checker_state::logs::Appended<(Vec<luminus_checker_asking::function_drivers::Item>, luminus_rules::Value)>,
     }
 }
 
@@ -46,6 +52,23 @@ impl StatementOwed {
     /// stated once its cycle of calls is closed.
     pub(crate) fn role(&mut self, owed: crate::definitions::roles::RoleOwed, member: Member) {
         self.known_owed.push((owed, member));
+    }
+
+    /// An instance whose slot waited where it was written, at its
+    /// attribute, read where the statement ends.
+    pub(crate) fn instance(&mut self, attribute: luminus_abstract_syntax::Node, member: Member) {
+        self.instances_owed.push((attribute, member));
+    }
+
+    /// The binders of a function type whose warning of a default no call
+    /// finds waited where they were written, read where the statement
+    /// ends.
+    pub(crate) fn defaults(
+        &mut self,
+        binders: Vec<luminus_checker_asking::function_drivers::Item>,
+        type_: luminus_rules::Value,
+    ) {
+        self.defaults_owed.push((binders, type_));
     }
 }
 
@@ -97,6 +120,8 @@ pub(crate) fn statement_ends(
         Ok(ended) => ended,
         Err(stop) => {
             check.statement_owed.known_owed.clear();
+            check.statement_owed.instances_owed.clear();
+            check.statement_owed.defaults_owed.clear();
             let root = check.checker.here.statement().root();
             // What the walk of the statement logged is said before what
             // rests on it.
@@ -151,6 +176,16 @@ pub(crate) fn statement_ends(
     // unfolds once its cycle is closed.
     for (owed, member) in check.statement_owed.known_owed.take() {
         if let Err(stop) = role_owed(check, owed, member) {
+            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
+        }
+    }
+    for (attribute, member) in check.statement_owed.instances_owed.take() {
+        if let Err(stop) = instance_owed(check, attribute, member) {
+            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
+        }
+    }
+    for (binders, type_) in check.statement_owed.defaults_owed.take() {
+        if let Err(stop) = defaults_owed(check, &binders, type_) {
             luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
         }
     }

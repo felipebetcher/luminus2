@@ -27,7 +27,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::answer::Quietly;
 use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::waited::{AnswerOrWait, Later, Waited};
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_checker_tokens::call::fuel::{Call, Fuel, Measured, measure_of, type_argument};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
@@ -512,14 +512,20 @@ fn order(
         if let Some(step) = table.get(&key) {
             return Ok(*step);
         }
-        // What a column does at a call is read and taken back.
+        // What a column does at a call is read and taken back. A step that
+        // waits on an unknown the attempt made reads the column's own
+        // measure, and is no step; one that waits on an older one passes
+        // up, and `decide` presses it.
+        let made = luminus_checker_state::checker::unknowns(&mut check.checker).made();
         let tried = luminus_checker_state::checker::attempt(check, |check| {
             Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp(
                 steps_at(check, part, (caller, at), column),
             ))
         })?;
         let step = match tried {
-            luminus_checker_state::checker::Tried::GivenUp(step) => step?,
+            luminus_checker_state::checker::Tried::GivenUp(step) => {
+                step.none_where_made_since(made)?.unwrap_or(Step::Other)
+            }
             luminus_checker_state::checker::Tried::Kept(()) => Step::Other,
         };
         table.insert(key, step);
@@ -617,7 +623,8 @@ fn steps_at(
 
 /// What the measure does at a call, where it stands: it stays where the
 /// measure there converts with the measure at the head, and goes down
-/// where `m' < m` is decided.
+/// where `m' < m` is decided. Where that waits, the wait passes up, to
+/// where the measure is decided (`decide`).
 // tidy(decides quietly): what the measure does at a call, where the call stands
 // tidy(decides quietly_stopped): a measure not shown smaller in one order is asked in another; a
 // measure found is proved
@@ -639,21 +646,20 @@ fn step_at(
     }
     let goal = below_goal(&mut check.asking(), binder, smaller_measure)?;
     Ok(
-        match Waited::owed(
-            luminus_checker_search::driver::hole_quietly(
-                &mut check.searching(),
-                goal,
-                call.at,
-                None,
-            ),
-            Later::ColumnPressed,
-        )? {
-            Some((Quietly::Proved(()), _, _)) => Step::Down,
-            // Not decided where what it read is open: another order may.
-            None => Step::Other,
-            Some((Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer, _, _)) => {
-                Step::Other
-            }
+        match Waited::keeping(luminus_checker_search::driver::hole_quietly(
+            &mut check.searching(),
+            goal,
+            call.at,
+            None,
+        )) {
+            Ok(AnswerOrWait::Answer((Quietly::Proved(()), _, _))) => Step::Down,
+            Ok(AnswerOrWait::Answer((
+                Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer,
+                _,
+                _,
+            ))) => Step::Other,
+            Ok(AnswerOrWait::Waits(on)) => return Err(luminus_checker_state::checker::waits(on)),
+            Err(ended) => return Err(ended.into()),
         },
     )
 }

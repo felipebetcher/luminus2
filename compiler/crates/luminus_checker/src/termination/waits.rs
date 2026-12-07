@@ -141,7 +141,7 @@ pub(crate) fn wait(
         else {
             continue;
         };
-        if !named(check, node, signals, signal)? {
+        if !named_where_paths_meet(check, node, signals, signal)? {
             continue;
         }
         let part = luminus_rules::Typing::part_apart(check, |check| {
@@ -186,14 +186,32 @@ enum Named {
 // tidy(decides leaves_for): `Named`, whether a signal is among those named: no value
 impl luminus_checker_state::checker::Leaves for Named {}
 
+/// `named`, read where the paths to the call of the loop meet: a probe
+/// that waits presses what it waits on, and is LUS2002 where that fixes
+/// nothing (`language/syntax.md`, Where paths meet).
+// tidy(forces_wait paths_meet): a call of a loop, whose probe of a signal reads what the paths to
+// it leave
+fn named_where_paths_meet(
+    check: &mut Walking<'_>,
+    node: Node,
+    signals: Value,
+    signal: Value,
+) -> Stopping<bool> {
+    let at = luminus_checker_tokens::waits::stages::Boundary::paths_meet();
+    luminus_checker_tokens::waits::stages::pressed(check, at, |check| {
+        named(check, node, signals, signal)
+    })
+}
+
 /// Whether `signal` is among `signals`: the goal of the binder `named` of
 /// `waited` at the two, decided quietly, and nothing of it kept. A search
-/// that spends its budget says so, as a limit does.
+/// that spends its budget says so, as a limit does. A probe that waits on
+/// an unknown made before the attempt passes the wait up; one made since
+/// is the probe's own, and answers no.
 // tidy(decides quietly): that the signal of an observation is one a loop names, where the call
 // stands
-// tidy(waits answered_now): a solution under which the call names the signal: it was read as no
-// wait, and its measure must go down
 fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> Stopping<bool> {
+    let made = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(
             check.asking().checker,
@@ -217,12 +235,10 @@ fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> 
             at_node(node),
             None,
         )
-        .answered_now()?
+        .none_where_made_since(made)?
         {
             Some((Quietly::Proved(()), _, _)) => Named::Yes,
             Some((Quietly::Stopped(budget), _, _)) => Named::Stopped(budget),
-            // A probe that waits says nothing of the signal: the call is no
-            // wait, and its measure must go down.
             Some((Quietly::Refuted(_) | Quietly::NoAnswer, _, _)) | None => Named::No,
         };
         Ok(Tried::<(), Named>::GivenUp(read))
