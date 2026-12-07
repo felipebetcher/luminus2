@@ -1,4 +1,4 @@
-# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on ebf415b7c+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on c7c66b774. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 upper	lower	view	item	kind	through	owners	sites
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::view::HoldsAsking::asking	trait_method	luminus_checker_asking	194	1159
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::operands::Operand	enum	luminus_checker_asking	91	576
@@ -11197,7 +11197,7 @@ luminus_typing	luminus_conversion	source	luminus_conversion::types::telescope::T
 luminus_typing	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'_, 's>>::type_of_waiting	method	luminus_conversion	1	10
 luminus_typing	luminus_conversion	source	luminus_conversion::types::type_of_waiting::TypeOfWaitingForRules::applied_to	trait_method	luminus_conversion	1	5
 luminus_typing	luminus_conversion	source	luminus_conversion::types::type_of_waiting::TypeOfWaitingForRules::opened_function	trait_method	luminus_conversion	1	4
-luminus_typing	luminus_count	source	luminus_count::layer::HoldsCountKept::count_kept_mut	trait_method	luminus_count	114	788
+luminus_typing	luminus_count	source	luminus_count::layer::HoldsCountKept::count_kept_mut	trait_method	luminus_count	113	783
 luminus_typing	luminus_count	source	luminus_count::layer::HoldsCounting::counting	trait_method	luminus_count	82	564
 luminus_typing	luminus_count	source	luminus_count::log::writes::<impl log::CountKept>::leave	method	luminus_count	39	199
 luminus_typing	luminus_count	source	luminus_count::layer::ReadsCountKept::count_kept	trait_method	luminus_count	33	211
@@ -11226,6 +11226,7 @@ luminus_typing	luminus_count	source	luminus_count::log::rules::LogReadsForRules:
 luminus_typing	luminus_count	source	luminus_count::action::Reason	enum	luminus_count	5	39
 luminus_typing	luminus_count	source	luminus_count::here::Here::erased	method	luminus_count	5	25
 luminus_typing	luminus_count	source	luminus_count::log::CountKept	struct	luminus_count	5	17
+luminus_typing	luminus_count	source	luminus_count::log::Logged	struct	luminus_count	5	17
 luminus_typing	luminus_count	source	luminus_count::log::Opened	struct	luminus_count	5	18
 luminus_typing	luminus_count	source	luminus_count::log::counting::<impl layer::Counting<'_, 's>>::subject	method	luminus_count	5	24
 luminus_typing	luminus_count	source	luminus_count::log::rules::LogForRules::bound	trait_method	luminus_count	5	20
@@ -11234,12 +11235,10 @@ luminus_typing	luminus_count	source	luminus_count::log::writes::<impl log::Count
 luminus_typing	luminus_count	source	luminus_count::log::writes::<impl log::CountKept>::given_starts	method	luminus_count	5	20
 luminus_typing	luminus_count	source	luminus_count::entries::EntriesForRules::made_as	trait_method	luminus_count	4	18
 luminus_typing	luminus_count	source	luminus_count::log::Computes::Always	variant	luminus_count	4	17
-luminus_typing	luminus_count	source	luminus_count::log::Logged	struct	luminus_count	4	13
 luminus_typing	luminus_count	source	luminus_count::log::Position	enum	luminus_count	4	13
 luminus_typing	luminus_count	source	luminus_count::log::rules::LogForRules::apart_begins	trait_method	luminus_count	4	20
 luminus_typing	luminus_count	source	luminus_count::log::rules::LogForRules::enter_constant	trait_method	luminus_count	4	21
 luminus_typing	luminus_count	source	luminus_count::log::rules::LogReadsForRules::verdict_since	trait_method	luminus_count	4	17
-luminus_typing	luminus_count	source	luminus_count::log::writes::<impl log::CountKept>::stands	method	luminus_count	4	17
 luminus_typing	luminus_count	source	luminus_count::action::Reason::Own	variant	luminus_count	3	16
 luminus_typing	luminus_count	source	luminus_count::entries::EntriesForRules	trait	luminus_count	3	10
 luminus_typing	luminus_count	source	luminus_count::log::DefinitionBegun	struct	luminus_count	3	17
@@ -11258,6 +11257,7 @@ luminus_typing	luminus_count	source	luminus_count::log::rules::LogReadsForRules:
 luminus_typing	luminus_count	source	luminus_count::log::rules::LogReadsForRules::position	trait_method	luminus_count	3	12
 luminus_typing	luminus_count	source	luminus_count::log::rules::LogReadsForRules::undecided_since	trait_method	luminus_count	3	13
 luminus_typing	luminus_count	source	luminus_count::log::writes::<impl log::CountKept>::branch_begins	method	luminus_count	3	12
+luminus_typing	luminus_count	source	luminus_count::log::writes::<impl log::CountKept>::stands	method	luminus_count	3	12
 luminus_typing	luminus_count	source	luminus_count::records::<impl layer::Counting<'_, 's>>::field_type	method	luminus_count	3	14
 luminus_typing	luminus_count	source	luminus_count::action::ActionForRules	trait	luminus_count	2	6
 luminus_typing	luminus_count	source	luminus_count::action::ActionForRules::known	trait_method	luminus_count	2	8
@@ -11480,7 +11480,7 @@ luminus_typing	luminus_structures	source	luminus_structures::stack::GrowingStack
 luminus_typing	luminus_structures	source	luminus_structures::trailed::TrailedMap::<K, V>::get	method	luminus_structures	1	4
 luminus_typing	luminus_structures	source	luminus_structures::trailed::TrailedMap::<K, V>::new	method	luminus_structures	1	8
 luminus_typing	luminus_structures	source	luminus_structures::trailed::TrailedMap::<K, V>::remove	method	luminus_structures	1	4
-luminus_typing	luminus_terms	source	luminus_terms::handles::Term	struct	luminus_terms	139	658
+luminus_typing	luminus_terms	source	luminus_terms::handles::Term	struct	luminus_terms	140	662
 luminus_typing	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_terms	92	423
 luminus_typing	luminus_terms	source	luminus_terms::handles::Member	struct	luminus_terms	70	322
 luminus_typing	luminus_terms	source	luminus_terms::inferable::Inferable::term	method	luminus_terms	54	405
@@ -11493,7 +11493,7 @@ luminus_typing	luminus_terms	source	luminus_terms::form::Form	enum	luminus_terms
 luminus_typing	luminus_terms	source	luminus_terms::declaration::Kind	enum	luminus_terms	34	211
 luminus_typing	luminus_terms	source	luminus_terms::declaration::Declaration	enum	luminus_terms	27	121
 luminus_typing	luminus_terms	source	luminus_terms::handles::Target	enum	luminus_terms	26	126
-luminus_typing	luminus_terms	source	luminus_terms::inferable::Checkable	trait	luminus_terms	25	109
+luminus_typing	luminus_terms	source	luminus_terms::inferable::Checkable	trait	luminus_terms	26	113
 luminus_typing	luminus_terms	source	luminus_terms::handles::Branch	struct	luminus_terms	24	157
 luminus_typing	luminus_terms	source	luminus_terms::declaration::Binder	struct	luminus_terms	21	93
 luminus_typing	luminus_terms	source	luminus_terms::form::Form::Primitive	variant	luminus_terms	21	127
@@ -11904,10 +11904,10 @@ luminus_typing	luminus_terms	source	luminus_terms::statements::Taker::Default	va
 luminus_typing	luminus_terms	source	luminus_terms::statements::Taker::Own	variant	luminus_terms	1	4
 luminus_typing	luminus_terms	source	luminus_terms::statements::Taker::Rest	variant	luminus_terms	1	4
 luminus_typing	luminus_terms	source	luminus_terms::statements::Taker::Unreached	variant	luminus_terms	1	4
-luminus_typing	luminus_values	source	luminus_values::value::Value	enum	luminus_values	423	2966
+luminus_typing	luminus_values	source	luminus_values::value::Value	enum	luminus_values	424	2974
 luminus_typing	luminus_values	source	luminus_values::environment::Environment	struct	luminus_values	153	632
 luminus_typing	luminus_values	source	luminus_values::nodes::Local	struct	luminus_values	117	551
-luminus_typing	luminus_values	source	luminus_values::evaluate::state::State::<'s>::region	method	luminus_values	87	571
+luminus_typing	luminus_values	source	luminus_values::evaluate::state::State::<'s>::region	method	luminus_values	87	570
 luminus_typing	luminus_values	source	luminus_values::evaluate::state::State::<'s>::values	method	luminus_values	37	240
 luminus_typing	luminus_values	source	luminus_values::environment::Arguments::count	method	luminus_values	33	171
 luminus_typing	luminus_values	source	luminus_values::nodes::RigidNode::global	method	luminus_values	30	150
@@ -12052,7 +12052,7 @@ luminus_typing	luminus_values	source	luminus_values::nodes::RigidNode::at	method
 luminus_typing	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::run_of	method	luminus_values	2	8
 luminus_typing	luminus_values	source	luminus_values::numbers::Layer::closed	method	luminus_values	2	19
 luminus_typing	luminus_values	source	luminus_values::numbers::Layer::rest	method	luminus_values	2	9
-luminus_typing	luminus_values	source	luminus_values::region::Region::dropped	method	luminus_values	2	9
+luminus_typing	luminus_values	source	luminus_values::region::Region::dropped	method	luminus_values	2	8
 luminus_typing	luminus_values	source	luminus_values::region::Values::<'_>::highest	method	luminus_values	2	8
 luminus_typing	luminus_values	source	luminus_values::region::Values::<'_>::set_level	method	luminus_values	2	8
 luminus_typing	luminus_values	source	luminus_values::value::AsItStands::neutral	method	luminus_values	2	10
@@ -12188,11 +12188,11 @@ luminus_typing	luminus_work	source	luminus_work::layer::ReadsWork::state	trait_m
 luminus_typing	luminus_work	source	luminus_work::layer::Working::<'_, 's>::evaluate	method	luminus_work	11	50
 luminus_typing	luminus_work	source	luminus_work::run::Wrong::Fault	variant	luminus_work	11	48
 luminus_typing	luminus_work	source	luminus_work::builder::Writer::<'s>::depth	method	luminus_work	10	45
+luminus_typing	luminus_work	source	luminus_work::builder::Writer::<'s>::environment_now	method	luminus_work	10	46
 luminus_typing	luminus_work	source	luminus_work::builder::Writer::builder	field	luminus_work	10	62
 luminus_typing	luminus_work	source	luminus_work::layer::Working::entries	field	luminus_work	10	47
 luminus_typing	luminus_work	source	luminus_work::run::Wrong::FieldCount	variant	luminus_work	10	44
 luminus_typing	luminus_work	source	luminus_work::builder::Writer::<'s>::environment	method	luminus_work	9	36
-luminus_typing	luminus_work	source	luminus_work::builder::Writer::<'s>::environment_now	method	luminus_work	9	42
 luminus_typing	luminus_work	source	luminus_work::kept::WorkKept	struct	luminus_work	9	38
 luminus_typing	luminus_work	source	luminus_work::layer::Levels	enum	luminus_work	9	35
 luminus_typing	luminus_work	source	luminus_work::entries::Entry	enum	luminus_work	8	30

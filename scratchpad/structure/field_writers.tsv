@@ -1,4 +1,4 @@
-# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on ebf415b7c+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
+# Who writes each field of each struct and enum variant of the libraries and binaries: the functions that assign it or borrow it mutably (all, those that assign, those that borrow), the files, modules and crates they are in, the functions that write only inside it, the other fields of the same name in the workspace (a text scan's twins), and the modules. Measured on c7c66b774. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place.
 package	struct	field	visibility	functions	set	lend	files	modules	crates	within_only	same_name	writing_modules
 luminus_checker_state	checker::Checker	rules	pub	652	0	652	129	130	6	0	12	luminus_checker::blocks::binding,luminus_checker::blocks::block,luminus_checker::calls::call,luminus_checker::calls::entries,luminus_checker::calls::written,luminus_checker::construction::constructors,luminus_checker::construction::some,luminus_checker::construction::tuples,…
 luminus_checker_state	checker::Checker	members	pub	109	0	109	52	52	6	0	18	luminus_checker::blocks::block,luminus_checker::definitions::block,luminus_checker::definitions::expected_types,luminus_checker::definitions::local,luminus_checker::definitions::roles,luminus_checker::definitions::statement,luminus_checker::definitions::types,luminus_checker::loops::entry,…
@@ -178,7 +178,6 @@ luminus_count	log::CountKept	looked	private	3	0	3	2	2	1	0	1	luminus_count::log::
 luminus_count	log::Record	early	private	3	3	0	2	2	1	0	0	luminus_count::log::kept,luminus_count::log::writes
 luminus_terms	store::Entry	declaration	pub(crate)	3	3	0	2	2	1	0	0	luminus_terms::builder,luminus_terms::share
 luminus_typing	kernel::scope::Sequence	held	pub(crate)	3	0	3	2	2	1	0	24	luminus_typing::forms::sequence,luminus_typing::kernel::scope
-luminus_typing	kernel::typed::Made	logged	pub(in kernel)	3	2	2	2	2	1	0	3	luminus_typing::kernel::steps::brackets,luminus_typing::kernel::typed
 luminus_values	evaluate::state::State	running	pub(in evaluate)	3	2	1	2	2	1	0	3	luminus_values::evaluate::machine,luminus_values::evaluate::state
 luminus_values	nodes::tables::Nodes	frames	private	3	0	3	2	2	1	0	10	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
 luminus_values	nodes::tables::Nodes	mentions	private	3	0	3	2	2	1	0	12	luminus_values::nodes::tables,luminus_values::nodes::tables::collect
@@ -478,6 +477,7 @@ luminus_typing	kernel::termination::bodies::Bodies	begun_bodies	private	3	0	3	1	
 luminus_typing	kernel::termination::holds::HeldInWork	walks_gave	private	3	0	3	1	1	1	0	1	luminus_typing::kernel::termination::holds
 luminus_typing	kernel::termination::holds::HeldInWork	walks_waiting	private	3	0	3	1	1	1	0	1	luminus_typing::kernel::termination::holds
 luminus_typing	kernel::termination::holds::Pending	steps	private	3	0	3	1	1	1	0	27	luminus_typing::kernel::termination::holds
+luminus_typing	kernel::typed::Made	logged	private	3	2	1	1	1	1	0	3	luminus_typing::kernel::typed
 luminus_typing	kernel::typed::Typed	holding	private	3	2	2	1	1	1	0	2	luminus_typing::kernel::typed
 luminus_values	answers::Answers	unknowns	private	3	0	3	1	1	1	0	15	luminus_values::answers
 luminus_values	cells::Cells	marks	private	3	1	2	1	1	1	0	5	luminus_values::cells
@@ -1302,7 +1302,7 @@ luminus_typing	kernel::termination::holds::Place	applied	private	1	1	0	1	1	1	0	4
 luminus_typing	kernel::termination::holds::Place	path	private	1	0	1	1	1	1	0	18	luminus_typing::kernel::termination::holds
 luminus_typing	kernel::termination::recursion::CycleMention	call	pub	1	1	0	1	1	1	0	9	luminus_typing::kernel::termination::recursion
 luminus_typing	kernel::termination::recursion::CycleMention	handed	pub	1	1	0	1	1	1	0	1	luminus_typing::kernel::termination::recursion
-luminus_typing	kernel::typed::Made	frame	pub(crate)	1	1	0	1	1	1	0	7	luminus_typing::forms::at_once
+luminus_typing	kernel::typed::Made	frame	private	1	1	0	1	1	1	0	7	luminus_typing::kernel::typed
 luminus_values	answers::Reads	unknowns	pub(crate)	1	0	1	1	1	1	0	15	luminus_values::answers
 luminus_values	environment::Arguments	start	pub(crate)	1	1	0	1	1	1	0	24	luminus_values::nodes::tables::collect
 luminus_values	environment::Environment	frame	pub(crate)	1	0	1	1	1	1	0	7	luminus_values::nodes::tables::collect
@@ -5332,19 +5332,19 @@ luminus_typing	kernel::typed::CheckedWaits	found	private	0	0	0	0	0	0	0	16
 luminus_typing	kernel::typed::Expected	attempt	private	0	0	0	0	0	0	0	6	
 luminus_typing	kernel::typed::Expected	type_	private	0	0	0	0	0	0	0	100	
 luminus_typing	kernel::typed::HoldsWhat	0	private	0	0	0	0	0	0	0	938	
-luminus_typing	kernel::typed::Made	attempt	pub(crate)	0	0	0	0	0	0	0	6	
+luminus_typing	kernel::typed::Made	attempt	private	0	0	0	0	0	0	0	6	
 luminus_typing	kernel::typed::Made	binder	private	0	0	0	0	0	0	0	14	
 luminus_typing	kernel::typed::Made	check	private	0	0	0	0	0	0	0	3	
-luminus_typing	kernel::typed::Made	depth	pub(in kernel)	0	0	0	0	0	0	0	17	
-luminus_typing	kernel::typed::Made	environment	pub(in kernel)	0	0	0	0	0	0	0	15	
+luminus_typing	kernel::typed::Made	depth	private	0	0	0	0	0	0	0	17	
+luminus_typing	kernel::typed::Made	environment	private	0	0	0	0	0	0	0	15	
 luminus_typing	kernel::typed::Made	position	private	0	0	0	0	0	0	0	18	
-luminus_typing	kernel::typed::Made	refined	pub(in kernel)	0	0	0	0	0	0	0	15	
+luminus_typing	kernel::typed::Made	refined	private	0	0	0	0	0	0	0	15	
 luminus_typing	kernel::typed::Mismatched	0	pub	0	0	0	0	0	0	0	938	
 luminus_typing	kernel::typed::Mismatched	1	pub	0	0	0	0	0	0	0	134	
-luminus_typing	kernel::typed::Typed	made	pub(crate)	0	0	0	0	0	0	4	10	
-luminus_typing	kernel::typed::Typed	term	pub(crate)	0	0	0	0	0	0	0	3	
-luminus_typing	kernel::typed::Typed	type_	pub(in kernel)	0	0	0	0	0	0	0	100	
-luminus_typing	kernel::typed::Typed	value	pub(in kernel)	0	0	0	0	0	0	0	75	
+luminus_typing	kernel::typed::Typed	made	private	0	0	0	0	0	0	4	10	
+luminus_typing	kernel::typed::Typed	term	private	0	0	0	0	0	0	0	3	
+luminus_typing	kernel::typed::Typed	type_	private	0	0	0	0	0	0	0	100	
+luminus_typing	kernel::typed::Typed	value	private	0	0	0	0	0	0	0	75	
 luminus_typing	kernel::types::Fields	constructor	pub	0	0	0	0	0	0	0	18	
 luminus_typing	kernel::types::Fields	count	pub	0	0	0	0	0	0	0	42	
 luminus_typing	kernel::types::Fields	of_tuple	pub	0	0	0	0	0	0	0	0	

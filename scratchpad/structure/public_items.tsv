@@ -1,4 +1,4 @@
-# Every item and field more visible than its module, by who names or uses it: nobody, only its module (with the modules under it), only its crate, one other crate, several; and what it could be. `could_be` is `private`, `pub(crate)`, `pub(crate) but for tests` (integration tests or other crates' tests name it), `move to <crate>` (named by that crate alone) or `unused` (a module no path names could be private). `unwritten_only` is `yes` where only a use no name writes keeps it visible outside its crate. `leans_on`, for an item that could move: the items of its own crate it and its impls name, and how many of them are not `pub`. A name in a `use` counts: a re-export needs what it re-exports visible where it is. Measured on ebf415b7c+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
+# Every item and field more visible than its module, by who names or uses it: nobody, only its module (with the modules under it), only its crate, one other crate, several; and what it could be. `could_be` is `private`, `pub(crate)`, `pub(crate) but for tests` (integration tests or other crates' tests name it), `move to <crate>` (named by that crate alone) or `unused` (a module no path names could be private). `unwritten_only` is `yes` where only a use no name writes keeps it visible outside its crate. `leans_on`, for an item that could move: the items of its own crate it and its impls name, and how many of them are not `pub`. A name in a `use` counts: a re-export needs what it re-exports visible where it is. Measured on c7c66b774. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
 package	item	kind	visibility	exported	who	could_be	users_in_module	users_in_crate	other_crates	tests_outside	unwritten_only	leans_on	key
 luminus_cache	luminus_cache::store::DELETE	constant	pub(crate)	0	module	private	1	0					crates/luminus_cache/src/store.rs:113:17
 luminus_checker	luminus_checker::walk::root::Mark	struct	pub(crate)	0	module	private	4	0					crates/luminus_checker/src/walk/root.rs:344:18
@@ -42,7 +42,7 @@ luminus_typing	luminus_typing::kernel::termination::bodies::BodyBegun	struct	pub
 luminus_typing	luminus_typing::kernel::termination::bodies::LabelEntry	struct	pub(in kernel::termination)	0	module	private	13	0					crates/luminus_typing/src/kernel/termination/bodies.rs:67:18
 luminus_typing	luminus_typing::kernel::termination::holds::PendingTaken	struct	pub(in kernel::termination)	0	module	private	10	0					crates/luminus_typing/src/kernel/termination/holds.rs:156:18
 luminus_typing	luminus_typing::kernel::termination::recursion::MentionCall	type_alias	pub(in kernel::termination)	0	module	private	3	0					crates/luminus_typing/src/kernel/termination/recursion.rs:69:16
-luminus_typing	luminus_typing::kernel::typed::Mismatched::1	field	pub	1	module	private	3	0					crates/luminus_typing/src/kernel/typed.rs:429:33
+luminus_typing	luminus_typing::kernel::typed::Mismatched::1	field	pub	1	module	private	3	0					crates/luminus_typing/src/kernel/typed.rs:462:33
 luminus_values	luminus_values::answers::Answers::<K, V, L>::clear	method	pub(crate)	0	module	private	1	0					crates/luminus_values/src/answers.rs:459:18
 luminus_values	luminus_values::answers::Answers::<K, V, L>::holds	method	pub(crate)	0	module	private	1	0					crates/luminus_values/src/answers.rs:316:18
 luminus_values	luminus_values::answers::Answers::<K, V, L>::keep_since	method	pub(crate)	0	module	private	1	0					crates/luminus_values/src/answers.rs:485:18
@@ -5812,13 +5812,13 @@ luminus_typing	luminus_typing::kernel::layer::Stack	struct	pub	1	several crates	
 luminus_typing	luminus_typing::kernel::layer::Stack::<'_, 's, D>::begin	method	pub	1	one other crate		0	0	luminus_checker_tokens				crates/luminus_typing/src/kernel/layer.rs:820:11
 luminus_typing	luminus_typing::kernel::layer::Stack::<'_, 's, D>::give_up_last	method	pub	1	one other crate		0	0	luminus_checker_tokens				crates/luminus_typing/src/kernel/layer.rs:827:11
 luminus_typing	luminus_typing::kernel::layer::Stood	struct	pub	1	one other crate		9	0	luminus_rules				crates/luminus_typing/src/kernel/layer.rs:164:11
-luminus_typing	luminus_typing::kernel::layer::Typing	struct	pub	1	several crates		26	705	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/layer.rs:123:11
+luminus_typing	luminus_typing::kernel::layer::Typing	struct	pub	1	several crates		26	707	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/layer.rs:123:11
 luminus_typing	luminus_typing::kernel::layer::Typing::conversion	field	pub(crate)	0	crate		7	11					crates/luminus_typing/src/kernel/layer.rs:133:15
 luminus_typing	luminus_typing::kernel::layer::Typing::entries	field	pub(crate)	0	crate		8	12					crates/luminus_typing/src/kernel/layer.rs:129:15
 luminus_typing	luminus_typing::kernel::layer::Typing::kept	field	pub(crate)	0	crate		7	63					crates/luminus_typing/src/kernel/layer.rs:137:15
 luminus_typing	luminus_typing::kernel::layer::Typing::machine	field	pub(crate)	0	crate		12	160					crates/luminus_typing/src/kernel/layer.rs:127:15
 luminus_typing	luminus_typing::kernel::layer::Typing::work	field	pub(crate)	0	crate		8	94					crates/luminus_typing/src/kernel/layer.rs:131:15
-luminus_typing	luminus_typing::kernel::layer::Typing::writer	field	pub(crate)	0	crate		8	187					crates/luminus_typing/src/kernel/layer.rs:125:15
+luminus_typing	luminus_typing::kernel::layer::Typing::writer	field	pub(crate)	0	crate		8	188					crates/luminus_typing/src/kernel/layer.rs:125:15
 luminus_typing	luminus_typing::kernel::layer::TypingKept	struct	pub	1	several crates		44	65	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/layer.rs:71:11
 luminus_typing	luminus_typing::kernel::layer::TypingKept::bodies	method	pub(crate)	0	crate		0	11					crates/luminus_typing/src/kernel/layer.rs:377:18
 luminus_typing	luminus_typing::kernel::layer::TypingKept::bodies_mut	method	pub(crate)	0	crate		0	16					crates/luminus_typing/src/kernel/layer.rs:382:18
@@ -5968,8 +5968,8 @@ luminus_typing	luminus_typing::kernel::readback::writes::<impl kernel::layer::Ty
 luminus_typing	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::type_of_value	method	pub	1	several crates		1	3	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_writer				crates/luminus_typing/src/kernel/readback/writes.rs:121:11
 luminus_typing	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::unknown_beside	method	pub(in kernel::readback)	0	crate		0	1					crates/luminus_typing/src/kernel/readback/writes.rs:186:18
 luminus_typing	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'_, 's>>::written_back	method	pub	1	one other crate		0	0	luminus_checker_asking				crates/luminus_typing/src/kernel/readback/writes.rs:317:11
-luminus_typing	luminus_typing::kernel::readback::writes::Waits	type_alias	pub	1	one other crate		3	0	luminus_writer				crates/luminus_typing/src/kernel/readback/writes.rs:367:9
-luminus_typing	luminus_typing::kernel::readback::writes::WritesForRules	trait	pub	1	one other crate		5	5	luminus_writer				crates/luminus_typing/src/kernel/readback/writes.rs:372:10
+luminus_typing	luminus_typing::kernel::readback::writes::Waits	type_alias	pub	1	one other crate		3	0	luminus_writer				crates/luminus_typing/src/kernel/readback/writes.rs:361:9
+luminus_typing	luminus_typing::kernel::readback::writes::WritesForRules	trait	pub	1	one other crate		5	5	luminus_writer				crates/luminus_typing/src/kernel/readback/writes.rs:366:10
 luminus_typing	luminus_typing::kernel::reads	module	pub	1	several crates		0	7	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel.rs:18:8
 luminus_typing	luminus_typing::kernel::reads::TypingReads	trait	pub	1	several crates		4	17	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/reads.rs:28:10
 luminus_typing	luminus_typing::kernel::reads::environment_within	function	pub(crate)	0	crate		1	1					crates/luminus_typing/src/kernel/reads.rs:225:14
@@ -6052,7 +6052,7 @@ luminus_typing	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typ
 luminus_typing	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'_, 's>>::part_apart	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_writer				crates/luminus_typing/src/kernel/steps/brackets.rs:412:11
 luminus_typing	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'_, 's>>::resumed	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_tokens				crates/luminus_typing/src/kernel/steps/brackets.rs:304:11
 luminus_typing	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'_, 's>>::where_asked	method	pub	1	several crates		0	0	luminus_checker_asking,luminus_checker_tokens				crates/luminus_typing/src/kernel/steps/brackets.rs:606:11
-luminus_typing	luminus_typing::kernel::steps::brackets::Driver	trait	pub	1	several crates		20	11	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/steps/brackets.rs:713:10
+luminus_typing	luminus_typing::kernel::steps::brackets::Driver	trait	pub	1	several crates		20	11	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/steps/brackets.rs:705:10
 luminus_typing	luminus_typing::kernel::steps::brackets::Later	struct	pub	1	several crates		5	0	luminus_checker,luminus_checker_state,luminus_checker_tokens,luminus_rules				crates/luminus_typing/src/kernel/steps/brackets.rs:649:11
 luminus_typing	luminus_typing::kernel::steps::brackets::Later::stands_at	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_state,luminus_checker_tokens				crates/luminus_typing/src/kernel/steps/brackets.rs:665:11
 luminus_typing	luminus_typing::kernel::steps::in_attempt	module	pub	1	several crates		0	11	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/steps.rs:10:8
@@ -6225,61 +6225,54 @@ luminus_typing	luminus_typing::kernel::termination::recursion::Recursion::new	me
 luminus_typing	luminus_typing::kernel::termination::recursion::RecursionForRules	trait	pub	1	one other crate		1	1	luminus_rules				crates/luminus_typing/src/kernel/termination/recursion.rs:272:10
 luminus_typing	luminus_typing::kernel::termination::recursion::RecursionMark	struct	pub(crate)	0	crate		4	5					crates/luminus_typing/src/kernel/termination/recursion.rs:101:18
 luminus_typing	luminus_typing::kernel::typed	module	pub	1	several crates		0	33	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel.rs:23:8
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::again	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_tokens	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:835:11
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::as_expected	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_typing/src/kernel/typed.rs:788:11
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::as_type	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:961:11
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::asked_at	method	pub(crate)	0	crate		1	22					crates/luminus_typing/src/kernel/typed.rs:585:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::checked	method	pub	1	one other crate		0	1	luminus_checker_tokens				crates/luminus_typing/src/kernel/typed.rs:806:11
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::existing	method	pub(crate)	0	crate		1	5					crates/luminus_typing/src/kernel/typed.rs:544:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::expected	method	pub(crate)	0	crate		2	26					crates/luminus_typing/src/kernel/typed.rs:573:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::given_back	method	pub(crate)	0	crate		0	1					crates/luminus_typing/src/kernel/typed.rs:855:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::given_up	method	pub	1	several crates		0	1	luminus_checker,luminus_checker_asking,luminus_checker_state,luminus_checker_tokens,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:776:11
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::here_inferred	method	pub(crate)	0	crate		0	10					crates/luminus_typing/src/kernel/typed.rs:739:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::part_now	method	pub(in kernel)	0	crate		1	1					crates/luminus_typing/src/kernel/typed.rs:896:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::read_node	method	pub(crate)	0	crate		0	26					crates/luminus_typing/src/kernel/typed.rs:568:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::stated	method	pub(crate)	0	crate		0	5					crates/luminus_typing/src/kernel/typed.rs:529:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::take_frame	method	pub(crate)	0	crate		1	2					crates/luminus_typing/src/kernel/typed.rs:631:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::take_passing	method	pub(crate)	0	crate		0	2					crates/luminus_typing/src/kernel/typed.rs:644:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::take_place	method	pub(crate)	0	crate		1	4					crates/luminus_typing/src/kernel/typed.rs:652:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::taken_up	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_typing/src/kernel/typed.rs:763:11
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::typed	method	pub(crate)	0	crate		0	24					crates/luminus_typing/src/kernel/typed.rs:593:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::value	method	pub	1	several crates		3	43	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:700:11
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::write_back	method	pub(crate)	0	crate		1	4					crates/luminus_typing/src/kernel/typed.rs:558:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::write_constructor	method	pub(crate)	0	crate		0	1					crates/luminus_typing/src/kernel/typed.rs:940:18
-luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::write_former	method	pub(crate)	0	crate		0	1					crates/luminus_typing/src/kernel/typed.rs:926:18
-luminus_typing	luminus_typing::kernel::typed::Checked	type_alias	pub	1	several crates		3	0	luminus_checker_tokens,luminus_rules				crates/luminus_typing/src/kernel/typed.rs:432:9
-luminus_typing	luminus_typing::kernel::typed::CheckedWaits	struct	pub	1	one other crate		6	1	luminus_checker_tokens		yes		crates/luminus_typing/src/kernel/typed.rs:452:11
-luminus_typing	luminus_typing::kernel::typed::Expected	struct	pub	1	several crates		10	132	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_rules,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:505:11
-luminus_typing	luminus_typing::kernel::typed::Expected::type_	method	pub	1	several crates		0	30	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_typing/src/kernel/typed.rs:513:11
-luminus_typing	luminus_typing::kernel::typed::HoldsWhat	struct	pub	1	one other crate		2	0	luminus_checker		yes		crates/luminus_typing/src/kernel/typed.rs:104:11
-luminus_typing	luminus_typing::kernel::typed::Made	struct	pub(crate)	0	crate		23	6					crates/luminus_typing/src/kernel/typed.rs:142:18
-luminus_typing	luminus_typing::kernel::typed::Made::attempt	field	pub(crate)	0	crate		6	2					crates/luminus_typing/src/kernel/typed.rs:164:15
-luminus_typing	luminus_typing::kernel::typed::Made::depth	field	pub(in kernel)	0	crate		6	1					crates/luminus_typing/src/kernel/typed.rs:146:15
-luminus_typing	luminus_typing::kernel::typed::Made::environment	field	pub(in kernel)	0	crate		6	2					crates/luminus_typing/src/kernel/typed.rs:144:15
-luminus_typing	luminus_typing::kernel::typed::Made::frame	field	pub(crate)	0	crate		4	1					crates/luminus_typing/src/kernel/typed.rs:157:15
-luminus_typing	luminus_typing::kernel::typed::Made::logged	field	pub(in kernel)	0	crate		11	1					crates/luminus_typing/src/kernel/typed.rs:151:15
-luminus_typing	luminus_typing::kernel::typed::Made::refined	field	pub(in kernel)	0	crate		5	1					crates/luminus_typing/src/kernel/typed.rs:161:15
-luminus_typing	luminus_typing::kernel::typed::Mismatched	struct	pub	1	several crates		6	1	luminus_checker_state,luminus_checker_tokens,luminus_rules				crates/luminus_typing/src/kernel/typed.rs:429:11
-luminus_typing	luminus_typing::kernel::typed::Mismatched::0	field	pub	1	one other crate		3	0	luminus_checker_tokens		yes		crates/luminus_typing/src/kernel/typed.rs:429:22
-luminus_typing	luminus_typing::kernel::typed::Typed	struct	pub	1	several crates		56	265	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:113:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::attempt	method	pub	1	several crates		0	0	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:182:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::carries_events	method	pub	1	one other crate		0	0	luminus_writer				crates/luminus_typing/src/kernel/typed.rs:201:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::depth	method	pub	1	one other crate		0	1	luminus_writer				crates/luminus_typing/src/kernel/typed.rs:212:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::environment	method	pub	1	one other crate		0	0	luminus_writer				crates/luminus_typing/src/kernel/typed.rs:194:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::holding	method	pub(crate)	0	crate		0	3					crates/luminus_typing/src/kernel/typed.rs:236:18
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::holding_as	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_typing/src/kernel/typed.rs:250:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::holds_what	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_typing/src/kernel/typed.rs:243:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::refined	method	pub	1	several crates		0	0	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:188:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::standing_anywhere	method	pub	1	several crates		0	0	luminus_checker,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:265:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::term	method	pub	1	several crates		0	4	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:218:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::type_	method	pub	1	several crates		1	56	luminus_checker,luminus_checker_tokens,luminus_rules,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:207:11
-luminus_typing	luminus_typing::kernel::typed::Typed::<C>::with_class	method	pub(crate)	0	crate		2	1					crates/luminus_typing/src/kernel/typed.rs:224:18
-luminus_typing	luminus_typing::kernel::typed::Typed::made	field	pub(crate)	0	crate		21	6					crates/luminus_typing/src/kernel/typed.rs:116:15
-luminus_typing	luminus_typing::kernel::typed::Typed::term	field	pub(crate)	0	crate		18	4					crates/luminus_typing/src/kernel/typed.rs:114:15
-luminus_typing	luminus_typing::kernel::typed::Typed::type_	field	pub(in kernel)	0	crate		10	2					crates/luminus_typing/src/kernel/typed.rs:115:15
-luminus_typing	luminus_typing::kernel::typed::Typed::value	field	pub(in kernel)	0	crate		6	1					crates/luminus_typing/src/kernel/typed.rs:120:15
-luminus_typing	luminus_typing::kernel::typed::TypedForRules	trait	pub	1	one other crate		1	11	luminus_writer				crates/luminus_typing/src/kernel/typed.rs:276:10
-luminus_typing	luminus_typing::kernel::typed::TypedPartsForRules	trait	pub	1	several crates		1	65	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:288:10
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::again	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_tokens	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:896:11
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::as_expected	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_typing/src/kernel/typed.rs:849:11
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::as_type	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:1022:11
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::asked_at	method	pub(crate)	0	crate		1	22					crates/luminus_typing/src/kernel/typed.rs:618:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::carried_stands	method	pub(in kernel)	0	crate		1	1					crates/luminus_typing/src/kernel/typed.rs:804:29
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::checked	method	pub	1	one other crate		0	1	luminus_checker_tokens				crates/luminus_typing/src/kernel/typed.rs:867:11
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::existing	method	pub(crate)	0	crate		1	5					crates/luminus_typing/src/kernel/typed.rs:577:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::expected	method	pub(crate)	0	crate		2	26					crates/luminus_typing/src/kernel/typed.rs:606:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::given_back	method	pub(crate)	0	crate		0	1					crates/luminus_typing/src/kernel/typed.rs:916:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::given_up	method	pub	1	several crates		0	1	luminus_checker,luminus_checker_asking,luminus_checker_state,luminus_checker_tokens,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:837:11
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::here_inferred	method	pub(crate)	0	crate		0	10					crates/luminus_typing/src/kernel/typed.rs:772:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::part_now	method	pub(in kernel)	0	crate		2	1					crates/luminus_typing/src/kernel/typed.rs:957:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::read_node	method	pub(crate)	0	crate		0	26					crates/luminus_typing/src/kernel/typed.rs:601:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::stated	method	pub(crate)	0	crate		0	5					crates/luminus_typing/src/kernel/typed.rs:562:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::take_frame	method	pub(crate)	0	crate		1	2					crates/luminus_typing/src/kernel/typed.rs:664:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::take_passing	method	pub(crate)	0	crate		0	2					crates/luminus_typing/src/kernel/typed.rs:677:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::take_place	method	pub(crate)	0	crate		1	4					crates/luminus_typing/src/kernel/typed.rs:685:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::taken_up	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_typing/src/kernel/typed.rs:796:11
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::typed	method	pub(crate)	0	crate		0	24					crates/luminus_typing/src/kernel/typed.rs:626:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::value	method	pub	1	several crates		3	43	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:733:11
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::write_back	method	pub(crate)	0	crate		1	4					crates/luminus_typing/src/kernel/typed.rs:591:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::write_constructor	method	pub(crate)	0	crate		0	1					crates/luminus_typing/src/kernel/typed.rs:1001:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::write_former	method	pub(crate)	0	crate		0	1					crates/luminus_typing/src/kernel/typed.rs:987:18
+luminus_typing	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'_, 's>>::written_from	method	pub(in kernel)	0	crate		0	1					crates/luminus_typing/src/kernel/typed.rs:818:29
+luminus_typing	luminus_typing::kernel::typed::Checked	type_alias	pub	1	several crates		3	0	luminus_checker_tokens,luminus_rules				crates/luminus_typing/src/kernel/typed.rs:465:9
+luminus_typing	luminus_typing::kernel::typed::CheckedWaits	struct	pub	1	one other crate		6	1	luminus_checker_tokens		yes		crates/luminus_typing/src/kernel/typed.rs:485:11
+luminus_typing	luminus_typing::kernel::typed::Expected	struct	pub	1	several crates		10	132	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_rules,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:538:11
+luminus_typing	luminus_typing::kernel::typed::Expected::type_	method	pub	1	several crates		0	30	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_typing/src/kernel/typed.rs:546:11
+luminus_typing	luminus_typing::kernel::typed::HoldsWhat	struct	pub	1	one other crate		2	0	luminus_checker		yes		crates/luminus_typing/src/kernel/typed.rs:109:11
+luminus_typing	luminus_typing::kernel::typed::Mismatched	struct	pub	1	several crates		6	1	luminus_checker_state,luminus_checker_tokens,luminus_rules				crates/luminus_typing/src/kernel/typed.rs:462:11
+luminus_typing	luminus_typing::kernel::typed::Mismatched::0	field	pub	1	one other crate		3	0	luminus_checker_tokens		yes		crates/luminus_typing/src/kernel/typed.rs:462:22
+luminus_typing	luminus_typing::kernel::typed::Typed	struct	pub	1	several crates		60	265	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:118:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::attempt	method	pub	1	several crates		0	2	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:188:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::carries_events	method	pub	1	one other crate		0	0	luminus_writer				crates/luminus_typing/src/kernel/typed.rs:209:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::depth	method	pub	1	one other crate		0	2	luminus_writer				crates/luminus_typing/src/kernel/typed.rs:222:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::environment	method	pub	1	one other crate		0	2	luminus_writer				crates/luminus_typing/src/kernel/typed.rs:202:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::holding	method	pub(crate)	0	crate		0	3					crates/luminus_typing/src/kernel/typed.rs:247:18
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::holding_a_mark	method	pub(crate)	0	crate		0	1					crates/luminus_typing/src/kernel/typed.rs:287:18
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::holding_as	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_typing/src/kernel/typed.rs:261:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::holds_what	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_typing/src/kernel/typed.rs:254:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::refined	method	pub	1	several crates		0	1	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:195:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::standing_anywhere	method	pub	1	several crates		0	0	luminus_checker,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:276:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::term	method	pub	1	several crates		0	8	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:229:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::type_	method	pub	1	several crates		1	58	luminus_checker,luminus_checker_tokens,luminus_rules,luminus_writer	luminus_rules/test:rules			crates/luminus_typing/src/kernel/typed.rs:216:11
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::walked_apart	method	pub(in kernel)	0	crate		0	1					crates/luminus_typing/src/kernel/typed.rs:296:29
+luminus_typing	luminus_typing::kernel::typed::Typed::<C>::with_class	method	pub(crate)	0	crate		2	1					crates/luminus_typing/src/kernel/typed.rs:235:18
+luminus_typing	luminus_typing::kernel::typed::TypedForRules	trait	pub	1	one other crate		1	11	luminus_writer				crates/luminus_typing/src/kernel/typed.rs:309:10
+luminus_typing	luminus_typing::kernel::typed::TypedPartsForRules	trait	pub	1	several crates		1	65	luminus_rules,luminus_writer				crates/luminus_typing/src/kernel/typed.rs:321:10
 luminus_typing	luminus_typing::kernel::types	module	pub	1	one other crate		0	13	luminus_rules				crates/luminus_typing/src/kernel.rs:24:8
 luminus_typing	luminus_typing::kernel::types::<impl kernel::layer::Typing<'_, 's>>::checked_only	method	pub(crate)	0	crate		1	1					crates/luminus_typing/src/kernel/types.rs:306:18
 luminus_typing	luminus_typing::kernel::types::<impl kernel::layer::Typing<'_, 's>>::computes_no_type	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_typing/src/kernel/types.rs:206:11

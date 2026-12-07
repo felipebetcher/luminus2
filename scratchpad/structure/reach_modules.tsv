@@ -1,4 +1,4 @@
-# The reach of a change, module by module across the workspace: how many modules a change to this one can affect (VFI, itself included) and how many can affect it (VFO), as counts and shares, its kind against the Core (Baldwin et al. 2014), the lines of its files, and the fixes that landed in it. Measured on ebf415b7c+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Reach is exact for these edges: a dependency is any name or MIR use, whether or not a change would in fact pass through it, so the reach is an upper bound on what a change affects. `fixes`: the 179 fix commits of `history.md` (the classes that fix a defect of the compiler) that changed code in the module, by `history.py`; 66 files they changed are no module at ebf415b7c+changes.
+# The reach of a change, module by module across the workspace: how many modules a change to this one can affect (VFI, itself included) and how many can affect it (VFO), as counts and shares, its kind against the Core (Baldwin et al. 2014), the lines of its files, and the fixes that landed in it. Measured on c7c66b774. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Reach is exact for these edges: a dependency is any name or MIR use, whether or not a change would in fact pass through it, so the reach is an upper bound on what a change affects. `fixes`: the 179 fix commits of `history.md` (the classes that fix a defect of the compiler) that changed code in the module, by `history.py`; 66 files they changed are no module at c7c66b774.
 module	package	affects	affects_percent	affected_by	affected_by_percent	kind	lines	fixes
 luminus_structures::marks	luminus_structures	390	79.8	1	0.2	shared	104	0
 luminus_structures::id	luminus_structures	389	79.6	2	0.4	shared	178	0
@@ -169,7 +169,7 @@ luminus_typing::cells::tags	luminus_typing	219	44.8	202	41.3	shared	197	0
 luminus_typing::cells::views	luminus_typing	219	44.8	202	41.3	shared	365	0
 luminus_typing::finished::given	luminus_typing	219	44.8	202	41.3	shared	81	0
 luminus_typing::finished::walk	luminus_typing	219	44.8	202	41.3	shared	1673	0
-luminus_typing::forms::at_once	luminus_typing	219	44.8	202	41.3	shared	232	0
+luminus_typing::forms::at_once	luminus_typing	219	44.8	202	41.3	shared	234	0
 luminus_typing::forms::binders	luminus_typing	219	44.8	202	41.3	shared	1304	0
 luminus_typing::forms::call	luminus_typing	219	44.8	202	41.3	shared	1728	0
 luminus_typing::forms::decided	luminus_typing	219	44.8	202	41.3	shared	342	0
@@ -187,11 +187,11 @@ luminus_typing::kernel::layer	luminus_typing	219	44.8	202	41.3	shared	879	0
 luminus_typing::kernel::memos	luminus_typing	219	44.8	202	41.3	shared	131	0
 luminus_typing::kernel::readback::quote	luminus_typing	219	44.8	202	41.3	shared	2344	0
 luminus_typing::kernel::readback::shape	luminus_typing	219	44.8	202	41.3	shared	1965	0
-luminus_typing::kernel::readback::writes	luminus_typing	219	44.8	202	41.3	shared	512	0
+luminus_typing::kernel::readback::writes	luminus_typing	219	44.8	202	41.3	shared	506	0
 luminus_typing::kernel::reads	luminus_typing	219	44.8	202	41.3	shared	236	0
 luminus_typing::kernel::scope	luminus_typing	219	44.8	202	41.3	shared	584	0
 luminus_typing::kernel::search	luminus_typing	219	44.8	202	41.3	shared	265	0
-luminus_typing::kernel::steps::brackets	luminus_typing	219	44.8	202	41.3	shared	750	0
+luminus_typing::kernel::steps::brackets	luminus_typing	219	44.8	202	41.3	shared	742	0
 luminus_typing::kernel::steps::in_attempt	luminus_typing	219	44.8	202	41.3	shared	102	0
 luminus_typing::kernel::steps::owed	luminus_typing	219	44.8	202	41.3	shared	425	0
 luminus_typing::kernel::steps::parts	luminus_typing	219	44.8	202	41.3	shared	291	0
@@ -200,7 +200,7 @@ luminus_typing::kernel::termination::arguments	luminus_typing	219	44.8	202	41.3	
 luminus_typing::kernel::termination::bodies	luminus_typing	219	44.8	202	41.3	shared	842	0
 luminus_typing::kernel::termination::holds	luminus_typing	219	44.8	202	41.3	shared	1050	0
 luminus_typing::kernel::termination::recursion	luminus_typing	219	44.8	202	41.3	shared	390	0
-luminus_typing::kernel::typed	luminus_typing	219	44.8	202	41.3	shared	971	0
+luminus_typing::kernel::typed	luminus_typing	219	44.8	202	41.3	shared	1032	0
 luminus_typing::kernel::types	luminus_typing	219	44.8	202	41.3	shared	460	0
 luminus_diagnostics::code	luminus_diagnostics	181	37.0	1	0.2	shared	240	1
 luminus_diagnostics::diagnostic	luminus_diagnostics	180	36.8	4	0.8	shared	319	0

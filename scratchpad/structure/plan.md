@@ -72,11 +72,13 @@ Left, in this order:
 
 Done: only the rules build `Expected` and `Comparison`; one reading of a
 statement's paths, checked by the replay in every check; one reader of
-which unknowns are open; one lookup of the member playing a role.
+which unknowns are open; one lookup of the member playing a role. The
+fields of `Typed` and `Made` are private to `typed.rs`, and each way a
+rule makes or changes a typed term is a function there; the field of
+`Admitted` is private to `admitted.rs`, and its makers to `admission/`.
 
 Left:
 
-- `Typed` is built only by the rules.
 - `Value` is closed: above conversion, the head of a value is read
   through the door that waits. 13 readers read variants raw today
   (`designs/base.md`).
@@ -98,7 +100,7 @@ what it touches.
 | Task | Step | Size | Ends when |
 |---|---|---|---|
 | The walk's own state by owner | 3e | 12 fields of the root; 561 functions take the root | the fields are private to their parts; step 3 closes |
-| `Typed` is built in one module | 5 | 4 files of typing write the struct literal; 2 public makers | the literal is private to `typed.rs` |
+| `Typed` is built in one module | 5 | Done: 0 fields of `Typed` and `Made` visible outside `typed.rs` (10 before), the literal there alone; 3 makers `pub` (`again`, `holding_as`, `taken_up`), each called by the checker | the literal is private to `typed.rs` |
 | The reading of paths goes to the count | 4 | about 570 of the 939 lines of `path_index.rs` | one version, and the file leaves the checker's state |
 | The search: its recursion through one door, in one crate still | 4 | 4 call edges; `deciders.rs` (2,372 lines) and `equality.rs` (4,788) split | the knot is 11 items (82 now) |
 | The search: four crates | 4 | 143 items become `pub` | no cycle of crates but the door |
