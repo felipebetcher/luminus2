@@ -1,4 +1,4 @@
-# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 096770fd8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
+# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 88dea07e4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
 unit	component	cover_cycles	from	to	cycles_through	pairs	one_type	through_a_type	separate	in_cut
 luminus_checker	1	390	walk::entries	dispatch::forms	66	2	0	0	2	yes
 luminus_checker	1	390	walk::steps	dispatch::taken_up	32	1	0	0	1	yes
@@ -84,24 +84,24 @@ luminus_cli	1	2	sources	check	2	1	0	0	1	yes
 luminus_cli	1	2	order	sources	1	7	0	0	7	
 luminus_cli	1	2	check	order	1	15	0	0	15	
 luminus_cli	1	2	check	sources	1	67	0	0	67	
-luminus_conversion	1	345	reduction::weak_head	reduction::equation	55	1	1	0	0	yes
-luminus_conversion	1	345	layer	comparison::machine	53	5	0	4	1	yes
-luminus_conversion	1	345	comparison::readings	comparison::machine	32	5	0	5	0	yes
-luminus_conversion	1	345	comparison::machine	arithmetic::reader	25	3	3	0	0	yes
-luminus_conversion	1	345	arithmetic::reader	arithmetic::fractions	19	4	2	1	1	yes
-luminus_conversion	1	345	comparison::machine	comparison::opened	19	7	7	0	0	
-luminus_conversion	1	345	comparison::questions	comparison::machine	18	37	10	25	2	
-luminus_conversion	1	345	layer	types::class	15	3	0	0	3	yes
-luminus_conversion	1	345	reduction::equation	arithmetic::polynomials	14	3	3	0	0	
-luminus_conversion	1	345	layer	types::walk	14	4	0	3	1	yes
-luminus_conversion	1	345	arithmetic::polynomials	arithmetic::depth	13	2	2	0	0	yes
-luminus_conversion	1	345	reduction::equation	arithmetic::held_reading	13	2	2	0	0	
-luminus_conversion	1	345	comparison::machine	comparison::one_value	13	3	3	0	0	yes
-luminus_conversion	1	345	comparison::undecided	comparison::readings	13	5	1	4	0	yes
-luminus_conversion	1	345	comparison::opened	reduction::equation	12	1	1	0	0	yes
-luminus_count	1	54	log	replay	26	1	0	0	1	yes
-luminus_count	1	54	layer	log	19	59	2	54	3	yes
-luminus_count	1	54	log	paths::index	6	2	0	0	2	yes
+luminus_conversion	1	346	reduction::weak_head	reduction::equation	55	1	1	0	0	yes
+luminus_conversion	1	346	layer	comparison::machine	53	5	0	4	1	yes
+luminus_conversion	1	346	comparison::readings	comparison::machine	32	5	0	5	0	yes
+luminus_conversion	1	346	comparison::machine	arithmetic::reader	25	3	3	0	0	yes
+luminus_conversion	1	346	arithmetic::reader	arithmetic::fractions	19	4	2	1	1	yes
+luminus_conversion	1	346	comparison::machine	comparison::opened	19	7	7	0	0	
+luminus_conversion	1	346	comparison::questions	comparison::machine	18	37	10	25	2	
+luminus_conversion	1	346	layer	types::class	15	3	0	0	3	yes
+luminus_conversion	1	346	layer	types::walk	15	4	0	3	1	yes
+luminus_conversion	1	346	reduction::equation	arithmetic::polynomials	14	3	3	0	0	
+luminus_conversion	1	346	arithmetic::polynomials	arithmetic::depth	13	2	2	0	0	yes
+luminus_conversion	1	346	reduction::equation	arithmetic::held_reading	13	2	2	0	0	
+luminus_conversion	1	346	comparison::machine	comparison::one_value	13	3	3	0	0	yes
+luminus_conversion	1	346	comparison::undecided	comparison::readings	13	5	1	4	0	yes
+luminus_conversion	1	346	comparison::opened	reduction::equation	12	1	1	0	0	yes
+luminus_count	1	54	log	replay	26	1	0	1	0	yes
+luminus_count	1	54	layer	log	19	67	6	60	1	yes
+luminus_count	1	54	log	paths::index	6	2	0	2	0	yes
 luminus_count	1	54	replay	replay::runs	6	3	0	0	3	yes
 luminus_count	1	54	replay	replay::uses	5	4	0	1	3	yes
 luminus_count	1	54	here	log	5	15	7	8	0	yes
@@ -170,13 +170,13 @@ luminus_typing	1	177	kernel::readback::quote	forms::decided	95	1	0	1	0
 luminus_typing	1	177	forms::decided	finished::walk	88	1	1	0	0	
 luminus_typing	1	177	kernel::termination::holds	kernel::typed	27	8	1	7	0	yes
 luminus_typing	1	177	kernel::memos	kernel::termination::holds	25	3	0	0	3	yes
-luminus_typing	1	177	kernel::layer	kernel::memos	22	9	0	8	1	
+luminus_typing	1	177	kernel::layer	kernel::memos	22	6	0	5	1	
 luminus_typing	1	177	kernel::types	kernel::typed	19	2	1	1	0	yes
 luminus_typing	1	177	kernel::readback::shape	kernel::readback::writes	18	1	1	0	0	yes
 luminus_typing	1	177	finished::walk	cells::cut_and_mend	17	21	2	19	0	
 luminus_typing	1	177	kernel::termination::bodies	forms::call	14	6	0	6	0	yes
 luminus_typing	1	177	finished::walk	forms::binders	13	39	3	36	0	
-luminus_typing	1	177	kernel::layer	kernel::termination::recursion	12	10	0	9	1	
+luminus_typing	1	177	kernel::layer	kernel::termination::recursion	12	8	0	7	1	
 luminus_typing	1	177	kernel::scope	forms::matching	10	1	0	0	1	yes
 luminus_typing	1	177	kernel::steps::waiting	kernel::steps::brackets	10	1	1	0	0	yes
 luminus_values	1	25	evaluate::state	evaluate::machine	7	1	0	1	0	yes

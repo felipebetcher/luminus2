@@ -17,10 +17,13 @@
 //! rollback O(what was kept and shaped since its mark). Space: one entry
 //! for each answer and each value shaped.
 
+use luminus_structures::Part;
 use luminus_terms::{Member, Term};
 use luminus_values::answers::{Answers, AnswersMark, Cyclic, Stable, Waiting};
 use luminus_values::shape::{Shapes, ShapesMark};
-use luminus_values::value::{Environment, Follows, Neutral, Pair, Source, Value};
+use luminus_values::value::{
+    Environment, Follows, Neutral, Pair, RegionMark, Source, Value, Values,
+};
 
 use crate::comparison::undecided::BlockedNode;
 use crate::types::walk::{Asked, Kept};
@@ -75,11 +78,18 @@ pub(crate) struct Computed {
     pub(crate) call: Value,
 }
 
-/// What the answers were at a checkpoint (`ConversionMemos::mark`).
-pub(crate) struct ConversionMemosMark {
-    answers: [AnswersMark; 8],
-    shapes: ShapesMark,
+/// What the answers were at a mark (`ConversionMemos::mark`).
+pub struct ConversionMemosMark {
+    pairs: AnswersMark,
+    types: AnswersMark,
+    neutral_types: AnswersMark,
+    compared_heads: AnswersMark,
     blocked: usize,
+    walked: AnswersMark,
+    called: AnswersMark,
+    shapes: ShapesMark,
+    tags: AnswersMark,
+    skipped: AnswersMark,
     skipped_positions: usize,
 }
 
@@ -105,50 +115,110 @@ impl ConversionMemos {
             skipped_positions: Vec::new(),
         }
     }
+}
 
-    /// From here to the matching `back`, what is kept is noted. O(1).
-    pub(crate) fn mark(&mut self) -> ConversionMemosMark {
-        ConversionMemosMark {
-            answers: [
-                self.pairs.mark(),
-                self.types.mark(),
-                self.neutral_types.mark(),
-                self.compared_heads.mark(),
-                self.walked.mark(),
-                self.called.mark(),
-                self.tags.mark(),
-                self.skipped.mark(),
-            ],
-            shapes: self.shapes.mark(),
-            blocked: self.blocked.len(),
-            skipped_positions: self.skipped_positions.len(),
-        }
-    }
+/// Every field is named, so one added does not build until it says how
+/// it comes back: an answer by its mark, and what only grows by its
+/// length. The region's own mark tells these answers of each refinement
+/// it ends before they come back (`ValuesBeside`). O(1) to mark and to
+/// keep; going back O(what was kept since).
+impl Part for ConversionMemos {
+    type Mark = ConversionMemosMark;
 
-    /// Takes back what was kept since a mark. O(what was kept since).
-    pub(crate) fn back(&mut self, mark: ConversionMemosMark) {
-        let [
+    fn mark(&mut self) -> ConversionMemosMark {
+        let Self {
             pairs,
             types,
             neutral_types,
             compared_heads,
+            blocked,
             walked,
             called,
+            shapes,
             tags,
             skipped,
-        ] = mark.answers;
-        self.pairs.truncate(pairs);
-        self.types.truncate(types);
-        self.neutral_types.truncate(neutral_types);
-        self.compared_heads.truncate(compared_heads);
-        self.walked.truncate(walked);
-        self.called.truncate(called);
-        self.shapes.truncate(mark.shapes);
-        self.blocked.truncate(mark.blocked);
-        self.tags.truncate(tags);
-        self.skipped.truncate(skipped);
+            skipped_positions,
+        } = self;
+        ConversionMemosMark {
+            pairs: pairs.mark(),
+            types: types.mark(),
+            neutral_types: neutral_types.mark(),
+            compared_heads: compared_heads.mark(),
+            blocked: blocked.len(),
+            walked: walked.mark(),
+            called: called.mark(),
+            shapes: shapes.mark(),
+            tags: tags.mark(),
+            skipped: skipped.mark(),
+            skipped_positions: skipped_positions.len(),
+        }
+    }
+
+    fn keep(&mut self, _: ConversionMemosMark) {}
+
+    fn back(&mut self, mark: ConversionMemosMark) {
+        let Self {
+            pairs,
+            types,
+            neutral_types,
+            compared_heads,
+            blocked,
+            walked,
+            called,
+            shapes,
+            tags,
+            skipped,
+            skipped_positions,
+        } = self;
+        pairs.back(mark.pairs);
+        types.back(mark.types);
+        neutral_types.back(mark.neutral_types);
+        compared_heads.back(mark.compared_heads);
+        blocked.truncate(mark.blocked);
+        walked.back(mark.walked);
+        called.back(mark.called);
+        shapes.back(mark.shapes);
+        tags.back(mark.tags);
+        skipped.back(mark.skipped);
         // An answer kept before the mark names positions before it.
-        self.skipped_positions.truncate(mark.skipped_positions);
+        skipped_positions.truncate(mark.skipped_positions);
+    }
+}
+
+/// The region of values and the answers conversion keeps beside it, one
+/// part: taking the region back tells the answers of each refinement it
+/// ends (`Follows`), and only then do the answers come back to their own
+/// mark (`ConversionMemos`). O(1) to mark beside the region's mark;
+/// going back O(what changed since).
+pub(crate) struct ValuesBeside<'a> {
+    pub(crate) region: Values<'a>,
+    pub(crate) memos: &'a mut ConversionMemos,
+}
+
+/// Where the region and the answers beside it stood at a mark.
+pub(crate) struct ValuesBesideMark {
+    region: RegionMark,
+    memos: ConversionMemosMark,
+}
+
+impl Part for ValuesBeside<'_> {
+    type Mark = ValuesBesideMark;
+
+    fn mark(&mut self) -> ValuesBesideMark {
+        ValuesBesideMark {
+            region: self.region.checkpoint(),
+            memos: self.memos.mark(),
+        }
+    }
+
+    fn keep(&mut self, mark: ValuesBesideMark) {
+        self.region.commit(mark.region);
+        self.memos.keep(mark.memos);
+    }
+
+    fn back(&mut self, mark: ValuesBesideMark) {
+        self.region.rollback(mark.region, self.memos);
+        self.memos.back(mark.memos);
     }
 }
 

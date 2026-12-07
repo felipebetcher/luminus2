@@ -121,6 +121,9 @@ pub struct Entries {
     /// made (`Check::take_made`). No checkpoint takes one back: an entry
     /// an attempt gave up keeps its number.
     pub made: Vec<Made>,
+    /// How many marks are open on the entries (`Block`): what is given
+    /// while one is is kept to take back, and forgotten once none is.
+    marks: u32,
 }
 
 impl Default for Entries {
@@ -141,6 +144,7 @@ impl Entries {
             kinds_waiting: Vec::new(),
             verdicts: luminus_structures::Map::new(),
             made: Vec::new(),
+            marks: 0,
         }
     }
 
@@ -204,21 +208,39 @@ impl Entries {
 
     /// Notes an entry given a value, for a checkpoint open to take back
     /// and for the driver to take.
-    pub fn note_given(&mut self, unknown: Unknown, attempts: u32) {
+    pub fn note_given(&mut self, unknown: Unknown) {
         self.open -= 1;
-        if attempts > 0 {
+        if self.marks > 0 {
             self.given.push(unknown);
         }
         self.told.push(unknown);
     }
 
-    pub(crate) fn mark(&self) -> EntriesMark {
+    /// Marks the entries. Every field is named, so one added does not
+    /// build until it says how it comes back. O(1).
+    pub(crate) fn mark(&mut self) -> EntriesMark {
+        let Self {
+            rows,
+            // Counts the rows keep, which `back` counts again from them.
+            open: _,
+            kinds_open: _,
+            given,
+            told,
+            kinds_found,
+            kinds_waiting,
+            // Given with an entry's value and taken back with it (`back`).
+            verdicts: _,
+            // No checkpoint takes an entry made back: it keeps its number.
+            made: _,
+            marks,
+        } = self;
+        *marks += 1;
         EntriesMark {
-            rows: self.rows.len(),
-            given: self.given.len(),
-            told: self.told.len(),
-            kinds_found: self.kinds_found.len(),
-            kinds_waiting: self.kinds_waiting.len(),
+            rows: rows.len(),
+            given: given.len(),
+            told: told.len(),
+            kinds_found: kinds_found.len(),
+            kinds_waiting: kinds_waiting.len(),
         }
     }
 
@@ -228,6 +250,7 @@ impl Entries {
     /// was not told of them it is never told; what it took inside the
     /// attempt it takes back itself.
     pub(crate) fn back<'s>(&mut self, mark: EntriesMark, work: &mut Writer<'s>) {
+        self.marks -= 1;
         self.told.truncate(mark.told);
         self.kinds_waiting.truncate(mark.kinds_waiting);
         for (unknown, before) in self.kinds_found.drain(mark.kinds_found..).rev() {
@@ -256,13 +279,22 @@ impl Entries {
             }
             *row = Entry::GivenUp;
         }
+        self.settled();
     }
 
-    /// Forgets the entries given once no checkpoint is open: no attempt
-    /// can take them back.
-    pub(crate) fn settled(&mut self) {
-        self.given.clear();
-        self.kinds_found.clear();
+    /// Keeps what was given since a mark.
+    pub(crate) fn keep(&mut self, _: EntriesMark) {
+        self.marks -= 1;
+        self.settled();
+    }
+
+    /// Forgets the entries given once no mark is open: no attempt can
+    /// take them back.
+    fn settled(&mut self) {
+        if self.marks == 0 {
+            self.given.clear();
+            self.kinds_found.clear();
+        }
     }
 }
 

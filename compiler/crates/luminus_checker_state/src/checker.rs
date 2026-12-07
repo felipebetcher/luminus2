@@ -82,7 +82,7 @@ use luminus_rules::terms::{Block, Class, Member, Unknown};
 use luminus_rules::{
     Budget, Check, Checkpoint, Environment, Escape, Local, MadeAs, Refusal, Wrong,
 };
-use luminus_structures::{Map, PersistentMap, Set, Trail, TrailMark, TrailedMap};
+use luminus_structures::{Map, Part, PersistentMap, Set, Trail, TrailMark, TrailedMap};
 
 use crate::layer::CheckerLayer;
 use crate::logs::Logs;
@@ -1396,6 +1396,13 @@ impl<'s> CheckerState<'s> {
             .push(constructor);
         self.changes.record(|| Change::Constructor(former));
     }
+}
+
+/// Every field is named in `mark`, with how it comes back (the module's
+/// header, Giving up). O(the fields) to mark and to keep; going back
+/// O(what was changed since).
+impl<'s> Part for CheckerState<'s> {
+    type Mark = Mark<'s>;
 
     /// Marks every field as an attempt begins. Each field is named, with
     /// how it comes back (the module's header, Giving up). O(the fields).
@@ -1476,8 +1483,8 @@ impl<'s> CheckerState<'s> {
 
     /// Keeps what was changed since the mark.
     fn keep(&mut self, mark: Mark<'s>) {
-        self.own.commit(mark.own);
-        self.locals.commit(mark.locals);
+        self.own.keep(mark.own);
+        self.locals.keep(mark.locals);
         self.unknowns.keep(mark.unknowns);
         self.logs.keep(mark.logs);
         self.changes.commit(mark.changes);
@@ -1487,7 +1494,7 @@ impl<'s> CheckerState<'s> {
     /// says. O(what was changed since).
     fn back(&mut self, mark: Mark<'s>) {
         self.unknowns.give_up(mark.unknowns);
-        self.logs.truncate(mark.logs);
+        self.logs.back(mark.logs);
         self.errors_said.back(mark.errors_said);
         self.own.back(mark.own);
         // The scope as it stood, before the binders' records come back:
@@ -1532,7 +1539,9 @@ impl<'s> CheckerState<'s> {
         self.statement_facts.mentions_untyped = mark.mentions_untyped;
         self.finishing = mark.finishing;
     }
+}
 
+impl<'s> CheckerState<'s> {
     /// Says an error of `code` at `at` (`say`), and stops what found it.
     pub fn error(&mut self, code: Code, at: impl Where, message: Message) -> Stop {
         let place = at.place(self);

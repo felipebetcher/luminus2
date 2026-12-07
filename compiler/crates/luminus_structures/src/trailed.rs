@@ -17,6 +17,7 @@
 //! each change made under a checkpoint; none once the outermost commits.
 
 use crate::Map;
+use crate::Part;
 
 /// The changes made to a table while a checkpoint is open, each as what
 /// undoes it.
@@ -198,15 +199,22 @@ impl<K: Copy + Eq + std::hash::Hash, V> TrailedMap<K, V> {
         );
         self.map.clear();
     }
+}
 
-    /// From here to the matching `back` or `commit`, each change is
-    /// kept. O(1).
-    pub fn mark(&mut self) -> TrailMark {
+/// From a mark to the call that ends it, each change is kept. O(1) to
+/// mark and to keep; going back O(the changes since).
+impl<K: Copy + Eq + std::hash::Hash, V> Part for TrailedMap<K, V> {
+    type Mark = TrailMark;
+
+    fn mark(&mut self) -> TrailMark {
         self.trail.mark()
     }
 
-    /// Undoes each change made since a mark. O(the changes since).
-    pub fn back(&mut self, mark: TrailMark) {
+    fn keep(&mut self, mark: TrailMark) {
+        self.trail.commit(mark);
+    }
+
+    fn back(&mut self, mark: TrailMark) {
         let map = &mut self.map;
         self.trail.back(mark, |(key, before)| {
             match before {
@@ -214,11 +222,6 @@ impl<K: Copy + Eq + std::hash::Hash, V> TrailedMap<K, V> {
                 None => map.remove(&key),
             };
         });
-    }
-
-    /// Keeps each change made since a mark.
-    pub fn commit(&mut self, mark: TrailMark) {
-        self.trail.commit(mark);
     }
 }
 
@@ -272,14 +275,22 @@ impl<T, C: Undo<T>> TrailedRows<T, C> {
         self.trail.record(|| RowChange::Changed(at, undo));
         answer
     }
+}
 
-    pub fn mark(&mut self) -> TrailMark {
+/// Going back undoes each change made since a mark, last first. O(the
+/// changes since); O(1) to mark and to keep.
+impl<T, C: Undo<T>> Part for TrailedRows<T, C> {
+    type Mark = TrailMark;
+
+    fn mark(&mut self) -> TrailMark {
         self.trail.mark()
     }
 
-    /// Undoes each change made since a mark, last first. O(the changes
-    /// since).
-    pub fn back(&mut self, mark: TrailMark) {
+    fn keep(&mut self, mark: TrailMark) {
+        self.trail.commit(mark);
+    }
+
+    fn back(&mut self, mark: TrailMark) {
         let rows = &mut self.rows;
         self.trail.back(mark, |change| match change {
             RowChange::Pushed => {
@@ -287,9 +298,5 @@ impl<T, C: Undo<T>> TrailedRows<T, C> {
             }
             RowChange::Changed(at, undo) => undo.undo(&mut rows[at]),
         });
-    }
-
-    pub fn commit(&mut self, mark: TrailMark) {
-        self.trail.commit(mark);
     }
 }

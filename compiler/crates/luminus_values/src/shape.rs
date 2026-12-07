@@ -111,6 +111,31 @@ enum Shape {
 /// where the table tells two readings apart.
 type MentionKey = (Option<Instance>, usize, Member);
 
+/// Where the table stands is its lengths. O(1) to mark and to keep.
+impl luminus_structures::Part for Shapes {
+    type Mark = ShapesMark;
+
+    fn mark(&mut self) -> ShapesMark {
+        ShapesMark {
+            numbers: self.numbers.len(),
+            of: self.of.len(),
+            cases: self.cases.len(),
+        }
+    }
+
+    fn keep(&mut self, _: ShapesMark) {}
+
+    /// Comes back to a mark: what was numbered and shaped since goes. A
+    /// value shaped since names a shape numbered before or since, never
+    /// one the other way, so what stays names only what stays. O(what
+    /// was numbered and shaped since).
+    fn back(&mut self, mark: ShapesMark) {
+        self.numbers.truncate(mark.numbers);
+        self.of.truncate(mark.of);
+        self.cases.truncate(mark.cases);
+    }
+}
+
 impl Shapes {
     /// A table where two values of one shape are one value.
     #[must_use]
@@ -128,25 +153,6 @@ impl Shapes {
             of_atoms: true,
             ..Self::default()
         }
-    }
-
-    /// Where the table stands. O(1).
-    pub fn mark(&self) -> ShapesMark {
-        ShapesMark {
-            numbers: self.numbers.len(),
-            of: self.of.len(),
-            cases: self.cases.len(),
-        }
-    }
-
-    /// Comes back to a mark: what was numbered and shaped since goes. A
-    /// value shaped since names a shape numbered before or since, never
-    /// one the other way, so what stays names only what stays. O(what
-    /// was numbered and shaped since).
-    pub fn truncate(&mut self, mark: ShapesMark) {
-        self.numbers.truncate(mark.numbers);
-        self.of.truncate(mark.of);
-        self.cases.truncate(mark.cases);
     }
 
     fn number(&mut self, shape: Shape) -> u32 {

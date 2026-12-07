@@ -576,8 +576,7 @@ impl<'s> Typing<'s> {
 
     /// Notes an entry given, for a checkpoint to take back. O(1).
     fn noted_given(&mut self, unknown: Unknown) {
-        let attempts = self.attempts();
-        self.entries_mut().note_given(unknown, attempts);
+        self.entries_mut().note_given(unknown);
     }
 
     /// Gives an entry the writer made to stand for a term under fewer

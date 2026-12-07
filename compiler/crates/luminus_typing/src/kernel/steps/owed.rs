@@ -46,6 +46,7 @@
 //! discharge while an attempt is open.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_structures::Part;
 use luminus_terms::Unknown;
 use luminus_work::for_rules::WorkForRules;
 
@@ -73,6 +74,9 @@ pub(in crate::kernel) struct Owing {
     /// on an unknown then, with where the driver stood: each is checked
     /// again where the block ends (`recheck_at_end`).
     rechecks: Vec<(Unknown, Spot)>,
+    /// How many marks are open on the rows: a discharge while one is is
+    /// kept to take back, and forgotten once none is.
+    marks: u32,
 }
 
 /// A comparison owed, with where the driver stood when it was owed.
@@ -93,19 +97,36 @@ pub(in crate::kernel) struct OwingMark {
     rechecks: usize,
 }
 
-impl Owing {
-    pub(in crate::kernel) fn mark(&self) -> OwingMark {
+/// Giving up a mark owes again, newest first, each row discharged since,
+/// and drops the rows made since. O(1) to mark and to keep; going back
+/// O(the rows made and discharged since).
+impl Part for Owing {
+    type Mark = OwingMark;
+
+    fn mark(&mut self) -> OwingMark {
+        let Self {
+            rows,
+            discharged,
+            told,
+            rechecks,
+            marks,
+        } = self;
+        *marks += 1;
         OwingMark {
-            rows: self.rows.len(),
-            discharged: self.discharged.len(),
-            told: self.told.len(),
-            rechecks: self.rechecks.len(),
+            rows: rows.len(),
+            discharged: discharged.len(),
+            told: told.len(),
+            rechecks: rechecks.len(),
         }
     }
 
-    /// Owes again, newest first, each row discharged since a mark, and
-    /// drops the rows made since.
-    pub(in crate::kernel) fn back(&mut self, mark: OwingMark) {
+    fn keep(&mut self, _: OwingMark) {
+        self.marks -= 1;
+        self.settled();
+    }
+
+    fn back(&mut self, mark: OwingMark) {
+        self.marks -= 1;
         for index in self.discharged.drain(mark.discharged..).rev() {
             if let Some(row) = self.rows.get_mut(index as usize) {
                 row.owed = true;
@@ -114,12 +135,17 @@ impl Owing {
         self.rows.truncate(mark.rows);
         self.told.truncate(mark.told);
         self.rechecks.truncate(mark.rechecks);
+        self.settled();
     }
+}
 
-    /// Forgets the discharges once no checkpoint is open: no attempt can
-    /// take them back.
-    pub(in crate::kernel) fn settled(&mut self) {
-        self.discharged.clear();
+impl Owing {
+    /// Forgets the discharges once no mark is open: no attempt can take
+    /// them back.
+    fn settled(&mut self) {
+        if self.marks == 0 {
+            self.discharged.clear();
+        }
     }
 }
 
@@ -207,13 +233,12 @@ impl<'s> Typing<'s> {
 
     /// Discharges a row: conversion found the comparison equal. O(1).
     pub(super) fn discharge(&mut self, index: u32) {
-        let attempts = self.attempts();
         let owing = &mut self.owing;
         if let Some(row) = owing.rows.get_mut(index as usize)
             && row.owed
         {
             row.owed = false;
-            if attempts > 0 {
+            if owing.marks > 0 {
                 owing.discharged.push(index);
             }
         }

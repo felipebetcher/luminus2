@@ -1,7 +1,7 @@
 //! What the checker appends over a block as it goes, held in one value
 //! so that an attempt given up drops all it appended.
 //!
-//! **Logs.** Each field of `Logs` is a `Log`: it says what a mark of it
+//! **Logs.** Each field of `Logs` is a `Part`: it says what a mark of it
 //! is and how it comes back to one. `logs!` makes `Logs`, its mark and
 //! the two functions over every field from one list, so a field added
 //! does not compile until its type says how it is dropped.
@@ -21,29 +21,12 @@
 //! that is a part of another statement ends inside the attempts of that
 //! statement's parts, and gives up there only what it appended.
 
-use std::hash::Hash;
-
 use luminus_diagnostics::Diagnostic;
 use luminus_rules::Local;
 use luminus_rules::terms::Member;
 
 use luminus_names::names::Place;
-use luminus_structures::{TrailMark, TrailedMap};
-
-/// What an attempt appends to, and drops when it is given up.
-pub trait Log {
-    type Mark;
-
-    /// Marks where the log stands. Marks nest: the last one made is the
-    /// first one closed, by `keep` or `truncate`.
-    fn mark(&mut self) -> Self::Mark;
-
-    /// Keeps what was appended since the mark.
-    fn keep(&mut self, mark: Self::Mark);
-
-    /// Drops what was appended since the mark.
-    fn truncate(&mut self, mark: Self::Mark);
-}
+use luminus_structures::{Part, TrailedMap};
 
 /// A list that only grows while a mark is open, but in what was
 /// appended since the innermost one. Each mark open is kept as the
@@ -123,7 +106,8 @@ impl<T> Appended<T> {
     }
 }
 
-impl<T> Log for Appended<T> {
+/// What was appended since a mark is dropped where it is taken back.
+impl<T> Part for Appended<T> {
     type Mark = usize;
 
     fn mark(&mut self) -> usize {
@@ -135,26 +119,9 @@ impl<T> Log for Appended<T> {
         self.marks.pop();
     }
 
-    fn truncate(&mut self, mark: usize) {
+    fn back(&mut self, mark: usize) {
         self.marks.pop();
         self.items.truncate(mark);
-    }
-}
-
-/// A map an attempt changes, which comes back to a mark by its trail.
-impl<K: Copy + Eq + Hash, V> Log for TrailedMap<K, V> {
-    type Mark = TrailMark;
-
-    fn mark(&mut self) -> TrailMark {
-        TrailedMap::mark(self)
-    }
-
-    fn keep(&mut self, mark: TrailMark) {
-        self.commit(mark);
-    }
-
-    fn truncate(&mut self, mark: TrailMark) {
-        self.back(mark);
     }
 }
 
@@ -171,22 +138,27 @@ macro_rules! logs {
         }
 
         pub(crate) struct $mark {
-            $($name: <$type as $crate::logs::Log>::Mark,)*
+            $($name: <$type as luminus_structures::Part>::Mark,)*
         }
 
-        impl $logs {
-            pub(crate) fn mark(&mut self) -> $mark {
+        impl luminus_structures::Part for $logs {
+            type Mark = $mark;
+
+            fn mark(&mut self) -> $mark {
+                let Self { $($name,)* } = self;
                 $mark {
-                    $($name: $crate::logs::Log::mark(&mut self.$name),)*
+                    $($name: luminus_structures::Part::mark($name),)*
                 }
             }
 
-            pub(crate) fn keep(&mut self, mark: $mark) {
-                $($crate::logs::Log::keep(&mut self.$name, mark.$name);)*
+            fn keep(&mut self, mark: $mark) {
+                let Self { $($name,)* } = self;
+                $(luminus_structures::Part::keep($name, mark.$name);)*
             }
 
-            pub(crate) fn truncate(&mut self, mark: $mark) {
-                $($crate::logs::Log::truncate(&mut self.$name, mark.$name);)*
+            fn back(&mut self, mark: $mark) {
+                let Self { $($name,)* } = self;
+                $(luminus_structures::Part::back($name, mark.$name);)*
             }
         }
     };

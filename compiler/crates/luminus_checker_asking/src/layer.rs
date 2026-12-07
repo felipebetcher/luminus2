@@ -10,6 +10,7 @@
 
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
+use luminus_structures::Part;
 use luminus_structures::{TrailMark, TrailedMap};
 
 use crate::heads::Heads;
@@ -215,8 +216,8 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Asking<'s> {
 
     fn keep_own(&mut self, mark: Self::OwnMark) {
         self.frames.keep(mark.frames);
-        self.heads.commit(mark.heads);
-        self.premises.commit(mark.premises);
+        self.heads.keep(mark.heads);
+        self.premises.keep(mark.premises);
         self.logs.keep(mark.logs);
     }
 
@@ -224,7 +225,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Asking<'s> {
         self.frames.back(mark.frames);
         self.heads.back(mark.heads);
         self.premises.back(mark.premises);
-        self.logs.truncate(mark.logs);
+        self.logs.back(mark.logs);
     }
 
     fn set_aside_own(&mut self, parts: Parts) -> Option<Context<'s, AskingFrame>> {

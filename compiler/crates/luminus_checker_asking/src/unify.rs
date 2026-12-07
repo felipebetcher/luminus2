@@ -1259,7 +1259,7 @@ impl Hypotheses {
 /// the mark, from the fewest the index held since, which no number left
 /// standing can read again. What the attempt entered holds values the
 /// rules' rollback released. O(1).
-impl luminus_checker_state::logs::Log for Hypotheses {
+impl luminus_structures::Part for Hypotheses {
     type Mark = usize;
 
     fn mark(&mut self) -> usize {
@@ -1270,7 +1270,7 @@ impl luminus_checker_state::logs::Log for Hypotheses {
         self.lowest = self.lowest.min(lowest);
     }
 
-    fn truncate(&mut self, lowest: usize) {
+    fn back(&mut self, lowest: usize) {
         self.indexed.truncate(self.lowest);
         self.lowest = self.lowest.min(lowest);
     }

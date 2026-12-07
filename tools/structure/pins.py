@@ -178,10 +178,10 @@ PINS = [
      "the wrapper path_index.rs, not narrowed yet"),
     ("pub_items_only_own_crate", "luminus_checker_tokens", 1,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
-    ("pub_items_only_own_crate", "luminus_conversion", 10,
+    ("pub_items_only_own_crate", "luminus_conversion", 11,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and "
      "two fields the field_setting! macro writes"),
-    ("pub_items_only_own_crate", "luminus_count", 101, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_count", 98, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_levels", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_structures", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_syntax", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),

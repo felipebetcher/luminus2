@@ -11,6 +11,7 @@
 
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Local, Value};
+use luminus_structures::Part;
 use luminus_structures::{TrailMark, TrailedMap};
 
 use crate::waiting::{Claim, Postponed, TokensStep};
@@ -306,7 +307,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Tokens<'s> {
 
     fn keep_own(&mut self, mark: Self::OwnMark) {
         self.frames.keep(mark.frames);
-        self.reservations_open.commit(mark.reservations_open);
+        self.reservations_open.keep(mark.reservations_open);
         self.logs.keep(mark.logs);
     }
 
@@ -314,7 +315,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Tokens<'s> {
         self.frames.back(mark.frames);
         self.reservations_open.back(mark.reservations_open);
         self.unreached = mark.unreached;
-        self.logs.truncate(mark.logs);
+        self.logs.back(mark.logs);
         self.kept.truncate(mark.kept);
         self.claims.truncate(mark.claims);
     }

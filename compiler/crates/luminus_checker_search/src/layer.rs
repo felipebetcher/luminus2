@@ -10,6 +10,7 @@
 
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
+use luminus_structures::Part;
 use luminus_structures::TrailedMap;
 
 use luminus_checker_asking::layer::Asking;
@@ -172,7 +173,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Searching<'s> {
         self.closing = mark.closing;
         self.question_budget = mark.question_budget;
         self.in_work.truncate(mark.in_work);
-        self.logs.truncate(mark.logs);
+        self.logs.back(mark.logs);
     }
 
     /// The search keeps no part in work.

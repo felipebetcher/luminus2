@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 096770fd8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 88dea07e4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_cache	store	2	0	0
 luminus_cache	worth	1	0	0
@@ -180,7 +180,7 @@ luminus_conversion	layout_node	6	0	0
 luminus_conversion	arithmetic::quotients	26	0	4
 luminus_conversion	arithmetic::polynomials	25	8	11
 luminus_conversion	arithmetic::reader	24	15	7
-luminus_conversion	comparison::questions	23	0	16
+luminus_conversion	comparison::questions	23	0	17
 luminus_conversion	comparison::written	22	0	9
 luminus_conversion	comparison::spines	21	0	14
 luminus_conversion	comparison::matches	19	0	11
@@ -188,7 +188,7 @@ luminus_conversion	comparison::arguments	20	1	33
 luminus_conversion	arithmetic::atom_keys	20	3	0
 luminus_conversion	comparison::one_value	19	3	4
 luminus_conversion	comparison::machine	18	85	20
-luminus_conversion	types::equality	17	5	16
+luminus_conversion	types::equality	17	5	17
 luminus_conversion	reduction::floats	14	0	0
 luminus_conversion	arithmetic::numbers	13	0	0
 luminus_conversion	reduction::cast	16	3	1
@@ -198,7 +198,7 @@ luminus_conversion	types::constructors	15	0	12
 luminus_conversion	types::built	14	1	1
 luminus_conversion	comparison::unify	14	1	0
 luminus_conversion	arithmetic::number_layers	13	0	1
-luminus_conversion	types::walk	13	11	6
+luminus_conversion	types::walk	13	13	6
 luminus_conversion	reduction::checked	10	0	1
 luminus_conversion	types::known	12	3	6
 luminus_conversion	sites	2	0	0
@@ -232,12 +232,12 @@ luminus_count	paths::index	6	0	2
 luminus_count	logged	5	0	0
 luminus_count	paths	5	0	0
 luminus_count	constant	5	0	1
-luminus_count	log	4	5	76
+luminus_count	log	4	5	84
 luminus_count	frames	2	0	0
-luminus_count	action	3	2	3
+luminus_count	action	3	2	4
 luminus_count	entries	2	0	0
-luminus_count	layer	1	61	0
-luminus_count	memos	0	2	0
+luminus_count	layer	1	69	0
+luminus_count	memos	0	3	0
 luminus_count	here	0	15	0
 luminus_count	paths::skeleton	0	0	0
 luminus_decide	search	2	0	0
@@ -285,6 +285,7 @@ luminus_structures	trailed	2	0	0
 luminus_structures	stack	0	0	0
 luminus_structures	setting	0	0	0
 luminus_structures	persistent	1	0	0
+luminus_structures	part	0	0	0
 luminus_structures	names	3	0	0
 luminus_structures	memo	2	0	0
 luminus_structures	lines	0	0	0
@@ -329,6 +330,7 @@ luminus_tidy	tables	4	0	0
 luminus_tidy	source	4	0	0
 luminus_tidy	roles	4	0	0
 luminus_tidy	recursions	4	0	0
+luminus_tidy	ends	4	0	0
 luminus_tidy	drivers	5	0	0
 luminus_tidy	layers	4	0	0
 luminus_tidy	costs	4	0	0
@@ -380,8 +382,8 @@ luminus_typing	kernel::termination::holds	6	9	12
 luminus_typing	kernel::types	5	3	1
 luminus_typing	kernel::termination::bodies	3	6	7
 luminus_typing	kernel::steps::waiting	4	1	5
-luminus_typing	kernel::steps::owed	3	7	7
-luminus_typing	kernel::layer	2	7	7
+luminus_typing	kernel::steps::owed	3	7	3
+luminus_typing	kernel::layer	2	3	7
 luminus_typing	kernel::termination::recursion	1	21	1
 luminus_typing	kernel::termination::arguments	0	4	0
 luminus_typing	kernel::memos	0	3	0

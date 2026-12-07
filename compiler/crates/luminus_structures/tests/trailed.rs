@@ -1,7 +1,7 @@
 //! A map whose changes a checkpoint takes back, through its public
 //! interface.
 
-use luminus_structures::TrailedMap;
+use luminus_structures::{Part, TrailedMap};
 
 /// What each key holds, in key order.
 fn held(map: &TrailedMap<u32, u32>, keys: &[u32]) -> Vec<Option<u32>> {
@@ -30,7 +30,7 @@ fn a_commit_keeps_what_an_outer_rollback_still_takes_back() {
     let outer = map.mark();
     let inner = map.mark();
     map.insert(1, 10);
-    map.commit(inner);
+    map.keep(inner);
     assert_eq!(held(&map, &[1]), [Some(10)]);
     map.back(outer);
     assert_eq!(held(&map, &[1]), [None]);

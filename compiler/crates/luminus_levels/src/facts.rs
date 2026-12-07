@@ -196,6 +196,22 @@ pub struct Mark {
     blamed: Option<Site>,
 }
 
+/// The facts kept since a mark are forgotten where it is taken back, with
+/// the ranks found with them (`Keeping::back`); kept, they stay.
+impl luminus_structures::Part for Keeping<'_> {
+    type Mark = Mark;
+
+    fn mark(&mut self) -> Mark {
+        Keeping::mark(self)
+    }
+
+    fn keep(&mut self, _: Mark) {}
+
+    fn back(&mut self, mark: Mark) {
+        Keeping::back(self, mark);
+    }
+}
+
 impl<'s> Keeping<'s> {
     /// No fact kept yet about the levels of the block in work. `steps`
     /// bounds the levels of other blocks the sort of a `type` may be

@@ -24,6 +24,7 @@ use luminus_checker_tokens::waiting::Postponed;
 use luminus_names::names::{At, NotChecked};
 use luminus_reduced::Node;
 use luminus_rules::terms::{Block, Member};
+use luminus_structures::Part;
 use luminus_structures::{Trail, TrailMark, TrailedMap};
 use std::sync::Arc;
 
@@ -480,10 +481,10 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
 
     fn keep_own(&mut self, mark: Self::OwnMark) {
         self.frames.keep(mark.frames);
-        self.fields.commit(mark.fields);
-        self.meetings.commit(mark.meetings);
+        self.fields.keep(mark.fields);
+        self.meetings.keep(mark.meetings);
         self.logs.keep(mark.logs);
-        self.statement_walk.ends_at.commit(mark.ends_at);
+        self.statement_walk.ends_at.keep(mark.ends_at);
         self.changes.commit(mark.changes);
     }
 
@@ -491,7 +492,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
         self.frames.back(mark.frames);
         self.fields.back(mark.fields);
         self.meetings.back(mark.meetings);
-        self.logs.truncate(mark.logs);
+        self.logs.back(mark.logs);
         self.statement_walk.ends_at.back(mark.ends_at);
         let closed = &mut self.closed;
         self.changes.back(mark.changes, |change| match change {

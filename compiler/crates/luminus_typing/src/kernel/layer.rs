@@ -22,9 +22,10 @@
 //! since, and a commit O(1). Space: what the layers keep.
 
 use luminus_structures::Map;
+use luminus_structures::Part;
 use luminus_terms::Term;
 use luminus_work::for_rules::WorkForRules;
-use luminus_work::layer::CheckpointPart;
+use luminus_work::layer::{CheckpointPart, Levels};
 
 use crate::kernel::memos::{TypingMemos, TypingMemosMark};
 use crate::kernel::steps::owed::{Owing, OwingMark};
@@ -192,7 +193,7 @@ impl<'s> Typing<'s> {
     /// the rest of the check is as it was. The steps spent stay spent.
     pub fn rollback(&mut self, checkpoint: Checkpoint<'s>) {
         for marks in self.ended(checkpoint) {
-            self.rolled_back(marks, false);
+            self.rolled_back(marks, Levels::Back);
         }
     }
 
@@ -202,11 +203,11 @@ impl<'s> Typing<'s> {
     /// asked (`Check::shown`).
     pub(super) fn rollback_keeping_levels(&mut self, checkpoint: Checkpoint<'s>) {
         for marks in self.ended(checkpoint) {
-            self.rolled_back(marks, true);
+            self.rolled_back(marks, Levels::Kept);
         }
     }
 
-    fn rolled_back(&mut self, marks: Marks<'s>, keep_levels: bool) {
+    fn rolled_back(&mut self, marks: Marks<'s>, levels: Levels) {
         let Marks {
             serial: _,
             below,
@@ -217,10 +218,7 @@ impl<'s> Typing<'s> {
         self.typing_memos.back(memos);
         self.recursion.back(recursion);
         self.owing.back(owing);
-        self.below.checkpoint_back(below, keep_levels);
-        if self.attempts() == 0 {
-            self.owing.settled();
-        }
+        self.below.checkpoint_back(below, levels);
     }
 
     /// Keeps what was done since a checkpoint.
@@ -230,15 +228,13 @@ impl<'s> Typing<'s> {
                 serial: _,
                 below,
                 memos,
-                // What is found of the bodies and owed since stays.
-                recursion: _,
-                owing: _,
+                recursion,
+                owing,
             } = marks;
             self.below.checkpoint_kept(below);
-            self.typing_memos.commit(memos);
-            if self.attempts() == 0 {
-                self.owing.settled();
-            }
+            self.typing_memos.keep(memos);
+            self.recursion.keep(recursion);
+            self.owing.keep(owing);
         }
     }
 

@@ -1,4 +1,4 @@
-# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 096770fd8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
+# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 88dea07e4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
 unit	rank	item	module	role	pairs	covered_percent	one_type	through_a_type	separate	way	other_modules
 luminus_checker	1	luminus_checker::writes::exit	writes	names up	8	5.6	0	0	8	move up, or hand it what it needs (escalation, callback)	paths::path_end:6,blocks::block:1,meetings::decision:1
 luminus_checker	2	luminus_checker::patterns::rows::written	patterns::rows	names up	8	11.3	0	6	2	move up, or hand it what it needs (escalation, callback)	patterns::shared_bodies:3,patterns::sides:2,patterns::tree:2,patterns::matches:1
@@ -145,67 +145,67 @@ luminus_checker_tokens	38	luminus_checker_tokens::sliced::cut_by	sliced	names up
 luminus_checker_tokens	39	luminus_checker_tokens::sliced::forgotten_at	sliced	named from below	1	95.9	0	0	1	move down (demotion)	(root):1
 luminus_checker_tokens	40	luminus_checker_tokens::request::compared_same	request	names up	1	96.7	0	0	1	move up, or hand it what it needs (escalation, callback)	(root):1
 luminus_cli	1	luminus_cli::sources::Loader::<'_>::load_wave	sources	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	check:1
-luminus_conversion	1	luminus_conversion::comparison::machine::<impl layer::Converting<'s>>::resume	comparison::machine	names up	44	18.9	16	28	0	move up, or hand it what it needs (escalation, callback)	comparison::arguments:17,comparison::spines:13,comparison::matches:7,comparison::waiting:4
-luminus_conversion	2	luminus_conversion::comparison::machine::<impl layer::Converting<'s>>::compare_heads	comparison::machine	names up	19	27.0	13	6	0	split the type or its state (factoring)	comparison::arguments:12,comparison::literals:2,comparison::written:2,comparison::matches:1
-luminus_conversion	3	luminus_conversion::comparison::machine::<impl layer::Converting<'s>>::compare_waiting	comparison::machine	names up	10	31.3	5	5	0	move up, or hand it what it needs (escalation, callback)	comparison::waiting:6,comparison::written:3,arithmetic::reader:1
-luminus_conversion	4	luminus_conversion::comparison::machine::Answer	comparison::machine	named from below	9	35.2	0	9	0	move down (demotion)	comparison::opened:4,comparison::readings:3,types::type_of_waiting:2
-luminus_conversion	5	luminus_conversion::comparison::machine::Comparisons	comparison::machine	named from below	9	39.1	0	8	1	move down (demotion)	layer:5,comparison::level:2,comparison::readings:2
-luminus_conversion	6	luminus_conversion::comparison::machine::Rest	comparison::machine	names up	8	42.5	0	0	8	move up, or hand it what it needs (escalation, callback)	comparison::arguments:3,comparison::matches:3,comparison::spines:1,comparison::waiting:1
-luminus_conversion	7	luminus_conversion::reduction::spine::<impl layer::Converting<'s>>::compared_step	reduction::spine	names up	7	45.5	7	0	0	split the type or its state (factoring)	reduction::operands:2,reduction::case_on_proof:1,reduction::cast:1,reduction::checked:1
-luminus_conversion	8	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::record_read	types::telescope	names up	6	48.1	3	3	0	move up, or hand it what it needs (escalation, callback)	types::equality:5,types::constructors:1
-luminus_conversion	9	luminus_conversion::comparison::questions::<impl layer::Converting<'s>>::conversion	comparison::questions	named from below	6	50.6	6	0	0	split the type or its state (factoring)	types::walk:3,comparison::unify:1,types::class:1,types::equality:1
+luminus_conversion	1	luminus_conversion::comparison::machine::<impl layer::Converting<'s>>::resume	comparison::machine	names up	44	18.7	16	28	0	move up, or hand it what it needs (escalation, callback)	comparison::arguments:17,comparison::spines:13,comparison::matches:7,comparison::waiting:4
+luminus_conversion	2	luminus_conversion::comparison::machine::<impl layer::Converting<'s>>::compare_heads	comparison::machine	names up	19	26.8	13	6	0	split the type or its state (factoring)	comparison::arguments:12,comparison::literals:2,comparison::written:2,comparison::matches:1
+luminus_conversion	3	luminus_conversion::comparison::machine::<impl layer::Converting<'s>>::compare_waiting	comparison::machine	names up	10	31.1	5	5	0	move up, or hand it what it needs (escalation, callback)	comparison::waiting:6,comparison::written:3,arithmetic::reader:1
+luminus_conversion	4	luminus_conversion::comparison::machine::Answer	comparison::machine	named from below	9	34.9	0	9	0	move down (demotion)	comparison::opened:4,comparison::readings:3,types::type_of_waiting:2
+luminus_conversion	5	luminus_conversion::comparison::machine::Comparisons	comparison::machine	named from below	9	38.7	0	8	1	move down (demotion)	layer:5,comparison::level:2,comparison::readings:2
+luminus_conversion	6	luminus_conversion::comparison::machine::Rest	comparison::machine	names up	8	42.1	0	0	8	move up, or hand it what it needs (escalation, callback)	comparison::arguments:3,comparison::matches:3,comparison::spines:1,comparison::waiting:1
+luminus_conversion	7	luminus_conversion::reduction::spine::<impl layer::Converting<'s>>::compared_step	reduction::spine	names up	7	45.1	7	0	0	split the type or its state (factoring)	reduction::operands:2,reduction::case_on_proof:1,reduction::cast:1,reduction::checked:1
+luminus_conversion	8	luminus_conversion::comparison::questions::<impl layer::Converting<'s>>::conversion	comparison::questions	named from below	7	48.1	7	0	0	split the type or its state (factoring)	types::walk:4,comparison::unify:1,types::class:1,types::equality:1
+luminus_conversion	9	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::record_read	types::telescope	names up	6	50.6	3	3	0	move up, or hand it what it needs (escalation, callback)	types::equality:5,types::constructors:1
 luminus_conversion	10	luminus_conversion::types::constructors::<impl layer::Converting<'s>>::fields_of	types::constructors	named from below	5	52.8	5	0	0	split the type or its state (factoring)	types::walk:2,types::built:1,types::known:1,types::telescope:1
 luminus_conversion	11	luminus_conversion::layer::Aside::over_binders	layer	names up	5	54.9	0	2	3	move up, or hand it what it needs (escalation, callback)	types::telescope:5
-luminus_conversion	12	luminus_conversion::comparison::readings::No	comparison::readings	named from below	5	57.1	1	4	0	move down (demotion)	comparison::undecided:5
-luminus_conversion	13	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::matched_type	types::type_of_waiting	names up	4	58.8	4	0	0	split the type or its state (factoring)	types::known:4
-luminus_conversion	14	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::telescope_or	types::telescope	names up	4	60.5	1	3	0	move up, or hand it what it needs (escalation, callback)	types::equality:4
-luminus_conversion	15	luminus_conversion::comparison::questions::<impl layer::Converting<'s>>::one_shape_as_written	comparison::questions	named from below	4	62.2	4	0	0	split the type or its state (factoring)	types::equality:4
-luminus_conversion	16	luminus_conversion::arithmetic::reader::<impl layer::Converting<'s>>::is_arithmetic	arithmetic::reader	named from below	4	63.9	4	0	0	split the type or its state (factoring)	arithmetic::atom_keys:2,comparison::machine:1,comparison::opened:1
-luminus_conversion	17	luminus_conversion::arithmetic::polynomials::<impl layer::Converting<'s>>::read_number_once	arithmetic::polynomials	names up	4	65.7	3	1	0	split the type or its state (factoring)	arithmetic::depth:2,arithmetic::fractions:1,arithmetic::quotients:1
-luminus_conversion	18	luminus_conversion::arithmetic::polynomials::<impl layer::Converting<'s>>::read_number	arithmetic::polynomials	named from below	4	67.4	4	0	0	split the type or its state (factoring)	arithmetic::reader:4
-luminus_conversion	19	luminus_conversion::types::walk::<impl layer::Converting<'s>>::walk_branches	types::walk	names up	3	68.7	1	2	0	move up, or hand it what it needs (escalation, callback)	types::constructors:3
-luminus_conversion	20	luminus_conversion::types::walk::Walking	types::walk	named from below	3	70.0	0	2	1	move down (demotion)	layer:3
-luminus_conversion	21	luminus_conversion::types::equality::<impl layer::Converting<'s>>::is_proposition	types::equality	named from below	3	71.2	3	0	0	split the type or its state (factoring)	comparison::values_of:1,reduction::cast:1,types::mentions:1
-luminus_conversion	22	luminus_conversion::types::class::Answered	types::class	named from below	3	72.5	0	0	3	move down (demotion)	layer:3
-luminus_conversion	23	luminus_conversion::reduction::rules_of_computation::<impl layer::Converting<'s>>::calls_one	reduction::rules_of_computation	names up	3	73.8	3	0	0	split the type or its state (factoring)	comparison::questions:2,comparison::written:1
-luminus_conversion	24	luminus_conversion::memos::ConversionMemos	memos	names up	3	75.1	0	0	3	move up, or hand it what it needs (escalation, callback)	types::walk:2,comparison::undecided:1
-luminus_conversion	25	luminus_conversion::comparison::questions::<impl layer::Converting<'s>>::converts_as_it_stands	comparison::questions	named from below	3	76.4	3	0	0	split the type or its state (factoring)	reduction::cast:2,types::known:1
-luminus_conversion	26	luminus_conversion::arithmetic::polynomials::interpret	arithmetic::polynomials	names up	3	77.7	0	0	3	move up, or hand it what it needs (escalation, callback)	arithmetic::quotients:3
-luminus_conversion	27	luminus_conversion::arithmetic::fractions::FractionSort	arithmetic::fractions	named from below	3	79.0	0	2	1	move down (demotion)	arithmetic::reader:2,arithmetic::propositions:1
-luminus_conversion	28	luminus_conversion::types::walk::Kept	types::walk	names up	2	79.8	0	0	2	move up, or hand it what it needs (escalation, callback)	types::built:1,types::class:1
-luminus_conversion	29	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::type_of_waiting	types::type_of_waiting	names up	2	80.7	2	0	0	split the type or its state (factoring)	comparison::one_value:1,types::calls:1
-luminus_conversion	30	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::result	types::telescope	names up	2	81.5	2	0	0	split the type or its state (factoring)	types::equality:2
-luminus_conversion	31	luminus_conversion::types::judgment::<impl layer::Converting<'s>>::one_value_type	types::judgment	named from below	2	82.4	2	0	0	split the type or its state (factoring)	comparison::one_value:1,types::mentions:1
-luminus_conversion	32	luminus_conversion::reduction::equation::<impl layer::Converting<'s>>::declared_value	reduction::equation	named from below	2	83.3	2	0	0	split the type or its state (factoring)	comparison::opened:1,reduction::weak_head:1
-luminus_conversion	33	luminus_conversion::comparison::readings::Comparing	comparison::readings	named from below	2	84.1	0	1	1	move down (demotion)	layer:2
-luminus_conversion	34	luminus_conversion::comparison::opened::<impl layer::Converting<'s>>::opened_side	comparison::opened	names up	2	85.0	0	2	0	move up, or hand it what it needs (escalation, callback)	comparison::machine:2
-luminus_conversion	35	luminus_conversion::comparison::machine::<impl layer::Converting<'s>>::turn_steps	comparison::machine	names up	2	85.8	2	0	0	split the type or its state (factoring)	arithmetic::reader:1,comparison::one_value:1
-luminus_conversion	36	luminus_conversion::arithmetic::reader::<impl layer::Converting<'s>>::read_as_more_than_an_atom	arithmetic::reader	names up	2	86.7	1	1	0	move up, or hand it what it needs (escalation, callback)	arithmetic::fractions:1,arithmetic::polynomials:1
-luminus_conversion	37	luminus_conversion::arithmetic::reader::<impl layer::Converting<'s>>::linear_sort	arithmetic::reader	names up	2	87.6	2	0	0	split the type or its state (factoring)	arithmetic::fractions:1,arithmetic::polynomials:1
-luminus_conversion	38	luminus_conversion::arithmetic::reader::<impl layer::Converting<'s>>::linear_difference	arithmetic::reader	names up	2	88.4	0	2	0	move up, or hand it what it needs (escalation, callback)	arithmetic::polynomials:2
-luminus_conversion	39	luminus_conversion::types::walk::Walking::new	types::walk	named from below	1	88.8	0	1	0	move down (demotion)	layer:1
-luminus_conversion	40	luminus_conversion::types::walk::<impl layer::Converting<'s>>::renamed_alike	types::walk	names up	1	89.3	1	0	0	split the type or its state (factoring)	types::class:1
-luminus_count	1	luminus_count::log::Count	log	named from below	30	29.4	0	28	2	move down (demotion)	layer:30
-luminus_count	2	luminus_count::log::Computes	log	named from below	17	46.1	7	10	0	move down (demotion)	here:15,layer:2
-luminus_count	3	luminus_count::log::Event	log	named from below	16	61.8	0	16	0	move down (demotion)	layer:16
-luminus_count	4	luminus_count::replay::Engine::new	replay	names up	10	71.6	0	0	10	move up, or hand it what it needs (escalation, callback)	replay::closed:2,replay::compiled:2,replay::region:2,replay::runs:2
-luminus_count	5	luminus_count::replay::Replay	replay	names up	5	76.5	0	0	5	move up, or hand it what it needs (escalation, callback)	replay::closed:1,replay::compiled:1,replay::region:1,replay::runs:1
-luminus_count	6	luminus_count::log::Count::push	log	named from below	3	79.4	0	3	0	move down (demotion)	layer:3
-luminus_count	7	luminus_count::log::Count	log	names up	3	82.4	0	0	3	move up, or hand it what it needs (escalation, callback)	paths::index:1,replay:1,replay::compiled:1
-luminus_count	8	luminus_count::action::Ran	action	named from below	3	85.3	0	1	2	move down (demotion)	memos:2,layer:1
-luminus_count	9	luminus_count::log::StatementDepth	log	named from below	2	87.3	0	2	0	move down (demotion)	layer:2
-luminus_count	10	luminus_count::log::<impl layer::Counting<'s>>::log	log	named from below	2	89.2	2	0	0	split the type or its state (factoring)	layer:2
-luminus_count	11	luminus_count::replay::uses::Uses::spent_by	replay::uses	named from below	1	90.2	0	1	0	move down (demotion)	replay:1
-luminus_count	12	luminus_count::replay::compiled::Demanded	replay::compiled	named from below	1	91.2	0	1	0	move down (demotion)	layer:1
-luminus_count	13	luminus_count::replay::closed::Closed::visits	replay::closed	named from below	1	92.2	0	1	0	move down (demotion)	replay:1
-luminus_count	14	luminus_count::paths::index::Index	paths::index	named from below	1	93.1	0	0	1	move down (demotion)	log:1
-luminus_count	15	luminus_count::log::Raised	log	named from below	1	94.1	0	0	1	move down (demotion)	action:1
-luminus_count	16	luminus_count::log::<impl layer::Counting<'s>>::judge	log	names up	1	95.1	1	0	0	split the type or its state (factoring)	constant:1
-luminus_count	17	luminus_count::log::<impl layer::Counting<'s>>::leaned	log	named from below	1	96.1	1	0	0	split the type or its state (factoring)	action:1
-luminus_count	18	luminus_count::log::Count::back	log	named from below	1	97.1	0	1	0	move down (demotion)	layer:1
-luminus_count	19	luminus_count::log::Count::mark	log	named from below	1	98.0	0	1	0	move down (demotion)	layer:1
-luminus_count	20	luminus_count::log::Count::new	log	named from below	1	99.0	0	1	0	move down (demotion)	layer:1
-luminus_count	21	luminus_count::log::CountMark	log	named from below	1	100.0	0	0	1	move down (demotion)	layer:1
+luminus_conversion	12	luminus_conversion::comparison::readings::No	comparison::readings	named from below	5	57.0	1	4	0	move down (demotion)	comparison::undecided:5
+luminus_conversion	13	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::matched_type	types::type_of_waiting	names up	4	58.7	4	0	0	split the type or its state (factoring)	types::known:4
+luminus_conversion	14	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::telescope_or	types::telescope	names up	4	60.4	1	3	0	move up, or hand it what it needs (escalation, callback)	types::equality:4
+luminus_conversion	15	luminus_conversion::comparison::questions::<impl layer::Converting<'s>>::one_shape_as_written	comparison::questions	named from below	4	62.1	4	0	0	split the type or its state (factoring)	types::equality:4
+luminus_conversion	16	luminus_conversion::arithmetic::reader::<impl layer::Converting<'s>>::is_arithmetic	arithmetic::reader	named from below	4	63.8	4	0	0	split the type or its state (factoring)	arithmetic::atom_keys:2,comparison::machine:1,comparison::opened:1
+luminus_conversion	17	luminus_conversion::arithmetic::polynomials::<impl layer::Converting<'s>>::read_number_once	arithmetic::polynomials	names up	4	65.5	3	1	0	split the type or its state (factoring)	arithmetic::depth:2,arithmetic::fractions:1,arithmetic::quotients:1
+luminus_conversion	18	luminus_conversion::arithmetic::polynomials::<impl layer::Converting<'s>>::read_number	arithmetic::polynomials	named from below	4	67.2	4	0	0	split the type or its state (factoring)	arithmetic::reader:4
+luminus_conversion	19	luminus_conversion::types::walk::<impl layer::Converting<'s>>::walk_branches	types::walk	names up	3	68.5	1	2	0	move up, or hand it what it needs (escalation, callback)	types::constructors:3
+luminus_conversion	20	luminus_conversion::types::walk::Walking	types::walk	named from below	3	69.8	0	2	1	move down (demotion)	layer:3
+luminus_conversion	21	luminus_conversion::types::equality::<impl layer::Converting<'s>>::is_proposition	types::equality	named from below	3	71.1	3	0	0	split the type or its state (factoring)	comparison::values_of:1,reduction::cast:1,types::mentions:1
+luminus_conversion	22	luminus_conversion::types::class::Answered	types::class	named from below	3	72.3	0	0	3	move down (demotion)	layer:3
+luminus_conversion	23	luminus_conversion::reduction::rules_of_computation::<impl layer::Converting<'s>>::calls_one	reduction::rules_of_computation	names up	3	73.6	3	0	0	split the type or its state (factoring)	comparison::questions:2,comparison::written:1
+luminus_conversion	24	luminus_conversion::memos::ConversionMemos	memos	names up	3	74.9	0	0	3	move up, or hand it what it needs (escalation, callback)	types::walk:2,comparison::undecided:1
+luminus_conversion	25	luminus_conversion::comparison::questions::<impl layer::Converting<'s>>::converts_as_it_stands	comparison::questions	named from below	3	76.2	3	0	0	split the type or its state (factoring)	reduction::cast:2,types::known:1
+luminus_conversion	26	luminus_conversion::arithmetic::polynomials::interpret	arithmetic::polynomials	names up	3	77.4	0	0	3	move up, or hand it what it needs (escalation, callback)	arithmetic::quotients:3
+luminus_conversion	27	luminus_conversion::arithmetic::fractions::FractionSort	arithmetic::fractions	named from below	3	78.7	0	2	1	move down (demotion)	arithmetic::reader:2,arithmetic::propositions:1
+luminus_conversion	28	luminus_conversion::types::walk::Kept	types::walk	names up	2	79.6	0	0	2	move up, or hand it what it needs (escalation, callback)	types::built:1,types::class:1
+luminus_conversion	29	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::type_of_waiting	types::type_of_waiting	names up	2	80.4	2	0	0	split the type or its state (factoring)	comparison::one_value:1,types::calls:1
+luminus_conversion	30	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::result	types::telescope	names up	2	81.3	2	0	0	split the type or its state (factoring)	types::equality:2
+luminus_conversion	31	luminus_conversion::types::judgment::<impl layer::Converting<'s>>::one_value_type	types::judgment	named from below	2	82.1	2	0	0	split the type or its state (factoring)	comparison::one_value:1,types::mentions:1
+luminus_conversion	32	luminus_conversion::reduction::equation::<impl layer::Converting<'s>>::declared_value	reduction::equation	named from below	2	83.0	2	0	0	split the type or its state (factoring)	comparison::opened:1,reduction::weak_head:1
+luminus_conversion	33	luminus_conversion::comparison::readings::Comparing	comparison::readings	named from below	2	83.8	0	1	1	move down (demotion)	layer:2
+luminus_conversion	34	luminus_conversion::comparison::opened::<impl layer::Converting<'s>>::opened_side	comparison::opened	names up	2	84.7	0	2	0	move up, or hand it what it needs (escalation, callback)	comparison::machine:2
+luminus_conversion	35	luminus_conversion::comparison::machine::<impl layer::Converting<'s>>::turn_steps	comparison::machine	names up	2	85.5	2	0	0	split the type or its state (factoring)	arithmetic::reader:1,comparison::one_value:1
+luminus_conversion	36	luminus_conversion::arithmetic::reader::<impl layer::Converting<'s>>::read_as_more_than_an_atom	arithmetic::reader	names up	2	86.4	1	1	0	move up, or hand it what it needs (escalation, callback)	arithmetic::fractions:1,arithmetic::polynomials:1
+luminus_conversion	37	luminus_conversion::arithmetic::reader::<impl layer::Converting<'s>>::linear_sort	arithmetic::reader	names up	2	87.2	2	0	0	split the type or its state (factoring)	arithmetic::fractions:1,arithmetic::polynomials:1
+luminus_conversion	38	luminus_conversion::arithmetic::reader::<impl layer::Converting<'s>>::linear_difference	arithmetic::reader	names up	2	88.1	0	2	0	move up, or hand it what it needs (escalation, callback)	arithmetic::polynomials:2
+luminus_conversion	39	luminus_conversion::types::walk::<impl layer::Converting<'s>>::read_at_new_variables	types::walk	names up	1	88.5	1	0	0	split the type or its state (factoring)	types::equality:1
+luminus_conversion	40	luminus_conversion::types::walk::Walking::new	types::walk	named from below	1	88.9	0	1	0	move down (demotion)	layer:1
+luminus_count	1	luminus_count::log::Count	log	named from below	33	29.7	2	31	0	move down (demotion)	layer:33
+luminus_count	2	luminus_count::log::Computes	log	named from below	17	45.0	7	10	0	move down (demotion)	here:15,layer:2
+luminus_count	3	luminus_count::log::Event	log	named from below	16	59.5	0	16	0	move down (demotion)	layer:16
+luminus_count	4	luminus_count::replay::Engine::new	replay	names up	10	68.5	0	0	10	move up, or hand it what it needs (escalation, callback)	replay::closed:2,replay::compiled:2,replay::region:2,replay::runs:2
+luminus_count	5	luminus_count::replay::Replay	replay	names up	5	73.0	0	0	5	move up, or hand it what it needs (escalation, callback)	replay::closed:1,replay::compiled:1,replay::region:1,replay::runs:1
+luminus_count	6	luminus_count::log::CountMark	log	named from below	5	77.5	0	4	1	move down (demotion)	layer:5
+luminus_count	7	luminus_count::action::Ran	action	named from below	4	81.1	0	1	3	move down (demotion)	memos:3,layer:1
+luminus_count	8	luminus_count::log::Count::push	log	named from below	3	83.8	0	3	0	move down (demotion)	layer:3
+luminus_count	9	luminus_count::log::Count	log	names up	3	86.5	0	3	0	move up, or hand it what it needs (escalation, callback)	paths::index:1,replay:1,replay::compiled:1
+luminus_count	10	luminus_count::log::StatementDepth	log	named from below	2	88.3	0	2	0	move down (demotion)	layer:2
+luminus_count	11	luminus_count::log::<impl layer::Counting<'s>>::log	log	named from below	2	90.1	2	0	0	split the type or its state (factoring)	layer:2
+luminus_count	12	luminus_count::log::Count::back	log	named from below	2	91.9	1	1	0	move down (demotion)	layer:2
+luminus_count	13	luminus_count::replay::uses::Uses::spent_by	replay::uses	named from below	1	92.8	0	1	0	move down (demotion)	replay:1
+luminus_count	14	luminus_count::replay::compiled::Demanded	replay::compiled	named from below	1	93.7	0	1	0	move down (demotion)	layer:1
+luminus_count	15	luminus_count::replay::closed::Closed::visits	replay::closed	named from below	1	94.6	0	1	0	move down (demotion)	replay:1
+luminus_count	16	luminus_count::paths::index::Index	paths::index	named from below	1	95.5	0	1	0	move down (demotion)	log:1
+luminus_count	17	luminus_count::log::Raised	log	named from below	1	96.4	0	0	1	move down (demotion)	action:1
+luminus_count	18	luminus_count::log::<impl layer::Counting<'s>>::judge	log	names up	1	97.3	1	0	0	split the type or its state (factoring)	constant:1
+luminus_count	19	luminus_count::log::<impl layer::Counting<'s>>::leaned	log	named from below	1	98.2	1	0	0	split the type or its state (factoring)	action:1
+luminus_count	20	luminus_count::log::Count::mark	log	named from below	1	99.1	1	0	0	split the type or its state (factoring)	layer:1
+luminus_count	21	luminus_count::log::Count::new	log	named from below	1	100.0	0	1	0	move down (demotion)	layer:1
 luminus_names	1	luminus_names::names::row_alone	names	named from below	3	60.0	0	0	3	move down (demotion)	role_table:3
 luminus_names	2	luminus_names::role_table::Role::operator	role_table	names up	2	100.0	0	0	2	move up, or hand it what it needs (escalation, callback)	operations:2
 luminus_reduced	1	luminus_reduced::nodes::runs_nothing_of_each	nodes	names up	5	38.5	0	5	0	move up, or hand it what it needs (escalation, callback)	statement:4,form:1
@@ -233,42 +233,39 @@ luminus_terms	16	luminus_terms::known::Known	known	named from below	1	100.0	0	0	
 luminus_tidy	1	luminus_tidy::marks::Ledger::<'w>::finish	marks	names up	3	60.0	0	0	3	move up, or hand it what it needs (escalation, callback)	questions:3
 luminus_tidy	2	luminus_tidy::workspace::File	workspace	names up	1	80.0	0	0	1	move up, or hand it what it needs (escalation, callback)	marks:1
 luminus_tidy	3	luminus_tidy::workspace::Workspace::read	workspace	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	marks:1
-luminus_typing	1	luminus_typing::kernel::layer::Typing	kernel::layer	named from below	7	9.0	5	2	0	split the type or its state (factoring)	kernel::termination::recursion:5,kernel::termination::arguments:2
-luminus_typing	2	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	names up	6	16.7	0	0	6	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:3,kernel::termination::holds:3
-luminus_typing	3	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'s>>::owed_asked	kernel::steps::owed	names up	6	24.4	1	5	0	move up, or hand it what it needs (escalation, callback)	kernel::steps::waiting:5,kernel::types:1
-luminus_typing	4	luminus_typing::forms::call::Callee	forms::call	named from below	6	32.1	0	6	0	move down (demotion)	kernel::termination::bodies:6
-luminus_typing	5	luminus_typing::kernel::termination::recursion::RecursionMark	kernel::termination::recursion	names up	4	37.2	0	0	4	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:2,kernel::termination::holds:2
-luminus_typing	6	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'s>>::part_holds_taken	kernel::termination::holds	names up	4	42.3	1	3	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:4
-luminus_typing	7	luminus_typing::kernel::termination::holds::HoldsQuestion	kernel::termination::holds	named from below	4	47.4	0	3	1	move down (demotion)	kernel::termination::recursion:4
-luminus_typing	8	luminus_typing::kernel::termination::holds::Holding	kernel::termination::holds	named from below	3	51.3	0	0	3	move down (demotion)	kernel::memos:3
-luminus_typing	9	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::type_of_value	kernel::readback::writes	named from below	3	55.1	1	2	0	move down (demotion)	kernel::readback::quote:2,kernel::typed:1
-luminus_typing	10	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::parameter_expected	kernel::types	names up	2	57.7	1	1	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:2
-luminus_typing	11	luminus_typing::kernel::typed::Typed	kernel::typed	named from below	2	60.3	0	2	0	move down (demotion)	kernel::termination::holds:2
-luminus_typing	12	luminus_typing::kernel::termination::bodies::<impl kernel::layer::Typing<'s>>::read_later	kernel::termination::bodies	named from below	2	62.8	2	0	0	split the type or its state (factoring)	kernel::termination::recursion:2
-luminus_typing	13	luminus_typing::kernel::steps::owed::Owing	kernel::steps::owed	named from below	2	65.4	0	2	0	move down (demotion)	kernel::layer:2
-luminus_typing	14	luminus_typing::kernel::steps::owed::Owing::settled	kernel::steps::owed	named from below	2	67.9	0	2	0	move down (demotion)	kernel::layer:2
-luminus_typing	15	luminus_typing::kernel::steps::in_attempt::InAttempt::<kernel::scope::Sequence>::back	kernel::steps::in_attempt	names up	2	70.5	0	2	0	move up, or hand it what it needs (escalation, callback)	kernel::scope:2
-luminus_typing	16	luminus_typing::kernel::scope::Opened	kernel::scope	names up	2	73.1	0	0	2	move up, or hand it what it needs (escalation, callback)	forms::join:1,forms::matching:1
-luminus_typing	17	luminus_typing::forms::call::<impl kernel::layer::Typing<'s>>::call	forms::call	names up	2	75.6	2	0	0	split the type or its state (factoring)	forms::verdict:2
-luminus_typing	18	luminus_typing::kernel::steps::in_attempt		names up	1	76.9	0	0	1	move up, or hand it what it needs (escalation, callback)	kernel::scope:1
-luminus_typing	19	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::mention_type	kernel::types	names up	1	78.2	1	0	0	split the type or its state (factoring)	forms::verdict:1
-luminus_typing	20	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'s>>::raised_from	kernel::typed	names up	1	79.5	1	0	0	split the type or its state (factoring)	kernel::entries:1
-luminus_typing	21	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'s>>::write_back	kernel::typed	names up	1	80.8	1	0	0	split the type or its state (factoring)	kernel::readback::writes:1
-luminus_typing	22	luminus_typing::kernel::typed::Typed::<C>::holding_taken	kernel::typed	named from below	1	82.1	0	1	0	move down (demotion)	kernel::termination::holds:1
-luminus_typing	23	luminus_typing::kernel::typed::Typed::<C>::holding	kernel::typed	named from below	1	83.3	0	1	0	move down (demotion)	kernel::termination::holds:1
-luminus_typing	24	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	named from below	1	84.6	0	1	0	move down (demotion)	kernel::termination::arguments:1
-luminus_typing	25	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'s>>::walk_not_given	kernel::termination::holds	names up	1	85.9	1	0	0	split the type or its state (factoring)	kernel::entries:1
-luminus_typing	26	luminus_typing::kernel::termination::arguments::<impl kernel::layer::Typing<'s>>::progressed_of	kernel::termination::arguments	names up	1	87.2	1	0	0	split the type or its state (factoring)	kernel::readback::shape:1
-luminus_typing	27	luminus_typing::kernel::steps::waiting::<impl kernel::layer::Typing<'s>>::asked_again	kernel::steps::waiting	names up	1	88.5	1	0	0	split the type or its state (factoring)	kernel::steps::brackets:1
-luminus_typing	28	luminus_typing::kernel::steps::owed::Owing::mark	kernel::steps::owed	named from below	1	89.7	0	1	0	move down (demotion)	kernel::layer:1
-luminus_typing	29	luminus_typing::kernel::steps::owed::OwingMark	kernel::steps::owed	named from below	1	91.0	0	0	1	move down (demotion)	kernel::layer:1
-luminus_typing	30	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'s>>::owed_at_end	kernel::steps::owed	names up	1	92.3	1	0	0	split the type or its state (factoring)	kernel::entries:1
-luminus_typing	31	luminus_typing::kernel::steps::owed::Owing::back	kernel::steps::owed	named from below	1	93.6	0	1	0	move down (demotion)	kernel::layer:1
-luminus_typing	32	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::member_site	kernel::readback::writes	named from below	1	94.9	1	0	0	split the type or its state (factoring)	kernel::readback::shape:1
-luminus_typing	33	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::unknown_beside	kernel::readback::writes	named from below	1	96.2	0	1	0	move down (demotion)	kernel::readback::quote:1
-luminus_typing	34	luminus_typing::forms::decided::<impl kernel::layer::Typing<'s>>::decided	forms::decided	named from below	1	97.4	1	0	0	split the type or its state (factoring)	finished::walk:1
-luminus_typing	35	luminus_typing::forms::call::Function::ends	forms::call	names up	1	98.7	0	1	0	move up, or hand it what it needs (escalation, callback)	cells::known:1
-luminus_typing	36	luminus_typing::cells::frame::<impl kernel::layer::Typing<'s>>::packed_frame	cells::frame	names up	1	100.0	1	0	0	split the type or its state (factoring)	cells::fields:1
+luminus_typing	1	luminus_typing::kernel::layer::Typing	kernel::layer	named from below	7	9.5	5	2	0	split the type or its state (factoring)	kernel::termination::recursion:5,kernel::termination::arguments:2
+luminus_typing	2	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	names up	6	17.6	0	0	6	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:3,kernel::termination::holds:3
+luminus_typing	3	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'s>>::owed_asked	kernel::steps::owed	names up	6	25.7	1	5	0	move up, or hand it what it needs (escalation, callback)	kernel::steps::waiting:5,kernel::types:1
+luminus_typing	4	luminus_typing::forms::call::Callee	forms::call	named from below	6	33.8	0	6	0	move down (demotion)	kernel::termination::bodies:6
+luminus_typing	5	luminus_typing::kernel::termination::recursion::RecursionMark	kernel::termination::recursion	names up	4	39.2	0	0	4	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:2,kernel::termination::holds:2
+luminus_typing	6	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'s>>::part_holds_taken	kernel::termination::holds	names up	4	44.6	1	3	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:4
+luminus_typing	7	luminus_typing::kernel::termination::holds::HoldsQuestion	kernel::termination::holds	named from below	4	50.0	0	3	1	move down (demotion)	kernel::termination::recursion:4
+luminus_typing	8	luminus_typing::kernel::termination::holds::Holding	kernel::termination::holds	named from below	3	54.1	0	0	3	move down (demotion)	kernel::memos:3
+luminus_typing	9	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::type_of_value	kernel::readback::writes	named from below	3	58.1	1	2	0	move down (demotion)	kernel::readback::quote:2,kernel::typed:1
+luminus_typing	10	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::parameter_expected	kernel::types	names up	2	60.8	1	1	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:2
+luminus_typing	11	luminus_typing::kernel::typed::Typed	kernel::typed	named from below	2	63.5	0	2	0	move down (demotion)	kernel::termination::holds:2
+luminus_typing	12	luminus_typing::kernel::termination::bodies::<impl kernel::layer::Typing<'s>>::read_later	kernel::termination::bodies	named from below	2	66.2	2	0	0	split the type or its state (factoring)	kernel::termination::recursion:2
+luminus_typing	13	luminus_typing::kernel::steps::owed::Owing	kernel::steps::owed	named from below	2	68.9	0	2	0	move down (demotion)	kernel::layer:2
+luminus_typing	14	luminus_typing::kernel::steps::in_attempt::InAttempt::<kernel::scope::Sequence>::back	kernel::steps::in_attempt	names up	2	71.6	0	2	0	move up, or hand it what it needs (escalation, callback)	kernel::scope:2
+luminus_typing	15	luminus_typing::kernel::scope::Opened	kernel::scope	names up	2	74.3	0	0	2	move up, or hand it what it needs (escalation, callback)	forms::join:1,forms::matching:1
+luminus_typing	16	luminus_typing::forms::call::<impl kernel::layer::Typing<'s>>::call	forms::call	names up	2	77.0	2	0	0	split the type or its state (factoring)	forms::verdict:2
+luminus_typing	17	luminus_typing::kernel::steps::in_attempt		names up	1	78.4	0	0	1	move up, or hand it what it needs (escalation, callback)	kernel::scope:1
+luminus_typing	18	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::mention_type	kernel::types	names up	1	79.7	1	0	0	split the type or its state (factoring)	forms::verdict:1
+luminus_typing	19	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'s>>::raised_from	kernel::typed	names up	1	81.1	1	0	0	split the type or its state (factoring)	kernel::entries:1
+luminus_typing	20	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'s>>::write_back	kernel::typed	names up	1	82.4	1	0	0	split the type or its state (factoring)	kernel::readback::writes:1
+luminus_typing	21	luminus_typing::kernel::typed::Typed::<C>::holding_taken	kernel::typed	named from below	1	83.8	0	1	0	move down (demotion)	kernel::termination::holds:1
+luminus_typing	22	luminus_typing::kernel::typed::Typed::<C>::holding	kernel::typed	named from below	1	85.1	0	1	0	move down (demotion)	kernel::termination::holds:1
+luminus_typing	23	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	named from below	1	86.5	0	1	0	move down (demotion)	kernel::termination::arguments:1
+luminus_typing	24	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'s>>::walk_not_given	kernel::termination::holds	names up	1	87.8	1	0	0	split the type or its state (factoring)	kernel::entries:1
+luminus_typing	25	luminus_typing::kernel::termination::arguments::<impl kernel::layer::Typing<'s>>::progressed_of	kernel::termination::arguments	names up	1	89.2	1	0	0	split the type or its state (factoring)	kernel::readback::shape:1
+luminus_typing	26	luminus_typing::kernel::steps::waiting::<impl kernel::layer::Typing<'s>>::asked_again	kernel::steps::waiting	names up	1	90.5	1	0	0	split the type or its state (factoring)	kernel::steps::brackets:1
+luminus_typing	27	luminus_typing::kernel::steps::owed::OwingMark	kernel::steps::owed	named from below	1	91.9	0	0	1	move down (demotion)	kernel::layer:1
+luminus_typing	28	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'s>>::owed_at_end	kernel::steps::owed	names up	1	93.2	1	0	0	split the type or its state (factoring)	kernel::entries:1
+luminus_typing	29	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::member_site	kernel::readback::writes	named from below	1	94.6	1	0	0	split the type or its state (factoring)	kernel::readback::shape:1
+luminus_typing	30	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::unknown_beside	kernel::readback::writes	named from below	1	95.9	0	1	0	move down (demotion)	kernel::readback::quote:1
+luminus_typing	31	luminus_typing::forms::decided::<impl kernel::layer::Typing<'s>>::decided	forms::decided	named from below	1	97.3	1	0	0	split the type or its state (factoring)	finished::walk:1
+luminus_typing	32	luminus_typing::forms::call::Function::ends	forms::call	names up	1	98.6	0	1	0	move up, or hand it what it needs (escalation, callback)	cells::known:1
+luminus_typing	33	luminus_typing::cells::frame::<impl kernel::layer::Typing<'s>>::packed_frame	cells::frame	names up	1	100.0	1	0	0	split the type or its state (factoring)	cells::fields:1
 luminus_values	1	luminus_values::readings::Since	readings	named from below	14	8.9	0	12	2	move down (demotion)	region:14
 luminus_values	2	luminus_values::region::Region	region	named from below	13	17.2	5	8	0	move down (demotion)	value:7,levels:6
 luminus_values	3	luminus_values::value::Value	value	names up	11	24.2	0	11	0	move up, or hand it what it needs (escalation, callback)	nodes:10,levels:1

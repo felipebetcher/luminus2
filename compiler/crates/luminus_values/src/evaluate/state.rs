@@ -24,6 +24,67 @@ pub(super) struct SourceNode<'s> {
     pub(super) resolved: Vec<Option<Global>>,
 }
 
+/// The state of the check apart from the region, whose marks are
+/// `Values`'.
+impl<'s> luminus_structures::Part for State<'s> {
+    type Mark = StateMark<'s>;
+
+    /// The state to come back to (`Check::checkpoint`), apart from the
+    /// region: what nests, by a copy. The steps spent since stay spent:
+    /// an attempt given up was work done. The blocks read stay read: each
+    /// is a source the answers kept by block are keyed by, which outlive
+    /// a rollback, so a source is never numbered again for another. The stack the walks nest on is as deep again once the walk
+    /// that took the mark returns to it, whatever ended what it called.
+    fn mark(&mut self) -> StateMark<'s> {
+        let Self {
+            region: _,
+            sources: _,
+            root: _,
+            bounds,
+            steps: _,
+            stack: _,
+            pending,
+            computing,
+            alive,
+            dropped,
+            running,
+            own_blocks: _,
+            // The driver says where it stands, between its attempts.
+            standing: _,
+            // What was read stays read.
+        } = self;
+        StateMark {
+            bounds: *bounds,
+            pending: pending.len(),
+            computing: *computing,
+            alive: *alive,
+            dropped: *dropped,
+            running: *running,
+            _sources: std::marker::PhantomData,
+        }
+    }
+
+    fn keep(&mut self, _: StateMark<'s>) {}
+
+    fn back(&mut self, mark: StateMark<'s>) {
+        let StateMark {
+            bounds,
+            pending,
+            computing,
+            alive,
+            dropped,
+            running,
+            _sources: _,
+        } = mark;
+        self.bounds = bounds;
+        self.pending.truncate(pending);
+        self.computing = computing;
+        self.alive = alive;
+        self.dropped = dropped;
+        self.running = running;
+    }
+}
+
 /// What `State::mark` keeps, to come back to.
 pub struct StateMark<'s> {
     bounds: Bounds,
@@ -162,59 +223,6 @@ impl<'s> State<'s> {
     ) -> Option<Declaration> {
         root.written(member)?;
         root.declaration(member)
-    }
-
-    /// The state to come back to (`Check::checkpoint`), apart from the
-    /// region: what nests, by a copy. The steps spent since stay spent:
-    /// an attempt given up was work done. The blocks read stay read: each
-    /// is a source the answers kept by block are keyed by, which outlive
-    /// a rollback, so a source is never numbered again for another. The stack the walks nest on is as deep again once the walk
-    /// that took the mark returns to it, whatever ended what it called.
-    pub fn mark(&self) -> StateMark<'s> {
-        let Self {
-            region: _,
-            sources: _,
-            root: _,
-            bounds,
-            steps: _,
-            stack: _,
-            pending,
-            computing,
-            alive,
-            dropped,
-            running,
-            own_blocks: _,
-            // The driver says where it stands, between its attempts.
-            standing: _,
-            // What was read stays read.
-        } = self;
-        StateMark {
-            bounds: *bounds,
-            pending: pending.len(),
-            computing: *computing,
-            alive: *alive,
-            dropped: *dropped,
-            running: *running,
-            _sources: std::marker::PhantomData,
-        }
-    }
-
-    pub fn back(&mut self, mark: StateMark<'s>) {
-        let StateMark {
-            bounds,
-            pending,
-            computing,
-            alive,
-            dropped,
-            running,
-            _sources: _,
-        } = mark;
-        self.bounds = bounds;
-        self.pending.truncate(pending);
-        self.computing = computing;
-        self.alive = alive;
-        self.dropped = dropped;
-        self.running = running;
     }
 
     /// From here on, the check spends within `limits`: each budget

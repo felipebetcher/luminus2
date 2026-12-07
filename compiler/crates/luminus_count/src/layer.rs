@@ -10,8 +10,9 @@ use crate::log::StatementDepth;
 use crate::log::{Count, CountMark};
 use crate::memos::{CountMemos, CountMemosMark};
 use luminus_conversion::layer::{Converting, ConvertingMark};
+use luminus_structures::Part;
 use luminus_work::entries::Leaned;
-use luminus_work::layer::{Layer, Work};
+use luminus_work::layer::{Layer, Levels, Work};
 use luminus_work::run::Spot;
 
 /// The check at the layer of the count of uses.
@@ -283,6 +284,22 @@ impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Counting<'s> {
     }
 }
 
+/// The log of the count: what it logged since a mark stays where kept,
+/// and goes where taken back (`Count::back`).
+impl Part for Count {
+    type Mark = CountMark;
+
+    fn mark(&mut self) -> CountMark {
+        Count::mark(self)
+    }
+
+    fn keep(&mut self, _: CountMark) {}
+
+    fn back(&mut self, mark: CountMark) {
+        Count::back(self, mark);
+    }
+}
+
 impl<'s> luminus_work::layer::CheckpointPart<'s> for Counting<'s> {
     type Mark = CountingMark<'s>;
 
@@ -306,7 +323,7 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for Counting<'s> {
     }
 
     /// Gives up what this layer and the ones beneath did since a mark.
-    fn checkpoint_back(&mut self, mark: CountingMark<'s>, keep_levels: bool) {
+    fn checkpoint_back(&mut self, mark: CountingMark<'s>, levels: Levels) {
         let CountingMark {
             below,
             count,
@@ -316,20 +333,21 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for Counting<'s> {
         self.count.back(count);
         self.count_memos.back(memos);
         self.leans_at.truncate(leans_at);
-        self.below.checkpoint_back(below, keep_levels);
+        self.below.checkpoint_back(below, levels);
     }
 
     /// Keeps what this layer and the ones beneath did since a mark.
     fn checkpoint_kept(&mut self, mark: CountingMark<'s>) {
         let CountingMark {
             below,
-            // What was logged and the leans stay as they are.
-            count: _,
+            count,
             memos,
+            // The leans stay as they are.
             leans_at: _,
         } = mark;
         self.below.checkpoint_kept(below);
-        self.count_memos.commit(memos);
+        self.count.keep(count);
+        self.count_memos.keep(memos);
     }
 }
 

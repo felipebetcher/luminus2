@@ -18,7 +18,7 @@ use luminus_terms::Term;
 use luminus_values::value::{Local, Source};
 
 use crate::kernel::termination::holds::Holding;
-use luminus_structures::{TrailMark, TrailedMap};
+use luminus_structures::{Part, TrailMark, TrailedMap};
 use luminus_work::entries::Leaned;
 
 /// What the rules of typing keep beside the values, for one check.
@@ -41,7 +41,7 @@ pub(crate) struct TypingMemos {
 }
 
 /// What was kept at a checkpoint (`TypingMemos::mark`).
-pub(super) struct TypingMemosMark {
+pub(crate) struct TypingMemosMark {
     holdings: TrailMark,
     leaned: TrailMark,
 }
@@ -82,25 +82,35 @@ impl TypingMemos {
     pub(super) fn take_leaned(&mut self, local: Local) -> Option<Vec<Leaned>> {
         self.leaned.remove(&local)
     }
+}
 
-    /// From here to the matching `back` or `commit`, what is kept is
-    /// trailed. O(1).
-    pub(super) fn mark(&mut self) -> TypingMemosMark {
+/// Every field is named, so one added does not build until it says how
+/// it comes back. O(1) to mark and to keep; going back O(what was kept
+/// since).
+impl Part for TypingMemos {
+    type Mark = TypingMemosMark;
+
+    fn mark(&mut self) -> TypingMemosMark {
+        let Self {
+            holdings,
+            leaned,
+            // What its key alone says, left to grow.
+            called: _,
+            called_positions: _,
+        } = self;
         TypingMemosMark {
-            holdings: self.holdings.mark(),
-            leaned: self.leaned.mark(),
+            holdings: holdings.mark(),
+            leaned: leaned.mark(),
         }
     }
 
-    /// Takes back what was kept since a mark. O(what was kept since).
-    pub(super) fn back(&mut self, mark: TypingMemosMark) {
-        self.holdings.back(mark.holdings);
-        self.leaned.back(mark.leaned);
+    fn keep(&mut self, mark: TypingMemosMark) {
+        self.holdings.keep(mark.holdings);
+        self.leaned.keep(mark.leaned);
     }
 
-    /// Keeps what was kept since a mark.
-    pub(super) fn commit(&mut self, mark: TypingMemosMark) {
-        self.holdings.commit(mark.holdings);
-        self.leaned.commit(mark.leaned);
+    fn back(&mut self, mark: TypingMemosMark) {
+        self.holdings.back(mark.holdings);
+        self.leaned.back(mark.leaned);
     }
 }

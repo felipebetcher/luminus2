@@ -15,6 +15,7 @@ use crate::kernel::termination::bodies::Caller;
 use crate::kernel::termination::bodies::LabelEntry;
 use crate::value::{Local, Value};
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_structures::Part;
 use luminus_terms::Member;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Spot;
@@ -140,7 +141,7 @@ pub(crate) struct Recursion {
 }
 
 /// What `Recursion::mark` keeps, to come back to.
-pub(in crate::kernel) struct RecursionMark {
+pub(crate) struct RecursionMark {
     callers: Vec<Caller>,
     parameters: Vec<Vec<Local>>,
     mentions: usize,
@@ -191,10 +192,13 @@ impl Recursion {
             held_owed: Vec::new(),
         }
     }
+}
 
-    /// The state to come back to (`Check::checkpoint`): what is logged
-    /// by its length, and the rest by a copy.
-    pub(in crate::kernel) fn mark(&self) -> RecursionMark {
+/// What is logged comes back by its length, and the rest by a copy.
+impl Part for Recursion {
+    type Mark = RecursionMark;
+
+    fn mark(&mut self) -> RecursionMark {
         let Self {
             callers,
             // A body or an entry begun is told by its serial, which an
@@ -241,7 +245,9 @@ impl Recursion {
         }
     }
 
-    pub(in crate::kernel) fn back(&mut self, mark: RecursionMark) {
+    fn keep(&mut self, _: RecursionMark) {}
+
+    fn back(&mut self, mark: RecursionMark) {
         let RecursionMark {
             callers,
             parameters,

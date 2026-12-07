@@ -227,6 +227,22 @@ pub struct Answers<K, V, L> {
     lasting: PhantomData<L>,
 }
 
+/// The answers kept since a mark go where it is taken back (`truncate`);
+/// kept, they stay.
+impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> luminus_structures::Part for Answers<K, V, L> {
+    type Mark = AnswersMark;
+
+    fn mark(&mut self) -> AnswersMark {
+        Answers::mark(self)
+    }
+
+    fn keep(&mut self, _: AnswersMark) {}
+
+    fn back(&mut self, mark: AnswersMark) {
+        self.truncate(mark);
+    }
+}
+
 impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Default for Answers<K, V, L> {
     fn default() -> Self {
         Self::new()
