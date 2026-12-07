@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on b25a74c93. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on aaed28076. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
@@ -7,7 +7,7 @@ luminus_conversion	comparison::level::Found	luminus_values::levels::Found	struct
 luminus_count	records::Told	luminus_conversion::types::telescope::Told	enum	luminus_conversion	1	luminus_typing	
 luminus_reduced	Mark	luminus_syntax::form::Mark	enum	luminus_syntax	1	luminus_names	luminus_cli
 luminus_rules	terms::ConstructorNumber	luminus_terms::handles::ConstructorNumber	struct	luminus_terms	11	luminus_checker,luminus_checker_asking,luminus_checker_goals,luminus_checker_propositions,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_theories,luminus_checker_tokens,luminus_decide,luminus_names	luminus_decide
-luminus_rules	Value	luminus_values::value::Value	type_alias	luminus_values	10	luminus_checker,luminus_checker_asking,luminus_checker_goals,luminus_checker_propositions,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_theories,luminus_checker_tokens,luminus_names	
+luminus_rules	Value	luminus_values::value::Value	struct	luminus_values	10	luminus_checker,luminus_checker_asking,luminus_checker_goals,luminus_checker_propositions,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_theories,luminus_checker_tokens,luminus_names	
 luminus_rules	HoldsConverting	luminus_conversion::layer::HoldsConverting	trait	luminus_conversion	9	luminus_checker,luminus_checker_asking,luminus_checker_goals,luminus_checker_propositions,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_theories,luminus_checker_tokens	
 luminus_rules	HoldsTyping	luminus_typing::kernel::layer::HoldsTyping	trait	luminus_typing	9	luminus_checker,luminus_checker_asking,luminus_checker_goals,luminus_checker_propositions,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_theories,luminus_checker_tokens	
 luminus_rules	TypingReads	luminus_typing::kernel::reads::TypingReads	trait	luminus_typing	9	luminus_checker,luminus_checker_asking,luminus_checker_goals,luminus_checker_propositions,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_theories,luminus_checker_tokens	
@@ -42,6 +42,7 @@ luminus_rules	Layer	luminus_work::layer::Layer	trait	luminus_work	5	luminus_chec
 luminus_rules	ProofPart	luminus_writer::proof::ProofPart	enum	luminus_writer	5	luminus_checker,luminus_checker_goals,luminus_checker_propositions,luminus_checker_search,luminus_checker_theories	
 luminus_rules	Steps	luminus_work::layer::Steps	struct	luminus_work	5	luminus_checker,luminus_checker_asking,luminus_checker_goals,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	Typed	luminus_typing::kernel::typed::Typed	struct	luminus_typing	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	ValueForm	luminus_values::value::ValueForm	enum	luminus_values	5	luminus_checker,luminus_checker_asking,luminus_checker_state,luminus_checker_theories,luminus_checker_tokens	
 luminus_rules	terms::Known	luminus_terms::known::Known	enum	luminus_terms	5	luminus_checker,luminus_checker_asking,luminus_checker_theories,luminus_checker_tokens,luminus_names	
 luminus_rules	Environment	luminus_values::environment::Environment	struct	luminus_values	4	luminus_checker,luminus_checker_asking,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	HeadShape	luminus_typing::kernel::readback::shape::HeadShape	enum	luminus_typing	4	luminus_checker_asking,luminus_checker_goals,luminus_checker_search,luminus_checker_theories	

@@ -1,4 +1,4 @@
-# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on b25a74c93. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
+# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on aaed28076. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
 unit	rank	item	module	role	pairs	covered_percent	one_type	through_a_type	separate	way	other_modules
 luminus_checker	1	luminus_checker::walk::root::Walking	walk::root	names up	12	6.8	0	0	12	move up, or hand it what it needs (escalation, callback)	definitions::local:2,blocks::binding:1,definitions::block:1,definitions::expected_types:1
 luminus_checker	2	luminus_checker::walk::root::Walking::<'s>::new	walk::root	names up	12	13.6	0	0	12	move up, or hand it what it needs (escalation, callback)	definitions::local:2,blocks::binding:1,definitions::block:1,definitions::expected_types:1
@@ -269,43 +269,33 @@ luminus_typing	37	luminus_typing::kernel::termination::bodies::<impl kernel::lay
 luminus_typing	38	luminus_typing::kernel::steps::waiting::<impl kernel::layer::Typing<'_, 's>>::asked_again	kernel::steps::waiting	names up	1	94.8	1	0	0	split the type or its state (factoring)	kernel::steps::brackets:1
 luminus_typing	39	luminus_typing::<kernel::layer::Typing<'_, 's> as kernel::steps::owed::OwedForRules<'s>>::owed_at_end	kernel::steps::owed	names up	1	95.9	1	0	0	split the type or its state (factoring)	kernel::entries:1
 luminus_typing	40	luminus_typing::kernel::readback::writes::WritesForRules::member_site	kernel::readback::writes	named from below	1	96.9	0	1	0	move down (demotion)	kernel::readback::shape:1
-luminus_values	1	luminus_values::region::Region	region	named from below	18	18.0	13	5	0	split the type or its state (factoring)	readings:12,levels:3,value:3
-luminus_values	2	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::resume	evaluate::machine	names up	10	28.0	10	0	0	split the type or its state (factoring)	evaluate::opening:7,evaluate::sequences:3
-luminus_values	3	luminus_values::value::ValueForm	value	names up	9	37.0	0	9	0	move up, or hand it what it needs (escalation, callback)	nodes:8,levels:1
-luminus_values	4	luminus_values::nodes::Flexible	nodes	named from below	4	41.0	0	4	0	move down (demotion)	value:4
-luminus_values	5	luminus_values::nodes::Suspended	nodes	named from below	4	45.0	0	4	0	move down (demotion)	value:4
-luminus_values	6	luminus_values::evaluate::sequences::<impl evaluate::state::State<'s>>::branch_form	evaluate::sequences	named from below	4	49.0	4	0	0	split the type or its state (factoring)	evaluate::program:4
-luminus_values	7	luminus_values::readings::Readings	readings	named from below	3	52.0	0	0	3	move down (demotion)	nodes::tables::collect:3
-luminus_values	8	luminus_values::nodes::Closure	nodes	named from below	3	55.0	0	3	0	move down (demotion)	value:3
-luminus_values	9	luminus_values::nodes::Instance	nodes	named from below	3	58.0	0	0	3	move down (demotion)	environment:3
-luminus_values	10	luminus_values::nodes::Frame	nodes	named from below	3	61.0	0	0	3	move down (demotion)	environment:3
-luminus_values	11	luminus_values::evaluate::machine::Control	evaluate::machine	named from below	3	64.0	0	3	0	move down (demotion)	evaluate::eliminate:3
-luminus_values	12	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::evaluate	evaluate::machine	named from below	3	67.0	3	0	0	split the type or its state (factoring)	evaluate::program:3
-luminus_values	13	luminus_values::value::ValueForm::<Waiting, Unforced>::application	value	names up	2	69.0	0	2	0	move up, or hand it what it needs (escalation, callback)	nodes:2
-luminus_values	14	luminus_values::value::StuckOn	value	names up	2	71.0	0	0	2	move up, or hand it what it needs (escalation, callback)	nodes:2
-luminus_values	15	luminus_values::readings::Least::<T>::noted	readings	names up	2	73.0	0	0	2	move up, or hand it what it needs (escalation, callback)	region:2
-luminus_values	16	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::eliminate_value	evaluate::opening	named from below	2	75.0	2	0	0	split the type or its state (factoring)	evaluate::eliminate:1,evaluate::program:1
-luminus_values	17	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::force	evaluate::opening	named from below	2	77.0	2	0	0	split the type or its state (factoring)	evaluate::eliminate:1,numbers:1
-luminus_values	18	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::enter	evaluate::machine	names up	2	79.0	2	0	0	split the type or its state (factoring)	evaluate::sequences:2
-luminus_values	19	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::rigid_member	evaluate::eliminate	named from below	2	81.0	2	0	0	split the type or its state (factoring)	numbers:2
-luminus_values	20	luminus_values::value::ValueForm::<Waiting, Unforced>::constructor_applied	value	names up	1	82.0	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
-luminus_values	21	luminus_values::value::ValueForm::<Waiting, Unforced>::member_applied	value	names up	1	83.0	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
-luminus_values	22	luminus_values::value::ValueForm::<Waiting, Unforced>::literal	value	names up	1	84.0	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
-luminus_values	23	luminus_values::value::ValueForm::<Waiting, Unforced>::over	value	names up	1	85.0	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
-luminus_values	24	luminus_values::value::ValueForm::<Waiting, Unforced>::neutral	value	names up	1	86.0	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
-luminus_values	25	luminus_values::value::ValueForm::<Waiting, Unforced>::local	value	names up	1	87.0	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
-luminus_values	26	luminus_values::value::ValueForm::<Waiting, Unforced>::tuple	value	names up	1	88.0	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
-luminus_values	27	luminus_values::value::ValueForm::<Waiting, Unforced>::rigid	value	names up	1	89.0	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
-luminus_values	28	luminus_values::value::ValueForm::<Waiting, Unforced>::sort_parts	value	names up	1	90.0	0	1	0	move up, or hand it what it needs (escalation, callback)	levels:1
-luminus_values	29	luminus_values::readings::RefinementNode	readings	named from below	1	91.0	0	0	1	move down (demotion)	nodes:1
-luminus_values	30	luminus_values::readings::Readings::keep_passed_since	readings	named from below	1	92.0	0	0	1	move down (demotion)	nodes::tables::collect:1
-luminus_values	31	luminus_values::readings::Readings::passed_cells	readings	named from below	1	93.0	0	0	1	move down (demotion)	nodes::tables::collect:1
-luminus_values	32	luminus_values::readings::Readings::give_weak_head	readings	named from below	1	94.0	0	0	1	move down (demotion)	nodes::tables::collect:1
-luminus_values	33	luminus_values::numbers::<impl evaluate::state::State<'s>>::operate	numbers	names up	1	95.0	1	0	0	split the type or its state (factoring)	floats:1
-luminus_values	34	luminus_values::numbers::<impl evaluate::state::State<'s>>::constructed	numbers	names up	1	96.0	1	0	0	split the type or its state (factoring)	evaluate::eliminate:1
-luminus_values	35	luminus_values::evaluate::state::State::<'s>::former_standing	evaluate::state	names up	1	97.0	1	0	0	split the type or its state (factoring)	evaluate::program:1
-luminus_values	36	luminus_values::evaluate::state::State	evaluate::state	names up	1	98.0	0	1	0	move up, or hand it what it needs (escalation, callback)	evaluate::machine:1
-luminus_values	37	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::hypotheses	evaluate::program	names up	1	99.0	1	0	0	split the type or its state (factoring)	evaluate::machine:1
-luminus_values	38	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::unfold	evaluate::opening	named from below	1	100.0	1	0	0	split the type or its state (factoring)	evaluate::machine:1
+luminus_values	1	luminus_values::value::Value	value	named from below	32	28.8	0	32	0	move down (demotion)	nodes:31,levels:1
+luminus_values	2	luminus_values::region::Region	region	named from below	18	45.0	13	5	0	split the type or its state (factoring)	readings:12,levels:3,value:3
+luminus_values	3	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::resume	evaluate::machine	names up	10	54.1	10	0	0	split the type or its state (factoring)	evaluate::opening:7,evaluate::sequences:3
+luminus_values	4	luminus_values::nodes::is_whole	nodes	names up	6	59.5	0	1	5	move up, or hand it what it needs (escalation, callback)	value:6
+luminus_values	5	luminus_values::nodes::NeutralNode::eliminated	nodes	names up	4	63.1	0	4	0	move up, or hand it what it needs (escalation, callback)	value:4
+luminus_values	6	luminus_values::evaluate::sequences::<impl evaluate::state::State<'s>>::branch_form	evaluate::sequences	named from below	4	66.7	4	0	0	split the type or its state (factoring)	evaluate::program:4
+luminus_values	7	luminus_values::readings::Readings	readings	named from below	3	69.4	0	0	3	move down (demotion)	nodes::tables::collect:3
+luminus_values	8	luminus_values::nodes::Instance	nodes	named from below	3	72.1	0	0	3	move down (demotion)	environment:3
+luminus_values	9	luminus_values::nodes::Frame	nodes	named from below	3	74.8	0	0	3	move down (demotion)	environment:3
+luminus_values	10	luminus_values::evaluate::machine::Control	evaluate::machine	named from below	3	77.5	0	3	0	move down (demotion)	evaluate::eliminate:3
+luminus_values	11	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::evaluate	evaluate::machine	named from below	3	80.2	3	0	0	split the type or its state (factoring)	evaluate::program:3
+luminus_values	12	luminus_values::readings::Least::<T>::noted	readings	names up	2	82.0	0	0	2	move up, or hand it what it needs (escalation, callback)	region:2
+luminus_values	13	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::eliminate_value	evaluate::opening	named from below	2	83.8	2	0	0	split the type or its state (factoring)	evaluate::eliminate:1,evaluate::program:1
+luminus_values	14	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::force	evaluate::opening	named from below	2	85.6	2	0	0	split the type or its state (factoring)	evaluate::eliminate:1,numbers:1
+luminus_values	15	luminus_values::evaluate::machine::<impl evaluate::state::State<'s>>::enter	evaluate::machine	names up	2	87.4	2	0	0	split the type or its state (factoring)	evaluate::sequences:2
+luminus_values	16	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::rigid_member	evaluate::eliminate	named from below	2	89.2	2	0	0	split the type or its state (factoring)	numbers:2
+luminus_values	17	luminus_values::value::Value::local	value	named from below	1	90.1	1	0	0	split the type or its state (factoring)	nodes:1
+luminus_values	18	luminus_values::value::Value::sort_at	value	named from below	1	91.0	1	0	0	split the type or its state (factoring)	levels:1
+luminus_values	19	luminus_values::readings::RefinementNode	readings	named from below	1	91.9	0	0	1	move down (demotion)	nodes:1
+luminus_values	20	luminus_values::readings::Readings::keep_passed_since	readings	named from below	1	92.8	0	0	1	move down (demotion)	nodes::tables::collect:1
+luminus_values	21	luminus_values::readings::Readings::passed_cells	readings	named from below	1	93.7	0	0	1	move down (demotion)	nodes::tables::collect:1
+luminus_values	22	luminus_values::readings::Readings::give_weak_head	readings	named from below	1	94.6	0	0	1	move down (demotion)	nodes::tables::collect:1
+luminus_values	23	luminus_values::numbers::<impl evaluate::state::State<'s>>::operate	numbers	names up	1	95.5	1	0	0	split the type or its state (factoring)	floats:1
+luminus_values	24	luminus_values::numbers::<impl evaluate::state::State<'s>>::constructed	numbers	names up	1	96.4	1	0	0	split the type or its state (factoring)	evaluate::eliminate:1
+luminus_values	25	luminus_values::evaluate::state::State::<'s>::former_standing	evaluate::state	names up	1	97.3	1	0	0	split the type or its state (factoring)	evaluate::program:1
+luminus_values	26	luminus_values::evaluate::state::State	evaluate::state	names up	1	98.2	0	1	0	move up, or hand it what it needs (escalation, callback)	evaluate::machine:1
+luminus_values	27	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::hypotheses	evaluate::program	names up	1	99.1	1	0	0	split the type or its state (factoring)	evaluate::machine:1
+luminus_values	28	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::unfold	evaluate::opening	named from below	1	100.0	1	0	0	split the type or its state (factoring)	evaluate::machine:1
 luminus_work	1	luminus_work::stated::RowsInForce	stated	named from below	1	100.0	0	0	1	move down (demotion)	rules_in_force:1
 luminus_writer	1	luminus_writer::writes::<impl layer::Writing<'_, 's>>::closed_decided	writes	names up	4	100.0	0	4	0	move up, or hand it what it needs (escalation, callback)	proof:4
