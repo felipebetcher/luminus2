@@ -1,4 +1,4 @@
-# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 57e6fa1d2. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
+# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 87c971f2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
 unit	rank	item	module	role	pairs	covered_percent	one_type	through_a_type	separate	way	other_modules
 luminus_checker	1	luminus_checker::writes::exit	writes	names up	8	5.6	0	0	8	move up, or hand it what it needs (escalation, callback)	paths::path_end:6,blocks::block:1,meetings::decision:1
 luminus_checker	2	luminus_checker::patterns::rows::written	patterns::rows	names up	8	11.3	0	6	2	move up, or hand it what it needs (escalation, callback)	patterns::shared_bodies:3,patterns::sides:2,patterns::tree:2,patterns::matches:1
@@ -233,39 +233,42 @@ luminus_terms	16	luminus_terms::known::Known	known	named from below	1	100.0	0	0	
 luminus_tidy	1	luminus_tidy::marks::Ledger::<'w>::finish	marks	names up	3	60.0	0	0	3	move up, or hand it what it needs (escalation, callback)	questions:3
 luminus_tidy	2	luminus_tidy::workspace::File	workspace	names up	1	80.0	0	0	1	move up, or hand it what it needs (escalation, callback)	marks:1
 luminus_tidy	3	luminus_tidy::workspace::Workspace::read	workspace	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	marks:1
-luminus_typing	1	luminus_typing::kernel::layer::Typing	kernel::layer	named from below	7	9.5	5	2	0	split the type or its state (factoring)	kernel::termination::recursion:5,kernel::termination::arguments:2
-luminus_typing	2	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	names up	6	17.6	0	0	6	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:3,kernel::termination::holds:3
-luminus_typing	3	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'s>>::owed_asked	kernel::steps::owed	names up	6	25.7	1	5	0	move up, or hand it what it needs (escalation, callback)	kernel::steps::waiting:5,kernel::types:1
-luminus_typing	4	luminus_typing::forms::call::Callee	forms::call	named from below	6	33.8	0	6	0	move down (demotion)	kernel::termination::bodies:6
-luminus_typing	5	luminus_typing::kernel::termination::recursion::RecursionMark	kernel::termination::recursion	names up	4	39.2	0	0	4	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:2,kernel::termination::holds:2
-luminus_typing	6	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'s>>::part_holds_taken	kernel::termination::holds	names up	4	44.6	1	3	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:4
-luminus_typing	7	luminus_typing::kernel::termination::holds::HoldsQuestion	kernel::termination::holds	named from below	4	50.0	0	3	1	move down (demotion)	kernel::termination::recursion:4
-luminus_typing	8	luminus_typing::kernel::termination::holds::Holding	kernel::termination::holds	named from below	3	54.1	0	0	3	move down (demotion)	kernel::memos:3
-luminus_typing	9	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::type_of_value	kernel::readback::writes	named from below	3	58.1	1	2	0	move down (demotion)	kernel::readback::quote:2,kernel::typed:1
-luminus_typing	10	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::parameter_expected	kernel::types	names up	2	60.8	1	1	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:2
-luminus_typing	11	luminus_typing::kernel::typed::Typed	kernel::typed	named from below	2	63.5	0	2	0	move down (demotion)	kernel::termination::holds:2
-luminus_typing	12	luminus_typing::kernel::termination::bodies::<impl kernel::layer::Typing<'s>>::read_later	kernel::termination::bodies	named from below	2	66.2	2	0	0	split the type or its state (factoring)	kernel::termination::recursion:2
-luminus_typing	13	luminus_typing::kernel::steps::owed::Owing	kernel::steps::owed	named from below	2	68.9	0	2	0	move down (demotion)	kernel::layer:2
-luminus_typing	14	luminus_typing::kernel::steps::in_attempt::InAttempt::<kernel::scope::Sequence>::back	kernel::steps::in_attempt	names up	2	71.6	0	2	0	move up, or hand it what it needs (escalation, callback)	kernel::scope:2
-luminus_typing	15	luminus_typing::kernel::scope::Opened	kernel::scope	names up	2	74.3	0	0	2	move up, or hand it what it needs (escalation, callback)	forms::join:1,forms::matching:1
-luminus_typing	16	luminus_typing::forms::call::<impl kernel::layer::Typing<'s>>::call	forms::call	names up	2	77.0	2	0	0	split the type or its state (factoring)	forms::verdict:2
-luminus_typing	17	luminus_typing::kernel::steps::in_attempt		names up	1	78.4	0	0	1	move up, or hand it what it needs (escalation, callback)	kernel::scope:1
-luminus_typing	18	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::mention_type	kernel::types	names up	1	79.7	1	0	0	split the type or its state (factoring)	forms::verdict:1
-luminus_typing	19	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'s>>::raised_from	kernel::typed	names up	1	81.1	1	0	0	split the type or its state (factoring)	kernel::entries:1
-luminus_typing	20	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'s>>::write_back	kernel::typed	names up	1	82.4	1	0	0	split the type or its state (factoring)	kernel::readback::writes:1
-luminus_typing	21	luminus_typing::kernel::typed::Typed::<C>::holding_taken	kernel::typed	named from below	1	83.8	0	1	0	move down (demotion)	kernel::termination::holds:1
-luminus_typing	22	luminus_typing::kernel::typed::Typed::<C>::holding	kernel::typed	named from below	1	85.1	0	1	0	move down (demotion)	kernel::termination::holds:1
-luminus_typing	23	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	named from below	1	86.5	0	1	0	move down (demotion)	kernel::termination::arguments:1
-luminus_typing	24	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'s>>::walk_not_given	kernel::termination::holds	names up	1	87.8	1	0	0	split the type or its state (factoring)	kernel::entries:1
-luminus_typing	25	luminus_typing::kernel::termination::arguments::<impl kernel::layer::Typing<'s>>::progressed_of	kernel::termination::arguments	names up	1	89.2	1	0	0	split the type or its state (factoring)	kernel::readback::shape:1
-luminus_typing	26	luminus_typing::kernel::steps::waiting::<impl kernel::layer::Typing<'s>>::asked_again	kernel::steps::waiting	names up	1	90.5	1	0	0	split the type or its state (factoring)	kernel::steps::brackets:1
-luminus_typing	27	luminus_typing::kernel::steps::owed::OwingMark	kernel::steps::owed	named from below	1	91.9	0	0	1	move down (demotion)	kernel::layer:1
-luminus_typing	28	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'s>>::owed_at_end	kernel::steps::owed	names up	1	93.2	1	0	0	split the type or its state (factoring)	kernel::entries:1
-luminus_typing	29	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::member_site	kernel::readback::writes	named from below	1	94.6	1	0	0	split the type or its state (factoring)	kernel::readback::shape:1
-luminus_typing	30	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::unknown_beside	kernel::readback::writes	named from below	1	95.9	0	1	0	move down (demotion)	kernel::readback::quote:1
-luminus_typing	31	luminus_typing::forms::decided::<impl kernel::layer::Typing<'s>>::decided	forms::decided	named from below	1	97.3	1	0	0	split the type or its state (factoring)	finished::walk:1
-luminus_typing	32	luminus_typing::forms::call::Function::ends	forms::call	names up	1	98.6	0	1	0	move up, or hand it what it needs (escalation, callback)	cells::known:1
-luminus_typing	33	luminus_typing::cells::frame::<impl kernel::layer::Typing<'s>>::packed_frame	cells::frame	names up	1	100.0	1	0	0	split the type or its state (factoring)	cells::fields:1
+luminus_typing	1	luminus_typing::kernel::steps::brackets::Driver	kernel::steps::brackets	named from below	8	8.9	0	0	8	move down (demotion)	kernel::layer:8
+luminus_typing	2	luminus_typing::kernel::layer::Typing	kernel::layer	named from below	7	16.7	5	2	0	split the type or its state (factoring)	kernel::termination::recursion:5,kernel::termination::arguments:2
+luminus_typing	3	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	names up	6	23.3	0	0	6	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:3,kernel::termination::holds:3
+luminus_typing	4	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'s>>::owed_asked	kernel::steps::owed	names up	6	30.0	1	5	0	move up, or hand it what it needs (escalation, callback)	kernel::steps::waiting:5,kernel::types:1
+luminus_typing	5	luminus_typing::forms::call::Callee	forms::call	named from below	6	36.7	0	6	0	move down (demotion)	kernel::termination::bodies:6
+luminus_typing	6	luminus_typing::kernel::layer::Open::<'s, M>::ends	kernel::layer	names up	5	42.2	0	0	5	move up, or hand it what it needs (escalation, callback)	kernel::steps::brackets:5
+luminus_typing	7	luminus_typing::kernel::termination::recursion::RecursionMark	kernel::termination::recursion	names up	4	46.7	0	0	4	move up, or hand it what it needs (escalation, callback)	kernel::termination::bodies:2,kernel::termination::holds:2
+luminus_typing	8	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'s>>::part_holds_taken	kernel::termination::holds	names up	4	51.1	1	3	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:4
+luminus_typing	9	luminus_typing::kernel::termination::holds::HoldsQuestion	kernel::termination::holds	named from below	4	55.6	0	3	1	move down (demotion)	kernel::termination::recursion:4
+luminus_typing	10	luminus_typing::kernel::termination::holds::Holding	kernel::termination::holds	named from below	3	58.9	0	0	3	move down (demotion)	kernel::memos:3
+luminus_typing	11	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::type_of_value	kernel::readback::writes	named from below	3	62.2	1	2	0	move down (demotion)	kernel::readback::quote:2,kernel::typed:1
+luminus_typing	12	luminus_typing::kernel::layer::Open::<'s, M>::opens	kernel::layer	names up	3	65.6	0	0	3	move up, or hand it what it needs (escalation, callback)	kernel::steps::brackets:3
+luminus_typing	13	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::parameter_expected	kernel::types	names up	2	67.8	1	1	0	move up, or hand it what it needs (escalation, callback)	kernel::typed:2
+luminus_typing	14	luminus_typing::kernel::typed::Typed	kernel::typed	named from below	2	70.0	0	2	0	move down (demotion)	kernel::termination::holds:2
+luminus_typing	15	luminus_typing::kernel::termination::bodies::<impl kernel::layer::Typing<'s>>::read_later	kernel::termination::bodies	named from below	2	72.2	2	0	0	split the type or its state (factoring)	kernel::termination::recursion:2
+luminus_typing	16	luminus_typing::kernel::steps::owed::Owing	kernel::steps::owed	named from below	2	74.4	0	2	0	move down (demotion)	kernel::layer:2
+luminus_typing	17	luminus_typing::kernel::steps::in_attempt::InAttempt::<kernel::scope::Sequence>::back	kernel::steps::in_attempt	names up	2	76.7	0	2	0	move up, or hand it what it needs (escalation, callback)	kernel::scope:2
+luminus_typing	18	luminus_typing::kernel::scope::Opened	kernel::scope	names up	2	78.9	0	0	2	move up, or hand it what it needs (escalation, callback)	forms::join:1,forms::matching:1
+luminus_typing	19	luminus_typing::forms::call::<impl kernel::layer::Typing<'s>>::call	forms::call	names up	2	81.1	2	0	0	split the type or its state (factoring)	forms::verdict:2
+luminus_typing	20	luminus_typing::kernel::steps::in_attempt		names up	1	82.2	0	0	1	move up, or hand it what it needs (escalation, callback)	kernel::scope:1
+luminus_typing	21	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::mention_type	kernel::types	names up	1	83.3	1	0	0	split the type or its state (factoring)	forms::verdict:1
+luminus_typing	22	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'s>>::raised_from	kernel::typed	names up	1	84.4	1	0	0	split the type or its state (factoring)	kernel::entries:1
+luminus_typing	23	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'s>>::write_back	kernel::typed	names up	1	85.6	1	0	0	split the type or its state (factoring)	kernel::readback::writes:1
+luminus_typing	24	luminus_typing::kernel::typed::Typed::<C>::holding_taken	kernel::typed	named from below	1	86.7	0	1	0	move down (demotion)	kernel::termination::holds:1
+luminus_typing	25	luminus_typing::kernel::typed::Typed::<C>::holding	kernel::typed	named from below	1	87.8	0	1	0	move down (demotion)	kernel::termination::holds:1
+luminus_typing	26	luminus_typing::kernel::termination::recursion::Recursion	kernel::termination::recursion	named from below	1	88.9	0	1	0	move down (demotion)	kernel::termination::arguments:1
+luminus_typing	27	luminus_typing::kernel::termination::holds::<impl kernel::layer::Typing<'s>>::walk_not_given	kernel::termination::holds	names up	1	90.0	1	0	0	split the type or its state (factoring)	kernel::entries:1
+luminus_typing	28	luminus_typing::kernel::termination::arguments::<impl kernel::layer::Typing<'s>>::progressed_of	kernel::termination::arguments	names up	1	91.1	1	0	0	split the type or its state (factoring)	kernel::readback::shape:1
+luminus_typing	29	luminus_typing::kernel::steps::waiting::<impl kernel::layer::Typing<'s>>::asked_again	kernel::steps::waiting	names up	1	92.2	1	0	0	split the type or its state (factoring)	kernel::steps::brackets:1
+luminus_typing	30	luminus_typing::kernel::steps::owed::OwingMark	kernel::steps::owed	named from below	1	93.3	0	0	1	move down (demotion)	kernel::layer:1
+luminus_typing	31	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'s>>::owed_at_end	kernel::steps::owed	names up	1	94.4	1	0	0	split the type or its state (factoring)	kernel::entries:1
+luminus_typing	32	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::member_site	kernel::readback::writes	named from below	1	95.6	1	0	0	split the type or its state (factoring)	kernel::readback::shape:1
+luminus_typing	33	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::unknown_beside	kernel::readback::writes	named from below	1	96.7	0	1	0	move down (demotion)	kernel::readback::quote:1
+luminus_typing	34	luminus_typing::forms::decided::<impl kernel::layer::Typing<'s>>::decided	forms::decided	named from below	1	97.8	1	0	0	split the type or its state (factoring)	finished::walk:1
+luminus_typing	35	luminus_typing::forms::call::Function::ends	forms::call	names up	1	98.9	0	1	0	move up, or hand it what it needs (escalation, callback)	cells::known:1
+luminus_typing	36	luminus_typing::cells::frame::<impl kernel::layer::Typing<'s>>::packed_frame	cells::frame	names up	1	100.0	1	0	0	split the type or its state (factoring)	cells::fields:1
 luminus_values	1	luminus_values::readings::Since	readings	named from below	14	8.9	0	12	2	move down (demotion)	region:14
 luminus_values	2	luminus_values::region::Region	region	named from below	13	17.2	5	8	0	move down (demotion)	value:7,levels:6
 luminus_values	3	luminus_values::value::Value	value	names up	11	24.2	0	11	0	move up, or hand it what it needs (escalation, callback)	nodes:10,levels:1
@@ -307,6 +310,4 @@ luminus_values	38	luminus_values::value::AsItStands::literal	value	names up	1	88
 luminus_values	39	luminus_values::value::AsItStands::rigid	value	names up	1	89.2	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
 luminus_values	40	luminus_values::value::AsItStands::tuple	value	names up	1	89.8	0	1	0	move up, or hand it what it needs (escalation, callback)	nodes:1
 luminus_work	1	luminus_work::stated::RowsInForce	stated	named from below	1	100.0	0	0	1	move down (demotion)	rules_in_force:1
-luminus_writer	1	luminus_writer::writes::ClosedGoal	writes	named from below	1	33.3	0	0	1	move down (demotion)	proof:1
-luminus_writer	2	luminus_writer::writes::<impl layer::Writing<'s>>::solution_of	writes	named from below	1	66.7	1	0	0	split the type or its state (factoring)	proof:1
-luminus_writer	3	luminus_writer::writes::<impl layer::Writing<'s>>::closed_decided	writes	named from below	1	100.0	1	0	0	split the type or its state (factoring)	proof:1
+luminus_writer	1	luminus_writer::writes::<impl layer::Writing<'s>>::closed_decided	writes	names up	4	100.0	0	4	0	move up, or hand it what it needs (escalation, callback)	proof:4

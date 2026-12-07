@@ -81,12 +81,11 @@ pub trait TypingForRules<'s> {
     fn typing_for_rules_mut(&mut self) -> &mut Typing<'s>;
 
     // layer.rs
-    fn checkpoints_given_up(&mut self) {
-        TypingForRules::typing_for_rules_mut(self).checkpoints_given_up()
+    fn mark_whole(&mut self) -> crate::layer::Stood<'s> {
+        TypingForRules::typing_for_rules_mut(self).mark_whole()
     }
-    #[must_use]
-    fn checkpoint_open(&self) -> bool {
-        TypingForRules::typing_for_rules(self).checkpoint_open()
+    fn back_to(&mut self, stood: crate::layer::Stood<'s>) {
+        TypingForRules::typing_for_rules_mut(self).back_to(stood, crate::layer::Levels::Back);
     }
 
     // in_attempt.rs

@@ -231,7 +231,7 @@ read_by_handle!(
     Refinement => RefinementNode in refinements,
 );
 
-/// The state of a region to come back to (`Check::checkpoint`), moved
+/// The state of a region to come back to (`Typing::mark_whole`), moved
 /// into the one `rollback` or `commit` that ends it.
 #[must_use]
 pub struct RegionMark {

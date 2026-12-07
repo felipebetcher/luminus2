@@ -448,15 +448,15 @@ impl<'s> Layer<'s> for Work<'s> {
     }
 }
 
-/// The part of a checkpoint a layer of the check holds: its own state
-/// with the part of the layer beneath, marked as a checkpoint is made
-/// and taken back or kept as it ends (`Typing::checkpoint`, which makes
-/// the checkpoint of `Work`, `Converting` and `Counting`). Each layer
-/// says its part through this one trait, so no method of a layer is
-/// taken for another's of the same name. `luminus_rules` does not
-/// re-export it: whoever drives the rules ends a checkpoint through the
-/// rules alone. O(the fields of the layers) to mark, and O(what changed)
-/// to take back or keep.
+/// The mark a layer of the check holds: its own parts with the mark of
+/// the layer beneath, made as an attempt opens and taken back or kept as
+/// it ends (`Typing::mark_whole`, which marks `Work`, `Converting` and
+/// `Counting`). Each layer says its mark through this one trait, so no
+/// method of a layer is taken for another's of the same name. It is not
+/// `Part`, which a driver can name: `luminus_rules` does not re-export
+/// it, so whoever drives the rules marks the check only through the
+/// rules' brackets. O(the fields of the layers) to mark, and O(what
+/// changed) to take back or keep.
 pub trait CheckpointPart<'s> {
     /// Where the layer and those beneath stood as the checkpoint was made.
     type Mark;

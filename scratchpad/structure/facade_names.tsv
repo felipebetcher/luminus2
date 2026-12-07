@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on 57e6fa1d2. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on 87c971f2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
@@ -126,7 +126,6 @@ luminus_rules	CallStep	luminus_typing::forms::call::CallStep	enum	luminus_typing
 luminus_rules	Candidates	luminus_values::holds::Candidates	type_alias	luminus_values	1	luminus_checker_state	
 luminus_rules	CastPart	luminus_typing::forms::equality::CastPart	enum	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	Checked	luminus_typing::kernel::typed::Checked	type_alias	luminus_typing	1	luminus_checker_tokens	
-luminus_rules	Checkpoint	luminus_typing::kernel::layer::Checkpoint	struct	luminus_typing	1	luminus_checker_state	
 luminus_rules	Classes	luminus_conversion::reduction::rules_of_computation::Classes	struct	luminus_conversion	1	luminus_checker_search	
 luminus_rules	ClosedBinder	luminus_typing::kernel::readback::quote::ClosedBinder	struct	luminus_typing	1	luminus_checker	
 luminus_rules	ClosedGoal	luminus_writer::writes::ClosedGoal	struct	luminus_writer	1	luminus_checker_search	
@@ -139,6 +138,7 @@ luminus_rules	CutThroughPart	luminus_typing::cells::cut_and_mend::CutThroughPart
 luminus_rules	CycleMention	luminus_typing::kernel::termination::recursion::CycleMention	struct	luminus_typing	1	luminus_checker_state	
 luminus_rules	DecidedPart	luminus_writer::proof::DecidedPart	struct	luminus_writer	1	luminus_checker_search	
 luminus_rules	Defined	luminus_typing::forms::declarations::Defined	struct	luminus_typing	1	luminus_checker	
+luminus_rules	End	luminus_typing::kernel::layer::End	enum	luminus_typing	1	luminus_checker_state	
 luminus_rules	Exclusion	luminus_typing::forms::matching::Exclusion	struct	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	FactRead	luminus_conversion::types::judgment::FactRead	enum	luminus_conversion	1	luminus_checker_search	
 luminus_rules	Fault	luminus_count::log::Fault	struct	luminus_count	1	luminus_checker_report	
@@ -157,10 +157,12 @@ luminus_rules	InForce	luminus_work::rules_in_force::InForce	struct	luminus_work	
 luminus_rules	InForceForBlock	luminus_work::rules_in_force::InForceForBlock	struct	luminus_work	1	luminus_checker	
 luminus_rules	JoinBinding	luminus_typing::forms::join::JoinBinding	struct	luminus_typing	1	luminus_checker	
 luminus_rules	JudgedFacts	luminus_conversion::types::judgment::JudgedFacts	enum	luminus_conversion	1	luminus_checker_search	
+luminus_rules	Kind	luminus_typing::kernel::layer::Kind	enum	luminus_typing	1	luminus_checker_state	
 luminus_rules	KindQuestion	luminus_work::run::KindQuestion	struct	luminus_work	1	luminus_checker_state	
 luminus_rules	LabelBinding	luminus_typing::forms::join::LabelBinding	struct	luminus_typing	1	luminus_checker	
 luminus_rules	Late	luminus_writer::writes::Late	struct	luminus_writer	1	luminus_checker_asking	
 luminus_rules	Leaned	luminus_work::entries::Leaned	enum	luminus_work	1	luminus_checker_tokens	
+luminus_rules	Levels	luminus_work::layer::Levels	enum	luminus_work	1	luminus_checker_state	
 luminus_rules	LiteralShape	luminus_typing::kernel::readback::shape::LiteralShape	enum	luminus_typing	1	luminus_checker_search	
 luminus_rules	MadeAs	luminus_work::entries::MadeAs	enum	luminus_work	1	luminus_checker_state	
 luminus_rules	MarkInside	luminus_count::log::MarkInside	struct	luminus_count	1	luminus_names	
@@ -198,6 +200,7 @@ luminus_rules	RulesByBlock	luminus_work::rules_in_force::RulesByBlock	type_alias
 luminus_rules	SizedPart	luminus_typing::cells::lists_and_arrays::SizedPart	enum	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	Source	luminus_conversion::arithmetic::reader::Source	enum	luminus_conversion	1	luminus_checker_search	
 luminus_rules	SplitKind	luminus_typing::forms::matching::SplitKind	trait	luminus_typing	1	luminus_checker	
+luminus_rules	Stack	luminus_typing::kernel::layer::Stack	struct	luminus_typing	1	luminus_checker_state	
 luminus_rules	Standing	luminus_count::here::Standing	enum	luminus_count	1	luminus_checker	
 luminus_rules	StandsFor	luminus_conversion::arithmetic::reader::StandsFor	enum	luminus_conversion	1	luminus_checker_search	
 luminus_rules	Stated	luminus_typing::forms::matching::Stated	enum	luminus_typing	1	luminus_checker_tokens	
@@ -221,6 +224,8 @@ luminus_rules	Waiting	luminus_typing::kernel::steps::waiting::Waiting	struct	lum
 luminus_rules	WalkGave	luminus_count::log::WalkGave	struct	luminus_count	1	luminus_checker	
 luminus_rules	WalkHeld	luminus_count::log::WalkHeld	struct	luminus_count	1	luminus_checker_tokens	
 luminus_rules	Woken	luminus_work::run::Woken	enum	luminus_work	1	luminus_checker_state	luminus_cli
+luminus_rules	attempt	luminus_typing::kernel::layer::attempt	function	luminus_typing	1	luminus_checker_state	
+luminus_rules	attempts	luminus_typing::kernel::layer::attempts	function	luminus_typing	1	luminus_checker_state	
 luminus_rules	integer_spelling	luminus_values::numbers::integer_spelling	function	luminus_values	1	luminus_checker	
 luminus_rules	paths	luminus_count::paths	module	luminus_count	1	luminus_checker_state	
 luminus_rules	progresses	luminus_typing::kernel::termination::arguments::progresses	function	luminus_typing	1	luminus_checker_state	
@@ -262,6 +267,7 @@ luminus_rules	Tuning	luminus_work::run::Tuning	struct	luminus_work	0		luminus_ch
 luminus_rules	terms::Binders	luminus_terms::statements::Binders	struct	luminus_terms	0		luminus_checker
 luminus_terms	Name	luminus_structures::names::Name	type_alias	luminus_structures	5	luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	
 luminus_typing	cells::fields::FieldAt	luminus_values::nodes::FieldAt	struct	luminus_values	1	luminus_rules	
+luminus_typing	kernel::layer::Levels	luminus_work::layer::Levels	enum	luminus_work	1	luminus_rules	luminus_rules
 luminus_typing	kernel::termination::holds::Below	luminus_values::holds::Below	enum	luminus_values	1	luminus_rules	
 luminus_typing	kernel::termination::holds::Candidates	luminus_values::holds::Candidates	type_alias	luminus_values	1	luminus_rules	
 luminus_values	evaluate::Arm	luminus_terms::statements::Arm	enum	luminus_terms	2	luminus_rules,luminus_typing	

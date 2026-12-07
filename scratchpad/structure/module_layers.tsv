@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 57e6fa1d2. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 87c971f2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_cache	store	2	0	0
 luminus_cache	worth	1	0	0
@@ -353,7 +353,7 @@ luminus_typing	forms::decided	19	0	1
 luminus_typing	finished::walk	18	1	0
 luminus_typing	forms::numbers	8	0	0
 luminus_typing	forms::at_once	9	0	0
-luminus_typing	kernel::steps::brackets	8	0	1
+luminus_typing	kernel::steps::brackets	8	0	17
 luminus_typing	forms::sequence	12	0	0
 luminus_typing	forms::join	10	0	1
 luminus_typing	forms::binders	17	0	0
@@ -384,7 +384,7 @@ luminus_typing	kernel::types	5	3	1
 luminus_typing	kernel::termination::bodies	3	6	7
 luminus_typing	kernel::steps::waiting	4	1	5
 luminus_typing	kernel::steps::owed	3	7	3
-luminus_typing	kernel::layer	2	3	7
+luminus_typing	kernel::layer	2	19	7
 luminus_typing	kernel::termination::recursion	1	21	1
 luminus_typing	kernel::termination::arguments	0	4	0
 luminus_typing	kernel::memos	0	3	0
@@ -420,8 +420,8 @@ luminus_work	run	0	0	0
 luminus_work	certificate	0	0	0
 luminus_work	builder	0	0	0
 luminus_writer	rule_stands	1	0	0
-luminus_writer	writes	2	0	3
-luminus_writer	proof	1	3	0
+luminus_writer	proof	2	0	4
+luminus_writer	writes	1	4	0
 luminus_writer	for_rules	1	0	0
 luminus_writer	applied	1	0	0
 luminus_writer	layer	0	0	0

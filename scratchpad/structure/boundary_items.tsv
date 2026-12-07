@@ -1,4 +1,4 @@
-# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on 57e6fa1d2. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on 87c971f2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 upper	lower	view	item	kind	through	owners	sites
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::operands::Operand	enum	luminus_checker_asking	91	576
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::heads::Handed	struct	luminus_checker_asking	46	161
@@ -299,10 +299,10 @@ luminus_checker	luminus_checker_state	source	luminus_checker_state::unknowns::Pu
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::attempt	function	luminus_checker_state	19	59
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::unknowns	function	luminus_checker_state	19	83
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::enter	method	luminus_checker_state	18	61
+luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::layer	macro	luminus_checker_state	18	28
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::Tried::GivenUp	variant	luminus_checker_state	17	139
 luminus_checker	luminus_checker_state	source	luminus_checker_state::context::Context::<'s, F>::get	method	luminus_checker_state	16	102
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::Tried::Kept	variant	luminus_checker_state	15	74
-luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::layer	macro	luminus_checker_state	15	25
 luminus_checker	luminus_checker_state	source	luminus_checker_state::operations::Spelling	enum	luminus_checker_state	15	60
 luminus_checker	luminus_checker_state	source	luminus_checker_state::context::PushedFrame	struct	luminus_checker_state	14	38
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::enter_marked	method	luminus_checker_state	13	46
@@ -327,13 +327,13 @@ luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::Che
 luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::OwnFields	trait	luminus_checker_state	9	35
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::binders	method	luminus_checker_state	8	25
 luminus_checker	luminus_checker_state	source	luminus_checker_state::context::Context	struct	luminus_checker_state	8	30
-luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer	trait	luminus_checker_state	8	27
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::Checker::<'s, C>::state_and_rules	method	luminus_checker_state	7	22
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::find	method	luminus_checker_state	7	22
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::find_depth	method	luminus_checker_state	7	26
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::locals	method	luminus_checker_state	7	24
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::own	method	luminus_checker_state	7	27
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::places	method	luminus_checker_state	7	21
+luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer	trait	luminus_checker_state	7	23
 luminus_checker	luminus_checker_state	source	luminus_checker_state::operations::Domain::Integer	variant	luminus_checker_state	7	22
 luminus_checker	luminus_checker_state	source	luminus_checker_state::operations::Domain::Natural	variant	luminus_checker_state	7	28
 luminus_checker	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::origin_of	method	luminus_checker_state	6	22
@@ -571,12 +571,8 @@ luminus_checker	luminus_checker_state	source	luminus_checker_state::dependents::
 luminus_checker	luminus_checker_state	source	luminus_checker_state::dependents::Through::Type	variant	luminus_checker_state	1	3
 luminus_checker	luminus_checker_state	source	luminus_checker_state::dependents::Through::TypeOrValue	variant	luminus_checker_state	1	3
 luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::Aside	trait_assoc_type	luminus_checker_state	1	4
-luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::Mark	trait_assoc_type	luminus_checker_state	1	4
-luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::back	trait_method	luminus_checker_state	1	4
 luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::bring_back	trait_method	luminus_checker_state	1	4
 luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::checker	trait_method	luminus_checker_state	1	4
-luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::keep	trait_method	luminus_checker_state	1	4
-luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::mark	trait_method	luminus_checker_state	1	4
 luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::read_goal_head	trait_method	luminus_checker_state	1	3
 luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::set_aside	trait_method	luminus_checker_state	1	4
 luminus_checker	luminus_checker_state	source	luminus_checker_state::layer::OwnFields::OwnAside	trait_assoc_type	luminus_checker_state	1	4
@@ -1980,6 +1976,7 @@ luminus_checker	luminus_typing	source	luminus_typing::cells::fields::<impl kerne
 luminus_checker	luminus_typing	source	luminus_typing::forms::binders::DefaultPart::Written	variant	luminus_rules	14	53
 luminus_checker	luminus_typing	source	luminus_typing::forms::call::Parameter::expected	field	luminus_rules	14	76
 luminus_checker	luminus_typing	source	luminus_typing::kernel::termination::bodies::AwaitedSignature	struct	luminus_rules	14	43
+luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_rules	9	35
 luminus_checker	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape	enum	luminus_rules	8	68
 luminus_checker	luminus_typing	source	luminus_typing::forms::numbers::<impl kernel::layer::Typing<'s>>::number	method	luminus_rules	7	33
 luminus_checker	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'s>>::open	method	luminus_rules	7	23
@@ -2054,7 +2051,6 @@ luminus_checker	luminus_typing	source	luminus_typing::kernel::readback::writes::
 luminus_checker	luminus_typing	source	luminus_typing::kernel::scope::Sequence::expected	method	luminus_rules	2	6
 luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::computed	method	luminus_rules	2	6
 luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::definition_walk	method	luminus_rules	2	6
-luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_rules	2	7
 luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::waiting::Next	enum	luminus_rules	2	11
 luminus_checker	luminus_typing	source	luminus_typing::kernel::termination::arguments::Passed	enum	luminus_rules	2	6
 luminus_checker	luminus_typing	source	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::computes_no_type	method	luminus_rules	2	6
@@ -2183,6 +2179,13 @@ luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::<
 luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::in_scope_of	method	luminus_rules	1	3
 luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::met	method	luminus_rules	1	2
 luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::resumed	method	luminus_rules	1	3
+luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::Mark	trait_assoc_type	luminus_rules	1	4
+luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::after_given_up	trait_method	luminus_rules	1	4
+luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_ends	trait_method	luminus_rules	1	4
+luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_given_up	trait_method	luminus_rules	1	4
+luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_kept	trait_method	luminus_rules	1	4
+luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_marks	trait_method	luminus_rules	1	4
+luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::before_attempt	trait_method	luminus_rules	1	4
 luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::check	trait_method	luminus_rules	1	4
 luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::brackets::Later::stands_at	method	luminus_rules	1	3
 luminus_checker	luminus_typing	source	luminus_typing::kernel::steps::owed::Unmet::expected	field	-	1	3
@@ -2423,16 +2426,16 @@ luminus_checker_asking	luminus_checker_report	source	luminus_checker_report::wri
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Stopping	type_alias	luminus_checker_state	175	385
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Checker::state	field	luminus_checker_state	37	114
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Stop	enum	luminus_checker_state	31	98
-luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::layer	macro	luminus_checker_state	14	19
+luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::layer	macro	luminus_checker_state	17	22
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::unknowns	function	luminus_checker_state	12	27
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Checker	struct	luminus_checker_state	11	33
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::node	function	luminus_checker_state	11	28
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Where	trait	luminus_checker_state	9	18
-luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer	trait	luminus_checker_state	9	25
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::OwnFields	trait	luminus_checker_state	9	26
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::roles::<impl checker::CheckerState<'s>>::offered	method	luminus_checker_state	9	20
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Stop::Waits	variant	luminus_checker_state	8	20
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::context::Context	struct	luminus_checker_state	8	22
+luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer	trait	luminus_checker_state	8	22
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Checker::rules	field	luminus_checker_state	7	17
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Reading::refused_as_none	trait_method	luminus_checker_state	7	20
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::roles::Played	struct	luminus_checker_state	7	14
@@ -2550,12 +2553,8 @@ luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::kept:
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::kept::aside	function	luminus_checker_state	1	2
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::kept::reads_kept	function	luminus_checker_state	1	2
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::Aside	trait_assoc_type	luminus_checker_state	1	3
-luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::Mark	trait_assoc_type	luminus_checker_state	1	3
-luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::back	trait_method	luminus_checker_state	1	3
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::bring_back	trait_method	luminus_checker_state	1	3
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::into_checker	trait_method	luminus_checker_state	1	3
-luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::keep	trait_method	luminus_checker_state	1	3
-luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::mark	trait_method	luminus_checker_state	1	3
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::set_aside	trait_method	luminus_checker_state	1	3
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::start_statement	trait_method	luminus_checker_state	1	3
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::OwnFields::OwnAside	trait_assoc_type	luminus_checker_state	1	3
@@ -2904,6 +2903,7 @@ luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::s
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Tuple	variant	luminus_rules	9	20
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::TupleType	variant	luminus_rules	9	24
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Unknown	variant	luminus_rules	9	18
+luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_rules	9	26
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Constructed	variant	luminus_rules	8	16
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Function	variant	luminus_rules	8	16
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::FunctionType	variant	luminus_rules	8	16
@@ -2962,7 +2962,6 @@ luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::s
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::at_last	method	luminus_rules	2	4
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::part_apart	method	luminus_rules	2	4
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::where_asked	method	luminus_rules	2	4
-luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_rules	2	5
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::owed::<impl kernel::layer::Typing<'s>>::owed_asked	method	luminus_rules	2	4
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::parts::PartStep	enum	luminus_rules	2	12
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::parts::Parts	trait	luminus_rules	2	4
@@ -3046,6 +3045,13 @@ luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::w
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::written_back	method	luminus_rules	1	2
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::as_asked	method	luminus_rules	1	4
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::in_scope_of	method	luminus_rules	1	2
+luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::Mark	trait_assoc_type	luminus_rules	1	3
+luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::after_given_up	trait_method	luminus_rules	1	3
+luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_ends	trait_method	luminus_rules	1	3
+luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_given_up	trait_method	luminus_rules	1	3
+luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_kept	trait_method	luminus_rules	1	3
+luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_marks	trait_method	luminus_rules	1	3
+luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::before_attempt	trait_method	luminus_rules	1	3
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::check	trait_method	luminus_rules	1	3
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::owed::Owed::waits_on	method	luminus_rules	1	2
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::steps::parts::<impl kernel::steps::in_attempt::InAttempt<kernel::steps::parts::PartAsking<P>>>::answer	method	luminus_rules	1	2
@@ -3822,7 +3828,7 @@ luminus_checker_search	luminus_checker_state	source	luminus_checker_state::check
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Stop	enum	luminus_checker_state	29	87
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::<impl checker::CheckerState<'s>>::offered	method	luminus_checker_state	27	54
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Reading::refused_as_none	trait_method	luminus_checker_state	21	58
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::layer	macro	luminus_checker_state	15	21
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::layer	macro	luminus_checker_state	18	24
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::target	method	luminus_checker_state	12	24
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker::rules	field	luminus_checker_state	10	24
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::OwnFields	trait	luminus_checker_state	9	26
@@ -3837,7 +3843,6 @@ luminus_checker_search	luminus_checker_state	source	luminus_checker_state::check
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Tried::GivenUp	variant	luminus_checker_state	5	30
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Tried::Kept	variant	luminus_checker_state	5	16
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::attempt	function	luminus_checker_state	5	10
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer	trait	luminus_checker_state	5	12
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::logs::logs	macro	luminus_checker_state	5	5
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::<impl checker::CheckerState<'s>>::proved	method	luminus_checker_state	5	12
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::is	method	luminus_checker_state	5	10
@@ -3845,6 +3850,7 @@ luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Answered	trait	luminus_checker_state	4	8
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::Checker	struct	luminus_checker_state	4	16
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::waits	function	luminus_checker_state	4	8
+luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer	trait	luminus_checker_state	4	9
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::read_goal_head	trait_method	luminus_checker_state	4	8
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::key	method	luminus_checker_state	4	8
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::roles::Played::<'s>::of_its_block	method	luminus_checker_state	4	8
@@ -3889,13 +3895,9 @@ luminus_checker_search	luminus_checker_state	source	luminus_checker_state::check
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::checker::passed	function	luminus_checker_state	1	2
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::kept::reads_kept	function	luminus_checker_state	1	2
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::Aside	trait_assoc_type	luminus_checker_state	1	3
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::Mark	trait_assoc_type	luminus_checker_state	1	3
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::back	trait_method	luminus_checker_state	1	3
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::bring_back	trait_method	luminus_checker_state	1	3
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::checker	trait_method	luminus_checker_state	1	3
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::into_checker	trait_method	luminus_checker_state	1	3
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::keep	trait_method	luminus_checker_state	1	3
-luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::mark	trait_method	luminus_checker_state	1	3
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::set_aside	trait_method	luminus_checker_state	1	3
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::start_statement	trait_method	luminus_checker_state	1	3
 luminus_checker_search	luminus_checker_state	source	luminus_checker_state::layer::OwnFields::OwnAside	trait_assoc_type	luminus_checker_state	1	3
@@ -4404,6 +4406,7 @@ luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::s
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Tuple	variant	luminus_rules	9	18
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::TupleType	variant	luminus_rules	9	18
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::Shape::Unknown	variant	luminus_rules	9	18
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_rules	9	26
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::layer::Typing	struct	luminus_rules	8	18
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::NeutralShape::elimination	field	luminus_rules	8	22
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::NeutralShape::head	field	luminus_rules	8	18
@@ -4437,7 +4440,6 @@ luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::s
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::EliminationShape::case	method	luminus_rules	2	4
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::readback::shape::LiteralShape	enum	luminus_rules	2	12
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::ProbeAsked	type_alias	luminus_rules	2	6
-luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_rules	2	5
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::types::Fields::of_tuple	field	luminus_rules	2	4
 luminus_checker_search	luminus_typing	source	luminus_typing::forms::decided::<impl kernel::layer::Typing<'s>>::decided_reading	method	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::forms::numbers::<impl kernel::layer::Typing<'s>>::number	method	luminus_rules	1	2
@@ -4474,6 +4476,13 @@ luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::Pro
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::Probe::hypotheses	field	luminus_rules	1	4
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::search::ProbesInTurn	trait	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::part_apart	method	luminus_rules	1	2
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::Mark	trait_assoc_type	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::after_given_up	trait_method	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_ends	trait_method	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_given_up	trait_method	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_kept	trait_method	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_marks	trait_method	luminus_rules	1	3
+luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::before_attempt	trait_method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::check	trait_method	luminus_rules	1	3
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::<impl kernel::layer::Typing<'s>>::as_expected	method	luminus_rules	1	2
 luminus_checker_search	luminus_typing	source	luminus_typing::kernel::typed::Expected::type_	method	luminus_rules	1	3
@@ -4648,7 +4657,7 @@ luminus_checker_state	luminus_conversion	source	luminus_conversion::arithmetic::
 luminus_checker_state	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric::Other	variant	luminus_rules	1	3
 luminus_checker_state	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric::Part	variant	luminus_rules	1	3
 luminus_checker_state	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric::Rational	variant	luminus_rules	1	3
-luminus_checker_state	luminus_conversion	source	luminus_conversion::comparison::readings::<impl layer::Converting<'s>>::keep_met_made_before	method	-	1	2
+luminus_checker_state	luminus_conversion	source	luminus_conversion::comparison::readings::<impl layer::Converting<'s>>::keep_met_made_before	method	-	1	3
 luminus_checker_state	luminus_conversion	source	luminus_conversion::comparison::readings::<impl layer::Converting<'s>>::met_so_far	method	-	1	2
 luminus_checker_state	luminus_conversion	source	luminus_conversion::comparison::readings::<impl layer::Converting<'s>>::read_under	method	-	1	3
 luminus_checker_state	luminus_conversion	source	luminus_conversion::comparison::readings::<impl layer::Converting<'s>>::unmet_since	method	-	1	2
@@ -4896,7 +4905,7 @@ luminus_checker_state	luminus_reduced	source	luminus_reduced::nodes::Operator::S
 luminus_checker_state	luminus_reduced	source	luminus_reduced::nodes::Operator::Star	variant	luminus_reduced	1	2
 luminus_checker_state	luminus_reduced	source	luminus_reduced::nodes::unwritten	function	luminus_reduced	1	3
 luminus_checker_state	luminus_reduced	source	luminus_reduced::statement::Statement::<'file>::number	method	luminus_reduced	1	2
-luminus_checker_state	luminus_rules	source	luminus_rules::declaring::<impl admission::check::Check<'s>>::writer	method	luminus_rules	5	15
+luminus_checker_state	luminus_rules	source	luminus_rules::declaring::<impl admission::check::Check<'s>>::writer	method	luminus_rules	5	16
 luminus_checker_state	luminus_rules	source	luminus_rules::admission::admitted::Admissions	struct	luminus_rules	4	10
 luminus_checker_state	luminus_rules	source	luminus_rules::admission::check::Check	struct	luminus_rules	4	8
 luminus_checker_state	luminus_rules	source	luminus_rules::admission::ends::ErrorsSaid	struct	luminus_rules	3	7
@@ -4905,7 +4914,6 @@ luminus_checker_state	luminus_rules	source	luminus_rules::admission::admitted::A
 luminus_checker_state	luminus_rules	source	luminus_rules::declaring::<impl admission::check::Check<'s>>::import	method	luminus_rules	2	5
 luminus_checker_state	luminus_rules	source	luminus_rules::admission::admitted::Refused	struct	luminus_rules	1	2
 luminus_checker_state	luminus_rules	source	luminus_rules::admission::check::Check::<'s>::take_rows_asked	method	luminus_rules	1	2
-luminus_checker_state	luminus_rules	source	luminus_rules::admission::ends::<impl admission::check::Check<'s>>::attempt_is_a_part	method	luminus_rules	1	2
 luminus_checker_state	luminus_rules	source	luminus_rules::admission::ends::ErrorsSaid::back	method	luminus_rules	1	3
 luminus_checker_state	luminus_rules	source	luminus_rules::admission::ends::ErrorsSaid::mark	method	luminus_rules	1	3
 luminus_checker_state	luminus_rules	source	luminus_rules::admission::ends::ErrorsSaid::note	method	luminus_rules	1	3
@@ -4997,7 +5005,7 @@ luminus_checker_state	luminus_terms	source	luminus_terms::declaration::Kind	enum
 luminus_checker_state	luminus_terms	source	luminus_terms::declaration::Measure::Parameter	variant	luminus_rules	2	4
 luminus_checker_state	luminus_terms	source	luminus_terms::declaration::Measure::Rank	variant	luminus_rules	2	4
 luminus_checker_state	luminus_terms	source	luminus_terms::read::Read	trait	luminus_rules	2	5
-luminus_checker_state	luminus_terms	source	luminus_terms::builder::TermBuilder::<'s>::members_made	method	-	1	2
+luminus_checker_state	luminus_terms	source	luminus_terms::builder::TermBuilder::<'s>::members_made	method	-	1	3
 luminus_checker_state	luminus_terms	source	luminus_terms::declaration::Declaration::Constructor	variant	luminus_rules	1	2
 luminus_checker_state	luminus_terms	source	luminus_terms::declaration::Declaration::Declared::type_	field	luminus_rules	1	2
 luminus_checker_state	luminus_terms	source	luminus_terms::declaration::Declaration::Definition::type_	field	luminus_rules	1	2
@@ -5035,7 +5043,11 @@ luminus_checker_state	luminus_terms	source	luminus_terms::scope::Depth::deeper	m
 luminus_checker_state	luminus_terms	source	luminus_terms::scope::Depth::next_binder	method	luminus_rules	1	2
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::typed::Typed	struct	luminus_rules	8	17
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::termination::arguments::Passed	enum	luminus_rules	6	14
+luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::End	enum	luminus_rules	5	24
+luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::End::GiveUp	variant	luminus_rules	4	8
+luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::End::Keep	variant	luminus_rules	4	10
 luminus_checker_state	luminus_typing	source	luminus_typing::forms::at_once::<impl kernel::layer::Typing<'s>>::mention	method	luminus_rules	3	6
+luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::Kind	enum	luminus_rules	3	6
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::Typing	struct	luminus_rules	3	8
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::steps::brackets::Later	struct	luminus_rules	3	6
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::steps::owed::Owed	struct	luminus_rules	3	6
@@ -5043,7 +5055,8 @@ luminus_checker_state	luminus_typing	source	luminus_typing::kernel::termination:
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::termination::holds::HoldsQuestion	struct	luminus_rules	3	7
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::termination::recursion::CycleMention::callee	field	luminus_rules	3	16
 luminus_checker_state	luminus_typing	source	luminus_typing::forms::declarations::Declared	enum	luminus_rules	2	8
-luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::Checkpoint	struct	luminus_rules	2	4
+luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::Stack	struct	luminus_rules	2	4
+luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::attempt	function	luminus_rules	2	4
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape	enum	luminus_rules	2	16
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::readback::shape::EliminationShape	enum	luminus_rules	2	4
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::readback::shape::Mentioned::block	field	luminus_rules	2	4
@@ -5061,9 +5074,9 @@ luminus_checker_state	luminus_typing	source	luminus_typing::kernel::entries::<im
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::entries::<impl kernel::layer::Typing<'s>>::scope_local	method	luminus_rules	1	2
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::entries::<impl kernel::layer::Typing<'s>>::take_given	method	luminus_rules	1	2
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::entries::<impl kernel::layer::Typing<'s>>::take_kinds_waiting	method	luminus_rules	1	2
-luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::Typing::<'s>::checkpoint	method	luminus_rules	1	2
-luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::Typing::<'s>::commit	method	luminus_rules	1	2
-luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::Typing::<'s>::rollback	method	luminus_rules	1	2
+luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::Kind::Part	variant	luminus_rules	1	2
+luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::Kind::Trial	variant	luminus_rules	1	2
+luminus_checker_state	luminus_typing	source	luminus_typing::kernel::layer::attempts	function	luminus_rules	1	2
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Occurs	variant	luminus_rules	1	2
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::OtherType	variant	luminus_rules	1	2
 luminus_checker_state	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::OutOfScope	variant	luminus_rules	1	2
@@ -5135,9 +5148,11 @@ luminus_checker_state	luminus_work	source	luminus_work::run::Wrong::malformed	me
 luminus_checker_state	luminus_work	source	luminus_work::builder::Fresh	struct	luminus_rules	5	10
 luminus_checker_state	luminus_work	source	luminus_work::run::Spot	struct	luminus_rules	5	12
 luminus_checker_state	luminus_work	source	luminus_work::layer::Layer	trait	luminus_rules	4	10
+luminus_checker_state	luminus_work	source	luminus_work::layer::Levels	enum	luminus_rules	4	8
 luminus_checker_state	luminus_work	source	luminus_work::run::Refusal::Wrong	variant	luminus_rules	4	12
 luminus_checker_state	luminus_work	source	luminus_work::run::Woken	enum	luminus_rules	4	25
 luminus_checker_state	luminus_work	source	luminus_work::builder::Fresh::NEW	assoc_constant	luminus_rules	3	6
+luminus_checker_state	luminus_work	source	luminus_work::layer::Levels::Back	variant	luminus_rules	3	6
 luminus_checker_state	luminus_work	source	luminus_work::run::Refusal::Differs	variant	luminus_rules	3	9
 luminus_checker_state	luminus_work	source	luminus_work::run::Refusal::bare	method	luminus_rules	3	9
 luminus_checker_state	luminus_work	source	luminus_work::builder::Writer	struct	luminus_rules	2	4
@@ -5152,7 +5167,7 @@ luminus_checker_state	luminus_work	source	luminus_work::builder::FailedMember	en
 luminus_checker_state	luminus_work	source	luminus_work::builder::FailedMember::HasNoType	variant	luminus_rules	1	2
 luminus_checker_state	luminus_work	source	luminus_work::builder::FailedMember::KeepsItsType	variant	luminus_rules	1	2
 luminus_checker_state	luminus_work	source	luminus_work::builder::NotFrozen	enum	luminus_rules	1	2
-luminus_checker_state	luminus_work	source	luminus_work::builder::Writer::builder	field	luminus_rules	1	2
+luminus_checker_state	luminus_work	source	luminus_work::builder::Writer::builder	field	luminus_rules	1	3
 luminus_checker_state	luminus_work	source	luminus_work::certificate::Unrefuted	enum	luminus_rules	1	2
 luminus_checker_state	luminus_work	source	luminus_work::entries::KindWaits::on	field	-	1	2
 luminus_checker_state	luminus_work	source	luminus_work::entries::KindWaits::question	field	-	1	4
@@ -5423,9 +5438,9 @@ luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::unkno
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::Stop::Waits	variant	luminus_checker_state	33	72
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::unknowns	function	luminus_checker_state	22	50
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::roles::<impl checker::CheckerState<'s>>::needed	method	luminus_checker_state	21	51
+luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::layer	macro	luminus_checker_state	18	26
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::error_found_by	method	luminus_checker_state	16	34
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::Tried	enum	luminus_checker_state	15	95
-luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::layer	macro	luminus_checker_state	15	23
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::Reading::refused_as_none	trait_method	luminus_checker_state	14	42
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::Tried::GivenUp	variant	luminus_checker_state	12	40
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::Tried::Kept	variant	luminus_checker_state	12	41
@@ -5454,7 +5469,6 @@ luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::roles
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::Reading::decided	trait_method	luminus_checker_state	5	11
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::ScopeEntry::local	field	luminus_checker_state	5	9
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::context::frames	macro	luminus_checker_state	5	44
-luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer	trait	luminus_checker_state	5	12
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::checker	trait_method	luminus_checker_state	5	11
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::logs::Appended::<T>::push	method	luminus_checker_state	5	13
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::logs::logs	macro	luminus_checker_state	5	5
@@ -5467,6 +5481,7 @@ luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::check
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::enter_marked	method	luminus_checker_state	4	8
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::error	method	luminus_checker_state	4	8
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::context::Framed	trait	luminus_checker_state	4	20
+luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer	trait	luminus_checker_state	4	9
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::path_index::later	function	luminus_checker_state	4	10
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::unknowns::Purpose::Token::mark	field	luminus_checker_state	4	14
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::unknowns::Purpose::Token::moves	field	luminus_checker_state	4	10
@@ -5526,8 +5541,6 @@ luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::unkno
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::unknowns::Waits::Stages	variant	luminus_checker_state	2	4
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::unknowns::Waits::Stages::ended	field	luminus_checker_state	2	4
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::unknowns::Waits::Stages::unknown	field	luminus_checker_state	2	4
-luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::Attempts::<'s, M>::begin	method	luminus_checker_state	1	2
-luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::Attempts::<'s, M>::give_up_last	method	luminus_checker_state	1	6
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::CheckAsked	struct	luminus_checker_state	1	2
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::enter_standing_for	method	luminus_checker_state	1	3
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::checker::CheckerState::<'s>::locals	method	luminus_checker_state	1	2
@@ -5553,12 +5566,8 @@ luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::conte
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::context::Mark	struct	luminus_checker_state	1	2
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::context::framed	function	luminus_checker_state	1	2
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::Aside	trait_assoc_type	luminus_checker_state	1	3
-luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::Mark	trait_assoc_type	luminus_checker_state	1	3
-luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::back	trait_method	luminus_checker_state	1	3
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::bring_back	trait_method	luminus_checker_state	1	3
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::into_checker	trait_method	luminus_checker_state	1	3
-luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::keep	trait_method	luminus_checker_state	1	3
-luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::mark	trait_method	luminus_checker_state	1	3
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::set_aside	trait_method	luminus_checker_state	1	3
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::CheckerLayer::start_statement	trait_method	luminus_checker_state	1	3
 luminus_checker_tokens	luminus_checker_state	source	luminus_checker_state::layer::OwnFields::OwnAside	trait_assoc_type	luminus_checker_state	1	3
@@ -5874,6 +5883,7 @@ luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::readback::s
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::readback::shape::Step::Unfold	variant	luminus_rules	9	22
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::aside	method	luminus_rules	9	17
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::part_apart	method	luminus_rules	9	18
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_rules	9	26
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::field_of	method	luminus_rules	9	30
 luminus_checker_tokens	luminus_typing	source	luminus_typing::forms::binders::BinderPart::constant	field	luminus_rules	8	16
 luminus_checker_tokens	luminus_typing	source	luminus_typing::forms::binders::BinderPart::mark	field	luminus_rules	8	16
@@ -5984,7 +5994,6 @@ luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::scope::Sequ
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::search::<impl kernel::layer::Typing<'s>>::probing	method	luminus_rules	2	4
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::part	method	luminus_rules	2	4
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::resumed	method	luminus_rules	2	4
-luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_rules	2	5
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::in_attempt::InAttempt	struct	luminus_rules	2	4
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::typed::Mismatched	struct	luminus_rules	2	4
 luminus_checker_tokens	luminus_typing	source	luminus_typing::cells::access::<impl kernel::layer::Typing<'s>>::named_pieces	method	luminus_rules	1	2
@@ -6078,6 +6087,8 @@ luminus_checker_tokens	luminus_typing	source	luminus_typing::forms::matching::St
 luminus_checker_tokens	luminus_typing	source	luminus_typing::forms::numbers::<impl kernel::layer::Typing<'s>>::number	method	luminus_rules	1	2
 luminus_checker_tokens	luminus_typing	source	luminus_typing::forms::sequence::<impl kernel::layer::Typing<'s>>::open_statement	method	luminus_rules	1	2
 luminus_checker_tokens	luminus_typing	source	luminus_typing::forms::sequence::<impl kernel::layer::Typing<'s>>::sequence_ends	method	luminus_rules	1	3
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::layer::Stack::<'_, 's, D>::begin	method	luminus_rules	1	2
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::layer::Stack::<'_, 's, D>::give_up_last	method	luminus_rules	1	6
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::readback::quote::Abstracted::occurs	field	-	1	2
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'s>>::binder_shape	method	luminus_rules	1	2
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'s>>::declared_type_of	method	luminus_rules	1	3
@@ -6104,6 +6115,13 @@ luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::scope::Sequ
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::in_front	method	luminus_rules	1	2
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::in_scope_of	method	luminus_rules	1	2
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::where_asked	method	luminus_rules	1	4
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::Mark	trait_assoc_type	luminus_rules	1	3
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::after_given_up	trait_method	luminus_rules	1	3
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_ends	trait_method	luminus_rules	1	3
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_given_up	trait_method	luminus_rules	1	3
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_kept	trait_method	luminus_rules	1	3
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::attempt_marks	trait_method	luminus_rules	1	3
+luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::before_attempt	trait_method	luminus_rules	1	3
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver::check	trait_method	luminus_rules	1	3
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::in_attempt::InAttempt::<kernel::scope::Sequence>::back	method	luminus_rules	1	2
 luminus_checker_tokens	luminus_typing	source	luminus_typing::kernel::steps::owed::Owed::comparison	method	luminus_rules	1	2
@@ -10152,7 +10170,6 @@ luminus_rules	luminus_typing	source	luminus_typing::forms::declarations::Defined
 luminus_rules	luminus_typing	source	luminus_typing::forms::declarations::Defined::member	method	luminus_typing	2	12
 luminus_rules	luminus_typing	source	luminus_typing::kernel::entries::<impl kernel::layer::Typing<'s>>::scope_depth	method	luminus_typing	2	8
 luminus_rules	luminus_typing	source	luminus_typing::kernel::entries::<impl kernel::layer::Typing<'s>>::scope_local	method	luminus_typing	2	8
-luminus_rules	luminus_typing	source	luminus_typing::kernel::layer::Checkpoint	struct	luminus_typing	2	4
 luminus_rules	luminus_typing	source	luminus_typing::kernel::readback::quote::quote_settled	function	luminus_typing	2	8
 luminus_rules	luminus_typing	source	luminus_typing::kernel::readback::shape::<impl kernel::layer::Typing<'s>>::local_type	method	luminus_typing	2	8
 luminus_rules	luminus_typing	source	luminus_typing::kernel::steps::brackets::Driver	trait	luminus_typing	2	4
@@ -10174,13 +10191,13 @@ luminus_rules	luminus_typing	source	luminus_typing::cells::lists_and_arrays::Siz
 luminus_rules	luminus_typing	source	luminus_typing::cells::tags::TagPart	enum	luminus_typing	1	1
 luminus_rules	luminus_typing	source	luminus_typing::cells::views::ViewPart	enum	luminus_typing	1	1
 luminus_rules	luminus_typing	source	luminus_typing::cells::views::ViewedPart	enum	luminus_typing	1	1
-luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::checkpoint_open	trait_method	luminus_typing	1	4
-luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::checkpoints_given_up	trait_method	luminus_typing	1	4
+luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::back_to	trait_method	luminus_typing	1	4
 luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::entries_open	trait_method	luminus_typing	1	3
 luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::entry_made	trait_method	luminus_typing	1	3
 luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::first_body	trait_method	luminus_typing	1	4
 luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::judging	trait_method	luminus_typing	1	4
 luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::judging_ended	trait_method	luminus_typing	1	4
+luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::mark_whole	trait_method	luminus_typing	1	4
 luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::new_variable	trait_method	luminus_typing	1	6
 luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::owed_at_end	trait_method	luminus_typing	1	4
 luminus_rules	luminus_typing	source	luminus_typing::for_rules::TypingForRules::stated_action	trait_method	luminus_typing	1	4
@@ -10219,8 +10236,12 @@ luminus_rules	luminus_typing	source	luminus_typing::forms::matching::RestStep	en
 luminus_rules	luminus_typing	source	luminus_typing::forms::matching::SplitKind	trait	luminus_typing	1	1
 luminus_rules	luminus_typing	source	luminus_typing::forms::matching::SplitStep	enum	luminus_typing	1	1
 luminus_rules	luminus_typing	source	luminus_typing::forms::matching::Stated	enum	luminus_typing	1	1
-luminus_rules	luminus_typing	source	luminus_typing::kernel::layer::Typing::<'s>::checkpoint	method	luminus_typing	1	4
-luminus_rules	luminus_typing	source	luminus_typing::kernel::layer::Typing::<'s>::rollback	method	luminus_typing	1	4
+luminus_rules	luminus_typing	source	luminus_typing::kernel::layer::End	enum	luminus_typing	1	1
+luminus_rules	luminus_typing	source	luminus_typing::kernel::layer::Kind	enum	luminus_typing	1	1
+luminus_rules	luminus_typing	source	luminus_typing::kernel::layer::Stack	struct	luminus_typing	1	1
+luminus_rules	luminus_typing	source	luminus_typing::kernel::layer::Stood	struct	luminus_typing	1	3
+luminus_rules	luminus_typing	source	luminus_typing::kernel::layer::attempt	function	luminus_typing	1	1
+luminus_rules	luminus_typing	source	luminus_typing::kernel::layer::attempts	function	luminus_typing	1	1
 luminus_rules	luminus_typing	source	luminus_typing::kernel::readback::quote::ClosedBinder	struct	luminus_typing	1	1
 luminus_rules	luminus_typing	source	luminus_typing::kernel::readback::quote::Renaming	struct	luminus_typing	1	1
 luminus_rules	luminus_typing	source	luminus_typing::kernel::readback::quote::Restricts	enum	luminus_typing	1	1
@@ -10270,12 +10291,14 @@ luminus_rules	luminus_typing	source	luminus_typing::kernel::typed::Typed::<C>::a
 luminus_rules	luminus_typing	source	luminus_typing::kernel::typed::Typed::<C>::refined	method	luminus_typing	1	3
 luminus_rules	luminus_typing	source	luminus_typing::kernel::typed::Typed::<C>::term	method	luminus_typing	1	4
 luminus_rules	luminus_typing	source	luminus_typing::kernel::typed::Typed::<C>::type_	method	luminus_typing	1	3
-luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::Typing::<'s>::checkpoint	method	luminus_typing	8	11
-luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::Typing::<'s>::rollback	method	luminus_typing	8	8
 luminus_rules	luminus_typing	test	luminus_typing::for_rules::TypingForRules::give_checked	trait_method	luminus_typing	5	17
 luminus_rules	luminus_typing	test	luminus_typing::forms::at_once::<impl kernel::layer::Typing<'s>>::sort	method	luminus_typing	4	7
 luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::Typing	struct	luminus_typing	4	7
+luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::End	enum	luminus_typing	3	3
+luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::attempt	function	luminus_typing	3	3
 luminus_rules	luminus_typing	test	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::part	method	luminus_typing	3	3
+luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::Kind	enum	luminus_typing	2	2
+luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::Kind::Trial	variant	luminus_typing	2	2
 luminus_rules	luminus_typing	test	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::aside	method	luminus_typing	2	3
 luminus_rules	luminus_typing	test	luminus_typing::for_rules::TypingForRules	trait	luminus_typing	1	1
 luminus_rules	luminus_typing	test	luminus_typing::for_rules::TypingForRules::entries_open	trait_method	luminus_typing	1	9
@@ -10285,7 +10308,8 @@ luminus_rules	luminus_typing	test	luminus_typing::forms::sequence::<impl kernel:
 luminus_rules	luminus_typing	test	luminus_typing::forms::sequence::<impl kernel::layer::Typing<'s>>::sequence_ends	method	luminus_typing	1	1
 luminus_rules	luminus_typing	test	luminus_typing::forms::sequence::<impl kernel::steps::in_attempt::InAttempt<forms::sequence::DeclaringBinding>>::answer	method	luminus_typing	1	1
 luminus_rules	luminus_typing	test	luminus_typing::kernel::entries::<impl kernel::layer::Typing<'s>>::give_up_entry	method	luminus_typing	1	2
-luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::Typing::<'s>::commit	method	luminus_typing	1	1
+luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::End::GiveUp	variant	luminus_typing	1	1
+luminus_rules	luminus_typing	test	luminus_typing::kernel::layer::End::Keep	variant	luminus_typing	1	1
 luminus_rules	luminus_typing	test	luminus_typing::kernel::readback::writes::<impl kernel::layer::Typing<'s>>::hole	method	luminus_typing	1	2
 luminus_rules	luminus_typing	test	luminus_typing::kernel::scope::<impl kernel::layer::Typing<'s>>::sequence	method	luminus_typing	1	1
 luminus_rules	luminus_typing	test	luminus_typing::kernel::steps::brackets::<impl kernel::layer::Typing<'s>>::at_last	method	luminus_typing	1	1
@@ -10484,7 +10508,7 @@ luminus_rules	luminus_values	test	luminus_values::value::Value::as_it_stands	met
 luminus_rules	luminus_work	source	luminus_work::run::Rule	type_alias	luminus_work	97	294
 luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::state	trait_method	luminus_work	71	385
 luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::work	trait_method	luminus_work	64	244
-luminus_rules	luminus_work	source	luminus_work::run::Wrong	enum	luminus_work	61	380
+luminus_rules	luminus_work	source	luminus_work::run::Wrong	enum	luminus_work	61	376
 luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::evaluating	trait_method	luminus_work	57	264
 luminus_rules	luminus_work	source	luminus_work::run::Refusal	enum	luminus_work	38	159
 luminus_rules	luminus_work	source	luminus_work::run::Wrong::malformed	method	luminus_work	21	100
@@ -10506,7 +10530,7 @@ luminus_rules	luminus_work	source	luminus_work::layer::Work::<'s>::evaluate	meth
 luminus_rules	luminus_work	source	luminus_work::rules_in_force::Rule	struct	luminus_work	4	12
 luminus_rules	luminus_work	source	luminus_work::run::Refusal::Wrong	variant	luminus_work	4	12
 luminus_rules	luminus_work	source	luminus_work::run::Refusal::where_nothing_waits	method	luminus_work	4	15
-luminus_rules	luminus_work	source	luminus_work::run::Wrong::LeftOpen	variant	luminus_work	4	20
+luminus_rules	luminus_work	source	luminus_work::run::Wrong::LeftOpen	variant	luminus_work	4	16
 luminus_rules	luminus_work	source	luminus_work::stated::RowsInForce	struct	luminus_work	4	12
 luminus_rules	luminus_work	source	luminus_work::builder::FailedMember	enum	luminus_work	3	12
 luminus_rules	luminus_work	source	luminus_work::builder::Fresh	struct	luminus_work	3	6
@@ -10567,7 +10591,6 @@ luminus_rules	luminus_work	source	luminus_work::entries::Verdict	enum	luminus_wo
 luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::alive	trait_method	luminus_work	1	3
 luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::driver_spot	trait_method	luminus_work	1	4
 luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::entries_mut	trait_method	luminus_work	1	3
-luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::innermost_attempt_is_a_part	trait_method	luminus_work	1	4
 luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::may_take_back	trait_method	luminus_work	1	4
 luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::new	trait_method	luminus_work	1	4
 luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::rows_asked_since	trait_method	luminus_work	1	4
@@ -10575,6 +10598,7 @@ luminus_rules	luminus_work	source	luminus_work::for_rules::WorkForRules::rows_st
 luminus_rules	luminus_work	source	luminus_work::layer::Ends	trait	luminus_work	1	5
 luminus_rules	luminus_work	source	luminus_work::layer::Ends::into_beneath	trait_method	luminus_work	1	20
 luminus_rules	luminus_work	source	luminus_work::layer::Layer::walk_stack	trait_method	luminus_work	1	4
+luminus_rules	luminus_work	source	luminus_work::layer::Levels	enum	luminus_work	1	1
 luminus_rules	luminus_work	source	luminus_work::layer::Nesting::nested	trait_method	luminus_work	1	3
 luminus_rules	luminus_work	source	luminus_work::layer::Work::<'s>::limits	method	luminus_work	1	4
 luminus_rules	luminus_work	source	luminus_work::rules_in_force::InForce	struct	luminus_work	1	1
@@ -10624,6 +10648,7 @@ luminus_rules	luminus_work	test	luminus_work::builder::Fresh	struct	luminus_work
 luminus_rules	luminus_work	test	luminus_work::run::Wrong::Misplaced	variant	luminus_work	5	7
 luminus_rules	luminus_work	test	luminus_work::builder::Fresh::NEW	assoc_constant	luminus_work	4	10
 luminus_rules	luminus_work	test	luminus_work::run::Refusal	enum	luminus_work	4	5
+luminus_rules	luminus_work	test	luminus_work::layer::Levels	enum	luminus_work	2	2
 luminus_rules	luminus_work	test	luminus_work::layer::Work	struct	luminus_work	2	2
 luminus_rules	luminus_work	test	luminus_work::layer::Work::<'s>::evaluate	method	luminus_work	2	2
 luminus_rules	luminus_work	test	luminus_work::run::Given	enum	luminus_work	2	6
@@ -10632,8 +10657,9 @@ luminus_rules	luminus_work	test	luminus_work::run::Refusal::Wrong	variant	luminu
 luminus_rules	luminus_work	test	luminus_work::run::Wrong::LeftOpen	variant	luminus_work	2	2
 luminus_rules	luminus_work	test	luminus_work::builder::NotFrozen	enum	luminus_work	1	1
 luminus_rules	luminus_work	test	luminus_work::for_rules::WorkForRules	trait	luminus_work	1	1
-luminus_rules	luminus_work	test	luminus_work::for_rules::WorkForRules::attempts	trait_method	luminus_work	1	3
+luminus_rules	luminus_work	test	luminus_work::for_rules::WorkForRules::attempts	trait_method	luminus_work	1	2
 luminus_rules	luminus_work	test	luminus_work::for_rules::WorkForRules::over	trait_method	luminus_work	1	1
+luminus_rules	luminus_work	test	luminus_work::layer::Levels::Back	variant	luminus_work	1	1
 luminus_rules	luminus_work	test	luminus_work::rules_in_force::InForceForBlock	struct	luminus_work	1	1
 luminus_rules	luminus_work	test	luminus_work::rules_in_force::Rules	struct	luminus_work	1	4
 luminus_rules	luminus_work	test	luminus_work::rules_in_force::RulesByBlock	type_alias	luminus_work	1	4
@@ -11026,14 +11052,14 @@ luminus_typing	luminus_conversion	source	luminus_conversion::types::telescope::T
 luminus_typing	luminus_conversion	source	luminus_conversion::types::telescope::Told::Constructor	variant	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::type_of_waiting	method	luminus_conversion	1	10
 luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::leave	trait_method	luminus_count	39	199
-luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules	trait	luminus_count	29	93
+luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules	trait	luminus_count	30	96
 luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::enter_type	trait_method	luminus_count	26	104
 luminus_typing	luminus_count	source	luminus_count::log::Raised	struct	luminus_count	17	55
 luminus_typing	luminus_count	source	luminus_count::log::Given	struct	luminus_count	15	64
 luminus_typing	luminus_count	source	luminus_count::log::Obligation	enum	luminus_count	15	78
 luminus_typing	luminus_count	source	luminus_count::log::Subject	struct	luminus_count	15	56
-luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::bracket_closes	trait_method	luminus_count	13	63
-luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::bracket_opens	trait_method	luminus_count	13	63
+luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::bracket_closes	trait_method	luminus_count	14	67
+luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::bracket_opens	trait_method	luminus_count	14	67
 luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::enter_erased	trait_method	luminus_count	12	49
 luminus_typing	luminus_count	source	luminus_count::layer::Counting	struct	luminus_count	11	38
 luminus_typing	luminus_count	source	luminus_count::log::SubjectKind	enum	luminus_count	11	50
@@ -11052,6 +11078,7 @@ luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::
 luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::names_its_value	trait_method	luminus_count	5	20
 luminus_typing	luminus_count	source	luminus_count::here::Here::erased	method	luminus_count	5	25
 luminus_typing	luminus_count	source	luminus_count::log::<impl layer::Counting<'s>>::subject	method	luminus_count	5	24
+luminus_typing	luminus_count	source	luminus_count::log::Opened	struct	luminus_count	5	18
 luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::apart_begins	trait_method	luminus_count	4	20
 luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::enter_constant	trait_method	luminus_count	4	21
 luminus_typing	luminus_count	source	luminus_count::for_rules::CountingForRules::made_as	trait_method	luminus_count	4	18
@@ -11076,7 +11103,6 @@ luminus_typing	luminus_count	source	luminus_count::log::InCell	struct	luminus_co
 luminus_typing	luminus_count	source	luminus_count::log::Obligation::Fits	variant	luminus_count	3	12
 luminus_typing	luminus_count	source	luminus_count::log::Obligation::Fits::mark	field	luminus_count	3	12
 luminus_typing	luminus_count	source	luminus_count::log::Obligation::Fits::type_	field	luminus_count	3	12
-luminus_typing	luminus_count	source	luminus_count::log::Opened	struct	luminus_count	3	12
 luminus_typing	luminus_count	source	luminus_count::log::WalkGave	struct	luminus_count	3	14
 luminus_typing	luminus_count	source	luminus_count::records::<impl layer::Counting<'s>>::field_type	method	luminus_count	3	14
 luminus_typing	luminus_count	source	luminus_count::action::FunctionMark	struct	luminus_count	2	6
@@ -12009,18 +12035,20 @@ luminus_typing	luminus_work	source	luminus_work::builder::Writer::builder	field	
 luminus_typing	luminus_work	source	luminus_work::run::Wrong::FieldCount	variant	luminus_work	10	44
 luminus_typing	luminus_work	source	luminus_work::builder::Writer::<'s>::environment	method	luminus_work	9	36
 luminus_typing	luminus_work	source	luminus_work::builder::Writer::<'s>::environment_now	method	luminus_work	9	42
+luminus_typing	luminus_work	source	luminus_work::layer::Levels	enum	luminus_work	9	34
 luminus_typing	luminus_work	source	luminus_work::for_rules::WorkForRules::entries_mut	trait_method	luminus_work	8	32
 luminus_typing	luminus_work	source	luminus_work::entries::Entry	enum	luminus_work	7	28
-luminus_typing	luminus_work	source	luminus_work::for_rules::WorkForRules::attempt_now	trait_method	luminus_work	7	30
 luminus_typing	luminus_work	source	luminus_work::run::Given	enum	luminus_work	7	41
 luminus_typing	luminus_work	source	luminus_work::run::Wrong::BranchCount	variant	luminus_work	7	28
 luminus_typing	luminus_work	source	luminus_work::run::Wrong::Misplaced	variant	luminus_work	7	46
+luminus_typing	luminus_work	source	luminus_work::for_rules::WorkForRules::attempt_now	trait_method	luminus_work	6	26
 luminus_typing	luminus_work	source	luminus_work::run::Refusal::is_mismatch	method	luminus_work	6	26
 luminus_typing	luminus_work	source	luminus_work::run::Wrong::Given	variant	luminus_work	6	38
 luminus_typing	luminus_work	source	luminus_work::run::Wrong::NotARecord	variant	luminus_work	6	28
 luminus_typing	luminus_work	source	luminus_work::entries::Entry::Of	variant	luminus_work	5	21
 luminus_typing	luminus_work	source	luminus_work::entries::Verdict::NoTerm	variant	luminus_work	5	28
 luminus_typing	luminus_work	source	luminus_work::entries::Verdict::Term	variant	luminus_work	5	33
+luminus_typing	luminus_work	source	luminus_work::layer::Levels::Back	variant	luminus_work	5	17
 luminus_typing	luminus_work	source	luminus_work::entries::Entries::row	method	luminus_work	4	17
 luminus_typing	luminus_work	source	luminus_work::entries::Entry::Of::environment	field	luminus_work	4	17
 luminus_typing	luminus_work	source	luminus_work::entries::Entry::Of::refined	field	luminus_work	4	17
@@ -12028,7 +12056,6 @@ luminus_typing	luminus_work	source	luminus_work::entries::Entry::Of::type_	field
 luminus_typing	luminus_work	source	luminus_work::entries::Made	struct	luminus_work	4	12
 luminus_typing	luminus_work	source	luminus_work::entries::MadeAs	enum	luminus_work	4	18
 luminus_typing	luminus_work	source	luminus_work::entries::Verdict::Undecided	variant	luminus_work	4	20
-luminus_typing	luminus_work	source	luminus_work::layer::Levels	enum	luminus_work	4	15
 luminus_typing	luminus_work	source	luminus_work::layer::Nesting	trait	luminus_work	4	15
 luminus_typing	luminus_work	source	luminus_work::run::FaultKind::DataOutOfProof	variant	luminus_work	4	16
 luminus_typing	luminus_work	source	luminus_work::run::Wrong::BinderCount	variant	luminus_work	4	16
@@ -12104,6 +12131,7 @@ luminus_typing	luminus_work	source	luminus_work::entries::MadeAs::Beside	variant
 luminus_typing	luminus_work	source	luminus_work::entries::MadeAs::Beside::scope	field	luminus_work	1	5
 luminus_typing	luminus_work	source	luminus_work::entries::MadeAs::Beside::stands_for	field	luminus_work	1	5
 luminus_typing	luminus_work	source	luminus_work::entries::MadeAs::Here	variant	luminus_work	1	5
+luminus_typing	luminus_work	source	luminus_work::for_rules::WorkForRules::innermost_attempt_is_a_part	trait_method	luminus_work	1	4
 luminus_typing	luminus_work	source	luminus_work::layer::CheckpointPart	trait	luminus_work	1	3
 luminus_typing	luminus_work	source	luminus_work::layer::CheckpointPart::checkpoint_back	trait_method	luminus_work	1	4
 luminus_typing	luminus_work	source	luminus_work::layer::CheckpointPart::checkpoint_kept	trait_method	luminus_work	1	4
@@ -12112,7 +12140,6 @@ luminus_typing	luminus_work	source	luminus_work::layer::Ends	trait	luminus_work	
 luminus_typing	luminus_work	source	luminus_work::layer::Identity	struct	luminus_work	1	3
 luminus_typing	luminus_work	source	luminus_work::layer::Layer	trait	luminus_work	1	6
 luminus_typing	luminus_work	source	luminus_work::layer::Layer::walk_stack	trait_method	luminus_work	1	4
-luminus_typing	luminus_work	source	luminus_work::layer::Levels::Back	variant	luminus_work	1	4
 luminus_typing	luminus_work	source	luminus_work::layer::Levels::Kept	variant	luminus_work	1	4
 luminus_typing	luminus_work	source	luminus_work::run::FaultKind::BareType	variant	luminus_work	1	4
 luminus_typing	luminus_work	source	luminus_work::run::FaultKind::DeclaredValueNothingGives	variant	luminus_work	1	4
@@ -13046,24 +13073,20 @@ luminus_writer	luminus_terms	source	luminus_terms::scope::Inside::reaches_outsid
 luminus_writer	luminus_terms	source	luminus_terms::scope::Inside::under	method	luminus_terms	1	2
 luminus_writer	luminus_terms	source	luminus_terms::statements::Binders::<'_>::get	method	luminus_terms	1	2
 luminus_writer	luminus_terms	source	luminus_terms::statements::Binders::<'_>::len	method	luminus_terms	1	2
-luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape	enum	luminus_typing	25	136
+luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape	enum	luminus_typing	27	126
 luminus_writer	luminus_typing	source	luminus_typing::kernel::typed::Typed	struct	luminus_typing	16	53
 luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::Typing	struct	luminus_typing	14	39
 luminus_writer	luminus_typing	source	luminus_typing::kernel::steps::waiting::Fitted	struct	luminus_typing	10	55
 luminus_writer	luminus_typing	source	luminus_typing::for_rules::TypingForRules::stated_value	trait_method	luminus_typing	9	27
 luminus_writer	luminus_typing	source	luminus_typing::for_rules::TypingForRules	trait	luminus_typing	7	17
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::ReadAs	enum	luminus_typing	7	20
+luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::commit_if_ok	function	luminus_typing	7	19
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::writes::Waits	type_alias	luminus_typing	6	17
 luminus_writer	luminus_typing	source	luminus_typing::kernel::steps::waiting::Fitted::<T>::new	method	luminus_typing	6	21
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::Showing	struct	luminus_typing	5	14
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::Typing::<'s>::checkpoint	method	luminus_typing	5	15
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::Typing::<'s>::commit	method	luminus_typing	5	15
-luminus_writer	luminus_typing	source	luminus_typing::kernel::layer::Typing::<'s>::rollback	method	luminus_typing	5	24
-luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Wrong	variant	luminus_typing	5	14
 luminus_writer	luminus_typing	source	luminus_typing::for_rules::TypingForRules::fill_entry	trait_method	luminus_typing	4	12
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::<impl kernel::layer::Typing<'s>>::entry_environment	method	luminus_typing	4	12
-luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Occurs	variant	luminus_typing	4	11
-luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::OtherType	variant	luminus_typing	4	11
+luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Wrong	variant	luminus_typing	4	11
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::LiftedProofs	struct	luminus_typing	4	10
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::quote_closed	function	luminus_typing	4	11
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::quote_within	function	luminus_typing	4	10
@@ -13071,8 +13094,8 @@ luminus_writer	luminus_typing	source	luminus_typing::kernel::typed::Typed::<C>::
 luminus_writer	luminus_typing	source	luminus_typing::for_rules::TypedForRules::holding_taken	trait_method	luminus_typing	3	9
 luminus_writer	luminus_typing	source	luminus_typing::for_rules::TypingForRules::opened	trait_method	luminus_typing	3	12
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::Showing::<'a>::of_type	method	luminus_typing	3	9
-luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::OutOfScope	variant	luminus_typing	3	8
-luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Waits	variant	luminus_typing	3	8
+luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Occurs	variant	luminus_typing	3	8
+luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::OtherType	variant	luminus_typing	3	8
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::LiftedProofs::take_met	method	luminus_typing	3	9
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Target	enum	luminus_typing	3	8
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::quote	function	luminus_typing	3	8
@@ -13101,6 +13124,8 @@ luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::ReadAs::In
 luminus_writer	luminus_typing	source	luminus_typing::kernel::entries::ReadAs::Signature	variant	luminus_typing	2	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Abstracted::occurs	field	luminus_typing	2	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::ClosedBinder	struct	luminus_typing	2	5
+luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::OutOfScope	variant	luminus_typing	2	5
+luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Escape::Waits	variant	luminus_typing	2	5
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Renaming	struct	luminus_typing	2	5
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::Target::ScopeOf	variant	luminus_typing	2	6
 luminus_writer	luminus_typing	source	luminus_typing::kernel::readback::quote::quote_over_locals	function	luminus_typing	2	5
@@ -13243,7 +13268,7 @@ luminus_writer	luminus_values	source	luminus_values::region::Values::<'_>::tuple
 luminus_writer	luminus_values	source	luminus_values::value::AsItStands::application	method	luminus_values	1	3
 luminus_writer	luminus_values	source	luminus_values::value::AsItStands::neutral	method	luminus_values	1	6
 luminus_writer	luminus_values	source	luminus_values::value::AsItStands::tuple_type	method	luminus_values	1	3
-luminus_writer	luminus_work	source	luminus_work::run::Refusal	enum	luminus_work	47	144
+luminus_writer	luminus_work	source	luminus_work::run::Refusal	enum	luminus_work	49	149
 luminus_writer	luminus_work	source	luminus_work::run::Wrong	enum	luminus_work	35	160
 luminus_writer	luminus_work	source	luminus_work::for_rules::WorkForRules::work	trait_method	luminus_work	20	69
 luminus_writer	luminus_work	source	luminus_work::builder::Writer::builder	field	luminus_work	19	162

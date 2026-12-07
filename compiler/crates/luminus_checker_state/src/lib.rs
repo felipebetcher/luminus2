@@ -62,6 +62,37 @@
 //! }
 //! ```
 //!
+//! An attempt is a bracket of the rules (`luminus_rules::attempt`): a
+//! driver marks the check through none of its own.
+//!
+//! ```compile_fail,E0624
+//! fn forge(check: &mut luminus_rules::Typing<'_>) {
+//!     let _ = check.mark_whole();
+//! }
+//! ```
+//!
+//! Nor makes a stack of attempts that no bracket ends:
+//!
+//! ```compile_fail,E0451
+//! fn forge<'s>(check: &mut luminus_rules::Check<'s>) {
+//!     let _ = luminus_rules::Stack { driver: check, open: Vec::new() };
+//! }
+//! ```
+//!
+//! Nor keeps the stack of a bracket past it:
+//!
+//! ```compile_fail,E0521
+//! fn forge<'a, 's>(
+//!     check: &'a mut luminus_rules::Check<'s>,
+//!     kept: &mut Option<&'a mut luminus_rules::Stack<'a, 's, luminus_rules::Check<'s>>>,
+//! ) {
+//!     luminus_rules::attempts(check, |stack| {
+//!         *kept = Some(stack);
+//!         (luminus_rules::End::Keep, ())
+//!     });
+//! }
+//! ```
+//!
 //! tidy(costless): the modules of a layer of the checker
 //!
 //! tidy(scope ends): the checker, whose every walk ends

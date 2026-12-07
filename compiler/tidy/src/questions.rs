@@ -220,7 +220,7 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // checker opens one through the rules' brackets in that module alone;
     // a search that holds several open across a loop takes a stack that a
     // closure ends (`attempts`).
-    Question { rule: "decides", name: "begin_attempt", texts: &["luminus_rules::attempt(", "luminus_rules::attempts("], scope: &[Group::Checker] },
+    Question { rule: "decides", name: "opens_attempt", texts: &["luminus_rules::attempt(", "luminus_rules::attempts("], scope: &[Group::Checker] },
     // A decider reads the hypotheses of its goal through the goal
     // (`Goal::facts_of_head`, `function_facts`, `hypotheses`), which reads
     // what a branch or a part holds before the scope: the lookups of the

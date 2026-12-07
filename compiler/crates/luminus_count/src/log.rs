@@ -1570,7 +1570,7 @@ impl Count {
         self.entries_stood.clear();
     }
 
-    /// The state of the count to come back to (`Check::checkpoint`):
+    /// The state of the count to come back to (`Typing::mark_whole`):
     /// what grows with the member by its length, and what nests by a
     /// copy, which is as deep as the walk.
     pub(crate) fn mark(&self) -> CountMark

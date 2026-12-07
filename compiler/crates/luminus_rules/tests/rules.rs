@@ -3,8 +3,8 @@
 
 use luminus_levels::LeastRanks;
 use luminus_rules::{
-    Admissions, Blocked, Check, Conversion, Environment, Fault, Fresh, Given, Limits, Refusal,
-    Region, Value, Work, Wrong,
+    Admissions, Blocked, Check, Conversion, End, Environment, Fault, Fresh, Given, Levels, Limits,
+    Refusal, Region, Value, Work, Wrong, attempt,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -231,20 +231,17 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     assert!(check.writer().solution(unknown).is_none());
 
     // With the unknown given `0`, the sum is `0`.
-    let checkpoint = check.checkpoint();
-    assert_eq!(
-        converted(&mut check, &terms, unknown_value, zero),
-        Ok(Conversion::Equal)
-    );
-    assert_eq!(
-        converted(&mut check, &terms, sum, zero),
-        Ok(Conversion::Equal)
-    );
+    given_up(&mut check, |check| {
+        assert_eq!(
+            converted(check, &terms, unknown_value, zero),
+            Ok(Conversion::Equal)
+        );
+        assert_eq!(converted(check, &terms, sum, zero), Ok(Conversion::Equal));
+    });
 
     // Given up, which takes the value back, and given `1` instead: the
     // sum is `1`, and nothing the first attempt computed or found equal
     // is left.
-    check.rollback(checkpoint);
     assert!(check.writer().solution(unknown).is_none());
     assert_eq!(
         converted(&mut check, &terms, unknown_value, one),
@@ -258,6 +255,13 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
         converted(&mut check, &terms, sum, one),
         Ok(Conversion::Equal)
     );
+}
+
+/// Runs `inside` as an attempt given up (`luminus_rules::attempt`).
+fn given_up<'s, T>(check: &mut Check<'s>, inside: impl FnOnce(&mut Check<'s>) -> T) -> T {
+    attempt(check, luminus_rules::Kind::Trial, |check| {
+        (End::GiveUp(Levels::Back), inside(check))
+    })
 }
 
 /// The value of a closed term.
@@ -374,18 +378,18 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     // `(add(?, 0),)` before the attempt: its field is suspended.
     let held = value_of(&mut check, held);
 
-    let checkpoint = check.checkpoint();
-    check.give_checked(unknown, one).unwrap();
-    let inside = value_of(&mut check, unknown_term.term());
-    assert_eq!(
-        check.conversion_asked(inside, one_value),
-        Ok(Conversion::Equal)
-    );
-    assert_eq!(
-        check.conversion_asked(held, held_one),
-        Ok(Conversion::Equal)
-    );
-    check.rollback(checkpoint);
+    given_up(&mut check, |check| {
+        check.give_checked(unknown, one).unwrap();
+        let inside = value_of(check, unknown_term.term());
+        assert_eq!(
+            check.conversion_asked(inside, one_value),
+            Ok(Conversion::Equal)
+        );
+        assert_eq!(
+            check.conversion_asked(held, held_one),
+            Ok(Conversion::Equal)
+        );
+    });
 
     check.give_checked(unknown, zero).unwrap();
     let after = value_of(&mut check, unknown_term.term());
@@ -456,13 +460,13 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     );
     assert_eq!(check.entries_open(), 1);
 
-    // A checkpoint given up takes back what it gave, and gives up the
+    // An attempt given up takes back what it gave, and gives up the
     // entries it made, which nothing may give a value then.
-    let checkpoint = check.checkpoint();
-    assert_eq!(check.give_checked(other, one), Ok(()));
-    check.declare_entry(made_given_up, natural_value).unwrap();
-    assert_eq!(check.entries_open(), 1);
-    check.rollback(checkpoint);
+    given_up(&mut check, |check| {
+        assert_eq!(check.give_checked(other, one), Ok(()));
+        check.declare_entry(made_given_up, natural_value).unwrap();
+        assert_eq!(check.entries_open(), 1);
+    });
     assert_eq!(check.writer().solution(other), None);
     assert_eq!(check.entries_open(), 1);
     assert_eq!(check.give_checked(made_given_up, zero), not_open);
@@ -693,14 +697,12 @@ fn a_part_made_in_an_attempt_given_up_is_refused() {
     let natural = naturals.type_(&mut builder);
     let mut check = with_a_type(builder);
     let natural = value_of(&mut check, natural.term());
-    let given_up = check.checkpoint();
-    let inside = check.written_typed(natural).unwrap();
-    check.rollback(given_up);
+    let inside = given_up(&mut check, |check| check.written_typed(natural).unwrap());
     let member = check.reserve_member();
     assert_eq!(check.declare(member, &inside), Err(Wrong::Misplaced.into()));
-    let kept = check.checkpoint();
-    let outside = check.written_typed(natural).unwrap();
-    check.commit(kept);
+    let outside = attempt(&mut check, luminus_rules::Kind::Trial, |check| {
+        (End::Keep, check.written_typed(natural).unwrap())
+    });
     assert_eq!(check.declare(member, &outside), Ok(()));
 }
 
@@ -751,12 +753,12 @@ fn a_comparison_gone_on_past_is_owed_until_conversion_finds_it_equal() {
         assert!(check.still_owed(&owed));
         // An attempt that solves the entry to `0` discharges it, and
         // given up, owes it again.
-        let checkpoint = check.checkpoint();
-        check.give_checked(entry, zero).unwrap();
-        let asked = check.owed_asked(owed).unwrap();
-        assert!(asked.waiting().is_empty());
-        assert!(!check.still_owed(&owed));
-        check.rollback(checkpoint);
+        given_up(&mut check, |check| {
+            check.give_checked(entry, zero).unwrap();
+            let asked = check.owed_asked(owed).unwrap();
+            assert!(asked.waiting().is_empty());
+            assert!(!check.still_owed(&owed));
+        });
         assert!(check.still_owed(&owed));
         // Given a value and never asked again: the end of the block asks.
         check.give_checked(entry, given).unwrap();
@@ -791,9 +793,7 @@ fn a_type_asked_in_an_attempt_given_up_is_refused() {
     let natural = naturals.type_(&mut builder);
     let mut check = with_a_type(builder);
     let natural = value_of(&mut check, natural.term());
-    let checkpoint = check.checkpoint();
-    let expected = check.as_type(natural).unwrap();
-    check.rollback(checkpoint);
+    let expected = given_up(&mut check, |check| check.as_type(natural).unwrap());
     assert!(matches!(
         check.hole(expected),
         Err(Refusal::Wrong(Wrong::Misplaced))
@@ -810,10 +810,12 @@ fn a_type_asked_in_an_attempt_given_up_is_refused() {
 #[test]
 fn a_step_of_an_attempt_given_up_is_refused() {
     let mut check = checked(TermBuilder::new());
-    let checkpoint = check.checkpoint();
-    let declaring = check.bind_type(Fresh::NEW, None, false);
-    let sequence = check.sequence(Fresh::NEW, None, 1);
-    check.rollback(checkpoint);
+    let (declaring, sequence) = given_up(&mut check, |check| {
+        (
+            check.bind_type(Fresh::NEW, None, false),
+            check.sequence(Fresh::NEW, None, 1),
+        )
+    });
     assert!(matches!(
         declaring.answer(&mut check, None),
         Err(Refusal::Wrong(Wrong::Misplaced))
@@ -825,22 +827,17 @@ fn a_step_of_an_attempt_given_up_is_refused() {
     ));
 }
 
-/// The end of a checkpoint cannot be forgotten (`luminus_typing`,
-/// `layer.rs`): one its driver drops, as an early return by `?` does, is
-/// ended by the end of the checkpoint around it. One with none around it
-/// was neither chosen nor given up: the statement cannot stand with it
-/// (`LeftOpen`), and the statement that fails takes it back, so no layer
-/// counts an attempt open.
+/// An attempt is a bracket (`luminus_typing`, `layer.rs`): a statement
+/// cannot end inside one (`LeftOpen`), and where it ends no attempt is
+/// open, so the statement ends after it.
 #[test]
-fn a_checkpoint_dropped_is_ended_by_the_end_around_it() {
+fn a_statement_does_not_end_inside_an_attempt() {
     let mut check = checked(TermBuilder::new());
-    let outer = check.checkpoint();
-    drop(check.checkpoint());
-    check.rollback(outer);
+    let inside = given_up(&mut check, |check| {
+        assert_eq!(check.attempts(), 1);
+        settled(check)
+    });
+    assert!(matches!(inside, Err(Wrong::LeftOpen)));
     assert_eq!(check.attempts(), 0);
-    drop(check.checkpoint());
-    assert_eq!(check.attempts(), 1);
-    assert!(matches!(settled(&mut check), Err(Wrong::LeftOpen)));
-    drop(check.statement_fails().unwrap());
-    assert_eq!(check.attempts(), 0);
+    assert!(settled(&mut check).is_ok());
 }

@@ -29,7 +29,7 @@ pub(super) struct SourceNode<'s> {
 impl<'s> luminus_structures::Part for State<'s> {
     type Mark = StateMark<'s>;
 
-    /// The state to come back to (`Check::checkpoint`), apart from the
+    /// The state to come back to (`Typing::mark_whole`), apart from the
     /// region: what nests, by a copy. The steps spent since stay spent:
     /// an attempt given up was work done. The blocks read stay read: each
     /// is a source the answers kept by block are keyed by, which outlive

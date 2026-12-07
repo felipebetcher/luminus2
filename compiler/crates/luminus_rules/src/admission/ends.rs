@@ -285,7 +285,7 @@ pub struct BlockEnd {
 pub struct Judged<'s> {
     check: Check<'s>,
     end: BlockEnd,
-    stood: luminus_typing::layer::Checkpoint<'s>,
+    stood: luminus_typing::layer::Stood<'s>,
 }
 
 impl BlockEnd {
@@ -378,20 +378,12 @@ impl<'s> Check<'s> {
     ///
     /// `Malformed` where a body is of a member the statement did not
     /// reserve or declare ahead, `LeftOpen` where a bracket is open
-    /// (`ends_outside_brackets`), a checkpoint is open, or a sequence that
+    /// (`ends_outside_brackets`), an attempt among them, or a sequence that
     /// holds a call did not end, and `NewValueInsideExpression` where a
     /// call that gives a new value is bound nowhere; nothing of the
     /// statement is ended then.
     pub fn statement_ends(&mut self, bodies: &[Defined]) -> Result<StatementEnded, Wrong> {
         self.ends_outside_brackets()?;
-        // A checkpoint keeps what an attempt did only where its driver
-        // commits it: one its driver left open at a statement that stands
-        // was neither chosen nor given up, a fault of the driver as a
-        // bracket left open is. What a statement keeps is of the paths its
-        // driver chose.
-        if self.checkpoint_open() {
-            return Err(Wrong::LeftOpen);
-        }
         // What a sequence holds is given where it ends: one that holds a
         // call and did not end leaves it nowhere.
         let (holding, new_values) = self.holding_and_new();
@@ -571,8 +563,6 @@ impl<'s> Check<'s> {
     /// nothing of the statement is ended.
     pub fn statement_fails(&mut self) -> Result<Vec<Fault>, Wrong> {
         self.ends_outside_brackets()?;
-        // An attempt its driver left open fails with the statement.
-        self.checkpoints_given_up();
         // A `type` it left lacking constructors stays so.
         self.state_mut().forming(None);
         self.judging_ended();
@@ -694,7 +684,7 @@ impl<'s> Check<'s> {
         let leaned = self.leaned_actions();
         self.ended.rows_asked = ended.rows_asked;
         let declared = self.take_declaration_refused();
-        let stood = self.checkpoint();
+        let stood = self.mark_whole();
         Judged {
             stood,
             check: self,
@@ -745,7 +735,7 @@ impl<'s> Judged<'s> {
             end,
             stood,
         } = self;
-        check.rollback(stood);
+        check.back_to(stood);
         let refused = |reason| {
             Some(Refused {
                 member: None,

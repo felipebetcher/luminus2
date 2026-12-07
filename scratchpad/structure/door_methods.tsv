@@ -1,10 +1,9 @@
-# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on 57e6fa1d2. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
+# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on 87c971f2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
 package	layer	method	module	exported	calling_crates	calling
 luminus_rules	admission::check::Check	errors_said	admission::check	yes	1	luminus_checker
 luminus_rules	admission::check::Check	new	admission::check	yes	1	luminus_checker
 luminus_rules	admission::check::Check	over	admission::check	yes	0	
 luminus_rules	admission::check::Check	take_rows_asked	admission::check	yes	1	luminus_checker_state
-luminus_rules	admission::check::Check	attempt_is_a_part	admission::ends	yes	1	luminus_checker_state
 luminus_rules	admission::check::Check	block_ends	admission::ends	yes	1	luminus_checker
 luminus_rules	admission::check::Check	member_ends	admission::ends	yes	1	luminus_checker
 luminus_rules	admission::check::Check	member_ends_owed	admission::ends	yes	1	luminus_checker
@@ -125,9 +124,6 @@ luminus_typing	kernel::layer::Typing	scope_local	kernel::entries	yes	2	luminus_c
 luminus_typing	kernel::layer::Typing	scope_within	kernel::entries	yes	2	luminus_checker_asking,luminus_checker_search
 luminus_typing	kernel::layer::Typing	take_given	kernel::entries	yes	1	luminus_checker_state
 luminus_typing	kernel::layer::Typing	take_kinds_waiting	kernel::entries	yes	1	luminus_checker_state
-luminus_typing	kernel::layer::Typing	checkpoint	kernel::layer	yes	3	luminus_checker_state,luminus_rules,luminus_writer
-luminus_typing	kernel::layer::Typing	commit	kernel::layer	yes	2	luminus_checker_state,luminus_writer
-luminus_typing	kernel::layer::Typing	rollback	kernel::layer	yes	3	luminus_checker_state,luminus_rules,luminus_writer
 luminus_typing	kernel::layer::Typing	application	kernel::readback::shape	yes	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens
 luminus_typing	kernel::layer::Typing	at_path	kernel::readback::shape	yes	1	luminus_checker_tokens
 luminus_typing	kernel::layer::Typing	binder_shape	kernel::readback::shape	yes	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens

@@ -2210,7 +2210,7 @@ impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
 /// take back, a bracket of the rules (`luminus_rules::attempt`); a search
 /// that holds several open across a loop takes a stack of them
 /// (`attempts`).
-// tidy(decides begin_attempt): the one attempt, a closure
+// tidy(decides opens_attempt): the one attempt, a closure
 pub fn attempt<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
     check: &mut Y,
     body: impl FnOnce(&mut Y) -> Stopping<Tried<T, L>>,
@@ -2251,7 +2251,7 @@ pub(crate) struct FailedPart {
 // tidy(waits stop_waits): a wait out of a part that may fail is no failure: it passes up as it
 // came, with what the walk did kept, since what waits is kept where it stopped and taken up from
 // there (`language/errors.md`, What a run reports)
-// tidy(decides begin_attempt): a part that may fail, a closure: given up but what it said where it
+// tidy(decides opens_attempt): a part that may fail, a closure: given up but what it said where it
 // failed
 pub fn failing<'s, Y: CheckerLayer<'s>, T>(
     check: &mut Y,
@@ -2300,7 +2300,7 @@ pub fn failing<'s, Y: CheckerLayer<'s>, T>(
 /// answers `GivenUp`, and by its stop where it stops (`stopped`). So no
 /// path leaves one open. The stack holds the layer and is lent to `body`
 /// alone (`luminus_rules::attempts`).
-// tidy(decides begin_attempt): a stack of attempts, each a choice of a search, which `attempts`
+// tidy(decides opens_attempt): a stack of attempts, each a choice of a search, which `attempts`
 // ends on every path
 pub fn attempts<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
     check: &mut Y,
