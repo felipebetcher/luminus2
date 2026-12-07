@@ -99,10 +99,10 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{open_message, open_section};
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_tokens::stages::{
+use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_tokens::waits::stages::{
     Boundary, Ending, Over, ask_at_last, propositions_with_unknowns, stages,
 };
-use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_reduced::TypeSource;
@@ -240,8 +240,10 @@ impl Settled<crate::patterns::matches::Scrutinee> {
         let (typed, _) = self.0;
         let address = (check.typing().value(&typed)?, typed.type_());
         check.typing().given_up(typed);
-        let tag =
-            luminus_checker_tokens::checked::inferred_here(&mut check.tokens().checker.rules, tag)?;
+        let tag = luminus_checker_tokens::call::checked::inferred_here(
+            &mut check.tokens().checker.rules,
+            tag,
+        )?;
         Ok((Settled((tag, value)), address))
     }
 }
@@ -471,13 +473,15 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                     expected,
                     unknown,
                 );
-                return Err(luminus_checker_tokens::called::unknown_constructor_of(
-                    check.tokens().checker,
-                    Place::new(at.statement(), At::Node(constructed)),
-                    name,
-                    &[],
-                    type_text,
-                ));
+                return Err(
+                    luminus_checker_tokens::call::called::unknown_constructor_of(
+                        check.tokens().checker,
+                        Place::new(at.statement(), At::Node(constructed)),
+                        name,
+                        &[],
+                        type_text,
+                    ),
+                );
             }
             TypeSource::Lambda => (
                 Code::CannotInfer,

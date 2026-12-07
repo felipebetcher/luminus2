@@ -53,8 +53,11 @@ pub(crate) fn frozen_again(
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let freeze =
-        luminus_checker_tokens::checked::field_written(&mut check.tokens(), freezes, index as u32)?;
+    let freeze = luminus_checker_tokens::call::checked::field_written(
+        &mut check.tokens(),
+        freezes,
+        index as u32,
+    )?;
     let at = value_operand(&mut check.tokens(), node, address)?;
     crate::calls::written::call_written(check, node, freeze, vec![(Some("at"), at)])
 }
@@ -65,17 +68,17 @@ pub(crate) fn frozen_again(
 /// a statement of its own, so a call through a fact is whole wherever it
 /// stands. Each is no more after. O(the binders since `depth`).
 pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize) -> Stopping<()> {
-    let thawed: Vec<(Local, luminus_checker_tokens::Thawed)> = check.checker.scope.entries()
-        [depth.min(check.checker.scope.entries().len())..]
-        .iter()
-        .rev()
-        .filter_map(|entry| {
-            check
-                .tokens
-                .thawed(entry.local)
-                .map(|thawed| (entry.local, thawed))
-        })
-        .collect();
+    let thawed: Vec<(Local, luminus_checker_tokens::moves::frozen::Thawed)> =
+        check.checker.scope.entries()[depth.min(check.checker.scope.entries().len())..]
+            .iter()
+            .rev()
+            .filter_map(|entry| {
+                check
+                    .tokens
+                    .thawed(entry.local)
+                    .map(|thawed| (entry.local, thawed))
+            })
+            .collect();
     for (local, thawed) in thawed {
         let began = check.checker.rules.counting().began();
         let call =

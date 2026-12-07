@@ -10,7 +10,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, node as at_node};
-use luminus_checker_tokens::motives::equal_of;
+use luminus_checker_tokens::search::motives::equal_of;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -101,7 +101,7 @@ pub(super) fn respected(
         {
             let subject = check.checker.rules.counting().subject();
             let function = check.typing().variable(Fresh::NEW, local)?;
-            return luminus_checker_tokens::checked::called(
+            return luminus_checker_tokens::call::checked::called(
                 check,
                 function,
                 &subject,

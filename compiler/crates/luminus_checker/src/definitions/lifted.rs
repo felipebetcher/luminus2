@@ -9,7 +9,7 @@ use crate::functions::function::{Awaited, Before, expected_kind, function, kind_
 use crate::walk::root::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsTyping;

@@ -27,7 +27,7 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::termination::Source;
-use luminus_checker_tokens::fuel::{Callee, Fuel, Measured, measure_of};
+use luminus_checker_tokens::call::fuel::{Callee, Fuel, Measured, measure_of};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
@@ -240,7 +240,7 @@ fn walk_part<'s>(
     } else {
         Recursion::Cycle
     };
-    let at = luminus_checker_tokens::stages::Boundary::definition_ends();
+    let at = luminus_checker_tokens::waits::stages::Boundary::definition_ends();
     let maker = decide(check, (&fuel, at), place, what)?;
     crate::statement_end::ends::finish(check, first_unknown)?;
     Ok((part, maker))
@@ -438,7 +438,7 @@ fn rewritten<'s>(
                                 luminus_rules::terms::Target::Own(fueled),
                             )?;
                             let subject = check.checker.rules.counting().subject();
-                            let called = luminus_checker_tokens::checked::called(
+                            let called = luminus_checker_tokens::call::checked::called(
                                 check,
                                 callee,
                                 &subject,
@@ -449,7 +449,7 @@ fn rewritten<'s>(
                                         let typed = check
                                             .typing()
                                             .variable(luminus_rules::Fresh::NEW, local)?;
-                                        return luminus_checker_tokens::checked::checked(
+                                        return luminus_checker_tokens::call::checked::checked(
                                             &mut check.tokens(),
                                             node,
                                             typed,
@@ -468,7 +468,7 @@ fn rewritten<'s>(
                                     .0;
                                     let typed =
                                         check.checker.rules.writing().written_typed(value)?;
-                                    luminus_checker_tokens::checked::checked(
+                                    luminus_checker_tokens::call::checked::checked(
                                         &mut check.tokens(),
                                         node,
                                         typed,
@@ -476,7 +476,7 @@ fn rewritten<'s>(
                                     )
                                 },
                             )?;
-                            luminus_checker_tokens::checked::checked(
+                            luminus_checker_tokens::call::checked::checked(
                                 &mut check.tokens(),
                                 node,
                                 called,

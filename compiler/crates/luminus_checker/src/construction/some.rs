@@ -23,9 +23,9 @@ use luminus_checker_state::checker::{
 };
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_tokens::called::through;
-use luminus_checker_tokens::checked::checked;
-use luminus_checker_tokens::pieces::fields;
+use luminus_checker_tokens::call::called::through;
+use luminus_checker_tokens::call::checked::checked;
+use luminus_checker_tokens::moves::mend::pieces::fields;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
@@ -263,7 +263,7 @@ pub(crate) fn formed<'s>(
             let (head, subject) = (head, subject);
             let mut arguments = std::mem::take(&mut forming.arguments).into_iter();
             let count = signs.len();
-            let applied = luminus_checker_tokens::checked::called(
+            let applied = luminus_checker_tokens::call::checked::called(
                 check,
                 head,
                 &subject,

@@ -50,17 +50,48 @@
 //! each candidate content one conversion for each piece. Space: the
 //! pieces.
 
-use super::*;
-use crate::relation::{SameNumber, same_number};
+use crate::moves::Applied;
+use crate::moves::Instance;
+use crate::moves::forgotten;
+use crate::moves::held_local;
+use crate::moves::instance_of;
+use crate::moves::mend::mended_at;
+use crate::moves::moved_through;
+use crate::moves::pointed;
+use crate::moves::token_operand;
+use crate::moves::value_operand;
+use crate::moves::written;
+use crate::search::address::cast_in_front;
+use crate::search::address::cast_to;
+use crate::search::address::mended_below;
+use crate::search::errors::budget;
+use crate::search::errors::missing;
+use crate::search::relation::{SameNumber, same_number};
+use crate::search::request::Proved;
+use crate::search::request::Same;
+use crate::search::request::argument_of;
+use crate::search::request::prove;
+use crate::search::request::same_argument;
 use crate::view::Tokens;
 use luminus_checker_asking::addresses::Step;
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::token_requests::Asked;
+use luminus_checker_asking::token_requests::Head;
+use luminus_checker_asking::token_requests::Held;
+use luminus_checker_asking::token_requests::read;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_state::checker::Answered as _;
+use luminus_checker_state::checker::Stop;
+use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::HoldsTyping;
 use luminus_rules::TypingReads;
+use luminus_rules::Value;
 
 /// An access to an array read off its type: the element, the count, the
 /// address, the content (none where it is `.Uninitialized`) and the part.
@@ -150,7 +181,7 @@ pub(crate) fn cut_by(
         // the range, so the piece is not of the type asked, as two
         // addresses of two types are not (`request.rs`, `decided`).
         SameNumber::ByArithmetic => {
-            return Err(super::address::in_doubt(
+            return Err(crate::search::address::in_doubt(
                 check.checker(),
                 node,
                 "the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type".to_string(),
@@ -337,8 +368,8 @@ fn windows_mended(
         let mut seen = false;
         for other in &windows {
             if matches!(
-                crate::relation::relation(check, node, other, &window)?,
-                crate::relation::Relation::Same
+                crate::search::relation::relation(check, node, other, &window)?,
+                crate::search::relation::Relation::Same
             ) {
                 seen = true;
                 break;
@@ -439,8 +470,8 @@ pub(crate) fn mended(
             retyped_twice: read.retyped_twice,
         };
         if !matches!(
-            crate::relation::relation(check, node, &shared, &theirs)?,
-            crate::relation::Relation::Same
+            crate::search::relation::relation(check, node, &shared, &theirs)?,
+            crate::search::relation::Relation::Same
         ) {
             continue;
         }
@@ -508,7 +539,7 @@ pub(crate) fn mended(
         };
         let mut piece = pieces.swap_remove(next);
         position = range_end(&mut check.asking(), node, position, piece.count)?;
-        piece.start = crate::relation::difference(check, node, piece.start, first)?;
+        piece.start = crate::search::relation::difference(check, node, piece.start, first)?;
         order.push(piece);
     }
     if !same_number(check, node, position, end)?.is_same() {
@@ -530,7 +561,8 @@ pub(crate) fn mended(
     let (content, gathered) = match asked_cells {
         Some(Some(cells)) => (cells, false),
         Some(None) => {
-            let empty = crate::pieces::content(&mut check.asking(), node, element, None)?;
+            let empty =
+                crate::moves::mend::pieces::content(&mut check.asking(), node, element, None)?;
             (lists.replicate(check, count, empty)?, true)
         }
         None => (content_mended(check, &lists, &order)?, false),
@@ -680,21 +712,25 @@ fn cast_to_cells(
     let of = luminus_checker_asking::library::applied(&mut check.asking(), of, &[lists.content])?;
     // A decision that waits is a hole the stages decide, whose failure is
     // the mismatch of the piece and its binder.
-    let same =
-        match crate::proof_casts::decided_at_the_lists(check, node, of, (sides[0], sides[1]))? {
-            Some(crate::proof_casts::Proof::Found(same)) => same,
-            Some(crate::proof_casts::Proof::Hole) => {
-                let asked = check.typing().replaced(held.type_, &path, cells)?;
-                crate::proof_casts::waiting_at_the_lists(
-                    &mut check.searching(),
-                    node,
-                    of,
-                    (sides[0], sides[1]),
-                    (held.type_, asked),
-                )?
-            }
-            None => return Ok(held),
-        };
+    let same = match crate::call::proof_casts::decided_at_the_lists(
+        check,
+        node,
+        of,
+        (sides[0], sides[1]),
+    )? {
+        Some(crate::call::proof_casts::Proof::Found(same)) => same,
+        Some(crate::call::proof_casts::Proof::Hole) => {
+            let asked = check.typing().replaced(held.type_, &path, cells)?;
+            crate::call::proof_casts::waiting_at_the_lists(
+                &mut check.searching(),
+                node,
+                of,
+                (sides[0], sides[1]),
+                (held.type_, asked),
+            )?
+        }
+        None => return Ok(held),
+    };
     let lemma = check.checker.needed(
         Role::EqualContentsGiveEqualArrays,
         at_node(node),
@@ -711,7 +747,13 @@ fn cast_to_cells(
     // name, which the cast reads.
     let named = crate::in_front::named_ghost(check, node, move |check: &mut Tokens<'_, '_>| {
         let lemma = luminus_checker_asking::library::mentioned(check.asking().checker, lemma)?;
-        crate::called::call_written(check, node, lemma, operands, &mut crate::called::no_entry)
+        crate::call::called::call_written(
+            check,
+            node,
+            lemma,
+            operands,
+            &mut crate::call::called::no_entry,
+        )
     })?;
     let crate::in_front::InFront::Written(equal) = named else {
         return Ok(held);
@@ -778,7 +820,7 @@ pub(crate) fn gathered_whole(
     check: &mut Tokens<'_, '_>,
     node: Node,
     held: &Held,
-) -> Stopping<Option<super::moves::Taken>> {
+) -> Stopping<Option<crate::moves::Taken>> {
     let Some(array) = array(&mut check.asking(), held)? else {
         return Ok(None);
     };
@@ -800,7 +842,7 @@ pub(crate) fn gathered_whole(
     // The token `gather` takes, its cells each `.Uninitialized`, as the
     // move's type writes it.
     let given = [array.element, array.count, array.at];
-    let Some(taken) = super::moves::move_binder(check, &instance, "gather", &given)? else {
+    let Some(taken) = crate::moves::move_binder(check, &instance, "gather", &given)? else {
         return Ok(None);
     };
     let Some(empty) = read(&mut check.asking(), taken)? else {
@@ -817,7 +859,7 @@ pub(crate) fn gathered_whole(
         // The comparison waits on an unknown of the statement: the
         // request waits with it, as one whose part does.
         Err(Stop::Waits(on)) => {
-            return Ok(Some(super::moves::Taken::Waits {
+            return Ok(Some(crate::moves::Taken::Waits {
                 held: held.clone(),
                 on,
             }));
@@ -825,7 +867,7 @@ pub(crate) fn gathered_whole(
         Err(stop) => return Err(stop),
         Ok(_) => return Ok(None),
     };
-    Ok(Some(super::moves::Taken::Held(gather(
+    Ok(Some(crate::moves::Taken::Held(gather(
         check, node, &instance, &held,
     )?)))
 }
@@ -880,7 +922,7 @@ fn content_mended(check: &mut Tokens<'_, '_>, lists: &Lists, order: &[Piece]) ->
                 (true, _) => Some(content),
                 (false, Some(Some(cells))) => Some(cells),
                 (false, Some(None)) => {
-                    let empty = crate::pieces::content(
+                    let empty = crate::moves::mend::pieces::content(
                         &mut check.asking(),
                         lists.node,
                         lists.element,
@@ -1177,7 +1219,8 @@ pub(crate) fn forgotten_at(
         return Ok(None);
     };
     let lists = Lists::new(&mut check.asking(), node, array.element)?;
-    let empty = crate::pieces::content(&mut check.asking(), node, array.element, None)?;
+    let empty =
+        crate::moves::mend::pieces::content(&mut check.asking(), node, array.element, None)?;
     // Where the cell is proved empty, nothing is forgotten; where that
     // is not known yet, forgetting it is a move as right.
     let there = lists.content_at(check, cells, index)?;
@@ -1229,7 +1272,7 @@ pub(crate) fn inside(
     at: usize,
     held: Held,
 ) -> Stopping<Option<Result<Held, String>>> {
-    use crate::relation::proved_order;
+    use crate::search::relation::proved_order;
     let Some(pointed) = pointed(&mut check.asking(), asked)? else {
         return Ok(None);
     };
@@ -1263,8 +1306,8 @@ pub(crate) fn inside(
         },
     );
     if !matches!(
-        crate::relation::relation(check, node, &asked_shared, &their_shared)?,
-        crate::relation::Relation::Same
+        crate::search::relation::relation(check, node, &asked_shared, &their_shared)?,
+        crate::search::relation::Relation::Same
     ) {
         return Ok(None);
     }
@@ -1274,7 +1317,7 @@ pub(crate) fn inside(
         Ok(()) => (zero, start),
         Err(why) => match proved_order(check, node, (start, first), true)?.answer() {
             Some(()) => (
-                crate::relation::difference(check, node, first, start)?,
+                crate::search::relation::difference(check, node, first, start)?,
                 first,
             ),
             None => return Ok(Some(Err(why))),
@@ -1300,7 +1343,7 @@ pub(crate) fn inside(
             }
         },
         Err(why) => match proved_order(check, node, (end, finish), true)?.answer() {
-            Some(()) => crate::relation::difference(check, node, end, low)?,
+            Some(()) => crate::search::relation::difference(check, node, end, low)?,
             None => return Ok(Some(Err(why))),
         },
     };

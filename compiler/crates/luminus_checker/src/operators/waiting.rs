@@ -97,7 +97,8 @@ pub(super) fn waits<'s>(
     operands: [Operand; 2],
     on: Unknown,
 ) -> Stopping<Typed> {
-    let type_ = luminus_checker_tokens::checked::unknown_type(check.checker(), at_node(node))?;
+    let type_ =
+        luminus_checker_tokens::call::checked::unknown_type(check.checker(), at_node(node))?;
     let expected = check.typing().as_expected(&type_)?;
     let step = crate::walk::steps::Step::Operate {
         node,

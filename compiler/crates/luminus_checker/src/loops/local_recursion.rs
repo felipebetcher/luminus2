@@ -118,7 +118,7 @@ pub(crate) fn local_recursion<'s>(
         operands.push(Operand::Walked { node, part });
     }
     let called = call_with(check, node, function, subject, operands, None)?;
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, called, result)
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, called, result)
 }
 
 // tidy(drops_error): the stop of the order passes up once the join point is ended, which it is on

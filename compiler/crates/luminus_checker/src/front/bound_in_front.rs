@@ -50,7 +50,7 @@
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
-use luminus_checker_tokens::checked::stand_at;
+use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::in_front::{
     Front, InFront, Reservation, bind, decided_late, with_sequence,
 };
@@ -116,7 +116,11 @@ pub(crate) fn named_with_its_type(
         (typed, Some(began)) => (typed, began),
         (name, None) => (name, check.checker.rules.counting().began()),
     };
-    luminus_checker_tokens::checked::with_its_type(&mut check.tokens().checker.rules, typed, began)
+    luminus_checker_tokens::call::checked::with_its_type(
+        &mut check.tokens().checker.rules,
+        typed,
+        began,
+    )
 }
 
 /// As `named`: the name of the statement that binds the part in front,

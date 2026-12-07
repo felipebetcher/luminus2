@@ -50,7 +50,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::context::PushedFrame;
-use luminus_checker_tokens::fuel::{Callee, Fuel, Made, Measured};
+use luminus_checker_tokens::call::fuel::{Callee, Fuel, Made, Measured};
 use luminus_checker_tokens::view::TokensKept;
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
@@ -85,7 +85,7 @@ pub(crate) fn given_up(check: &mut TokensKept<'_>, fuel: PushedFrame<Fuel>) -> S
 pub(crate) fn turn_at_last_call(
     tokens: &mut luminus_checker_tokens::view::TokensKept<'_>,
     join: Local,
-    turn: luminus_checker_tokens::fuel::Turn,
+    turn: luminus_checker_tokens::call::fuel::Turn,
 ) {
     let inside = tokens.token_frames().iter::<Fuel>().find_map(|(at, fuel)| {
         fuel.members
@@ -108,7 +108,7 @@ pub(crate) fn turn_at_last_call(
                 if let Some(call) = call
                     && let Some(at) = part.members[current].calls.get_mut(call)
                 {
-                    at.turn = luminus_checker_tokens::fuel::Turn::Measured;
+                    at.turn = luminus_checker_tokens::call::fuel::Turn::Measured;
                 }
             }),
         )
@@ -174,7 +174,7 @@ pub(crate) fn ends(
     let waits = measured
         .calls
         .iter()
-        .any(|call| call.turn == luminus_checker_tokens::fuel::Turn::Waited);
+        .any(|call| call.turn == luminus_checker_tokens::call::fuel::Turn::Waited);
     let Callee::Join(join) = measured.callee else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -195,7 +195,7 @@ pub(crate) fn ends(
         check.tokens.fuel_maker(join, every);
         return Ok((order, waits));
     }
-    let at = luminus_checker_tokens::stages::Boundary::paths_meet();
+    let at = luminus_checker_tokens::waits::stages::Boundary::paths_meet();
     let maker = decide(check, (&fuel, at), place, what)?;
     check.tokens.fuel_maker(join, maker);
     Ok((vec![measured.position as u32], waits))

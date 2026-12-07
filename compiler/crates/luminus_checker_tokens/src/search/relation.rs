@@ -9,7 +9,7 @@
 //! Time: O(the steps of the two addresses), beside each proof asked.
 
 use crate::view::Tokens;
-use luminus_checker_asking::addresses::*;
+use luminus_checker_asking::addresses::{Address, Step, class, read, sum};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping};
@@ -540,27 +540,29 @@ impl Numbers<'_, '_, '_> {
     // tidy(waits stop_waits): a decision of two addresses that waits is kept while the others are
     // asked, one of which may decide the two; where none does, the relation waits (`not_proved`)
     fn proved(&mut self, goal: Value) -> Stopping<bool> {
-        Ok(match crate::prove(self.check, self.node, goal) {
-            Ok(crate::Proved::Yes(_)) => true,
-            Ok(crate::Proved::No(why)) => {
-                if self.why.is_empty() {
-                    self.why = why;
+        Ok(
+            match crate::search::request::prove(self.check, self.node, goal) {
+                Ok(crate::search::request::Proved::Yes(_)) => true,
+                Ok(crate::search::request::Proved::No(why)) => {
+                    if self.why.is_empty() {
+                        self.why = why;
+                    }
+                    false
                 }
-                false
-            }
-            Ok(crate::Proved::Stopped(budget)) => {
-                self.stopped.get_or_insert(budget);
-                false
-            }
-            // Not proved yet: what it waits on is kept while the other
-            // decisions are asked, one of which may decide the two; where
-            // none does, the reader waits on it (`not_proved`).
-            Err(Stop::Waits(on)) => {
-                self.waited.get_or_insert(on);
-                false
-            }
-            Err(stop) => return Err(stop),
-        })
+                Ok(crate::search::request::Proved::Stopped(budget)) => {
+                    self.stopped.get_or_insert(budget);
+                    false
+                }
+                // Not proved yet: what it waits on is kept while the other
+                // decisions are asked, one of which may decide the two; where
+                // none does, the reader waits on it (`not_proved`).
+                Err(Stop::Waits(on)) => {
+                    self.waited.get_or_insert(on);
+                    false
+                }
+                Err(stop) => return Err(stop),
+            },
+        )
     }
 
     /// What was found where nothing asked was proved: what the arithmetic

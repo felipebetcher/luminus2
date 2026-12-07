@@ -27,7 +27,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::answer::Quietly;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_tokens::fuel::{Call, Fuel, Measured, measure_of, type_argument};
+use luminus_checker_tokens::call::fuel::{Call, Fuel, Measured, measure_of, type_argument};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
@@ -74,11 +74,13 @@ const MOST_COLUMNS: usize = 64;
 /// that fixes nothing.
 pub(super) fn decide(
     check: &mut Walking<'_>,
-    (part, at): (&Fuel, luminus_checker_tokens::stages::Boundary),
+    (part, at): (&Fuel, luminus_checker_tokens::waits::stages::Boundary),
     place: Place,
     what: Recursion,
 ) -> Stopping<Value> {
-    luminus_checker_tokens::stages::pressed(check, at, |check| decided(check, part, place, what))
+    luminus_checker_tokens::waits::stages::pressed(check, at, |check| {
+        decided(check, part, place, what)
+    })
 }
 
 /// One search of `decide`: the maker of the entry's fuel, or, where no
@@ -187,7 +189,7 @@ fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) 
         .members
         .iter()
         .flat_map(|measured| measured.calls.iter())
-        .any(|call| call.turn == luminus_checker_tokens::fuel::Turn::Owes);
+        .any(|call| call.turn == luminus_checker_tokens::call::fuel::Turn::Owes);
     if owes {
         best.push_str(" a turn does an observable event, but the loop does not carry the `Obligations` of its thread with nothing owed, so it is no server loop: state `Obligations(thread, .Nil)` as an invariant where the thread owes nothing at each call;");
     }

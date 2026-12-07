@@ -27,7 +27,8 @@ use luminus_rules::{Fresh, Held, Typed, Value};
 /// (`language/values.md`, The carried type).
 pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
     let type_ = check.checker.rules.local_type(local);
-    let Some(address) = luminus_checker_tokens::address::access_address(check.checker(), type_)?
+    let Some(address) =
+        luminus_checker_tokens::search::address::access_address(check.checker(), type_)?
     else {
         return Ok(false);
     };
@@ -53,7 +54,7 @@ pub(crate) fn used_once(
 ) -> Stopping<bool> {
     let mark = check.checker.scope.mark_of_local(local);
     let type_ = check.checker.rules.local_type(local);
-    luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
+    luminus_checker_tokens::waits::stages::decided_for_the_block(check, |check| {
         Ok(matches!(
             check
                 .checker
@@ -106,7 +107,7 @@ pub(crate) fn handed_type<'s>(
             .checked_sub(1)
             .and_then(|at| check.checker.scope.entries().get(depth + at))
             .map(|entry| Value::from(entry.local))
-        && let Some(holding) = luminus_checker_tokens::address::access_holding(
+        && let Some(holding) = luminus_checker_tokens::search::address::access_holding(
             &mut check.asking(),
             type_,
             cell_of.held,

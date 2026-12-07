@@ -261,7 +261,11 @@ fn rebuilt(
     let along = |check: &mut Walking<'_>, field: u32| -> Stopping<Typed> {
         let mut at = check.typing().variable(Fresh::NEW, base)?;
         for &step in path.iter().chain(std::iter::once(&field)) {
-            at = luminus_checker_tokens::checked::field_written(&mut check.tokens(), at, step)?;
+            at = luminus_checker_tokens::call::checked::field_written(
+                &mut check.tokens(),
+                at,
+                step,
+            )?;
         }
         Ok(at)
     };
@@ -357,16 +361,16 @@ pub(crate) fn whole<'s>(
             ),
             None => {
                 let mark = signs.get(field as usize).and_then(|sign| sign.mark);
-                match luminus_checker_tokens::pieces::unwritten(
+                match luminus_checker_tokens::moves::mend::pieces::unwritten(
                     &mut check.asking(),
                     mark,
                     type_now,
                     Some(type_was),
                 )? {
-                    luminus_checker_tokens::pieces::Unwritten::AsItWas => (
+                    luminus_checker_tokens::moves::mend::pieces::Unwritten::AsItWas => (
                         luminus_rules::Typing::part_apart(check, |check| {
                             let whole = check.typing().variable(Fresh::NEW, local)?;
-                            luminus_checker_tokens::checked::field_written(
+                            luminus_checker_tokens::call::checked::field_written(
                                 &mut check.tokens(),
                                 whole,
                                 field,
@@ -376,7 +380,7 @@ pub(crate) fn whole<'s>(
                     ),
                     // A hole the end of the statement decides, as one the
                     // source writes, blamed at the whole use.
-                    luminus_checker_tokens::pieces::Unwritten::Decided => {
+                    luminus_checker_tokens::moves::mend::pieces::Unwritten::Decided => {
                         let part = luminus_rules::Typing::part_apart(check, |check| {
                             let typed = check.checker.rules.writing().written_typed(type_now)?;
                             let expected = check.typing().as_expected(&typed)?;

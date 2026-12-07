@@ -73,7 +73,7 @@ use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{Waiting, Waits};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_tokens::waiting::{Postponed, TokensStep};
+use luminus_checker_tokens::waits::waiting::{Postponed, TokensStep};
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_reduced::{Children, LiteralKind, Name, Node, TypeSource};
@@ -246,7 +246,7 @@ pub(crate) fn postpone<'s>(
         Step::Project { name, .. } => Some((format!(".{}", statement.text(*name)), None)),
         Step::Meet { .. } | Step::Turn { .. } | Step::Jump { .. } | Step::End { .. } => None,
     };
-    let (typed, postponed) = luminus_checker_tokens::waiting::postponed(
+    let (typed, postponed) = luminus_checker_tokens::waits::waiting::postponed(
         &mut check.tokens(),
         (step, in_front),
         type_,
@@ -356,7 +356,7 @@ fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
                 mark = 0;
             }
             Waits::Owed(..) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => {
-                luminus_checker_tokens::stages::taken_up(&mut check.tokens(), kept)?
+                luminus_checker_tokens::waits::stages::taken_up(&mut check.tokens(), kept)?
             }
         }
         taken = true;

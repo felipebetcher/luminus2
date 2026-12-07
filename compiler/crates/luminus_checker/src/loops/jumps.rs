@@ -317,7 +317,7 @@ pub(crate) fn jumped<'s>(
         return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, typed, expected)
 }
 
 /// A jump to a loop kept while the class of its join point's result
@@ -337,5 +337,5 @@ pub(crate) fn jump_taken_up<'s>(
         (None, Vec::new()),
         Some(entries),
     )?;
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, typed, expected)
 }

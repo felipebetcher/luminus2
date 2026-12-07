@@ -336,7 +336,8 @@ fn place_fixed(
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let (asked, _) = open_arguments(&mut check.asking(), node, type_, opened)?;
-        let fixed = luminus_checker_tokens::part_fixed_at_address(&mut check.asking(), asked)?;
+        let fixed =
+            luminus_checker_tokens::search::part_fixed_at_address(&mut check.asking(), asked)?;
         Ok(Tried::<(), bool>::GivenUp(fixed))
     })?;
     Ok(match tried {
@@ -382,9 +383,12 @@ fn request(
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let (asked, holes) = open_arguments(&mut check.asking(), node, type_, opened)?;
-        let Some(held) = luminus_checker_tokens::answer(
+        let Some(held) = luminus_checker_tokens::search::answer(
             &mut check.tokens(),
-            (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
+            (
+                node,
+                luminus_checker_tokens::waits::stages::Boundary::paths_meet(),
+            ),
             asked,
             (given, answered),
         )?

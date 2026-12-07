@@ -39,7 +39,7 @@ use luminus_checker_asking::function_drivers::{Item, argument_holes, driven, of_
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
-use luminus_checker_tokens::checked::stand_at;
+use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};

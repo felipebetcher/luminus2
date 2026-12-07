@@ -37,13 +37,13 @@ use luminus_checker_state::checker::{
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::role_mention;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_tokens::called::{no_value, refuted_body};
-use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::call::called::{no_value, refuted_body};
+use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::in_front::{Front, Writing};
-use luminus_checker_tokens::stages::settled_in_scope;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
 use luminus_checker_tokens::view::TokensKept;
+use luminus_checker_tokens::waits::stages::settled_in_scope;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Name, Node, TypeSource};
@@ -400,7 +400,7 @@ pub(crate) fn block_value(
                 // result tuple out; in a branch no value reaches, it is
                 // the refutation of the branch.
                 (Shape::TupleType, _) | (Shape::Rigid(..), _)
-                    if let Some(built) = luminus_checker_tokens::called::built(
+                    if let Some(built) = luminus_checker_tokens::call::called::built(
                         &mut check.tokens(),
                         node,
                         expected,
@@ -475,5 +475,5 @@ pub(crate) fn unit_typed(check: &mut Checker<'_>, node: Node) -> Stopping<Typed>
 fn unit(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<Typed> {
     let type_ = unit_typed(check.checker, node)?;
     let expected = check.typing().as_expected(&type_)?;
-    luminus_checker_tokens::called::constructed(check, node, expected)
+    luminus_checker_tokens::call::called::constructed(check, node, expected)
 }

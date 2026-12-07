@@ -32,7 +32,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
-use luminus_checker_tokens::fuel::{Candidate, Made, type_argument};
+use luminus_checker_tokens::call::fuel::{Candidate, Made, type_argument};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
@@ -67,7 +67,7 @@ pub(crate) fn binder<'s>(
         .needed(Role::Accessible, at_node(node), MEASURE)?;
     let subject = check.checker.rules.counting().subject();
     let function = luminus_checker_asking::library::mentioned(check.asking().checker, accessible)?;
-    let type_ = luminus_checker_tokens::checked::called(
+    let type_ = luminus_checker_tokens::call::checked::called(
         check,
         function,
         &subject,
@@ -186,7 +186,7 @@ pub(crate) fn fueled_type<'s>(
                 DefaultShape::Found => DefaultPart::Found,
                 DefaultShape::Given(default) => {
                     let typed = check.checker.rules.writing().written_typed(default)?;
-                    DefaultPart::Given(luminus_checker_tokens::checked::checked(
+                    DefaultPart::Given(luminus_checker_tokens::call::checked::checked(
                         &mut check.tokens(),
                         node,
                         typed,

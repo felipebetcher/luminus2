@@ -23,8 +23,8 @@
 //! Time: O(1) beside the rule and the walk of the part; a call costs its
 //! steps, each answered once, and the comparison of its result once.
 
-use crate::pieces::fields;
-use crate::proof_casts::cast_where_equal;
+use crate::call::proof_casts::cast_where_equal;
+use crate::moves::mend::pieces::fields;
 use crate::view::Tokens;
 use luminus_checker_asking::library::ArrayType;
 use luminus_checker_asking::library::array_type;
@@ -104,7 +104,7 @@ pub fn checked(
 ) -> Stopping<Typed> {
     let woken = luminus_checker_state::unknowns::woken_so_far(check.checker);
     let met = met(check, node, typed, expected)?;
-    crate::stages::part_ends(check, woken)?;
+    crate::waits::stages::part_ends(check, woken)?;
     Ok(met)
 }
 
@@ -127,7 +127,7 @@ pub(crate) fn by_rule(
     let next = check.typing().checked(typed, expected)?;
     if let luminus_rules::Next::Waits(_) = &next {
         // All or none, and neither is an answer here.
-        crate::proof_casts::solved_beside(check, found, wanted)?;
+        crate::call::proof_casts::solved_beside(check, found, wanted)?;
     }
     luminus_checker_asking::unify::next(&mut check.asking(), next)
 }
@@ -258,7 +258,7 @@ pub fn meeting<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
     meets: Option<(Vec<bool>, Value)>,
     mut argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
-    let (_, typed) = crate::view::framed(check, crate::CallInWork::new(last), |check| {
+    let (_, typed) = crate::view::framed(check, crate::call::CallInWork::new(last), |check| {
         luminus_checker_asking::view::call_in_work(check, |check| {
             steps(check, step, meets, &mut argument)
         })
@@ -319,14 +319,14 @@ fn steps<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
                         searched_at.get_or_insert(node);
                         let position = asking.parameter().position;
                         let (next, variable) = asking.answer_last(&mut check.tokens().typing())?;
-                        crate::stands_for(check.tokens().asking, position, variable);
+                        crate::call::stands_for(check.tokens().asking, position, variable);
                         next
                     }
                 }
             }
             CallStep::OthersWalked(walked) => {
                 if let Some(node) = searched_at {
-                    crate::search_call(&mut check.tokens(), node)?;
+                    crate::search::search_call(&mut check.tokens(), node)?;
                 }
                 walked.go_on(&mut check.tokens().typing())?
             }
@@ -365,7 +365,7 @@ fn result_met(
             let expected = *expected;
             *meets = None;
             // All or none, and neither is an answer here.
-            crate::proof_casts::solved_beside(check, result, expected)?;
+            crate::call::proof_casts::solved_beside(check, result, expected)?;
         }
         Some(luminus_rules::Ahead::Names(named))
             if named
@@ -396,12 +396,12 @@ fn met(
         Ok(checked) => return Ok(checked),
         Err(luminus_rules::Mismatched(typed, _)) => typed,
     };
-    let typed = match crate::checked::cells_where_array(check, node, typed, expected)? {
+    let typed = match crate::call::checked::cells_where_array(check, node, typed, expected)? {
         Ok(sized) => return Ok(sized),
         Err(typed) => typed,
     };
     // An address of a cell of a some-type where one of its value is.
-    let typed = match crate::checked::viewed(check, node, typed, expected)? {
+    let typed = match crate::call::checked::viewed(check, node, typed, expected)? {
         Ok(viewed) => return Ok(viewed),
         Err(typed) => typed,
     };
@@ -512,7 +512,7 @@ fn cells_where_array(
         _ => typed,
     };
     let Some(array) = array else {
-        return Ok(match crate::checked::by_rule(check, typed, asked)? {
+        return Ok(match crate::call::checked::by_rule(check, typed, asked)? {
             Ok(checked) => Ok(checked),
             Err(luminus_rules::Mismatched(typed, _)) => Err(typed),
         });
@@ -532,7 +532,7 @@ fn contents_of(check: &mut Tokens<'_, '_>, node: Node, items: Typed) -> Stopping
     let subject = check.checker.rules.counting().subject();
     let at = at_node(node);
     let mut items = Some(items);
-    crate::checked::called(check, head, &subject, 2, |check, parameter| {
+    crate::call::checked::called(check, head, &subject, 2, |check, parameter| {
         match (parameter.position, items.take()) {
             (1, Some(items)) => Ok::<_, Stop>(items),
             (_, kept) => {
@@ -640,7 +640,7 @@ fn viewed(
     // the type asked left open is solved so; one it fixed otherwise is
     // refused, and the view stands at it, where no access is.
     let address = check.typing().value(&walked)?;
-    if let Some(content) = crate::address::held_at(check, node, address)?
+    if let Some(content) = crate::search::address::held_at(check, node, address)?
         && let Some(Some(packed)) = luminus_checker_asking::heads::content_value(
             &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -669,13 +669,19 @@ pub(crate) fn view_at(
     for &value in &values {
         let value = check.checker.rules.converting().read_through(value)?;
         if let Some((unknown, _)) = check.typing().shape(value)?.0.unknown() {
-            let step = crate::waiting::TokensStep::View {
+            let step = crate::waits::waiting::TokensStep::View {
                 node,
                 value: walked,
                 expected,
                 values,
             };
-            return crate::waiting::postpone(check, step, Some(expected), unknown, at_node(node));
+            return crate::waits::waiting::postpone(
+                check,
+                step,
+                Some(expected),
+                unknown,
+                at_node(node),
+            );
         }
     }
     let Some(some) = check.typing().pointed(walked.type_())? else {

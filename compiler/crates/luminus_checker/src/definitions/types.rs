@@ -209,7 +209,7 @@ fn type_labelled<'s>(
     let standing = check.checker.rules.count_kept().standing_spot();
     let at = declared_at.map_or(name, |(_, at)| at);
     if declared_at.is_some() {
-        luminus_checker_tokens::checked::stand_at(check.tokens().checker, at);
+        luminus_checker_tokens::call::checked::stand_at(check.tokens().checker, at);
     }
     // The former stands at its declared type: what one of the two leaves
     // to find, the other fills, as a body fills the type of a definition.
@@ -530,7 +530,7 @@ fn at_parameters(
         return Ok(head);
     }
     let subject = check.checker.rules.counting().subject();
-    let applied = luminus_checker_tokens::checked::called(
+    let applied = luminus_checker_tokens::call::checked::called(
         check,
         head,
         &subject,

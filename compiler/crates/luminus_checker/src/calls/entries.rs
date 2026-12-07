@@ -51,8 +51,8 @@ use luminus_checker_state::checker::{
 };
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_tokens::called::{left_out, one_token};
-use luminus_checker_tokens::checked::Answer;
+use luminus_checker_tokens::call::called::{left_out, one_token};
+use luminus_checker_tokens::call::checked::Answer;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_reduced::{Name, Node, Statement};
@@ -370,16 +370,20 @@ pub(crate) fn argument(
     match entry {
         // A `_` given to a token, or to a binder given last, is left out.
         Some(entry)
-            if luminus_checker_tokens::called::entry_left_out(&check.checker, Some(entry))
-                && (luminus_checker_tokens::goes_last(&check.tokens(), parameter.position)
-                    || one_token(&mut check.tokens().checker.rules, &parameter)?) =>
+            if luminus_checker_tokens::call::called::entry_left_out(
+                &check.checker,
+                Some(entry),
+            ) && (luminus_checker_tokens::call::goes_last(
+                &check.tokens(),
+                parameter.position,
+            ) || one_token(&mut check.tokens().checker.rules, &parameter)?) =>
         {
             left_out(&mut check.tokens(), entry, parameter, sign)
         }
         // An entry given last is walked where the rule asks it again, at
         // its type under what the entries after it gave.
         Some(entry)
-            if luminus_checker_tokens::goes_last(&check.tokens(), parameter.position)
+            if luminus_checker_tokens::call::goes_last(&check.tokens(), parameter.position)
                 && !parameter.last =>
         {
             Ok(Answer::Last(entry))
@@ -420,17 +424,22 @@ pub(crate) fn hole(
     if let Some((_, _, local)) = of_signature {
         let typed = check.typing().variable(luminus_rules::Fresh::NEW, local)?;
         return match expected {
-            Some(expected) => {
-                luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
-            }
+            Some(expected) => luminus_checker_tokens::call::checked::checked(
+                &mut check.tokens(),
+                node,
+                typed,
+                expected,
+            ),
             None => Ok(typed),
         };
     }
     let expected = match expected {
         Some(expected) => expected,
         None => {
-            let type_ =
-                luminus_checker_tokens::checked::unknown_type(check.checker(), at_node(node))?;
+            let type_ = luminus_checker_tokens::call::checked::unknown_type(
+                check.checker(),
+                at_node(node),
+            )?;
             check.typing().as_expected(&type_)?
         }
     };

@@ -133,7 +133,7 @@ fn converted(
         let first = luminus_checker_state::checker::unknowns(&mut check.checker).made();
         let built = call_written(check, node, function, Vec::new())?;
         fit_holes(&mut check.searching(), first, &["e"], expected);
-        return luminus_checker_tokens::checked::checked(
+        return luminus_checker_tokens::call::checked::checked(
             &mut check.tokens(),
             node,
             built,
@@ -162,8 +162,8 @@ fn converted(
         vec![(Some("x"), Operand::Walked { node, part: number })],
     )?;
     fit_holes(&mut check.searching(), first, &["fits", "under"], expected);
-    let to = luminus_checker_tokens::checked::field_written(&mut check.tokens(), built, 0)?;
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, to, expected)
+    let to = luminus_checker_tokens::call::checked::field_written(&mut check.tokens(), built, 0)?;
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, to, expected)
 }
 
 /// The holes a call made since `first` for the binders `names`: the fit
@@ -200,8 +200,12 @@ fn word_type(
     let subject = check.checker.rules.counting().subject();
     // The constructors of `Sign` and `Width`, numbered as the rules
     // read them (`luminus_rules`, `enumerations.rs`).
-    let built =
-        luminus_checker_tokens::checked::called(check, former, &subject, 2, |check, parameter| {
+    let built = luminus_checker_tokens::call::checked::called(
+        check,
+        former,
+        &subject,
+        2,
+        |check, parameter| {
             let number = match parameter.position {
                 0 if negative => enumerations::Sign::Signed.number(),
                 0 => enumerations::Sign::Unsigned.number(),
@@ -210,7 +214,8 @@ fn word_type(
             construct_numbered(check, node, parameter.expected, number, |_, _| {
                 Err(Stop::from(luminus_rules::Wrong::malformed()))
             })
-        })?;
+        },
+    )?;
     Ok(built)
 }
 
@@ -337,11 +342,21 @@ pub(crate) fn number(
                 .typing()
                 .literal_fits(expected.type_(), negative, &words)?;
             let typed = fraction_of(check, node, Role::PartFraction)?;
-            luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
+            luminus_checker_tokens::call::checked::checked(
+                &mut check.tokens(),
+                node,
+                typed,
+                expected,
+            )
         }
         Numeric::Rational => {
             let typed = fraction_of(check, node, Role::RationalFraction)?;
-            luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
+            luminus_checker_tokens::call::checked::checked(
+                &mut check.tokens(),
+                node,
+                typed,
+                expected,
+            )
         }
         Numeric::Float { double } => float_at(&mut check.tokens(), node, literal, expected, double),
         Numeric::Other => Err(Stop::from(luminus_rules::Wrong::NoNumber)),
@@ -437,7 +452,7 @@ fn float_at(
             Role::FloatLiteral,
             form,
         )?;
-        let built = luminus_checker_tokens::checked::called(
+        let built = luminus_checker_tokens::call::checked::called(
             check,
             function,
             &subject,
@@ -456,7 +471,7 @@ fn float_at(
                     .number(Fresh::NEW, parameter.expected, false, &double)?),
             },
         )?;
-        return luminus_checker_tokens::checked::checked(
+        return luminus_checker_tokens::call::checked::checked(
             &mut check.tokens(),
             node,
             built,
@@ -471,7 +486,7 @@ fn float_at(
         Role::FromBits,
         form,
     )?;
-    let built = luminus_checker_tokens::checked::called(
+    let built = luminus_checker_tokens::call::checked::called(
         check,
         function,
         &subject,
@@ -487,8 +502,9 @@ fn float_at(
                 .number(Fresh::NEW, parameter.expected, false, &words)?),
         },
     )?;
-    let float = luminus_checker_tokens::checked::field_written(&mut check.tokens(), built, 0)?;
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, float, expected)
+    let float =
+        luminus_checker_tokens::call::checked::field_written(&mut check.tokens(), built, 0)?;
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, float, expected)
 }
 
 /// A number where a part or a rational is expected (`language/values.md`,
@@ -685,7 +701,7 @@ pub(crate) fn vector(
                 (Some("x"), Operand::Node(first)),
             ],
         )?;
-        luminus_checker_tokens::checked::field_written(&mut check.tokens(), built, 0)
+        luminus_checker_tokens::call::checked::field_written(&mut check.tokens(), built, 0)
     })?;
     if !rest.is_empty() {
         // Each lane is a `u64`, read where nothing runs and written back.
@@ -718,11 +734,12 @@ pub(crate) fn vector(
                         (Some("x"), Operand::Node(item)),
                     ],
                 )?;
-                luminus_checker_tokens::checked::field_written(&mut check.tokens(), built, 0)
+                luminus_checker_tokens::call::checked::field_written(&mut check.tokens(), built, 0)
             })?;
         }
     }
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, vector, expected).map(Some)
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, vector, expected)
+        .map(Some)
 }
 
 /// LUS2001: a vector literal of a count no lanes have.

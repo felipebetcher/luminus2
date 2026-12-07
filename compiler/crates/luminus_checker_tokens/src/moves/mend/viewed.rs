@@ -19,14 +19,19 @@
 //! Time: O(the binders of the some-type) a move, and O(the accesses of
 //! the class of the address) to find the token back.
 
-use super::*;
+use crate::moves::mend::{Held, at_class, held_local, no_room, role_head, token_walked};
+use crate::moves::piece_at;
 use crate::view::Tokens;
 use luminus_checker_asking::addresses::{Address, Step};
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Stopping;
+use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::ViewedPart;
+use luminus_rules::{Fresh, Value};
 
 /// An access to a cell of a some-type taken at the view `view` of its
 /// address: an empty cell at any values, a full one only at the values
@@ -49,7 +54,9 @@ pub(crate) fn into_view(
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         content,
     )? {
-        Some(None) => crate::pieces::content(&mut check.asking(), node, value_type, None)?,
+        Some(None) => {
+            crate::moves::mend::pieces::content(&mut check.asking(), node, value_type, None)?
+        }
         Some(Some(packed)) => {
             for (position, &given) in values.iter().enumerate() {
                 let field = check.typing().field_of(packed, position as u32)?;
@@ -58,7 +65,7 @@ pub(crate) fn into_view(
                 }
             }
             let value = check.typing().field_of(packed, values.len() as u32)?;
-            crate::pieces::content(&mut check.asking(), node, value_type, Some(value))?
+            crate::moves::mend::pieces::content(&mut check.asking(), node, value_type, Some(value))?
         }
         _ => return Ok(None),
     };
@@ -112,8 +119,8 @@ pub(crate) fn viewed_back(
                 continue;
             }
             if matches!(
-                crate::relation::relation(check, node, target, &read)?,
-                crate::relation::Relation::Same
+                crate::search::relation::relation(check, node, target, &read)?,
+                crate::search::relation::Relation::Same
             ) {
                 views.push(at);
             }
@@ -144,13 +151,15 @@ pub(crate) fn viewed_back(
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             content,
         )? {
-            Some(None) => crate::pieces::content(&mut check.asking(), node, some, None)?,
+            Some(None) => {
+                crate::moves::mend::pieces::content(&mut check.asking(), node, some, None)?
+            }
             Some(Some(value)) => {
                 let mut fields = values;
                 fields.push(value);
                 let packed =
                     luminus_checker_asking::unify::tuple_at(&mut check.asking(), some, &fields)?;
-                crate::pieces::content(&mut check.asking(), node, some, Some(packed))?
+                crate::moves::mend::pieces::content(&mut check.asking(), node, some, Some(packed))?
             }
             None => continue,
         };

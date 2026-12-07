@@ -16,7 +16,7 @@ use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, escaped, node as at_node,
 };
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
@@ -107,7 +107,7 @@ pub(crate) fn tuple<'s>(
         Entries::Values,
         One::Field,
     )?;
-    luminus_checker_tokens::called::fill_and_tuple(
+    luminus_checker_tokens::call::called::fill_and_tuple(
         check,
         node,
         expected,
@@ -273,7 +273,7 @@ fn tuple_of<'s>(
     );
     let expected = check.typing().as_expected(&tuple_type?)?;
     let count = fields.len();
-    luminus_checker_tokens::checked::tupled(check, expected, count, |check, parameter| {
+    luminus_checker_tokens::call::checked::tupled(check, expected, count, |check, parameter| {
         let field = &mut fields[parameter.position];
         let (part, held) = (field.part.take(), field.held);
         // A field a pattern bound is its place, used where it stands.

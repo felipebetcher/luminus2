@@ -399,7 +399,7 @@ pub(crate) fn give<'s>(
     let value = match value {
         EndValue::Named(local) => local,
         EndValue::Part(part) if !tuple => {
-            return luminus_checker_tokens::checked::checked(
+            return luminus_checker_tokens::call::checked::checked(
                 &mut check.tokens(),
                 node,
                 part,
@@ -410,7 +410,7 @@ pub(crate) fn give<'s>(
     };
     if !tuple {
         let typed = check.typing().variable(Fresh::NEW, value)?;
-        return luminus_checker_tokens::checked::checked(
+        return luminus_checker_tokens::call::checked::checked(
             &mut check.tokens(),
             node,
             typed,
@@ -449,7 +449,7 @@ pub(crate) fn give<'s>(
             End::Ended | End::Refuted => Vec::new(),
         };
     let count = written.len() + 1 + handed.len() + opened.len() + tokens.len();
-    luminus_checker_tokens::checked::tupled(check, expected, count, |check, parameter| {
+    luminus_checker_tokens::call::checked::tupled(check, expected, count, |check, parameter| {
         let position = parameter.position;
         let after = position.saturating_sub(written.len() + 1);
         let part = if position < written.len() {
@@ -467,20 +467,20 @@ pub(crate) fn give<'s>(
         } else {
             let (held, steps) = &tokens[after - handed.len() - opened.len()];
             let token = luminus_checker_tokens::moves::written(&mut check.tokens(), held)?;
-            luminus_checker_tokens::proof_casts::cast_along(
+            luminus_checker_tokens::call::proof_casts::cast_along(
                 &mut check.tokens(),
                 node,
                 token,
                 steps,
             )?
         };
-        luminus_checker_tokens::checked::checked(
+        luminus_checker_tokens::call::checked::checked(
             &mut check.tokens(),
             node,
             part,
             parameter.expected,
         )
-        .map(luminus_checker_tokens::checked::Answer::from)
+        .map(luminus_checker_tokens::call::checked::Answer::from)
     })
 }
 
@@ -512,9 +512,9 @@ pub(super) fn refuted(
     node: Node,
     expected: Expected,
 ) -> Stopping<Typed> {
-    match luminus_checker_tokens::called::refuted_body(check, node, expected, true)? {
-        Some(typed) => luminus_checker_tokens::checked::checked(check, node, typed, expected),
-        None => Err(luminus_checker_tokens::called::no_value(check, node)),
+    match luminus_checker_tokens::call::called::refuted_body(check, node, expected, true)? {
+        Some(typed) => luminus_checker_tokens::call::checked::checked(check, node, typed, expected),
+        None => Err(luminus_checker_tokens::call::called::no_value(check, node)),
     }
 }
 

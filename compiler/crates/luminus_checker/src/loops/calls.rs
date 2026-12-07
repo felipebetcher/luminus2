@@ -133,12 +133,12 @@ fn join_called<'s>(
     let written = entries.map(|entries| (entries, crate::calls::entries::Callee::Counted));
     let called = call_with(check, node, function, subject, operands, written)?;
     let turn = match (waits, &server) {
-        (true, _) => Some(luminus_checker_tokens::fuel::Turn::Waited),
+        (true, _) => Some(luminus_checker_tokens::call::fuel::Turn::Waited),
         (false, Some(crate::termination::servers::Turn::Progressed(_))) => {
-            Some(luminus_checker_tokens::fuel::Turn::Progressed)
+            Some(luminus_checker_tokens::call::fuel::Turn::Progressed)
         }
         (false, Some(crate::termination::servers::Turn::Owes)) => {
-            Some(luminus_checker_tokens::fuel::Turn::Owes)
+            Some(luminus_checker_tokens::call::fuel::Turn::Owes)
         }
         (false, None) => None,
     };
@@ -278,7 +278,7 @@ pub(crate) fn turned<'s>(
     expected: Expected,
 ) -> Stopping<Typed> {
     let typed = call_on_path(check, node, (head, path, entries))?;
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, typed, expected)
 }
 
 /// The call of a loop's join point on a path of its decided head: the

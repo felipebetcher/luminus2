@@ -22,8 +22,8 @@ use luminus_checker_report::printer::constructor_field_signs;
 use luminus_checker_state::checker::{Reading as _, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::resolve::untyped;
-use luminus_checker_tokens::called::Which;
-use luminus_checker_tokens::checked::with_its_type;
+use luminus_checker_tokens::call::called::Which;
+use luminus_checker_tokens::call::checked::with_its_type;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Stands;
@@ -487,7 +487,7 @@ pub(crate) fn project<'s>(
         let Some(position) = position else {
             // A path goes through some value of a type to the value.
             if let Some(count) =
-                luminus_checker_tokens::pieces::fields(check.checker(), value.type_())?
+                luminus_checker_tokens::moves::mend::pieces::fields(check.checker(), value.type_())?
             {
                 let whole =
                     with_its_type(&mut check.tokens().checker.rules, value, subject.began())?;

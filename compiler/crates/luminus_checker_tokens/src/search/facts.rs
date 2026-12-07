@@ -15,11 +15,30 @@
 //! comparisons, each a decided goal only where conversion does not
 //! answer.
 
-use super::*;
+use crate::search::Found;
+use crate::search::address::cast_in_front;
+use crate::search::errors::budget;
+use crate::search::errors::no_room;
+use crate::search::errors::several_facts;
+use crate::search::request::Same;
+use crate::search::request::argument_of;
+use crate::search::request::same_argument;
 use crate::view::Tokens;
+use luminus_checker_asking::token_requests::Asked;
+use luminus_checker_asking::token_requests::Bound;
+use luminus_checker_asking::token_requests::Head;
+use luminus_checker_asking::token_requests::Matched;
+use luminus_checker_asking::token_requests::is_open;
+use luminus_checker_asking::token_requests::matching;
+use luminus_checker_asking::token_requests::read;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Reading as _;
+use luminus_checker_state::checker::Stop;
+use luminus_checker_state::checker::Stopping;
+use luminus_reduced::Node;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
+use luminus_rules::Value;
 
 /// A fact that answers a request: its value, its type, and the
 /// request's type with each argument proved the same written as asked.

@@ -50,9 +50,10 @@ use luminus_rules::{
     BinderPart, CutPart, CutThroughPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
 };
 
-use crate::errors::no_room;
+use crate::moves::held_local;
+use crate::moves::token_walked;
+use crate::search::errors::no_room;
 use crate::view::Tokens;
-use crate::{held_local, token_walked};
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::checker::{Stop, Stopping};
@@ -233,7 +234,7 @@ fn piece_type(
 ) -> Stopping<Value> {
     match piece {
         Piece::Cell { field, cell, value } => {
-            let cell = crate::pieces::cell_type(check, of, field, cell)?;
+            let cell = crate::moves::mend::pieces::cell_type(check, of, field, cell)?;
             let address = field_address(check, at, field, cell)?;
             let content = content(&mut check.asking(), node, cell, value)?;
             family_at(
@@ -740,8 +741,10 @@ pub(crate) fn every_field_given(
     fields: &[(u32, Value)],
 ) -> Stopping<bool> {
     let record = check.typing().unaligned_of(of)?.unwrap_or(of);
-    let (Some(constructor), None) = (constructor, crate::pieces::fields(check.checker(), record)?)
-    else {
+    let (Some(constructor), None) = (
+        constructor,
+        crate::moves::mend::pieces::fields(check.checker(), record)?,
+    ) else {
         return Ok(false);
     };
     let Some((signs, _)) =
@@ -764,7 +767,7 @@ pub(crate) fn packs_other_parameters(
     before: Value,
     asks: Value,
 ) -> Stopping<bool> {
-    let Some(count) = crate::pieces::fields(check.checker(), of)? else {
+    let Some(count) = crate::moves::mend::pieces::fields(check.checker(), of)? else {
         return Ok(false);
     };
     for field in 0..count as u32 - 1 {
@@ -826,7 +829,7 @@ fn record_of_cell(
     // The record within the cell type: the type itself, or the value of
     // a some-type at the parameters the statement asks, where it fixes
     // them, and otherwise at those `before` packs.
-    let outer = crate::pieces::fields(check.checker(), of)?;
+    let outer = crate::moves::mend::pieces::fields(check.checker(), of)?;
     let ((record, packed_at), was) = match (outer, before) {
         (Some(count), Some(before)) => (
             record_in_cell(&mut check.asking(), of, (count, before), asks)?,
@@ -891,15 +894,15 @@ fn record_of_cell(
             // fields before it: what it holds fixes the erased fields
             // left open before it.
             None if in_field.contains(&field) => {
-                let Some(held) = crate::mend::token_in_field(check, node, type_)? else {
-                    return Err(crate::errors::missing(
+                let Some(held) = crate::moves::mend::token_in_field(check, node, type_)? else {
+                    return Err(crate::search::errors::missing(
                         &mut check.asking(),
                         node,
                         None,
                         None,
                     ));
                 };
-                let value = crate::mend::held_value(&mut check.asking(), &held)?;
+                let value = crate::moves::mend::held_value(&mut check.asking(), &held)?;
                 tokens.push((field, held));
                 value
             }
@@ -918,7 +921,7 @@ fn record_of_cell(
                     // by the deciders where the statement ends, which wait
                     // on what it reads (`owed_proof`).
                     (Unwritten::Decided, _) => {
-                        let proof = crate::owed_proof(
+                        let proof = crate::search::owed_proof(
                             &mut check.searching(),
                             node,
                             type_,
@@ -938,7 +941,7 @@ fn record_of_cell(
                             .is_none()
                             && let Some(hole) = check.checker.rules.converting().waits_on(proof)?
                         {
-                            crate::stages::answered_where_it_stands(check, hole)?;
+                            crate::waits::stages::answered_where_it_stands(check, hole)?;
                         }
                         proof
                     }

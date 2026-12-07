@@ -34,7 +34,7 @@ use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::in_front::Writing;
-use luminus_checker_tokens::motives::empty;
+use luminus_checker_tokens::search::motives::empty;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::names::Constructor;
 use luminus_reduced::{Head, Name, Node, Pattern};
@@ -405,7 +405,7 @@ impl Rows {
             // over them (`decision.rs`, `read_under`).
             |check, _| {
                 if let Some(meeting) = meeting {
-                    let typed = luminus_checker_tokens::checked::unknown_type(
+                    let typed = luminus_checker_tokens::call::checked::unknown_type(
                         check.checker(),
                         at_node(body),
                     )?;

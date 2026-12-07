@@ -116,36 +116,36 @@ pub(super) fn entry_invariants<'s>(
             let left_out: Vec<bool> = (0..count)
                 .map(|position| position >= written.len())
                 .collect();
-            let last = luminus_checker_tokens::given_last(
+            let last = luminus_checker_tokens::call::given_last(
                 &mut check.asking(),
                 &telescope,
                 &left_out,
                 &[],
             )?;
             let step = check.typing().tuple(Fresh::NEW, expected, count)?;
-            luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
+            luminus_checker_tokens::call::checked::driven(check, last, step, |check, parameter| {
                 let position = parameter.position;
                 if let Some(name) = written.get(position) {
                     let part = current(check, name)?;
-                    return luminus_checker_tokens::checked::checked(
+                    return luminus_checker_tokens::call::checked::checked(
                         &mut check.tokens(),
                         node,
                         part,
                         parameter.expected,
                     )
-                    .map(luminus_checker_tokens::checked::Answer::from);
+                    .map(luminus_checker_tokens::call::checked::Answer::from);
                 }
                 // What the thread owes is the token the entry found.
                 let at = position - written.len();
                 if let (Some(Item::Stated(..)), Some(held)) = (invariants.get(at), owed) {
                     let part = luminus_checker_tokens::moves::written(&mut check.tokens(), held)?;
-                    return luminus_checker_tokens::checked::checked(
+                    return luminus_checker_tokens::call::checked::checked(
                         &mut check.tokens(),
                         node,
                         part,
                         parameter.expected,
                     )
-                    .map(luminus_checker_tokens::checked::Answer::from);
+                    .map(luminus_checker_tokens::call::checked::Answer::from);
                 }
                 crate::calls::entries::argument(check, node, None, parameter, &signs[position])
             })
@@ -231,9 +231,12 @@ pub(super) fn owed_at_entry(
             return Ok(Tried::GivenUp(()));
         };
         Ok(
-            match luminus_checker_tokens::answer(
+            match luminus_checker_tokens::search::answer(
                 &mut check.tokens(),
-                (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
+                (
+                    node,
+                    luminus_checker_tokens::waits::stages::Boundary::paths_meet(),
+                ),
                 type_,
                 (None, &[]),
             )? {
@@ -335,7 +338,7 @@ pub(super) fn handed_operands<'s>(
                 let token = luminus_rules::Typing::part_apart(check, |check| {
                     let token =
                         luminus_checker_tokens::moves::written(&mut check.tokens(), &answer.held)?;
-                    luminus_checker_tokens::proof_casts::cast_along(
+                    luminus_checker_tokens::call::proof_casts::cast_along(
                         &mut check.tokens(),
                         node,
                         token,
@@ -347,7 +350,7 @@ pub(super) fn handed_operands<'s>(
                         Some(turn) => crate::termination::servers::given(check, node, turn, token)?,
                         None => token,
                     };
-                    luminus_checker_tokens::proof_casts::cast_along(
+                    luminus_checker_tokens::call::proof_casts::cast_along(
                         &mut check.tokens(),
                         node,
                         given,
@@ -360,7 +363,7 @@ pub(super) fn handed_operands<'s>(
                 let part = luminus_rules::Typing::part_apart(check, |check| {
                     let token =
                         luminus_checker_tokens::moves::written(&mut check.tokens(), &answer.held)?;
-                    luminus_checker_tokens::proof_casts::cast_along(
+                    luminus_checker_tokens::call::proof_casts::cast_along(
                         &mut check.tokens(),
                         node,
                         token,
@@ -393,8 +396,8 @@ pub(super) fn call_loop_at_entry<'s>(
     // of the call reads is what they fixed, pressed where paths meet, and
     // LUS2002 where nothing fixes it (`language/syntax.md`, A loop's type).
     let join_type = check.checker.rules.local_type(local);
-    let at = luminus_checker_tokens::stages::Boundary::paths_meet();
-    luminus_checker_tokens::stages::pressed(check, at, |check| {
+    let at = luminus_checker_tokens::waits::stages::Boundary::paths_meet();
+    luminus_checker_tokens::waits::stages::pressed(check, at, |check| {
         match check.checker.rules.counting().verdict_waits(join_type)? {
             Some(on) => Err(luminus_checker_state::checker::waits(on)),
             None => Ok(()),
@@ -470,7 +473,7 @@ pub(super) fn with_cells<'s>(
             let local = standing(&check.checker, handed)?;
             let type_ = check.checker.rules.local_type(local);
             if let Some(address) =
-                luminus_checker_tokens::address::access_address(check.checker(), type_)?
+                luminus_checker_tokens::search::address::access_address(check.checker(), type_)?
                 && check
                     .asking()
                     .converts_where_it_stands(address, Value::Local(at))?

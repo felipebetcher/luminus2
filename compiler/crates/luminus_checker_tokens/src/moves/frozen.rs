@@ -8,10 +8,19 @@
 //! each access thawed. Space: one entry for each access thawed and not
 //! frozen again yet.
 
-use super::*;
+use crate::moves::{
+    Applied, Asked, Held, Same, budget, cut_down, held_local, instance_of, moved_through, pointed,
+    read, same_argument, value_operand,
+};
 use crate::view::Tokens;
+use luminus_checker_asking::token_requests::Head;
+use luminus_checker_asking::token_requests::token_head;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Stopping;
+use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::Value;
 
 /// An access a `Frozen` gave by `thaw`, to be frozen again: the address
 /// of the `Frozen` and the former of the token, whose instance of
@@ -105,25 +114,28 @@ pub(crate) fn thawed(
         };
         let theirs = frozen.arguments[position];
         let held_address = luminus_checker_asking::addresses::read(&mut check.asking(), theirs)?;
-        use crate::relation::Relation;
-        let steps = match crate::relation::relation(check, node, &asked_address, &held_address)? {
-            Relation::Same => Vec::new(),
-            Relation::Inside(steps) => steps,
-            Relation::Stopped(spent) => return Err(budget(check.checker, node, spent)),
-            Relation::Other if asked_address.steps.is_empty() && held_address.steps.is_empty() => {
-                match same_argument(check, node, asked.types[at], theirs, address, true)? {
-                    Same::Converts => Vec::new(),
-                    Same::Stopped(spent) => return Err(budget(check.checker, node, spent)),
-                    Same::Proved(_) | Same::Apart | Same::Doubt(_) => continue,
+        use crate::search::relation::Relation;
+        let steps =
+            match crate::search::relation::relation(check, node, &asked_address, &held_address)? {
+                Relation::Same => Vec::new(),
+                Relation::Inside(steps) => steps,
+                Relation::Stopped(spent) => return Err(budget(check.checker, node, spent)),
+                Relation::Other
+                    if asked_address.steps.is_empty() && held_address.steps.is_empty() =>
+                {
+                    match same_argument(check, node, asked.types[at], theirs, address, true)? {
+                        Same::Converts => Vec::new(),
+                        Same::Stopped(spent) => return Err(budget(check.checker, node, spent)),
+                        Same::Proved(_) | Same::Apart | Same::Doubt(_) => continue,
+                    }
                 }
-            }
-            Relation::Equal
-            | Relation::Covers
-            | Relation::Apart
-            | Relation::Overlap
-            | Relation::Doubt(_)
-            | Relation::Other => continue,
-        };
+                Relation::Equal
+                | Relation::Covers
+                | Relation::Apart
+                | Relation::Overlap
+                | Relation::Doubt(_)
+                | Relation::Other => continue,
+            };
         // The cell type is the fact's own, which is the record's where it
         // is at an address above the one asked.
         let Some(of) = pointed(&mut check.asking(), &frozen)? else {

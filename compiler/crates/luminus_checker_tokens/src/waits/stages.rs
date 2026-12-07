@@ -375,30 +375,38 @@ fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> Stopping<St
                 // request whose moves have a place leaves open: none, or
                 // several, or one that waits, fix nothing.
                 _ if moves.is_some() => luminus_checker_state::checker::attempt(check, |check| {
-                    Ok(match crate::answer_at_end(check, node, type_, &aside) {
-                        Ok(Some(settled)) => luminus_checker_state::checker::Tried::Kept(settled),
-                        Ok(None) | Err(_) => luminus_checker_state::checker::Tried::GivenUp(()),
-                    })
+                    Ok(
+                        match crate::search::answer_at_end(check, node, type_, &aside) {
+                            Ok(Some(settled)) => {
+                                luminus_checker_state::checker::Tried::Kept(settled)
+                            }
+                            Ok(None) | Err(_) => luminus_checker_state::checker::Tried::GivenUp(()),
+                        },
+                    )
                 })
                 .map(|tried| match tried {
                     luminus_checker_state::checker::Tried::Kept(settled) => Some(settled),
                     luminus_checker_state::checker::Tried::GivenUp(()) => None,
                 }),
-                Ending::Statement => crate::answer_at_end(check, node, type_, &[]),
+                Ending::Statement => crate::search::answer_at_end(check, node, type_, &[]),
                 Ending::Scope
                 | Ending::Stands
                 | Ending::Woken
                 | Ending::Taken
                 | Ending::Definition => {
                     luminus_checker_state::checker::attempt(check, |check| {
-                        Ok(match crate::answer_at_end(check, node, type_, &[]) {
-                            Ok(Some(settled)) => {
-                                luminus_checker_state::checker::Tried::Kept(settled)
-                            }
-                            // It still waits: kept again (`stages`).
-                            Err(wait @ Stop::Waits(_)) => return Err(wait),
-                            Ok(None) | Err(_) => luminus_checker_state::checker::Tried::GivenUp(()),
-                        })
+                        Ok(
+                            match crate::search::answer_at_end(check, node, type_, &[]) {
+                                Ok(Some(settled)) => {
+                                    luminus_checker_state::checker::Tried::Kept(settled)
+                                }
+                                // It still waits: kept again (`stages`).
+                                Err(wait @ Stop::Waits(_)) => return Err(wait),
+                                Ok(None) | Err(_) => {
+                                    luminus_checker_state::checker::Tried::GivenUp(())
+                                }
+                            },
+                        )
                     })
                     .map(|tried| match tried {
                         luminus_checker_state::checker::Tried::Kept(settled) => Some(settled),
@@ -427,14 +435,14 @@ fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> Stopping<St
             // where the request stood, each field found as a binder left
             // out is, as the search of a call builds it, where its
             // statement ends.
-            if ending != Ending::Statement || !crate::buildable(check, type_)? {
+            if ending != Ending::Statement || !crate::search::opened::buildable(check, type_)? {
                 return Ok(Staged::NotMine);
             }
             let expected = check.typing().as_type(type_)?;
             let (built, gave) =
                 luminus_rules::Typing::resumed(check, later.clone(), (), |check, ()| {
-                    crate::called::built(check, node, expected)?
-                        .ok_or_else(|| crate::called::no_value(check, node))
+                    crate::call::called::built(check, node, expected)?
+                        .ok_or_else(|| crate::call::called::no_value(check, node))
                 })?;
             // A value built of constructors calls nothing.
             check
@@ -451,15 +459,15 @@ fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> Stopping<St
             return Ok(Staged::Solved);
         };
         let (value, path) = match settled {
-            crate::AnswerAtEnd::Token(local, path) => {
+            crate::search::AnswerAtEnd::Token(local, path) => {
                 let mut value = Value::Local(local);
                 for &field in &path {
                     value = check.typing().field_of(value, field)?;
                 }
                 (value, Some((local, path)))
             }
-            crate::AnswerAtEnd::Fact(value) => (value, None),
-            crate::AnswerAtEnd::Refuted => {
+            crate::search::AnswerAtEnd::Fact(value) => (value, None),
+            crate::search::AnswerAtEnd::Refuted => {
                 return luminus_checker_search::driver::contradicted(
                     &mut check.searching(),
                     unknown,
@@ -501,9 +509,13 @@ fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> Stopping<St
 // a place, which fixes what it leaves open, the binder whose default it waits on
 // tidy(decides type_of_waiting): the type of a token found as it stands, which fixes what a request
 // whose moves have a place leaves open
-fn fixed_by(check: &mut Tokens<'_, '_>, settled: crate::AnswerAtEnd, type_: Value) -> Stopping<()> {
+fn fixed_by(
+    check: &mut Tokens<'_, '_>,
+    settled: crate::search::AnswerAtEnd,
+    type_: Value,
+) -> Stopping<()> {
     let held = match settled {
-        crate::AnswerAtEnd::Token(local, path) => {
+        crate::search::AnswerAtEnd::Token(local, path) => {
             let mut value = Value::Local(local);
             for &field in &path {
                 value = check.typing().field_of(value, field)?;
@@ -513,13 +525,13 @@ fn fixed_by(check: &mut Tokens<'_, '_>, settled: crate::AnswerAtEnd, type_: Valu
                 None => check.checker.rules.local_type(local),
             }
         }
-        crate::AnswerAtEnd::Fact(value) => {
+        crate::search::AnswerAtEnd::Fact(value) => {
             match check.checker.rules.converting().type_of_waiting(value)? {
                 Some(held) => held,
                 None => return Ok(()),
             }
         }
-        crate::AnswerAtEnd::Refuted => return Ok(()),
+        crate::search::AnswerAtEnd::Refuted => return Ok(()),
     };
     luminus_checker_state::checker::attempt(check, |check| {
         Ok(
@@ -580,7 +592,7 @@ fn used_at_binder(
             .collect();
         let mut part = check.typing().variable(luminus_rules::Fresh::NEW, local)?;
         for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
-            let whole = crate::checked::inferred_here(&mut check.checker.rules, part)?;
+            let whole = crate::call::checked::inferred_here(&mut check.checker.rules, part)?;
             part = check
                 .typing()
                 .projection(luminus_rules::Fresh::NEW, whole, &subject, field)?;
@@ -612,7 +624,7 @@ fn hypothesis(
 ) -> Stopping<bool> {
     let unknown = own.unknown();
     if luminus_checker_asking::unify::is_fact(&mut check.asking(), type_)? {
-        return crate::fact(check, own, type_, at);
+        return crate::search::facts::fact(check, own, type_, at);
     }
     if check
         .checker
@@ -1060,7 +1072,7 @@ pub fn pattern_asks(check: &mut Tokens<'_, '_>, _: Boundary, type_: Value) -> St
 pub fn press(check: &mut Tokens<'_, '_>, _: Boundary, unknowns: &[Unknown]) -> Stopping<()> {
     let unknowns = after_their_types(&mut check.checker.rules, unknowns)?;
     asked_for(check, &unknowns)?;
-    let mut pressed = crate::waiting::requests_left_to(check, &unknowns);
+    let mut pressed = crate::waits::waiting::requests_left_to(check, &unknowns);
     pressed.extend(unknowns);
     defaults_for(check, &pressed)
 }
@@ -1390,7 +1402,7 @@ mod value_open {
                         .refused_as_none()
                     {
                         Ok(held) => held == Some(Held::Tracked),
-                        Err(super::Stop::Waits(_)) => false,
+                        Err(luminus_checker_state::checker::Stop::Waits(_)) => false,
                         Err(stop) => return Err(stop),
                     }
                 }

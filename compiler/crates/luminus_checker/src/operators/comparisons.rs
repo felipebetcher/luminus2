@@ -31,7 +31,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::operations::{Domain, Spelling, form};
 use luminus_checker_state::roles::Played;
-use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::operations::{Operation, Relation};

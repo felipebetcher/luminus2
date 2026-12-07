@@ -219,7 +219,7 @@ fn entry(
         }
     };
     let typed = check.checker.rules.writing().written_typed(value)?;
-    crate::checked::checked(check, node_of(at)?, typed, parameter.expected)
+    crate::call::checked::checked(check, node_of(at)?, typed, parameter.expected)
 }
 
 fn inner_call(

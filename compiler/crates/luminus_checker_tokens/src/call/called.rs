@@ -17,16 +17,16 @@
 //! tidy(mentions_role): `Empty` as the type of the hole a body the contradiction refutes matches on
 //! (`refuted_body`), taken by `as_expected`
 
-use crate::CallInWork;
-use crate::checked::Answer;
-use crate::checked::checked;
-use crate::checked::stand_at;
+use crate::call::CallInWork;
+use crate::call::checked::Answer;
+use crate::call::checked::checked;
+use crate::call::checked::stand_at;
 use crate::in_front::alone;
 use crate::moves::written;
-use crate::refuted_arguments;
+use crate::search::contradiction::refuted_arguments;
 use crate::view::Tokens;
-use crate::waiting::claimed_by_type;
-use crate::waiting::moved_token;
+use crate::waits::waiting::claimed_by_type;
+use crate::waits::waiting::moved_token;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::unify::is_fact;
 use luminus_checker_asking::unify::unknown_at;
@@ -204,7 +204,7 @@ pub fn fill_and_tuple<'s, L: crate::view::HoldsTokens<'s>>(
         Some(telescope) => {
             let left_out = entries_left_out(&check.tokens(), fields);
             let waiting = entries_waiting(&check.tokens(), fields);
-            crate::given_last(&mut check.asking(), &telescope, &left_out, &waiting)?
+            crate::call::given_last(&mut check.asking(), &telescope, &left_out, &waiting)?
         }
         None => Vec::new(),
     };
@@ -212,7 +212,7 @@ pub fn fill_and_tuple<'s, L: crate::view::HoldsTokens<'s>>(
         .tokens()
         .typing()
         .tuple(Fresh::NEW, expected, signs.len())?;
-    crate::checked::driven(check, last, step, |check, parameter| {
+    crate::call::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         match fields[position] {
             Some(given) => entry(check, node, given, parameter, &signs[position]),
@@ -234,7 +234,8 @@ pub fn fill_and_call<'s, L: crate::view::HoldsTokens<'s>>(
     entry: WalkEntry<'_, L>,
 ) -> Stopping<Typed> {
     let count = signs.len();
-    let function = crate::checked::inferred_here(&mut check.tokens().checker.rules, function)?;
+    let function =
+        crate::call::checked::inferred_here(&mut check.tokens().checker.rules, function)?;
     let callee = check.tokens().typing().value(&function)?;
     let telescope = check
         .tokens()
@@ -263,25 +264,25 @@ pub fn fill_and_call<'s, L: crate::view::HoldsTokens<'s>>(
             ) => false,
         })
         .collect();
-    let last = crate::given_last(&mut check.asking(), &telescope, &left_out, &waiting)?;
+    let last = crate::call::given_last(&mut check.asking(), &telescope, &left_out, &waiting)?;
     let step = check
         .checker()
         .typing()
         .call(Fresh::NEW, function, &subject, count)?;
-    crate::checked::driven(check, last, step, |check, parameter| {
+    crate::call::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         // The fuel of a loop that reads a binder given last is given last
         // too.
         if filled[position].is_none()
-            && (parameter.last || !crate::goes_last(&check.tokens(), position))
+            && (parameter.last || !crate::call::goes_last(&check.tokens(), position))
             && let Some(fuel) =
-                crate::fuel::at_call(&mut check.tokens(), callee, &parameter, at_node(node))
+                crate::call::fuel::at_call(&mut check.tokens(), callee, &parameter, at_node(node))
         {
             return fuel.map(Answer::from);
         }
         // An entry given last is walked where it is asked again, so it
         // stays until then.
-        let operand = if crate::goes_last(&check.tokens(), position)
+        let operand = if crate::call::goes_last(&check.tokens(), position)
             && !parameter.last
             && let Some(Operand::Node(given)) = filled[position]
         {
@@ -328,7 +329,7 @@ pub fn operand_answer<'s, L: crate::view::HoldsTokens<'s>>(
         Some(Operand::Values { node: at, values }) => {
             stand_at(check.tokens().checker, at_node(at));
             let count = values.len();
-            crate::checked::tupled(check, parameter.expected, count, |check, field| {
+            crate::call::checked::tupled(check, parameter.expected, count, |check, field| {
                 let part = values[field.position];
                 let part = luminus_checker_asking::unify::written_back(
                     &mut check.asking(),
@@ -419,7 +420,7 @@ pub fn left_out(
     // the other arguments are walked, at the first given last, and the
     // binders its type reads, made then, so that they stand after its
     // moves.
-    if crate::goes_last(check, parameter.position) {
+    if crate::call::goes_last(check, parameter.position) {
         if !parameter.last {
             let type_ = parameter.expected.type_();
             // A class not known yet is asked of the search, which waits
@@ -430,12 +431,14 @@ pub fn left_out(
                 Err(stop) => return Err(stop),
             };
             if searched || luminus_checker_asking::unify::is_fact(&mut check.asking(), type_)? {
-                crate::asked_last(check.tokens, parameter.position, type_, parameter.mark);
+                crate::call::asked_last(check.tokens, parameter.position, type_, parameter.mark);
             }
-            crate::asked_empty(check, type_)?;
+            crate::call::asked_empty(check, type_)?;
             return Ok(Answer::Last(call));
         }
-        if let Some(found) = crate::called::answered_last(check, call, parameter, name.clone())? {
+        if let Some(found) =
+            crate::call::called::answered_last(check, call, parameter, name.clone())?
+        {
             return Ok(Answer::Given(found));
         }
     }
@@ -476,7 +479,7 @@ pub fn left_out(
         found,
     )?;
     let made = check.typing().value(&typed)?;
-    crate::made_for_left_out(check.tokens, made);
+    crate::call::made_for_left_out(check.tokens, made);
     // A proposition whose type holds no unknown a reading reads
     // (`Check::unknown_read`) is answered where it stands, by a hypothesis
     // in scope or a decider; only one whose type holds such an unknown
@@ -494,7 +497,7 @@ pub fn left_out(
             .unknown_read(type_, &[])?
             .is_none()
     {
-        crate::stages::answered_where_it_stands(check, unknown)?;
+        crate::waits::stages::answered_where_it_stands(check, unknown)?;
     }
     Ok(Answer::Given(typed))
 }
@@ -593,30 +596,31 @@ fn answered_last(
     });
     match answer {
         None => Ok(None),
-        Some((_, crate::Answer::Held(held))) => written(check, &held).map(Some),
-        Some((_, crate::Answer::Fact(value))) => {
+        Some((_, crate::call::Answer::Held(held))) => written(check, &held).map(Some),
+        Some((_, crate::call::Answer::Fact(value))) => {
             Ok(Some(check.checker.rules.writing().written_typed(value)?))
         }
         // A hole the contradiction decides where the call stands, so a
         // step after it reads a token and no unknown; where what its type
         // leaves open is not fixed yet, at the end of the statement or of
         // the definition.
-        Some((_, crate::Answer::Refuted(at))) => {
+        Some((_, crate::call::Answer::Refuted(at))) => {
             let type_ = at.unwrap_or(parameter.expected.type_());
             let asked = check.typing().as_type(type_)?;
             let typed = contradiction_answers(&mut check.searching(), node, asked)?;
-            crate::checked::checked(check, node, typed, parameter.expected).map(Some)
+            crate::call::checked::checked(check, node, typed, parameter.expected).map(Some)
         }
-        Some((_, crate::Answer::Built)) => built(check, node, parameter.expected)?
+        Some((_, crate::call::Answer::Built)) => built(check, node, parameter.expected)?
             .map(Some)
             .ok_or_else(|| no_value(check, node)),
-        Some((_, crate::Answer::Moved(token))) => {
+        Some((_, crate::call::Answer::Moved(token))) => {
             moved_token(check, node, token, parameter.expected).map(Some)
         }
-        Some((_, crate::Answer::Deferred { held, on })) => {
-            crate::waiting::deferred_here(check, node, parameter.expected, held, on).map(Some)
+        Some((_, crate::call::Answer::Deferred { held, on })) => {
+            crate::waits::waiting::deferred_here(check, node, parameter.expected, held, on)
+                .map(Some)
         }
-        Some((_, crate::Answer::AtItsStatementEnd { moves })) => {
+        Some((_, crate::call::Answer::AtItsStatementEnd { moves })) => {
             let later = path_index::later(check.checker);
             let stands = later.clone();
             let type_ = parameter.expected.type_();
@@ -805,7 +809,7 @@ pub fn through<'s, L: crate::view::HoldsTokens<'s>>(
     value: impl FnOnce(&mut L, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let mut value = Some(value);
-    crate::checked::tupled(check, expected, count, |check, parameter| {
+    crate::call::checked::tupled(check, expected, count, |check, parameter| {
         if parameter.position + 1 < count {
             return Ok::<_, Stop>(
                 unknown_at(
@@ -857,7 +861,7 @@ pub fn refuted_body(
             return Ok(Tried::GivenUp(()));
         }
         let subject = check.checker.rules.counting().subject();
-        let proof = crate::checked::inferred_here(&mut check.checker.rules, proof)?;
+        let proof = crate::call::checked::inferred_here(&mut check.checker.rules, proof)?;
         let asking = check
             .typing()
             .eliminate(Fresh::NEW, proof, &subject, Vec::new(), false)?;
@@ -868,7 +872,7 @@ pub fn refuted_body(
         loop {
             step = match step {
                 luminus_rules::SplitStep::AsksHypothesis(asking) => {
-                    let stated = crate::motives::stated(check, node, &asking.hypothesis())?;
+                    let stated = crate::search::motives::stated(check, node, &asking.hypothesis())?;
                     asking.answer(&mut check.typing(), stated)?
                 }
                 luminus_rules::SplitStep::Waits(waiting) => {
@@ -979,7 +983,7 @@ pub fn built(
 /// some-type is the one tuple type a constructor goes through
 /// (`through`).
 pub fn constructed(check: &mut Tokens<'_, '_>, node: Node, expected: Expected) -> Stopping<Typed> {
-    if let Some(count) = crate::pieces::fields(check.checker(), expected.type_())? {
+    if let Some(count) = crate::moves::mend::pieces::fields(check.checker(), expected.type_())? {
         return through(check, node, expected, count, |check, asked| {
             check.nested(|check| constructed(check, node, asked))
         });
@@ -1004,10 +1008,10 @@ pub fn constructed(check: &mut Tokens<'_, '_>, node: Node, expected: Expected) -
     let count_all = signs.len();
     let mut left_out_at = vec![parameters.is_none(); count.min(count_all)];
     left_out_at.resize(count_all, true);
-    let last = crate::given_last(&mut check.asking(), &telescope, &left_out_at, &[])?;
-    let head = crate::checked::inferred_here(&mut check.checker.rules, head)?;
+    let last = crate::call::given_last(&mut check.asking(), &telescope, &left_out_at, &[])?;
+    let head = crate::call::checked::inferred_here(&mut check.checker.rules, head)?;
     let step = check.typing().call(Fresh::NEW, head, &subject, count_all)?;
-    let built = crate::checked::driven(check, last, step, |check, parameter| {
+    let built = crate::call::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
             Some(parameters) => {

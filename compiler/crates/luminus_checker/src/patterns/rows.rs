@@ -100,8 +100,8 @@ use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::called::unknown_constructor;
-use luminus_checker_tokens::checked::{inferred_here, stand_at};
+use luminus_checker_tokens::call::called::unknown_constructor;
+use luminus_checker_tokens::call::checked::{inferred_here, stand_at};
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -705,7 +705,7 @@ impl Rows {
         if self.root.is_none()
             && let Some((local, fields)) = self.mentioned_again(check, 0)?
         {
-            return luminus_checker_tokens::checked::path_mentioned(
+            return luminus_checker_tokens::call::checked::path_mentioned(
                 check.checker(),
                 local,
                 &fields,
@@ -737,7 +737,8 @@ impl Rows {
         let form = statement.pattern(pattern);
         let tuple = form.apart().is_some_and(|(head, _)| head.is_tuple());
         if !tuple
-            && let Some(count) = luminus_checker_tokens::pieces::fields(check.checker(), type_)?
+            && let Some(count) =
+                luminus_checker_tokens::moves::mend::pieces::fields(check.checker(), type_)?
         {
             return Ok(Kind::Through(count));
         }

@@ -24,18 +24,36 @@
 //! goals at most, a content one; the arithmetic of two closed parts is
 //! O(the words of their numbers). Space: the arguments of the call.
 
-use super::*;
-use crate::errors::named;
+use crate::call::role_head;
+use crate::moves::mend::piece_at;
+use crate::moves::mend::viewed::viewed_back;
+use crate::search::Found;
+use crate::search::address::{cast_in_front, cast_to, cut_down};
+use crate::search::errors::named;
+use crate::search::errors::{budget, content_differs, missing, no_room};
+use crate::search::request::{
+    Proved, Same, argument_of, at_class, candidates, prove, same_argument,
+};
 use crate::view::Tokens;
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::token_requests::Head;
+use luminus_checker_asking::token_requests::is_open;
+use luminus_checker_asking::token_requests::{Asked, Held, read};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
+use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
+use luminus_rules::terms::Unknown;
+use luminus_rules::{Fresh, Local, Typed, Value};
 
 /// The instance of a trait of the moves at the former of a token
 /// (`language/tokens.md`, The moves): the member the table holds at the
@@ -551,7 +569,7 @@ pub(crate) fn content_taken(
             )?,
             Some(Some(_))
         )
-        && let Some(spread) = super::sliced::spread_whole(check, node, &held)?
+        && let Some(spread) = crate::moves::sliced::spread_whole(check, node, &held)?
     {
         held = spread;
         has = argument_of(check, held.type_, position)?;
@@ -580,7 +598,7 @@ pub(crate) fn content_taken(
     if is_empty(&mut check.asking(), wanted)? {
         // An array whose cells are each empty is gathered, whatever they
         // may hold.
-        if moves && let Some(gathered) = super::sliced::gathered_whole(check, node, &held)? {
+        if moves && let Some(gathered) = crate::moves::sliced::gathered_whole(check, node, &held)? {
             return Ok(gathered);
         }
         return forgotten(check, node, held, moves).map(Taken::Held);
@@ -603,7 +621,9 @@ pub(crate) fn content_taken(
     // it. Any other opens (`language/syntax.md`, Where paths meet, Parts
     // that differ).
     if meeting {
-        if moves && super::request::same_part(check, node, asked.types[position], has, wanted)? {
+        if moves
+            && crate::search::request::same_part(check, node, asked.types[position], has, wanted)?
+        {
             return cast_to(check, node, held, asked, &[position]).map(Taken::Held);
         }
         return Ok(Taken::Held(held));
@@ -796,7 +816,7 @@ pub fn written(check: &mut Tokens<'_, '_>, held: &Held) -> Stopping<Typed> {
         .collect();
     let mut part = check.typing().variable(Fresh::NEW, held.local)?;
     for (&field, subject) in held.path.iter().zip(subjects.into_iter().rev()) {
-        let whole = crate::checked::inferred_here(&mut check.checker.rules, part)?;
+        let whole = crate::call::checked::inferred_here(&mut check.checker.rules, part)?;
         part = check
             .typing()
             .projection(Fresh::NEW, whole, &subject, field)?;
@@ -890,12 +910,12 @@ pub(crate) fn moved_through<'s>(
                 |check, given| {
                     let began = check.checker.rules.counting().began();
                     let at = instance_mentioned(check, instance)?;
-                    let applied = crate::called::call_written(
+                    let applied = crate::call::called::call_written(
                         check,
                         node,
                         at,
                         given,
-                        &mut crate::called::no_entry,
+                        &mut crate::call::called::no_entry,
                     )?;
                     crate::in_front::opened(check, node, began, applied, 1)
                 },
@@ -916,7 +936,7 @@ pub(crate) fn moved_through<'s>(
         // written, as the walk announces a call and a field before it
         // walks the callee: the instance is used as a callee, which a
         // tracked function holds `ghost` and calls all the same.
-        crate::checked::stand_at(check.checker, at_node(node));
+        crate::call::checked::stand_at(check.checker, at_node(node));
         let called = check.checker.rules.counting().subject();
         let projected = check.checker.rules.counting().subject();
         let applied = match bound {
@@ -931,18 +951,18 @@ pub(crate) fn moved_through<'s>(
         else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let function = crate::checked::field_written_under(
+        let function = crate::call::checked::field_written_under(
             &mut check.checker.rules,
             &projected,
             applied,
             index as u32,
         )?;
-        let call = crate::called::call_written_under(
+        let call = crate::call::called::call_written_under(
             check,
             node,
             (called, function),
             operands,
-            &mut crate::called::no_entry,
+            &mut crate::call::called::no_entry,
         )?;
         crate::in_front::opened(check, node, began, call, count)
     })?;
@@ -988,7 +1008,7 @@ pub(crate) fn move_binder<'s>(
                 found = false;
                 return Ok(applied);
             };
-            crate::checked::field_written(check, applied, index as u32)
+            crate::call::checked::field_written(check, applied, index as u32)
         },
     )?;
     if !found {
@@ -1016,7 +1036,7 @@ pub fn instance_mentioned<'s>(
         }
         InstanceOf::Field(record, field) => {
             let record = check.checker.rules.writing().written_typed(record)?;
-            crate::checked::field_written(check, record, field)
+            crate::call::checked::field_written(check, record, field)
         }
     }
 }
@@ -1084,3 +1104,10 @@ fn part_short(
     check.checker.said.say(diagnostic);
     Stop::Reported
 }
+
+pub(crate) mod cases;
+pub(crate) mod divided;
+pub mod frozen;
+pub mod mend;
+pub(crate) mod reinterpreted;
+pub(crate) mod sliced;

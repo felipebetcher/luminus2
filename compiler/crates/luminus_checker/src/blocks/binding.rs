@@ -28,7 +28,7 @@ use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_tokens::checked::stand_at;
+use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Name, Node};
@@ -183,7 +183,7 @@ pub(crate) fn opened_statement<'s>(
         let opened = (|| {
             let subject = check.checker.rules.counting().subject();
             let part = check.typing().variable(Fresh::NEW, whole)?;
-            let part = luminus_checker_tokens::checked::inferred_here(
+            let part = luminus_checker_tokens::call::checked::inferred_here(
                 &mut check.tokens().checker.rules,
                 part,
             )?;

@@ -44,7 +44,7 @@
 //! where the arguments of a pair do not come out. The casts planned are
 //! written in a loop, innermost first (`casts_over`).
 
-use crate::checked::{checked, sort, with_its_type};
+use crate::call::checked::{checked, sort, with_its_type};
 use crate::view::Tokens;
 use luminus_checker_asking::heads::Along;
 use luminus_checker_asking::library::equation_goal;
@@ -91,7 +91,7 @@ pub fn cast_over<'s, L: crate::view::HoldsTokens<'s>>(
     };
     let applied = |check: &mut Tokens<'_, 's>, function: Typed, side: Value| {
         let subject = check.checker.rules.counting().subject();
-        crate::checked::called(check, function, &subject, 1, |check, parameter| {
+        crate::call::checked::called(check, function, &subject, 1, |check, parameter| {
             Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
                 &mut check.asking(),
                 side,
@@ -186,7 +186,7 @@ fn family_of(check: &mut Tokens<'_, '_>, of: Value, whole: Value, leaf: Value) -
                     .map_err(escaped)?
                     .family;
             let typed = check.typing().infer_written(over, inside)?;
-            Ok(crate::checked::by_rule(check, typed, result)??)
+            Ok(crate::call::checked::by_rule(check, typed, result)??)
         },
     );
     Ok(with_its_type(&mut check.checker.rules, family?, began)?.into())

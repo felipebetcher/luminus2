@@ -317,7 +317,7 @@ fn cell_access(
     let mut given = vec![(Some("T"), held), (Some("at"), cell)];
     match open {
         Open::Starts => {
-            let content = luminus_checker_tokens::pieces::content(
+            let content = luminus_checker_tokens::moves::mend::pieces::content(
                 &mut check.asking(),
                 node,
                 held,
@@ -537,9 +537,12 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
             let Some(type_) = type_ else {
                 return Ok(Tried::GivenUp(()));
             };
-            let Some(held) = luminus_checker_tokens::answer(
+            let Some(held) = luminus_checker_tokens::search::answer(
                 &mut check.tokens(),
-                (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
+                (
+                    node,
+                    luminus_checker_tokens::waits::stages::Boundary::paths_meet(),
+                ),
                 type_,
                 (None, &[]),
             )?

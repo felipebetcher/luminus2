@@ -107,7 +107,8 @@ fn token_at(
     node: Node,
     address: Value,
 ) -> Stopping<Option<(Held, Value)>> {
-    let (live, _) = luminus_checker_tokens::address::at_address(check, node, address, false)?;
+    let (live, _) =
+        luminus_checker_tokens::search::address::at_address(check, node, address, false)?;
     let mut shell = None;
     for held in live {
         let (content, is_access) = match (

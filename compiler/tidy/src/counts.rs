@@ -22,7 +22,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("//! costless", Group::Source, 2),
     ("//! costless", Group::Rules, 7),
     ("//! costless", Group::Solvers, 1),
-    ("//! costless", Group::Checker, 6),
+    ("//! costless", Group::Checker, 7),
     ("//! costless", Group::Run, 2),
     ("//! mentions_role", Group::Checker, 5),
     ("//! raw_constructor_number", Group::Base, 2),

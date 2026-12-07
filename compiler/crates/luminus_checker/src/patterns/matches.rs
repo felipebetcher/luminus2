@@ -235,7 +235,11 @@ pub(crate) fn case_on<'s>(
     // ended, whose head waits no longer (`luminus_checker_tokens`,
     // `stages.rs`, `pattern_asks`).
     let at = walked.boundary();
-    luminus_checker_tokens::stages::pattern_asks(&mut check.tokens(), at, walked.get().0.type_())?;
+    luminus_checker_tokens::waits::stages::pattern_asks(
+        &mut check.tokens(),
+        at,
+        walked.get().0.type_(),
+    )?;
     // A `match` on an address takes apart the value in the cell, read for
     // its tag (`tags.rs`).
     let mut address = None;

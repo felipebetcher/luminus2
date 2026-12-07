@@ -316,7 +316,7 @@ fn fields_held(
     };
     // Fields that cross no `Pointer` are the local's own, which the write
     // decides for the rest of the block.
-    let own = luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
+    let own = luminus_checker_tokens::waits::stages::decided_for_the_block(check, |check| {
         own_address(&mut check.asking(), local, &path)
     })?;
     Ok(own.then_some(fields))
@@ -360,7 +360,7 @@ fn reach(
                             Some(held) => check.typing().variable(Fresh::NEW, held)?,
                             None => {
                                 let whole = check.typing().variable(Fresh::NEW, local)?;
-                                let whole = luminus_checker_tokens::checked::inferred_here(
+                                let whole = luminus_checker_tokens::call::checked::inferred_here(
                                     &mut check.tokens().checker.rules,
                                     whole,
                                 )?;
@@ -492,7 +492,7 @@ fn taken(
                         })
                     }
                     Step::Index(index) => {
-                        let array = luminus_checker_tokens::stages::decided_for_the_block(
+                        let array = luminus_checker_tokens::waits::stages::decided_for_the_block(
                             check,
                             |check| {
                                 luminus_checker_asking::library::array_type(
@@ -564,7 +564,7 @@ fn taken(
                         check, value, subject, name,
                     )?)),
                     Step::Index(index) => {
-                        let array = luminus_checker_tokens::stages::decided_for_the_block(
+                        let array = luminus_checker_tokens::waits::stages::decided_for_the_block(
                             check,
                             |check| {
                                 luminus_checker_asking::library::array_type(
@@ -709,7 +709,7 @@ fn element_type(
 /// access at its address is read there (`heads::content_value`).
 fn read_where_it_stands(check: &mut Tokens<'_, '_>, node: Node, address: &Typed) -> Stopping<()> {
     let address = check.typing().value(address)?;
-    if let Some(content) = luminus_checker_tokens::address::held_at(check, node, address)? {
+    if let Some(content) = luminus_checker_tokens::search::address::held_at(check, node, address)? {
         luminus_checker_asking::heads::content_value(
             &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -733,7 +733,7 @@ fn copied(check: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<bool> 
 pub(super) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopping<Typed> {
     read_where_it_stands(&mut check.tokens(), node, &at)?;
     let some = match check.typing().pointed(at.type_())? {
-        Some(held) => luminus_checker_tokens::pieces::fields(check.checker(), held)?,
+        Some(held) => luminus_checker_tokens::moves::mend::pieces::fields(check.checker(), held)?,
         None => None,
     };
     let began = check.checker.rules.counting().began();
@@ -741,7 +741,7 @@ pub(super) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopp
     let at = luminus_checker_tokens::moves::value_operand(&mut check.tokens(), node, value)?;
     let mut typed = crate::places::cells::read_at(check, node, began, at)?;
     if let Some(count) = some {
-        let whole = luminus_checker_tokens::checked::inferred_here(
+        let whole = luminus_checker_tokens::call::checked::inferred_here(
             &mut check.tokens().checker.rules,
             typed,
         )?;
@@ -803,8 +803,8 @@ pub(super) fn known_read(
                 .unknown
         })
         .collect();
-    let at = luminus_checker_tokens::stages::Boundary::statement_ends();
-    luminus_checker_tokens::stages::press(&mut check.tokens(), at, &left_open)?;
+    let at = luminus_checker_tokens::waits::stages::Boundary::statement_ends();
+    luminus_checker_tokens::waits::stages::press(&mut check.tokens(), at, &left_open)?;
     // `same` is an `Equal`, of one constructor.
     let only = luminus_rules::terms::ConstructorNumber::ONLY;
     luminus_checker_tokens::in_front::taken_apart(&mut check.tokens(), node, same, only)?;
@@ -993,7 +993,7 @@ pub(super) fn write_cell(
                     )?;
                     let type_ = check.checker.rules.writing().written_typed(held)?;
                     let expected = check.typing().as_expected(&type_)?;
-                    luminus_checker_tokens::checked::checked(
+                    luminus_checker_tokens::call::checked::checked(
                         &mut check.tokens(),
                         value,
                         typed,
@@ -1186,7 +1186,7 @@ pub(crate) fn indexes(here: &luminus_checker_state::here::StatementInWork<'_>, p
 // tidy(forces_wait decided_for_the_block): whether a local has a cell, read where the statement
 // that binds it ends (`language/syntax.md`, Unification; `memory.md`, A local with an address)
 pub(crate) fn has_cell(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool> {
-    luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
+    luminus_checker_tokens::waits::stages::decided_for_the_block(check, |check| {
         cell_read(check, name, local)
     })
 }

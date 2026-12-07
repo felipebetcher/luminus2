@@ -41,8 +41,8 @@ use luminus_checker_state::checker::{
 };
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::own;
-use luminus_checker_tokens::called::Which;
-use luminus_checker_tokens::checked::{checked, sort, stand_at};
+use luminus_checker_tokens::call::called::Which;
+use luminus_checker_tokens::call::checked::{checked, sort, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
@@ -628,7 +628,7 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     let wanted = expected.type_();
     // A type expected not known yet is no some-type: the form's own type
     // fits it, and fixes it (`checked`).
-    let read = match luminus_checker_tokens::pieces::fields(check.checker(), wanted) {
+    let read = match luminus_checker_tokens::moves::mend::pieces::fields(check.checker(), wanted) {
         Ok(Some(_)) => true,
         Ok(None) | Err(Stop::Waits(_)) => number_expected(&mut check.checker.rules, wanted)?,
         Err(stop) => return Err(stop),

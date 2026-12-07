@@ -284,7 +284,7 @@ fn closes_anything(check: &Walking<'_>, depth: usize) -> bool {
 #[derive(Clone, Copy)]
 enum Ending {
     /// An access a `Frozen` thawed, frozen again.
-    Thawed(luminus_checker_tokens::Thawed),
+    Thawed(luminus_checker_tokens::moves::frozen::Thawed),
     /// A cell, ended.
     Cell(crate::places::cells::Cell),
 }
@@ -401,7 +401,10 @@ fn valued(
         && !check.tokens.is_unreached()
         && luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_none()
         && !luminus_checker_asking::unify::live_held(&mut check.asking())?.is_empty()
-        && luminus_checker_tokens::contradicts_where_paths_meet(&mut check.tokens(), node)?
+        && luminus_checker_tokens::search::contradiction::contradicts_where_paths_meet(
+            &mut check.tokens(),
+            node,
+        )?
     {
         crate::blocks::block::contradiction_bound(check, node)?;
     }

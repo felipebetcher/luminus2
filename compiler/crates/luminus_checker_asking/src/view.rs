@@ -55,8 +55,8 @@ luminus_checker_state::frames! { pub AskingFrame;
 
 /// The variables that stand for the binders a call in work gives last,
 /// each with its position, until the rule asks it again
-/// (`luminus_checker_tokens`, `lib.rs`, `stands_for`). The search for tokens keeps the rest
-/// of the call (`luminus_checker_tokens`, `lib.rs`, `CallInWork`), pushed and popped with
+/// (`luminus_checker_tokens`, `call.rs`, `stands_for`). The search for tokens keeps the rest
+/// of the call (`luminus_checker_tokens`, `call.rs`, `CallInWork`), pushed and popped with
 /// it.
 #[derive(Default)]
 pub(crate) struct GivenLast {

@@ -19,15 +19,23 @@
 //! decided goal only where conversion does not answer; for a former with
 //! an address, only the candidates the address chose compare the rest.
 
-use super::*;
+use crate::search::{
+    Asked, Bound, Found, Headed, Held, Matched, Spent, Taken, budget, cast_fit, claimed, no_room,
+    several, taken,
+};
 use crate::view::Tokens;
+use luminus_checker_asking::token_requests::Head;
 use luminus_checker_asking::token_requests::{computed, headed, is_open, matching};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_search::view::Searching;
+use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::{Budget, Value};
 
 /// The tokens of a head in scope, innermost first: those no use on the
 /// path to here spent, and those spent with where. `function`, the value
@@ -500,8 +508,8 @@ fn compared_same(
     // that names a binder its call gives last, bound after the statement
     // begins, has no proof there: refused here, where it is asked, and
     // not answered as not proved.
-    if in_front && super::names_given_last(&mut check.asking(), asked)? {
-        return Err(crate::errors::no_room(check.checker, node));
+    if in_front && crate::call::names_given_last(&mut check.asking(), asked)? {
+        return Err(crate::search::errors::no_room(check.checker, node));
     }
     // Two closed values that compute to a form, as two literals, are
     // values: conversion has told them apart, and no hypothesis, nor a

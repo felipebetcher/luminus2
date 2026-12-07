@@ -412,7 +412,7 @@ pub(crate) fn end<'s>(
             false => match closed.given() {
                 crate::paths::path_end::Given::Named(local) => {
                     let typed = check.typing().variable(Fresh::NEW, local)?;
-                    luminus_checker_tokens::checked::checked(
+                    luminus_checker_tokens::call::checked::checked(
                         &mut check.tokens(),
                         node,
                         typed,
@@ -609,8 +609,10 @@ fn reached(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<Reac
         || !luminus_checker_asking::unify::live_held(&mut check.asking())?.is_empty();
     Ok(
         match at_stake
-            && luminus_checker_tokens::contradicts_where_paths_meet(&mut check.tokens(), node)?
-        {
+            && luminus_checker_tokens::search::contradiction::contradicts_where_paths_meet(
+                &mut check.tokens(),
+                node,
+            )? {
             true => Reach::Refuted,
             false => Reach::Reached,
         },
@@ -650,10 +652,10 @@ fn ended_since(check: &mut Tokens<'_, '_>, reach: Reach) -> Stopping<Reach> {
 // tidy(forces_wait paths_meet): what a path leaves is read where paths meet (`language/tokens.md`,
 // A request that waits)
 pub(crate) fn pressed(check: &mut Walking<'_>) -> Stopping<()> {
-    let at = luminus_checker_tokens::stages::Boundary::paths_meet();
-    luminus_checker_tokens::stages::pressed(check, at, |check| {
+    let at = luminus_checker_tokens::waits::stages::Boundary::paths_meet();
+    luminus_checker_tokens::waits::stages::pressed(check, at, |check| {
         luminus_checker_asking::unify::at_an_end(check, crate::walk::steps::drain)?;
-        luminus_checker_tokens::waiting::claims_wait(&mut check.tokens(), true)
+        luminus_checker_tokens::waits::waiting::claims_wait(&mut check.tokens(), true)
     })
 }
 

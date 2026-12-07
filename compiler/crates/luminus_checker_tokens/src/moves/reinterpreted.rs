@@ -44,13 +44,19 @@
 //! statement, a cut of a range and a cast among them; a few conversions
 //! of types and numbers. Space: the pieces.
 
-use super::*;
+use crate::moves::{
+    Applied, Asked, Held, Instance, Proved, argument_of, at_class, budget, cast_in_front,
+    held_local, instance_of, moved_through, prove, read, token_operand, value_operand, written,
+};
 use crate::view::Tokens;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Stop, node as at_node};
+use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::HoldsTyping;
 use luminus_rules::Value;
 
@@ -123,7 +129,7 @@ pub(crate) fn cut_by(
             from: zero,
             count: size,
         };
-        held = match super::sliced::cut_by(check, node, held, first)? {
+        held = match crate::moves::sliced::cut_by(check, node, held, first)? {
             Some(piece) => piece,
             None => return Ok(None),
         };
@@ -140,7 +146,7 @@ pub(crate) fn cut_by(
         let fits =
             luminus_checker_asking::library::applied(&mut check.asking(), fits, &[size, count])?;
         let printed = luminus_checker_report::printer::printed(check.checker, fits);
-        let fits = crate::owed_proof(
+        let fits = crate::search::owed_proof(
             &mut check.searching(),
             node,
             fits,
@@ -195,8 +201,8 @@ pub(crate) fn mended(
         let mut above = read.clone();
         above.steps.pop();
         if !matches!(
-            crate::relation::relation(check, node, &target, &above)?,
-            crate::relation::Relation::Same | crate::relation::Relation::Equal
+            crate::search::relation::relation(check, node, &target, &above)?,
+            crate::search::relation::Relation::Same | crate::search::relation::Relation::Equal
         ) {
             continue;
         }
@@ -233,7 +239,7 @@ pub(crate) fn mended(
     }
     // A request that asks the cell empty forgets its bytes first, where
     // they hold anything (`language/tokens.md`, Bytes).
-    if let Some(content) = super::mend::asked_content(&mut check.asking(), asked)?
+    if let Some(content) = crate::moves::mend::asked_content(&mut check.asking(), asked)?
         && matches!(
             luminus_checker_asking::heads::content_value(
                 &mut check.asking(),
@@ -253,7 +259,7 @@ pub(crate) fn mended(
             Some(None) | None => false,
         };
         if holds {
-            held = super::moves::forgotten(check, node, held, true)?;
+            held = crate::moves::forgotten(check, node, held, true)?;
         }
     }
     let back = from_bytes(check, node, &instance, &held, of)?;
@@ -309,7 +315,7 @@ fn narrower_mended(
         whole,
         Role::Reinterpretable,
     )?;
-    let empty = crate::pieces::content(&mut check.asking(), node, all, None)?;
+    let empty = crate::moves::mend::pieces::content(&mut check.asking(), node, all, None)?;
     // The bytes held are an access.
     let access = check.checker.members.proved(Role::Access, Role::Access)?;
     let over = luminus_checker_asking::library::applied(
@@ -320,11 +326,11 @@ fn narrower_mended(
     let Some(request) = read(&mut check.asking(), over)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    match super::address::mended_below(check, node, &request, position)? {
+    match crate::search::address::mended_below(check, node, &request, position)? {
         Some(mended) => Ok(mended),
         None => {
             let printed = luminus_checker_report::printer::printed(check.checker, over);
-            Err(crate::errors::missing(
+            Err(crate::search::errors::missing(
                 &mut check.asking(),
                 node,
                 Some((printed, Vec::new(), request.head.clone())),
@@ -401,7 +407,7 @@ fn from_bytes<'s>(
         )
     })?;
     let spread = match whole_empty {
-        true => super::sliced::spread_whole(check, node, held)?,
+        true => crate::moves::sliced::spread_whole(check, node, held)?,
         false => None,
     };
     let held = spread.as_ref().unwrap_or(held);

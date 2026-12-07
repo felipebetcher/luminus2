@@ -43,7 +43,7 @@ use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Node, OperationForm};

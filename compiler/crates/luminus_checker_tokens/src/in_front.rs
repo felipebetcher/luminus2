@@ -8,7 +8,7 @@
 //!
 //! Time: O(1) for each statement written, beside its type written back.
 
-use crate::checked::stand_at;
+use crate::call::checked::stand_at;
 use crate::view::Tokens;
 use crate::view::TokensKept;
 use luminus_checker_asking::view::Asking;
@@ -303,7 +303,7 @@ pub fn opened_local(
     let outcome = write_in_front(check, statement, (), |check, ()| {
         let subject = check.checker.rules.counting().subject();
         let whole = check.typing().variable(Fresh::NEW, local)?;
-        let whole = crate::checked::inferred_here(&mut check.checker.rules, whole)?;
+        let whole = crate::call::checked::inferred_here(&mut check.checker.rules, whole)?;
         bindings = check.typing().open_statement(
             &mut writing.sequence,
             whole,
@@ -373,7 +373,7 @@ pub fn taken_apart(
         crate::in_front::alone(check, check.checker.rules.local_type(proof))?;
         let subject = check.checker.rules.counting().subject();
         let whole = check.typing().variable(Fresh::NEW, proof)?;
-        let whole = crate::checked::inferred_here(&mut check.checker.rules, whole)?;
+        let whole = crate::call::checked::inferred_here(&mut check.checker.rules, whole)?;
         let sequence = &mut writing.sequence;
         let asking = check.typing().take_statement(
             sequence,
@@ -396,7 +396,7 @@ pub fn taken_apart(
         loop {
             step = match step {
                 RestStep::AsksHypothesis(asking) => {
-                    let stated = crate::motives::stated(check, node, &asking.hypothesis())?;
+                    let stated = crate::search::motives::stated(check, node, &asking.hypothesis())?;
                     asking.answer(&mut check.typing(), sequence, stated)?
                 }
                 RestStep::Bound(bound) => {
@@ -684,13 +684,13 @@ pub fn through(
         .unwrap_or(fields.len()) as u32;
     let text = written_name(check.checker, local, path);
     let depth = check.checker.scope.entries().len();
-    let step = crate::waiting::TokensStep::Kept {
+    let step = crate::waits::waiting::TokensStep::Kept {
         binder,
         field,
         text,
     };
     let expected = check.typing().as_type(type_)?;
-    let typed = crate::waiting::postpone(
+    let typed = crate::waits::waiting::postpone(
         check,
         step,
         Some(expected),

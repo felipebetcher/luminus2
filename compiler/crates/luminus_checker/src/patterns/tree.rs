@@ -19,10 +19,10 @@ use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::called::unknown_constructor;
-use luminus_checker_tokens::checked::stand_at;
+use luminus_checker_tokens::call::called::unknown_constructor;
+use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
-use luminus_checker_tokens::motives::{abstracts, motive_read_off, stated};
+use luminus_checker_tokens::search::motives::{abstracts, motive_read_off, stated};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
@@ -577,7 +577,7 @@ impl Rows {
         let called = crate::statement_end::ends::ended(check, |check| {
             call_with(check, body, function, subject, operands, None)
         })?;
-        luminus_checker_tokens::checked::checked(&mut check.tokens(), body, called, expected)
+        luminus_checker_tokens::call::checked::checked(&mut check.tokens(), body, called, expected)
     }
 }
 

@@ -103,7 +103,7 @@ pub(super) fn argument_of_role(
     if !plays {
         return Ok(None);
     }
-    luminus_checker_tokens::fuel::type_argument(&mut check.asking(), type_, 0)
+    luminus_checker_tokens::call::fuel::type_argument(&mut check.asking(), type_, 0)
 }
 
 /// The wait a call of a loop that names `signals`, by its binder at
@@ -136,7 +136,7 @@ pub(crate) fn wait(
             continue;
         }
         let Some(signal) =
-            luminus_checker_tokens::fuel::type_argument(&mut check.asking(), token.type_, 0)?
+            luminus_checker_tokens::call::fuel::type_argument(&mut check.asking(), token.type_, 0)?
         else {
             continue;
         };

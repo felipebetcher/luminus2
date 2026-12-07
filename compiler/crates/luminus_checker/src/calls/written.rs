@@ -8,8 +8,8 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
-use luminus_checker_tokens::called::{fill_and_call, operand_answer};
-use luminus_checker_tokens::checked::{checked, stand_at};
+use luminus_checker_tokens::call::called::{fill_and_call, operand_answer};
+use luminus_checker_tokens::call::checked::{checked, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
@@ -27,7 +27,7 @@ pub(crate) fn call_written(
     function: Typed,
     operands: Vec<(Option<&str>, Operand)>,
 ) -> Stopping<Typed> {
-    luminus_checker_tokens::called::call_written(check, node, function, operands, &mut entry)
+    luminus_checker_tokens::call::called::call_written(check, node, function, operands, &mut entry)
 }
 
 /// An entry of the source given to a binder of a call the checker
@@ -39,7 +39,7 @@ fn entry(
     entry: Node,
     parameter: luminus_rules::Parameter,
     sign: &luminus_rules::Sign,
-) -> Stopping<luminus_checker_tokens::checked::Answer> {
+) -> Stopping<luminus_checker_tokens::call::checked::Answer> {
     argument(check, call, Some(entry), parameter, sign)
 }
 
@@ -111,10 +111,11 @@ fn tuple_written(
         filled[position] = Some(operand);
     }
     let left_out: Vec<bool> = filled.iter().map(Option::is_none).collect();
-    let last = luminus_checker_tokens::given_last(&mut check.asking(), &telescope, &left_out, &[])?;
+    let last =
+        luminus_checker_tokens::call::given_last(&mut check.asking(), &telescope, &left_out, &[])?;
     stand_at(check.tokens().checker, at_node(node));
     let step = check.typing().tuple(Fresh::NEW, expected, signs.len())?;
-    luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
+    luminus_checker_tokens::call::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         let operand = filled[position].take();
         operand_answer(

@@ -17,7 +17,7 @@ use luminus_rules::{Local, Value};
 use luminus_structures::Part;
 use luminus_structures::{TrailMark, TrailedMap};
 
-use crate::waiting::{Claim, Postponed, TokensStep};
+use crate::waits::waiting::{Claim, Postponed, TokensStep};
 use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
 use luminus_checker_search::view::{HoldsSearching, SearchKept, Searching};
 use luminus_checker_state::checker::{Checker, Parts};
@@ -67,8 +67,8 @@ pub struct Tokens<'c, 's> {
 luminus_checker_state::frames! { pub TokenFrame<'s>;
     0 Front(crate::in_front::Front<'s>),
     1 Statement(crate::in_front::OpenStatement),
-    2 Fuel(crate::fuel::Fuel),
-    3 Call(crate::CallInWork),
+    2 Fuel(crate::call::fuel::Fuel),
+    3 Call(crate::call::CallInWork),
     4 Environment(crate::in_front::EnvironmentInWork),
 }
 
@@ -100,7 +100,7 @@ luminus_checker_state::logs! {
     /// `path_end.rs`, `close`).
     // tidy(table): no answer: each access a `Frozen` thawed and not frozen again yet, by the local
     // the thaw bound it to
-    thawed: TrailedMap<Local, crate::frozen::Thawed>,
+    thawed: TrailedMap<Local, crate::moves::frozen::Thawed>,
     /// What the entry of a join point with a fuel passes, at the measure
     /// of the values it calls with (`luminus_checker`, `measure.rs`).
     fuel_makers: Appended<(Local, Value)>,
@@ -151,7 +151,7 @@ impl<'s> TokensKept<'s> {
 
     /// The access a `Frozen` gave, where `local` is the local the thaw
     /// bound it to and it is not frozen again yet.
-    pub fn thawed(&self, local: Local) -> Option<crate::frozen::Thawed> {
+    pub fn thawed(&self, local: Local) -> Option<crate::moves::frozen::Thawed> {
         self.logs.thawed.get(&local).copied()
     }
 
@@ -210,7 +210,10 @@ impl<'s> TokensKept<'s> {
     /// Pushes a part in work of this crate that outlives the function
     /// that pushes it (`Context::push_kept`): the fuel of a measure, which
     /// its end reads after the body (`luminus_checker`, `measure.rs`).
-    pub fn push_fuel(&mut self, fuel: crate::fuel::Fuel) -> PushedFrame<crate::fuel::Fuel> {
+    pub fn push_fuel(
+        &mut self,
+        fuel: crate::call::fuel::Fuel,
+    ) -> PushedFrame<crate::call::fuel::Fuel> {
         self.frames.push_kept(fuel)
     }
 
@@ -218,8 +221,8 @@ impl<'s> TokensKept<'s> {
     /// (`Context::pop_kept`).
     pub fn pop_fuel(
         &mut self,
-        kept: PushedFrame<crate::fuel::Fuel>,
-    ) -> Result<crate::fuel::Fuel, luminus_rules::Wrong> {
+        kept: PushedFrame<crate::call::fuel::Fuel>,
+    ) -> Result<crate::call::fuel::Fuel, luminus_rules::Wrong> {
         self.frames.pop_kept(kept)
     }
 

@@ -33,7 +33,7 @@ use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::checked::sized;
+use luminus_checker_tokens::call::checked::sized;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Node};
@@ -163,7 +163,7 @@ pub(crate) fn repeated(
                     luminus_checker_asking::parts::asked(expected)?,
                 )
             })?;
-        return luminus_checker_tokens::checked::checked(
+        return luminus_checker_tokens::call::checked::checked(
             &mut check.tokens(),
             node,
             typed,
@@ -194,7 +194,7 @@ pub(super) fn repeated_cells(
     let asked = expected_of(&mut check.checker.rules, cells)?;
     let walked = luminus_rules::Typing::part_apart(check, |check| {
         let typed = crate::operators::literals::repeated(check, node, item, count)?;
-        luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, asked)
+        luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, typed, asked)
     })?;
     sized(&mut check.tokens(), node, walked, array)
 }
@@ -269,5 +269,5 @@ fn literal<'s>(
     if at_count.is_none() {
         return Ok(typed);
     }
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, typed, expected)
 }

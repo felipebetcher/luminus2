@@ -58,20 +58,38 @@
 //! probe, and one `match` for an argument that differs. Space: the
 //! tokens chosen, one field each, and their arguments in each case.
 
+use crate::call::HowAsked;
+use crate::moves::held_local;
+use crate::moves::written;
+use crate::search::address::Undecided;
+use crate::search::address::compare;
+use crate::search::address::in_doubt;
+use crate::search::errors::no_room;
+use crate::search::errors::several;
+use crate::search::request::argument_of;
+use crate::search::request::candidates;
+use crate::view::Tokens;
+use luminus_checker_asking::token_requests::Asked;
+use luminus_checker_asking::token_requests::Held;
+use luminus_checker_asking::token_requests::is_open;
+use luminus_checker_asking::token_requests::read;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_state::checker::Reading as _;
+use luminus_checker_state::checker::Stop;
+use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
+use luminus_rules::Local;
 use luminus_rules::Nesting;
 use luminus_rules::TypingReads;
+use luminus_rules::Value;
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
-
-use super::*;
-use crate::view::Tokens;
 
 /// What the cases give a request.
 pub(crate) enum Cased {
@@ -568,11 +586,11 @@ fn written_in_front(
                         let tokens = &fields[case];
                         if count == 1 {
                             let token = written(check, &live[tokens[0]])?;
-                            return crate::checked::checked(check, node, token, expected);
+                            return crate::call::checked::checked(check, node, token, expected);
                         }
-                        crate::checked::tupled(check, expected, count, |check, parameter| {
+                        crate::call::checked::tupled(check, expected, count, |check, parameter| {
                             let token = written(check, &live[tokens[parameter.position]])?;
-                            crate::checked::checked(check, node, token, parameter.expected)
+                            crate::call::checked::checked(check, node, token, parameter.expected)
                         })
                     },
                 )
@@ -624,7 +642,7 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
             luminus_checker_asking::unify::written_back(&mut check.asking(), value, of)?
         }
     };
-    let typed = crate::checked::inferred_here(&mut check.tokens().checker.rules, typed)?;
+    let typed = crate::call::checked::inferred_here(&mut check.tokens().checker.rules, typed)?;
     let asking = check.tokens().typing().eliminate(
         Fresh::NEW,
         typed,
@@ -636,8 +654,9 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
     // have: a value that is no variable is read in the type asked as the
     // variable of the rule, so each branch has the type at its
     // constructor, and its hypothesis `Equal(e, .C(fields))` beside.
-    let abstracted = crate::motives::abstracts(check.checker(), scrutinee.value, scrutinee.type_)?;
-    let motive = crate::motives::motive_read_off(
+    let abstracted =
+        crate::search::motives::abstracts(check.checker(), scrutinee.value, scrutinee.type_)?;
+    let motive = crate::search::motives::motive_read_off(
         &mut check.tokens(),
         motive,
         scrutinee.value,
@@ -648,8 +667,11 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
     loop {
         let next = match step {
             SplitStep::AsksHypothesis(asking) => {
-                let stated =
-                    crate::motives::stated(&mut check.tokens(), node, &asking.hypothesis())?;
+                let stated = crate::search::motives::stated(
+                    &mut check.tokens(),
+                    node,
+                    &asking.hypothesis(),
+                )?;
                 asking.answer(&mut check.tokens().typing(), stated)
             }
             SplitStep::AsksBranch(mut asking) => {

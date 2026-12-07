@@ -20,13 +20,21 @@
 //! and mends a piece of its own pieces first where none is at its field.
 //! Space: the pieces.
 
-use super::*;
+use crate::moves::{
+    Applied, Asked, Held, argument_of, at_class, held_local, instance_mentioned, instance_of,
+    no_room, read, token_walked,
+};
 use crate::view::Tokens;
+use luminus_checker_asking::token_requests::is_open;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Stopping;
+use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::{CutThroughPart, MendThroughPart};
+use luminus_rules::{Fresh, Typed, Value};
 
 /// The token of a former with an instance of `Divisible`, cut by field
 /// in front of the statement in work: each field in the program with
@@ -109,7 +117,7 @@ pub(crate) fn cut_shelled<'s>(
         return Ok(None);
     };
     let written = |check: &mut Tokens<'_, 's>| instance_mentioned(check, &instance);
-    crate::pieces::cut_shelled(check, node, held, family, &written).map(Some)
+    crate::moves::mend::pieces::cut_shelled(check, node, held, family, &written).map(Some)
 }
 
 /// The token a request asks at a record, mended in front of the statement
@@ -230,7 +238,7 @@ fn piece_of(
     let (live, _) = at_class(check, asked.key(), address)?;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
-        if crate::relation::is_at(check, node, theirs, &target)?
+        if crate::search::relation::is_at(check, node, theirs, &target)?
             && check.asking().converts_where_it_stands(held.type_, type_)?
         {
             return Ok(Some(held));
@@ -255,8 +263,8 @@ fn piece_types(
         let mut types = Vec::with_capacity(pieces.fields.len());
         for &(field, cell) in &pieces.fields {
             // A field that mentions others is at its cell, a some-type.
-            let cell = crate::pieces::cell_type(check, of, field, cell)?;
-            let address = crate::pieces::field_address(check, at, field, cell)?;
+            let cell = crate::moves::mend::pieces::cell_type(check, of, field, cell)?;
+            let address = crate::moves::mend::pieces::field_address(check, at, field, cell)?;
             let type_ = check.typing().replaced(
                 whole,
                 &[Step::Unfold, Step::Argument(type_place)],

@@ -26,7 +26,7 @@ use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::checked::{checked, stand_at, unknown_type};
+use luminus_checker_tokens::call::checked::{checked, stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{FunctionWritten, Name, Node, Statement};

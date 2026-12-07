@@ -33,7 +33,7 @@ use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node};
@@ -205,20 +205,28 @@ pub(crate) fn loop_<'s>(
     let Some((value, meeting)) = own else {
         // The call is the end itself.
         return match expected {
-            Some(expected) => {
-                luminus_checker_tokens::checked::checked(&mut check.tokens(), node, call, expected)
-            }
+            Some(expected) => luminus_checker_tokens::call::checked::checked(
+                &mut check.tokens(),
+                node,
+                call,
+                expected,
+            ),
             None => Ok(call),
         };
     };
     if !tuple {
-        return luminus_checker_tokens::checked::checked(&mut check.tokens(), node, call, value);
+        return luminus_checker_tokens::call::checked::checked(
+            &mut check.tokens(),
+            node,
+            call,
+            value,
+        );
     }
     let after = crate::meetings::decision::opened_fields(check, meeting);
     let opened = opened(check, node, &subject, call, &handed.0, &after)?;
     // The value comes out at the type its field states, which fits the
     // one expected, waiting where an unknown does.
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, opened, value)
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, opened, value)
 }
 
 /// The join point of a loop, bound in front of the statement in work.

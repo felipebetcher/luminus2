@@ -139,16 +139,25 @@
 //! tokens left, O(the tokens of the scope). Space: a claim and a step for
 //! each request waiting.
 
-use super::*;
+use crate::call::Answer;
 use crate::in_front::Reservation;
+use crate::moves::{Taken, content_taken, held_local, part_taken, token_walked};
+use crate::search::answered;
+use crate::search::errors::budget;
+use crate::search::request::{Same, same_argument};
 use crate::view::Tokens;
+use luminus_checker_asking::token_requests::is_open;
+use luminus_checker_asking::token_requests::{Asked, Held, read};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::checker::Checker;
+use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::{PlaceOfMoves, Waiting, Waits};
 use luminus_names::names::At;
+use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -157,6 +166,7 @@ use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Typed};
+use luminus_rules::{Fresh, Local, Value};
 
 /// A request whose moves wait, as `TokensStep::Moves` keeps it: its call, its
 /// type, the tuple type of the statement reserved for its moves, and the
@@ -353,7 +363,7 @@ pub(crate) fn moved_token(
     expected: Expected,
 ) -> Stopping<Typed> {
     let token = check.typing().variable(Fresh::NEW, token)?;
-    crate::checked::checked(check, node, token, expected)
+    crate::call::checked::checked(check, node, token, expected)
 }
 
 /// The moves of a request taken up once what it waited on is solved:
@@ -402,7 +412,11 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
         // The contradiction answers, as where the call stood.
         Answer::Refuted(at) => {
             let expected = check.typing().as_type(at.unwrap_or(type_))?;
-            return crate::called::contradiction_answers(&mut check.searching(), node, expected);
+            return crate::call::called::contradiction_answers(
+                &mut check.searching(),
+                node,
+                expected,
+            );
         }
         Answer::AtItsStatementEnd { .. } | Answer::Built => {
             return Err(luminus_rules::Wrong::malformed().into());
@@ -454,7 +468,7 @@ pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
             First::Bound(local)
         };
         let mut first = Some(named);
-        crate::checked::tupled(check, expected, 2, |check, parameter| {
+        crate::call::checked::tupled(check, expected, 2, |check, parameter| {
             let part = match first.take() {
                 Some(First::Named(term)) => term,
                 Some(First::Bound(local)) => check.typing().variable(Fresh::NEW, local)?,
@@ -469,7 +483,7 @@ pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
                     }
                     let rest = tuple_type_of(check, &types)?;
                     let mut tokens = left.iter();
-                    crate::checked::tupled(check, rest, left.len(), |check, field| {
+                    crate::call::checked::tupled(check, rest, left.len(), |check, field| {
                         let held = tokens.next().ok_or(luminus_rules::Wrong::malformed())?;
                         let part = token_walked(check, held)?;
                         fitted(check, node, part, field.expected)
@@ -499,9 +513,9 @@ fn fitted(
     expected: Expected,
 ) -> Stopping<Typed> {
     if let Some(node) = node {
-        return crate::checked::checked(check, node, part, expected);
+        return crate::call::checked::checked(check, node, part, expected);
     }
-    crate::checked::by_rule(check, part, expected)?
+    crate::call::checked::by_rule(check, part, expected)?
         .answer()
         .ok_or(luminus_rules::Wrong::malformed().into())
 }
@@ -752,9 +766,10 @@ pub(crate) fn blocking(
                 // A claim blocks at an address not proved apart
                 // (`language/tokens.md`, A request that waits): one whose
                 // decision waits is not, and blocks.
-                match crate::relation::relation(check, node, &asked_address, &held_address) {
-                    Ok(crate::relation::Relation::Apart) => continue,
-                    Ok(crate::relation::Relation::Other) => {
+                match crate::search::relation::relation(check, node, &asked_address, &held_address)
+                {
+                    Ok(crate::search::relation::Relation::Apart) => continue,
+                    Ok(crate::search::relation::Relation::Other) => {
                         match same_argument(
                             check,
                             node,
@@ -768,7 +783,7 @@ pub(crate) fn blocking(
                             Err(stop) => return Err(stop),
                         }
                     }
-                    Ok(crate::relation::Relation::Stopped(spent)) => {
+                    Ok(crate::search::relation::Relation::Stopped(spent)) => {
                         return Err(budget(check.checker, node, spent));
                     }
                     Ok(_) | Err(Stop::Waits(_)) => {}
@@ -888,7 +903,7 @@ impl TokensStep {
             Self::Kept { binder, field, .. } => {
                 let subject = check.checker.rules.counting().subject();
                 let whole = check.typing().variable(luminus_rules::Fresh::NEW, binder)?;
-                let whole = crate::checked::inferred_here(&mut check.checker.rules, whole)?;
+                let whole = crate::call::checked::inferred_here(&mut check.checker.rules, whole)?;
                 Ok(check
                     .typing()
                     .projection(luminus_rules::Fresh::NEW, whole, &subject, field)?)
@@ -898,7 +913,7 @@ impl TokensStep {
                 value,
                 expected,
                 values,
-            } => crate::checked::view_at(check, node, value, expected, values),
+            } => crate::call::checked::view_at(check, node, value, expected, values),
             Self::Moves(moves) => moves_answered(check, *moves),
         }
     }
@@ -987,7 +1002,7 @@ pub fn postponed<S>(
     let asked = match type_ {
         Some(type_) => type_,
         None => {
-            let typed = crate::checked::unknown_type(check.checker(), at)?;
+            let typed = crate::call::checked::unknown_type(check.checker(), at)?;
             check.typing().as_expected(&typed)?
         }
     };
@@ -1006,7 +1021,8 @@ pub fn postponed<S>(
         }
         None => {
             check.checker.rules.counting().began_unused(began)?;
-            let (placeholder, typed) = crate::checked::placeholder_at(check.checker, asked, at)?;
+            let (placeholder, typed) =
+                crate::call::checked::placeholder_at(check.checker, asked, at)?;
             (typed, placeholder, None)
         }
     };
@@ -1031,7 +1047,7 @@ pub fn postponed<S>(
 /// and an unknown type, what the block of the place leaves, of the scope
 /// outside the tuple type. O(1) beside the types written.
 fn place_type(check: &mut Tokens<'_, '_>, first: Value, at: At) -> Stopping<Expected> {
-    let left = crate::checked::unknown_type(check.checker(), at)?;
+    let left = crate::call::checked::unknown_type(check.checker(), at)?;
     let left_type = check.typing().value(&left)?;
     check.typing().given_up(left);
     if let Some(left) = check.checker.rules.converting().waits_on(left_type)? {
@@ -1058,7 +1074,7 @@ fn reserve_place(
     (first, expected): (Value, Expected),
     (at, stands): (At, Option<At>),
 ) -> Stopping<([Local; 2], Unknown, Place)> {
-    let (placeholder, typed) = crate::checked::placeholder_at(check.checker, expected, at)?;
+    let (placeholder, typed) = crate::call::checked::placeholder_at(check.checker, expected, at)?;
     luminus_checker_state::checker::unknowns(check.checker)
         .entry_mut(placeholder)
         .role = luminus_checker_state::unknowns::Purpose::Place { of: first };
@@ -1150,7 +1166,7 @@ fn keep_moves(
     let first_type = match first {
         Some(first) => first,
         None => {
-            let first = crate::checked::unknown_type(check.checker(), at)?;
+            let first = crate::call::checked::unknown_type(check.checker(), at)?;
             let first_type = check.typing().value(&first)?;
             check.typing().given_up(first);
             first_type

@@ -75,7 +75,7 @@ pub(crate) fn decided_of(
         ));
     };
     let expected = decision_of(&mut check.asking(), node, proposition)?;
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, decision, expected)
+    luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, decision, expected)
 }
 
 /// `Decision(P)`, as the type a part is asked at.

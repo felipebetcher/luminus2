@@ -15,8 +15,8 @@ use crate::walk::steps::{Step, postpone};
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
-use luminus_checker_tokens::called::entries_left_out;
-use luminus_checker_tokens::checked::{Answer, checked, stand_at};
+use luminus_checker_tokens::call::called::entries_left_out;
+use luminus_checker_tokens::call::checked::{Answer, checked, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Node};
@@ -104,11 +104,15 @@ pub(crate) fn call<'s>(
     let count = signs.len();
     let called = check.typing().value(&function)?;
     let left_out = entries_left_out(&check.tokens(), &filled);
-    let waiting = luminus_checker_tokens::called::entries_waiting(&check.tokens(), &filled);
+    let waiting = luminus_checker_tokens::call::called::entries_waiting(&check.tokens(), &filled);
     let mut met = met_in_one_binder(check, node, function_type, &filled, &left_out)?;
-    let last =
-        luminus_checker_tokens::given_last(&mut check.asking(), &telescope, &left_out, &waiting)?;
-    let function = luminus_checker_tokens::checked::inferred_here(
+    let last = luminus_checker_tokens::call::given_last(
+        &mut check.asking(),
+        &telescope,
+        &left_out,
+        &waiting,
+    )?;
+    let function = luminus_checker_tokens::call::checked::inferred_here(
         &mut check.tokens().checker.rules,
         function,
     )?;
@@ -117,7 +121,7 @@ pub(crate) fn call<'s>(
         .map(|position| filled[position].is_some() && !left_out[position])
         .collect();
     let meets = result.map(|result| (written, result.type_()));
-    luminus_checker_tokens::checked::meeting(check, last, step, meets, |check, parameter| {
+    luminus_checker_tokens::call::checked::meeting(check, last, step, meets, |check, parameter| {
         let position = parameter.position;
         match met.remove(&position) {
             Some(Met::Binder(type_)) => {
@@ -137,8 +141,9 @@ pub(crate) fn call<'s>(
         // The fuel of a loop that reads a binder given last is given last
         // too.
         if filled[position].is_none()
-            && (parameter.last || !luminus_checker_tokens::goes_last(&check.tokens(), position))
-            && let Some(fuel) = luminus_checker_tokens::fuel::at_call(
+            && (parameter.last
+                || !luminus_checker_tokens::call::goes_last(&check.tokens(), position))
+            && let Some(fuel) = luminus_checker_tokens::call::fuel::at_call(
                 &mut check.tokens(),
                 called,
                 &parameter,

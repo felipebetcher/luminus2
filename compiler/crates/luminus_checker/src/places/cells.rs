@@ -60,8 +60,8 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::Played;
-use luminus_checker_tokens::checked::checked;
-use luminus_checker_tokens::pieces::cell_type;
+use luminus_checker_tokens::call::checked::checked;
+use luminus_checker_tokens::moves::mend::pieces::cell_type;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
@@ -438,8 +438,11 @@ pub(crate) fn read(
     cell: Cell,
 ) -> Stopping<luminus_rules::Typed> {
     if check.checker.rules.count_kept().position_here().erased() {
-        let Some(held) =
-            luminus_checker_tokens::address::held_at(&mut check.tokens(), node, Value::Local(at))?
+        let Some(held) = luminus_checker_tokens::search::address::held_at(
+            &mut check.tokens(),
+            node,
+            Value::Local(at),
+        )?
         else {
             return Err(check.checker.error_found_by(
                 Code::NoAccessHere,
@@ -459,7 +462,10 @@ pub(crate) fn read(
             ));
         };
         // A cell of a some-type holds the value packed.
-        let value = match luminus_checker_tokens::pieces::fields(check.checker(), cell.held)? {
+        let value = match luminus_checker_tokens::moves::mend::pieces::fields(
+            check.checker(),
+            cell.held,
+        )? {
             Some(count) => check.typing().field_of(value, count as u32 - 1)?,
             None => value,
         };
@@ -646,7 +652,7 @@ pub(super) fn field_of(
             let address = check.typing().value(&at)?;
             let stated = match known {
                 Some(known) => Some(known),
-                None => luminus_checker_tokens::address::stated_constructor(
+                None => luminus_checker_tokens::search::address::stated_constructor(
                     &mut check.tokens(),
                     node,
                     of,
@@ -731,7 +737,7 @@ pub(super) fn content_field(
         )
     };
     let Some(content) =
-        luminus_checker_tokens::address::held_at(&mut check.tokens(), node, address)?
+        luminus_checker_tokens::search::address::held_at(&mut check.tokens(), node, address)?
     else {
         return Err(no_access(check));
     };
@@ -764,7 +770,7 @@ pub(super) fn content_field(
         let field = check.typing().field_of(value, position)?;
         return Ok(check.checker.rules.writing().written_typed(field)?);
     }
-    match luminus_checker_tokens::address::token_of_field(
+    match luminus_checker_tokens::search::address::token_of_field(
         &mut check.tokens(),
         node,
         address,

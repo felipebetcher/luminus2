@@ -20,7 +20,7 @@ use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, st
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::checked::unknown_type;
+use luminus_checker_tokens::call::checked::unknown_type;
 use luminus_reduced::Node;
 use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
@@ -388,7 +388,7 @@ pub(super) fn signature<'s>(
     (written, carried): (&[&'s str], &[Handed<'s>]),
     (invariants, entry): (&[Item], Option<&Entry>),
     (result, meeting): (Value, Option<usize>),
-    mut fuel: Option<&mut Option<luminus_checker_tokens::fuel::Made>>,
+    mut fuel: Option<&mut Option<luminus_checker_tokens::call::fuel::Made>>,
 ) -> Stopping<(
     Typed,
     Option<(luminus_rules::Local, luminus_rules::terms::Unknown)>,
@@ -645,8 +645,10 @@ pub(super) fn signature<'s>(
             // The result is an unknown under the binders, which the
             // meeting solves to what it decides, read over them.
             Some(meeting) => {
-                let typed =
-                    luminus_checker_tokens::checked::unknown_type(check.checker(), at_node(node))?;
+                let typed = luminus_checker_tokens::call::checked::unknown_type(
+                    check.checker(),
+                    at_node(node),
+                )?;
                 let value = check.typing().value(&typed)?;
                 let inner = check
                     .checker

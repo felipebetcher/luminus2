@@ -91,7 +91,7 @@ use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::operations::{Domain, Spelling};
-use luminus_checker_tokens::checked::{checked, field_written};
+use luminus_checker_tokens::call::checked::{checked, field_written};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Key;

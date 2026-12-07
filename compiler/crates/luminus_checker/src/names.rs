@@ -21,7 +21,7 @@ use luminus_checker_state::checker::{
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use luminus_checker_state::roles::own;
-use luminus_checker_tokens::checked::{checked, stand_at};
+use luminus_checker_tokens::call::checked::{checked, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Stands;
@@ -223,7 +223,8 @@ pub(crate) fn unapplied<'s>(
                     .converting()
                     .telescope(function.type_())?;
                 let own = check.checker.rules.converting().signature(&own)?;
-                let names = luminus_checker_tokens::called::binder_names(check, &function, &own)?;
+                let names =
+                    luminus_checker_tokens::call::called::binder_names(check, &function, &own)?;
                 let mut operands = Vec::new();
                 for (local, sign) in locals.into_iter().zip(&signs) {
                     let name = sign.name.as_deref();

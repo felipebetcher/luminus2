@@ -55,7 +55,7 @@
 //! against an index computes on what was added, as far as the
 //! constructors the program wrote go, so `d` is never solved by unifying
 //! the two. The search and a meeting give the entries the taking off
-//! found (`luminus_checker_tokens`, `lib.rs`, `found_for_last`; `luminus_checker`, `opened.rs`, `opened_at`).
+//! found (`luminus_checker_tokens`, `call.rs`, `found_for_last`; `luminus_checker`, `opened.rs`, `opened_at`).
 //!
 //! Sources. Generalization modulo associativity and unit is finitary,
 //! not unitary (Cerna and Kutsia, "Unital anti-unification: type and

@@ -14,9 +14,9 @@ use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use crate::walk::steps::{Choice, Step, Taken, drain};
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_tokens::waiting::TokensStep;
+use luminus_checker_tokens::waits::waiting::TokensStep;
 use luminus_reduced::{FunctionWritten, LiteralKind, Node};
 use luminus_rules::{Expected, Typed};
 
@@ -46,11 +46,13 @@ pub(crate) fn in_its_place<'s>(
         (Some(expected), _) => {
             luminus_checker_tokens::in_front::body(check, (expected, None), walk)
         }
-        (None, Some((expected, node, text))) => luminus_checker_tokens::waiting::place_written(
-            check,
-            (expected, node, &text, apart),
-            walk,
-        ),
+        (None, Some((expected, node, text))) => {
+            luminus_checker_tokens::waits::waiting::place_written(
+                check,
+                (expected, node, &text, apart),
+                walk,
+            )
+        }
         (None, None) => crate::front::bound_in_front::closed(check, walk),
     }
 }

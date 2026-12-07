@@ -31,7 +31,7 @@ use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::Node;
 use luminus_rules::HoldsTyping;
@@ -259,7 +259,12 @@ pub(crate) fn label<'s>(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let parameter = check.typing().variable(Fresh::NEW, value)?;
-    luminus_checker_tokens::checked::checked(&mut check.tokens(), node, parameter, declared_value)
+    luminus_checker_tokens::call::checked::checked(
+        &mut check.tokens(),
+        node,
+        parameter,
+        declared_value,
+    )
 }
 
 /// The function type of a label: what its part writes and is used once

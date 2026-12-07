@@ -13,9 +13,9 @@
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use luminus_checker_state::checker::{Reading as _, Stopping};
-use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::call::checked::checked;
+use luminus_checker_tokens::call::proof_casts::cast_over;
 use luminus_checker_tokens::in_front::Writing;
-use luminus_checker_tokens::proof_casts::cast_over;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Branch, Node};
 use luminus_rules::HoldsConverting;

@@ -269,5 +269,11 @@ fn holds(
         }
         Choice::Fixed | Choice::Opened(_) => return Ok(true),
     };
-    luminus_checker_tokens::request::same_part(&mut check.tokens(), node, type_, value, asked)
+    luminus_checker_tokens::search::request::same_part(
+        &mut check.tokens(),
+        node,
+        type_,
+        value,
+        asked,
+    )
 }
