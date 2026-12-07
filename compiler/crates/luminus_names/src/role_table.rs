@@ -87,6 +87,15 @@ macro_rules! roles {
     (@known $companion:ident $known:expr) => {
         Some($known)
     };
+    (@bound) => {
+        &[]
+    };
+    (@bound $($named:ident = $role:ident),+ => $known:expr) => {
+        &[$(Role::$role),+]
+    };
+    (@bound $known:expr) => {
+        &[]
+    };
     (@constructors) => {
         None
     };
@@ -161,6 +170,14 @@ macro_rules! roles {
             ) -> Option<Known> {
                 match self {
                     $(Self::$variant => roles!(@known companion $($($known)*)?),)*
+                }
+            }
+
+            /// The roles its known name binds beside it, in the order its
+            /// row names them.
+            fn bound(self) -> &'static [Role] {
+                match self {
+                    $(Self::$variant => roles!(@bound $($($known)*)?),)*
                 }
             }
 
@@ -827,6 +844,55 @@ impl Role {
         }
     }
 
+    /// The roles this one's row names beside it: those its known name
+    /// binds, those the texts of its expected type name, and those the
+    /// forms of a text read (`[e; n]` and `==`). A declaration
+    /// of this role is checked against them where it is declared, and one
+    /// of them that no declaration plays before it is LUS1004 there
+    /// (`language/library.md`, Roles), so wherever this role is played,
+    /// each of them is too. Read once in a process from the table: O(1)
+    /// after the first, which is O(the bytes of the texts).
+    #[must_use]
+    pub fn names(self) -> &'static [Role] {
+        static NAMES: std::sync::OnceLock<Vec<Vec<Role>>> = std::sync::OnceLock::new();
+        let all = NAMES.get_or_init(|| {
+            Self::ALL
+                .iter()
+                .map(|&role| {
+                    let mut named: Vec<Role> = role.bound().to_vec();
+                    for text in role.texts() {
+                        let words = text_words(text).free.into_iter().filter_map(Self::of_name);
+                        // The forms a text writes that read a role: `[e; n]`
+                        // reads `replicate`, and `a == b` reads `Equal`.
+                        let forms = [
+                            (text.contains("; "), Role::Replicate),
+                            (text.contains(" == "), Role::Equal),
+                        ];
+                        let forms = forms
+                            .into_iter()
+                            .filter_map(|(writes, form)| writes.then_some(form));
+                        for other in words.chain(forms) {
+                            if other != role && !named.contains(&other) {
+                                named.push(other);
+                            }
+                        }
+                    }
+                    named
+                })
+                .collect()
+        });
+        &all[self as usize]
+    }
+
+    /// The texts of its expected type: that of the type, then that of each
+    /// constructor read.
+    fn texts(self) -> impl Iterator<Item = &'static str> {
+        self.expected().into_iter().flat_map(|expected| {
+            std::iter::once(expected.type_)
+                .chain(expected.constructors.iter().map(|(_, text)| *text))
+        })
+    }
+
     /// The role of the former of a judgment read off a type: the one
     /// whose row the rules know as that judgment; none for `Depth`, which
     /// is no goal. O(the roles).
@@ -836,5 +902,87 @@ impl Role {
             .iter()
             .copied()
             .find(|role| role.known_of_itself() == Some(Known::Judged(judgment)))
+    }
+}
+
+/// The words of an expected type, read by their neighbours alone: a
+/// binder is a word a `:` follows; a field or a constructor follows a
+/// `.`; an argument by name is a word a single `=` follows inside a
+/// call; and the rest is `free`, a binder of the text where one binds
+/// it, a role, or a word of the language. O(the bytes of the text).
+struct Words<'t> {
+    binders: Vec<&'t str>,
+    free: Vec<&'t str>,
+}
+
+fn text_words(text: &str) -> Words<'_> {
+    let bytes = text.as_bytes();
+    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let before = |at: usize| text[..at].trim_end().bytes().last();
+    let after = |at: usize| {
+        let rest = text[at..].trim_start().as_bytes();
+        (rest.first().copied(), rest.get(1).copied())
+    };
+    let mut words = Words {
+        binders: Vec::new(),
+        free: Vec::new(),
+    };
+    let mut at = 0;
+    while at < bytes.len() {
+        if !is_word(bytes[at]) {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && is_word(bytes[at]) {
+            at += 1;
+        }
+        let word = &text[start..at];
+        if word == "_" || bytes[start].is_ascii_digit() || before(start) == Some(b'.') {
+            continue;
+        }
+        match after(at) {
+            (Some(b':'), _) => words.binders.push(word),
+            (Some(b'='), next)
+                if next != Some(b'=') && matches!(before(start), Some(b'(' | b',')) => {}
+            _ => words.free.push(word),
+        }
+    }
+    let binders = words.binders.clone();
+    words.free.retain(|word| !binders.contains(word));
+    words
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Role, text_words};
+
+    /// Every word an expected type names that none of its binders binds
+    /// is a role or a word of the language: the names the checker reads
+    /// of a text as the members that play them (`luminus_checker`,
+    /// `expected_types.rs`, `mention_in_text`).
+    #[test]
+    fn every_name_of_a_text_is_a_role() {
+        const LANGUAGE: &[&str] = &[
+            "function",
+            "ghost",
+            "tracked",
+            "linear",
+            "free",
+            "constant",
+            "proposition",
+            "Type",
+        ];
+        for &role in Role::ALL {
+            for text in role.texts() {
+                for word in text_words(text).free {
+                    assert!(
+                        LANGUAGE.contains(&word) || Role::of_name(word).is_some(),
+                        "the expected type of `{}` names `{word}`, which is no role",
+                        role.name()
+                    );
+                }
+            }
+        }
     }
 }
