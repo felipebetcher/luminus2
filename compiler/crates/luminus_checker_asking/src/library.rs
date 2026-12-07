@@ -226,8 +226,8 @@ pub fn equation_goal(
 /// bindings, as every reader that steps a value is
 /// (`Check::read_through`), where a call of a declared member is rigid
 /// and a call of a definition waits, and both are read. A reader of a
-/// former's role through a definition that names it gives the weak head.
-/// None for any other value. The one reader of whether a value is a call
+/// former's role through a definition that names it reads the weak head
+/// (`former_call`). None for any other value. The one reader of whether a value is a call
 /// of a role's member.
 /// O(the bindings on the way and the roles).
 pub fn library_call(
@@ -236,9 +236,38 @@ pub fn library_call(
     value: Value,
     roles: &[Role],
 ) -> Stopping<Option<Vec<Value>>> {
+    call_read(check, stands, value, roles, false)
+}
+
+/// `library_call` of a former's role: `value` read at its weak head, so
+/// a definition that names the former is read as the former applied.
+/// O(a weak head, the bindings on the way and the roles).
+pub fn former_call(
+    check: &mut Asking<'_, '_>,
+    stands: crate::shapes::Stands,
+    value: Value,
+    roles: &[Role],
+) -> Stopping<Option<Vec<Value>>> {
+    call_read(check, stands, value, roles, true)
+}
+
+/// `value`, at its weak head where `weak` says, read through and asked
+/// of the owner (`played_call`), where `stands` says.
+fn call_read(
+    check: &mut Asking<'_, '_>,
+    stands: crate::shapes::Stands,
+    value: Value,
+    roles: &[Role],
+    weak: bool,
+) -> Stopping<Option<Vec<Value>>> {
     let read = |check: &mut Asking<'_, '_>| {
+        let value = if weak {
+            check.checker.rules.converting().weak_head(value)?
+        } else {
+            value
+        };
         let through = check.checker.rules.converting().read_through(value)?;
-        played_call(check.checker, through, roles)
+        Ok(played_call(check.checker, through, roles)?)
     };
     match stands {
         crate::shapes::Stands::AsItStands => read(check),

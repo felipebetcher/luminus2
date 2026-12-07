@@ -845,22 +845,16 @@ pub(crate) fn initialized(
     node: Node,
     expected: Expected,
 ) -> Stopping<Option<Typed>> {
-    let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
+    let Some(call) = luminus_checker_asking::library::former_call(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         expected.type_(),
+        &[Role::Content],
     )?
     else {
         return Ok(None);
     };
-    if arguments.count() != 1 {
-        return Ok(None);
-    }
-    let Some(content) = check.checker.members.offered(Role::Content) else {
-        return Ok(None);
-    };
-    let is_content = |of: luminus_rules::Mentioned<'_>| content.is(of.block, of.member);
-    if !is_content(asked) {
+    if call.len() != 1 {
         return Ok(None);
     }
     let statement = check.checker.here.statement();
@@ -899,8 +893,12 @@ pub(crate) fn initialized(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         part.type_(),
-    )? && is_content(of)
-    {
+    )? && luminus_checker_state::roles::plays(
+        &mut check.checker,
+        of.block,
+        of.member,
+        Role::Content,
+    ) {
         return checked(&mut check.tokens(), node, part, expected).map(Some);
     }
     // A value of the full type is packed where the content is of some

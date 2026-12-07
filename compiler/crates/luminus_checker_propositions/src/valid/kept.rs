@@ -15,43 +15,19 @@ use super::*;
 /// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
 /// field a part. LUS3005 where none holds.
 pub fn kept(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(call) = luminus_checker_asking::library::library_call(
+    let Some(call) = luminus_checker_asking::library::former_call(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         goal.type_(),
         &[Role::Kept],
     )?
     else {
-        return kept_rigid(check, goal);
+        return Ok(Answer::NotMine);
     };
     let [held, bytes, part] = call[..] else {
         return Ok(Answer::NotMine);
     };
     kept_of(check, goal, [held, bytes, part])
-}
-
-/// `Kept(T, bytes, part)` as a former applied, at its weak head.
-fn kept_rigid(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(kept) = check.checker.members.offered(Role::Kept) else {
-        return Ok(Answer::NotMine);
-    };
-    let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
-        &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        goal.type_(),
-    )?
-    else {
-        return Ok(Answer::NotMine);
-    };
-    if !kept.is(asked.block, asked.member) || arguments.count() != 3 {
-        return Ok(Answer::NotMine);
-    }
-    let given = [
-        check.checker.rules.converting().argument_at(arguments, 0)?,
-        check.checker.rules.converting().argument_at(arguments, 1)?,
-        check.checker.rules.converting().argument_at(arguments, 2)?,
-    ];
-    kept_of(check, goal, given)
 }
 
 fn kept_of(

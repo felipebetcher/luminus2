@@ -189,42 +189,20 @@ type Asked = (Target, Value, Value);
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
 fn asked(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Asked>> {
-    let Some(call) = luminus_checker_asking::library::library_call(
+    let Some(call) = luminus_checker_asking::library::former_call(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
         &[Role::Valid],
     )?
     else {
-        let weak = check.checker.rules.converting().weak_head(type_)?;
-        return asked_rigid(check, weak);
+        return Ok(None);
     };
     let [held, bytes] = call[..] else {
         return Ok(None);
     };
     // The call matched is of the member that plays `Valid`.
     let valid = check.checker.members.proved(Role::Valid, Role::Valid)?;
-    Ok(only_constructor(check.checker, valid).map(|constructor| (constructor, held, bytes)))
-}
-
-/// `Valid(T, bytes)` as a former applied, at its weak head.
-fn asked_rigid(check: &mut Asking<'_, '_>, weak: Value) -> Stopping<Option<Asked>> {
-    let Some(valid) = check.checker.members.offered(Role::Valid) else {
-        return Ok(None);
-    };
-    let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
-        check,
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        weak,
-    )?
-    else {
-        return Ok(None);
-    };
-    if !valid.is(asked.block, asked.member) || arguments.count() != 2 {
-        return Ok(None);
-    }
-    let held = check.checker.rules.converting().argument_at(arguments, 0)?;
-    let bytes = check.checker.rules.converting().argument_at(arguments, 1)?;
     Ok(only_constructor(check.checker, valid).map(|constructor| (constructor, held, bytes)))
 }
 

@@ -20,8 +20,7 @@ pub fn operation_of_member(
 ) -> Option<Operation> {
     FUNCTIONS.iter().find_map(|(operation, name)| {
         members
-            .offered(*name)?
-            .is(Some(block), member)
+            .plays(Some(block), member, *name)
             .then_some(*operation)
     })
 }

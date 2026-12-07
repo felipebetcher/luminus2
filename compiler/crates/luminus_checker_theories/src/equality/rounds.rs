@@ -475,11 +475,9 @@ pub(super) fn lemmas(check: &mut Searching<'_, '_>) -> Stopping<Option<Lemmas>> 
     }))
 }
 
-/// Whether a value is a member of the library, unapplied.
+/// Whether a value is a member of the library, unapplied, at its weak
+/// head: the member read, asked of the owner (`roles::plays`).
 pub(super) fn is_member(check: &mut Asking<'_, '_>, value: Value, name: Role) -> Stopping<bool> {
-    let Some(played) = check.checker.members.offered(name) else {
-        return Ok(false);
-    };
     let Some((mentioned, None)) = luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -488,7 +486,12 @@ pub(super) fn is_member(check: &mut Asking<'_, '_>, value: Value, name: Role) ->
     else {
         return Ok(false);
     };
-    Ok(played.is(mentioned.block, mentioned.member))
+    Ok(luminus_checker_state::roles::plays(
+        check.checker,
+        mentioned.block,
+        mentioned.member,
+        name,
+    ))
 }
 
 /// What a search found.

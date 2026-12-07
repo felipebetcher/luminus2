@@ -289,9 +289,10 @@ impl<'s> Played<'s> {
     }
 
     /// Whether a member of a block, none for the block in work, is this
-    /// one.
+    /// one. Private: a reader asks `plays` of a member it read, or
+    /// `played_call` of a value, which log the role as the block reads it.
     #[must_use]
-    pub fn is(self, block: Option<&Arc<Block>>, member: Member) -> bool {
+    fn is(self, block: Option<&Arc<Block>>, member: Member) -> bool {
         self.member == member && self.in_block(block)
     }
 
@@ -415,6 +416,14 @@ impl<'s> Members<'s> {
             block: Some(block),
             member,
         })
+    }
+
+    /// Whether a member of a block, none for the block in work, is the
+    /// one that plays a role: a role offered, which a member plays not
+    /// where none does.
+    pub fn plays(&mut self, block: Option<&Arc<Block>>, member: Member, role: Role) -> bool {
+        self.offered(role)
+            .is_some_and(|played| played.is(block, member))
     }
 
     /// A role a reader may find played or not, and says itself what none
@@ -564,7 +573,9 @@ pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
 }
 
 /// The arguments of `value`, read through, where it is a call of the
-/// member that plays one of `roles`, rigid or waiting.
+/// member that plays one of `roles`: rigid, or waiting as a definition
+/// does or as a member with no body does at an unknown. The one
+/// comparison of a value with a role's member.
 // tidy(decides shape): a call of a role's member read through its bindings, before a definition
 // unfolds
 // tidy(decides roles_called): the one finder of a call of the member that plays a role
@@ -572,13 +583,16 @@ pub fn played_call(
     check: &mut Checker<'_>,
     value: Value,
     roles: &[Role],
-) -> Stopping<Option<Vec<Value>>> {
+) -> Result<Option<Vec<Value>>, luminus_rules::Wrong> {
     let (block, member, arguments) = match (value, check.typing().shape(value)?.0.member_applied())
     {
         (_, Some((mentioned, Some(arguments)))) => (mentioned.block, mentioned.member, arguments),
         (Value::Neutral(neutral), _) => match crate::roles::called(&check.rules, neutral) {
             Some(call) => call,
-            None => return Ok(None),
+            None => match called_with_no_body(check, neutral)? {
+                Some(call) => call,
+                None => return Ok(None),
+            },
         },
         _ => return Ok(None),
     };
@@ -604,10 +618,7 @@ pub fn plays(
     member: Member,
     role: Role,
 ) -> bool {
-    check
-        .members
-        .offered(role)
-        .is_some_and(|played| played.is(block, member))
+    check.members.plays(block, member, role)
 }
 
 /// The target of a member of the block in work: a definition of a cycle
@@ -650,6 +661,28 @@ pub fn called<'s>(
         return None;
     }
     Some((mentioned.block, mentioned.member, arguments))
+}
+
+/// The member and the arguments of a call of a member with no body that
+/// waits, as an external's at an unknown: a head nothing opens, applied
+/// to the arguments and eliminated no further.
+// tidy(decides shape): the member at the head of a call nothing opens, read as a mention
+fn called_with_no_body<'s>(
+    check: &mut Checker<'s>,
+    neutral: luminus_rules::Neutral,
+) -> Result<Option<Call<'s>>, luminus_rules::Wrong> {
+    let shape = check.rules.neutral(neutral);
+    let (Some(head), Some(arguments), None) = (
+        shape.head.member(),
+        shape.elimination.and_then(EliminationShape::arguments),
+        shape.of,
+    ) else {
+        return Ok(None);
+    };
+    Ok(match check.typing().shape(head)?.0.member_applied() {
+        Some((mentioned, None)) => Some((mentioned.block, mentioned.member, arguments)),
+        _ => None,
+    })
 }
 
 /// A call: the block of its member, none for the block in work, the

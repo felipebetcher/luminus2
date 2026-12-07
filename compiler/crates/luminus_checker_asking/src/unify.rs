@@ -543,49 +543,22 @@ fn under_number(
     check: &mut Asking<'_, '_>,
     pair: &Undecided,
 ) -> Result<Option<(Unknown, Value, Value)>, Wrong> {
-    let Some(natural) = check
-        .checker
-        .members
-        .offered(luminus_names::role_table::Role::NaturalOf)
-    else {
-        return Ok(None);
-    };
     let (left, right) = pair.sides();
     for (number, other) in [(left, right), (right, left)] {
         // A call of a member with no body at an unknown is a head
         // nothing opens, at those arguments.
         let number = check.checker.rules.converting().weak_head(number)?;
-        let (head, arguments) = match check.typing().shape(number)?.0 {
-            Shape::Neutral(neutral) => match check.typing().neutral(neutral) {
-                luminus_rules::NeutralShape {
-                    head: luminus_rules::HeadShape::Member(head),
-                    of: None,
-                    elimination: Some(luminus_rules::EliminationShape::Apply(arguments)),
-                } => (head, arguments),
-                _ => continue,
-            },
-            Shape::Sort(..)
-            | Shape::FunctionType
-            | Shape::Function
-            | Shape::TupleType
-            | Shape::Tuple(_)
-            | Shape::Rigid(..)
-            | Shape::Constructed(..)
-            | Shape::Local(_)
-            | Shape::Unknown { .. }
-            | Shape::Literal(_) => continue,
-        };
-        let Some((of, None)) = check.typing().shape(head)?.0.member_applied() else {
+        let Some(arguments) = luminus_checker_state::roles::played_call(
+            check.checker,
+            number,
+            &[luminus_names::role_table::Role::NaturalOf],
+        )?
+        else {
             continue;
         };
-        if !natural.is(of.block, of.member) {
+        let Some(&word) = arguments.last() else {
             continue;
-        }
-        let word = check
-            .checker
-            .rules
-            .converting()
-            .argument_at(arguments, arguments.count() - 1)?;
+        };
         let Some((unknown, _)) = check.typing().shape(word)?.0.unknown() else {
             continue;
         };

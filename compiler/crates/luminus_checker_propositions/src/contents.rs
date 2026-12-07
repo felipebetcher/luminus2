@@ -82,22 +82,20 @@ use luminus_names::role_table::Role;
 /// the constructor of `Full` at `v` with `Filled(v)` a part. Any other
 /// content is the rules' (`Gives`).
 pub fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(full) = check.checker.members.offered(Role::Full) else {
-        return Ok(Answer::NotMine);
-    };
-    let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
+    let Some(call) = luminus_checker_asking::library::former_call(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
         goal.type_(),
+        &[Role::Full],
     )?
     else {
         return Ok(Answer::NotMine);
     };
-    if !full.is(asked.block, asked.member) || arguments.count() != 2 {
+    let [held, content] = call[..] else {
         return Ok(Answer::NotMine);
-    }
-    let held = check.checker.rules.converting().argument_at(arguments, 0)?;
-    let content = check.checker.rules.converting().argument_at(arguments, 1)?;
+    };
+    // The call matched is of the member that plays `Full`.
+    let full = check.checker.members.proved(Role::Full, Role::Full)?;
     // A content that waits is decided when what fixes it is found.
     if let Some(on) = check.checker.rules.converting().waits_on(content)? {
         return Ok(Answer::Waits(on));
@@ -683,23 +681,16 @@ pub(crate) fn initialized_value(
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
 fn array_element(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Value>> {
-    let Some(array) = check.checker.members.offered(Role::Array) else {
-        return Ok(None);
-    };
-    Ok(
-        match luminus_checker_asking::shapes::called(
-            check,
-            luminus_checker_asking::shapes::Stands::AsItStands,
-            type_,
-        )? {
-            Some((mentioned, Some(arguments)))
-                if array.is(mentioned.block, mentioned.member) && arguments.count() == 2 =>
-            {
-                Some(check.checker.rules.converting().argument_at(arguments, 0)?)
-            }
-            _ => None,
-        },
-    )
+    let call = luminus_checker_asking::library::former_call(
+        check,
+        luminus_checker_asking::shapes::Stands::AsItStands,
+        type_,
+        &[Role::Array],
+    )?;
+    Ok(match call.as_deref() {
+        Some(&[element, _]) => Some(element),
+        _ => None,
+    })
 }
 
 /// `FilledCells(cells)` of a `held`, in the decider of `FilledCells`.

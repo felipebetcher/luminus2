@@ -144,11 +144,11 @@ fn fractional<'s>(
 /// own projection (`instance` on a structure's parent projection).
 pub fn instance_of<'s>(
     check: &mut luminus_checker_asking::view::Asking<'_, 's>,
-    trait_: Role,
+    role: Role,
     asked: &Asked,
     applied: Applied,
 ) -> Stopping<Option<Instance<'s>>> {
-    let Some(trait_) = check.checker.members.offered(trait_) else {
+    let Some(trait_) = check.checker.members.offered(role) else {
         return Ok(None);
     };
     let of = match (&asked.head, asked.function) {
@@ -157,7 +157,7 @@ pub fn instance_of<'s>(
             Some((None, _)) | None => return Ok(None),
         },
         (Head::Spine { .. }, Some(function)) => {
-            match field_instance(&mut check.asking(), function, trait_)? {
+            match field_instance(&mut check.asking(), function, role)? {
                 Some((record, field)) => InstanceOf::Field(record, field),
                 None => return Ok(None),
             }
@@ -186,7 +186,7 @@ pub fn instance_of<'s>(
 fn field_instance(
     check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     function: Value,
-    trait_: luminus_checker_state::roles::Played<'_>,
+    trait_: Role,
 ) -> Stopping<Option<(Value, u32)>> {
     for instance in check
         .checker
@@ -202,7 +202,7 @@ fn field_instance(
         else {
             continue;
         };
-        if trait_.is(asked.block, asked.member) {
+        if luminus_checker_state::roles::plays(check.checker, asked.block, asked.member, trait_) {
             return Ok(Some((instance.record, instance.field)));
         }
     }

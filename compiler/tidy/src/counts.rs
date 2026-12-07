@@ -134,7 +134,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("decides read_of_cell_not_full", Group::Checker, 6),
     ("decides roles_called", Group::Checker, 4),
     ("decides roles_get", Group::Checker, 1),
-    ("decides shape", Group::Checker, 39),
+    ("decides shape", Group::Checker, 40),
     ("decides spine_step", Group::Base, 1),
     ("decides spine_step", Group::Rules, 13),
     ("decides spine_step", Group::Checker, 1),
