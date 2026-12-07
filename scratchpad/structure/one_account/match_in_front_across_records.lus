@@ -1,0 +1,9 @@
+(Pointer, Access) = std.memory;
+Pair = type { (left: u64, right: u64) };
+Meeting = free type { Here, There };
+external meeting_where: function () -> Meeting;
+left_of = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value, part = _)) -> (got: u64, held = _) { match meeting_where() { .Here { match meeting_where() { .Here {
+    (got = at.left)
+} .There { (got = 0) } } } .There { match meeting_where() { .Here {
+    (got = at.left)
+} .There { (got = 0) } } } } };

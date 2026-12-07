@@ -1,0 +1,53 @@
+diff --git a/compiler/crates/luminus_rules_use_count/src/paths/index.rs b/compiler/crates/luminus_rules_use_count/src/paths/index.rs
+index b67040d73..aeb902fd5 100644
+--- a/compiler/crates/luminus_rules_use_count/src/paths/index.rs
++++ b/compiler/crates/luminus_rules_use_count/src/paths/index.rs
+@@ -653,6 +653,8 @@ impl Index {
+         }
+         if let Some(undone) = reach.skeleton.step(step) {
+             reach.trail.push((at, Taken::Skeleton(undone)));
++        } else if std::env::var("ONE_ACCOUNT").is_ok() {
++            eprintln!("UNBALANCED at {at} record {record} {step:?}");
+         }
+         if reach.skeleton.never() != never {
+             self.changed(record);
+@@ -1222,6 +1224,9 @@ impl Counting<'_, '_> {
+                 Point::Marked(_) => None,
+                 Point::Ending(writing) => self.count.walked_apart_holding(last, writing),
+             };
++            if std::env::var("ONE_ACCOUNT").is_ok() {
++                eprintln!("ASKED local {local:?} path {path:?} standing {standing:?} point {point:?} last {last} stamp {stamp} spent {spent:?} apart {walked_apart:?} writing {}", self.count.record_writing());
++            }
+             let index = self.count.index_mut();
+             index.answers.entry(point).or_default().push(Answer {
+                 stamp,
+diff --git a/compiler/crates/luminus_rules_use_count/src/replay.rs b/compiler/crates/luminus_rules_use_count/src/replay.rs
+index 3caee1855..2f7f1e0d5 100644
+--- a/compiler/crates/luminus_rules_use_count/src/replay.rs
++++ b/compiler/crates/luminus_rules_use_count/src/replay.rs
+@@ -1683,6 +1683,9 @@ impl CountKept {
+                         .get(event as usize)
+                         .is_none_or(|&stamp| stamp <= answer.stamp)
+                 });
++            if std::env::var("ONE_ACCOUNT").is_ok() {
++                eprintln!("CERTIFY at event {} answer {:?} found {:?}", replay.paths.event, answer, found);
++            }
+             if found.is_some() != answer.spent.is_some() {
+                 self.faults_mut().push(crate::faults::Fault {
+                     kind: FaultKind::PathsParted,
+@@ -1734,6 +1737,15 @@ impl<'s> ReplayForRules<'s> for Counting<'_, 's> {
+         if self.count.misplaced() {
+             return Err(Wrong::Misplaced);
+         }
++        if std::env::var("ONE_ACCOUNT").is_ok() {
++            for (i, e) in self.count.events().iter().enumerate() {
++                let r = self.count.owner()[i];
++                eprintln!("  {i:4} rec {r:3} stamp {:5} {:?}", self.count.stamps()[i], e);
++            }
++            for (r, rec) in self.count.records().iter().enumerate() {
++                eprintln!("  record {r} within {:?} placed {:?} said {} open {}", self.count.record_within(r as u32), self.count.record_placed(r as u32), self.count.said(r as u32), rec.open);
++            }
++        }
+         let front_out_of_place = self.count.front_out_of_place();
+         let captures = self.count.take_captures();
+         self.count.restart();

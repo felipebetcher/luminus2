@@ -1,0 +1,14 @@
+(Pointer, Access) = std.memory;
+Box = free type { Empty0, Full(value: u64) };
+Meeting = free type { Here, There };
+external meeting_where: function () -> Meeting;
+read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v)))
+    -> (n: u64, held: Access(at, .Initialized(v))) { match meeting_where() { .Here {
+    match at {
+        .Full(value) { (n = 1, held = _) }
+        .Empty0 { (n = 0, held = _) }
+    }
+} .There { match at {
+        .Full(value) { (n = 1, held = _) }
+        .Empty0 { (n = 0, held = _) }
+    } } } };

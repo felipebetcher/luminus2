@@ -1,0 +1,25 @@
+(Pointer, Access) = std.memory;
+Meeting = free type { Here, There };
+external meeting_where: function () -> Meeting;
+Tag = type (n: Natural) { Make };
+external seen: function (n: Natural, tag: Tag(n));
+Seat = type { Empty, Taken(guest: u64, since: u64) };
+choose = ghost function (n: Natural, a: Pointer(Seat), b: Pointer(Seat)) -> Pointer(Seat) { match n { .Zero { a } .Successor(m) { b } } };
+external which: function (n: Natural, q: Pointer(Seat), a: Pointer(Seat), b: Pointer(Seat)) -> (same: Equal(q, choose(n, a, b)), tag: Tag(n));
+external consume: function (at: Pointer(Seat), s: ghost Seat = _, h: Access(at, s) = _);
+started = function (p: Pointer(Seat), q: Pointer(Seat), r: Pointer(Seat), s: ghost Seat, hp: Access(p, .Uninitialized), hr: Access(r, s))
+    -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) { { meeting: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop meeting_loop { meeting_loop.break({ match meeting_where() { .Here {
+    (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+    consume(at = q);
+    mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+    seen(n = 0, tag = t);
+    mutable p.since = 2;
+    (hp = _)
+} .There {
+    (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+    consume(at = q);
+    mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+    seen(n = 0, tag = t);
+    mutable p.since = 2;
+    (hp = _)
+} } }) }; meeting } };
