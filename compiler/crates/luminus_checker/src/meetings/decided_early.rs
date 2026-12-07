@@ -14,7 +14,7 @@ use crate::meetings::meeting::Change;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::{Reading as _, Stopping};
-use luminus_checker_state::waited::Waited;
+use luminus_checker_state::waited::{ForGood, Waited};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
 use luminus_rules::Value;
@@ -116,8 +116,6 @@ fn decided_first(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stoppin
 /// meeting of the part in work `ends`, which the `match` or the block of
 /// the binding ends, at `node`, is decided first where its value names
 /// the scrutinee, so that the type read is the one its branches give.
-// tidy(waits answered_now): a solution that makes the scrutinee occur in the type expected: it was
-// not abstracted
 pub(crate) fn decided_if_read(
     check: &mut Walking<'_>,
     (node, ends): (Node, Option<usize>),
@@ -139,7 +137,7 @@ pub(crate) fn decided_if_read(
         .writing()
         .occurs_in(value, scrutinee)
         .refused_as_none()
-        .answered_now()?
+        .answered_for_good(ForGood::NoOccurrenceInAnUnknown)?
     {
         Some(Some(true)) => {
             check.meetings.change(meeting, |at| {

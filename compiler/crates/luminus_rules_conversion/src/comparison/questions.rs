@@ -319,7 +319,8 @@ impl<'s> QuestionsForRules<'s> for Converting<'_, 's> {
         self.levels_aside(|check| check.converts_as_it_stands(left, right))
     }
 
-    // tidy(as_it_stands): unlisted before `Value` was closed
+    // tidy(as_it_stands): an unknown holds no occurrence of the scrutinee (`language/syntax.md`,
+    // Refinement); any other form is what it is
     fn occurs_as(&mut self, value: Value, of: Value) -> Result<bool, Wrong> {
         let forced = self.force(value)?;
         let waits = match forced.as_it_stands() {

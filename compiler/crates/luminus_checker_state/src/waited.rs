@@ -94,6 +94,9 @@ pub enum ForGood {
     /// A claim blocks at an address not proved apart, whatever its type
     /// comes to (`language/tokens.md`).
     BlocksUntilProvedApart,
+    /// An unknown in the type expected of a `match` holds no occurrence of
+    /// its scrutinee (`language/syntax.md`, Refinement).
+    NoOccurrenceInAnUnknown,
 }
 
 /// The reader the way taken goes to, which reads the same unknown and

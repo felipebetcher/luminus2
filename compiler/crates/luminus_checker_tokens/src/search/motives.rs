@@ -17,7 +17,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
-use luminus_checker_state::waited::Waited;
+use luminus_checker_state::waited::{ForGood, Waited};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -58,8 +58,6 @@ pub fn abstracts(
 /// The `match` a program writes and the one the search for tokens writes
 /// on an address that waits (`cases.rs`) take it so. O(the type
 /// expected), and one typing of the family.
-// tidy(waits answered_now): a solution under which the scrutinee occurs in the type expected: the
-// motive was read as constant
 pub fn motive_read_off(
     check: &mut Tokens<'_, '_>,
     expected: Expected,
@@ -78,8 +76,9 @@ pub fn motive_read_off(
         .depth()
         .innermost()
         .ok_or(Wrong::malformed())?;
-    // A type expected that holds what is not known yet is read as it
-    // stands: the motive is constant, and the rules fit each branch to it.
+    // An unknown in the type expected holds no occurrence of the
+    // scrutinee (`language/syntax.md`, Refinement): the motive is
+    // constant, and the rules fit each branch to it.
     let read = luminus_rules::quote_abstracting(
         &mut check.typing(),
         expected.type_(),
@@ -89,7 +88,7 @@ pub fn motive_read_off(
         &[],
     )
     .refused_as_none()
-    .answered_now()?
+    .answered_for_good(ForGood::NoOccurrenceInAnUnknown)?
     .flatten();
     Ok(match read {
         Some(read) if read.occurs => family_motive(check, read.family, inside)?.unwrap_or(constant),

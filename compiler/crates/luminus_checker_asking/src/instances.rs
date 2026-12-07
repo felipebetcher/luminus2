@@ -32,7 +32,7 @@ use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::operations::Domain;
 use luminus_checker_state::operations::Spelling;
 use luminus_checker_state::resolve::InTable;
-use luminus_checker_state::waited::Waited;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{Key, Slot};
 use luminus_names::operations::{HELD, Held, Operation};
@@ -144,20 +144,22 @@ pub fn of_the_table(check: &mut luminus_rules::Check<'_>, type_: Value) -> Stopp
 /// its result type, and one for each ancestor of the goal.
 // tidy(decides unify_fit): a fit tried and given up: whether a premise asks the goal of an instance
 // above it on the chain of the table
-// tidy(waits answered_now): a solution of the slot to one the table holds: the table would have
-// answered, and a hypothesis among the later stages may answer instead
 pub fn from_table(
     check: &mut Asking<'_, '_>,
-    _: &ByStages,
+    (_, ended): (&ByStages, bool),
     unknown: Unknown,
     type_: Value,
 ) -> Stopping<bool> {
-    // A slot not known yet gives way to the stages after this one, a
-    // hypothesis that unifies among them, which may answer what the
-    // table cannot read yet (`language/syntax.md`, A proposition left
-    // out).
-    let Some(Some(slot)) = Waited::answered_now(slot_of(check.checker, type_))? else {
-        return Ok(false);
+    // A slot not known yet waits, and no stage after this one answers
+    // before it; where its statement has ended (`ended`), each stage
+    // reads its question as it stands, and the table answers nothing
+    // (`language/syntax.md`, What is left out).
+    let slot = match Waited::keeping(slot_of(check.checker, type_)) {
+        Ok(AnswerOrWait::Answer(Some(slot))) => slot,
+        Ok(AnswerOrWait::Answer(None)) => return Ok(false),
+        Ok(AnswerOrWait::Waits(_)) if ended => return Ok(false),
+        Ok(AnswerOrWait::Waits(on)) => return Err(luminus_checker_state::checker::waits(on)),
+        Err(stopped) => return Err(stopped.into()),
     };
     let (block, member) = match check.checker.members.instance(slot) {
         InTable::Absent => return Ok(false),

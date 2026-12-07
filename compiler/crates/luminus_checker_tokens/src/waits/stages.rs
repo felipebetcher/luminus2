@@ -268,7 +268,7 @@ fn staged(
             None => Staged::NotMine,
         },
         Stage::Table => match ValueOpen::of(check, open)? {
-            Some(open) => from_table(check, &by, open)?.into(),
+            Some(open) => from_table(check, (&by, ending), open)?.into(),
             None => Staged::NotMine,
         },
         Stage::Hypothesis => in_own_scope(check, open.unknown, |check, own| {
@@ -1376,13 +1376,19 @@ fn one_value(check: &mut Tokens<'_, '_>, open: ValueOpen<'_>) -> Stopping<bool> 
 
 /// The stage of the table of instances (`luminus_checker_asking`, `instances.rs`, `from_table`),
 /// in the scope and under the refinement the unknown was made in, before
-/// any hypothesis or decider.
+/// any hypothesis or decider. A slot that waits waits, and no stage after
+/// this one answers before it; where the statement has ended, the slot is
+/// read as it stands (`language/syntax.md`, What is left out).
 // tidy(decides in_own_scope): the stage of the table of instances
-fn from_table(check: &mut Tokens<'_, '_>, by: &ByStages, open: ValueOpen<'_>) -> Stopping<bool> {
+fn from_table(
+    check: &mut Tokens<'_, '_>,
+    (by, ending): (&ByStages, Ending),
+    open: ValueOpen<'_>,
+) -> Stopping<bool> {
     let filled = in_own_scope(check, open.unknown, |check, _| {
         luminus_checker_asking::instances::from_table(
             &mut check.asking(),
-            by,
+            (by, ending.ended()),
             open.unknown,
             open.type_,
         )

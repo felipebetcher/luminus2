@@ -503,6 +503,21 @@ read.
    - Each reader returns `Refusal::Stuck` in place of "no".
    - It moves the last 5 R, and the 3 B rows of `waits.md` that the text
      did not settle.
+   - Done in part (Order 5). The text took the six rules in one commit.
+     Row 26 waits on the slot before its statement ends, and reads it as
+     it stands after. Rows 13, 62 and r3 read an unknown as no
+     occurrence, which the text now says (`ForGood::NoOccurrenceInAnUnknown`).
+   - The code said otherwise for rows 61 and 64: pressed where paths
+     meet, they made 21 programs the compiler accepts fail with LUS2002,
+     the library among them. The text was corrected to what they do: a
+     decision that waits there is not proved, so a part opens and a path
+     is reached.
+   - Row r1 made to wait made 650 of 876 programs fail, with LUS9003: its
+     callers keep no wait. It is not moved. Row r2 is not moved either:
+     it would change the error of a method of the rules' trait, and no
+     program reaches it.
+   - A `match` whose expected type is an unknown does not wait for it yet
+     (`failing.md`): that is the step Order 4 could not keep.
 6. **`answered_now` deleted.**
    - Size: `waited.rs` loses about 20 lines; the tidy's count of
      `answered_now` goes to 0.

@@ -2002,6 +2002,13 @@ could make it a request. Kept as a step, the `_` that ends a branch of a
 `match` is read by the branch's block where it stands, a read that
 waits and that nothing keeps: 33 pairs of `memory/valid.lus` fault so.
 
+A `match` whose expected type is an unknown does not wait for it, as
+`language/syntax.md` says (Refinement): it is read at once, with that
+unknown as its motive, which is the text's answer only where nothing
+later in the statement fixes the unknown. Keeping it as a step is the
+change Order 4 of the order tried for a form, which made 7 programs
+fault with LUS9003.
+
 A join point whose class waits is decided before its body as one that
 carries nothing used once (`meetings/decided_early.rs`,
 `decided_unless_carried`; the order's row 12, met 65 times on the quick
@@ -2014,10 +2021,10 @@ its body fixes the class.
 
 `Value` is closed (`luminus_values`, `value.rs`): above values, a value's
 head is read through `Settled` or through `Value::as_it_stands`, and the
-tidy lists each reader of the second with its reason. These four read a
+tidy lists each reader of the second with its reason. These three read a
 value as it stands and had no entry before the door was closed; no
 reason was found that the value as it is now is the answer, and each
-looks as if it should wait. Three answer now, and their mark of
+looks as if it should wait. Two answer now, and their mark of
 `as_it_stands` names the solution that would answer otherwise, as a
 reader of a wait that answers now names it (`waits answered_now`);
 `waits_on_constant` keeps "unlisted before `Value` was closed". Read, not
@@ -2027,14 +2034,13 @@ probed: no program is known whose answer an unknown here changes.
   declared type of a constructor after weak head; an unknown there, as
   any head that is no function type, is `Wrong::FieldCount` where the
   former takes parameters.
-- `luminus_rules_conversion`, `comparison/questions.rs`, `occurs_as`: a value
-  forced that is an unknown is no occurrence of the variable, where a
-  solution may make it one.
 - `luminus_rules_use_count`, `replay/compiled.rs`, `waits_on_constant`: a value
   that is an unknown after weak head waits on no constant of the
   definition.
 - `luminus_checker_state`, `roles.rs`, `played_call`: a value that is an
-  unknown is no call of a role's member.
+  unknown is no call of a role's member. Made to wait (the order's
+  Order 5), it made 650 of 876 programs fail, 7,342 times with LUS9003:
+  its callers, through `library.rs` `call_read`, keep no wait.
 
 ## A step on a kind, not read where a definition ends
 
