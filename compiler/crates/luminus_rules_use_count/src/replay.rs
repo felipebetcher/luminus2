@@ -1634,7 +1634,8 @@ impl CountKept {
     /// walk logged before it, which the path read: it is read through.
     /// An answer whose last event is in a part walked apart and placed
     /// after its point waits for that part to be read
-    /// (`Answer::walked_apart`). O(1) where none is due, beside a lookup
+    /// (`Answer::walked_apart`); one whose part is placed nowhere is
+    /// checked at its point. O(1) where none is due, beside a lookup
     /// of the record.
     fn answers_due(&mut self, engine: &mut Engine, before: Option<u32>) {
         let record = engine.record;
@@ -1652,10 +1653,13 @@ impl CountKept {
         if before.is_none() {
             engine.ending.remove(&record);
         }
+        // A part placed nowhere holds nothing counted (`record_counted`):
+        // an answer that read it is checked at its point, as if it held
+        // nothing.
         let (now, waiting): (Vec<Answer>, Vec<Answer>) = due.into_iter().partition(|answer| {
-            answer
-                .walked_apart
-                .is_none_or(|part| engine.read.contains(&part))
+            answer.walked_apart.is_none_or(|part| {
+                engine.read.contains(&part) || (self.said(part) && self.placed_at(part).is_none())
+            })
         });
         for answer in waiting {
             if let Some(part) = answer.walked_apart {

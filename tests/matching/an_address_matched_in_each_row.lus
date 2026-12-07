@@ -1,0 +1,16 @@
+// A `match` on an address in each row of another `match` takes apart the
+// value in the cell in each (syntax.md, `match`, A match on an address).
+// The walk of the address as a value is a part given up: what the search
+// read there holds nothing (`luminus_rules_use_count`, `answers_due`), and
+// the access the other row used is on no path of this one.
+(Pointer, Access) = std.memory;
+Box = free type { Empty0, Full(value: u64) };
+Side = free type { Left, Right };
+external side: function () -> Side;
+read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v))) //~ RULE syntax.md#match/a-match-on-an-address
+    -> (n: u64, held: Access(at, .Initialized(v))) {
+    match side() {
+        .Left { match at { .Full(value) { (n = 1, held = _) } .Empty0 { (n = 0, held = _) } } }
+        .Right { match at { .Full(value) { (n = 1, held = _) } .Empty0 { (n = 0, held = _) } } }
+    }
+};

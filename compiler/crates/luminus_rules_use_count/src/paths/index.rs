@@ -104,7 +104,9 @@
 //! in every check: the mark of a part walked
 //! later, or the record being written, with the part walked apart and
 //! placed nowhere yet that the last event is in, which the path read and
-//! which stands where it comes to be placed. The replay reads the slot
+//! which stands where it comes to be placed; where it comes to be placed
+//! nowhere, it holds nothing counted, and the answer is read at its point
+//! as if the part were empty. The replay reads the slot
 //! asked when it gets there, counting only the uses logged by that stamp,
 //! and says a difference as a fault of the compiler (`replay.rs`,
 //! `certify`). An answer given while the end of a binding before it was

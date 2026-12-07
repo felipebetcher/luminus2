@@ -1556,39 +1556,39 @@ them parting from the count.
 ### Where the certificate parts, in every meeting
 
 The closing run on `ed180db69` (`tunings=all pairs=all`, 24 minutes)
-says `meetings: 788 programs, 108304 checks, 303 failed`. 235 of them
-are one fault, in 19 programs: LUS9003, "the search answered whether
+said `meetings: 788 programs, 108304 checks, 303 failed`. 235 of them
+were one fault, in 19 programs: LUS9003, "the search answered whether
 this token was spent here otherwise than the count of the finished
-statement reads it". They begin at `4bc42dbc3`, which made the
-certificate run in every check and changed nothing else; before it the
-search's answer and the count's parted the same and no one compared
-them. That commit read only the meetings of a whole run.
+statement reads it". 145 had one cause, which the certificate now reads
+(a part walked apart that comes to be placed nowhere holds nothing
+counted: `luminus_rules_use_count`, `answers_due`;
+`tests/matching/an_address_matched_in_each_row.lus`). 90 are left, in
+15 programs, 6 checks each, and the count is right in each: the search's
+index reads the log in the order it was written, where the count reads
+it in the order of placement (`scratchpad/structure/designs/one-account.md`).
 
-| Program | Checks that fault |
-|---|---|
-| `memory/variant_cells.lus` | 69 |
-| `matching/match_address.lus` | 64 |
-| `matching/address_of_no_name.lus`, `matching/address_of_a_path.lus` | 6 each |
-| `memory/`: `mend_after_a_write_through_a_field`, `fields`, `paths`, `full_of_a_cell_read_off_an_append`, `index_through_a_dependent_field`, `views`, `index_record`, `some_type_cells`, `packed`, `full_variant` | 6 each |
-| `tokens/`: `an_address_fixed_later`, `search`, `instance_at_a_field`, `opened_not_full`, `a_token_rebuilt_from_its_parts_is_the_one_the_shell_names` | 6 each |
+| Cause | Checks | Programs |
+|---|---|---|
+| B. A `match` the moves put in front begins in the record of a part and ends in the record it is placed in: the index folds each record alone, closes the inner `match` too early, and reads both rows of the outer one as rows that never return | 84 | `memory/`: `mend_after_a_write_through_a_field`, `fields`, `paths`, `full_of_a_cell_read_off_an_append`, `index_through_a_dependent_field`, `views`, `index_record`, `some_type_cells`, `packed`, `full_variant`; `tokens/`: `search`, `instance_at_a_field`, `opened_not_full`, `a_token_rebuilt_from_its_parts_is_the_one_the_shell_names` |
+| C. The mark of a part walked later is compared with a use by its number in the log, not by where its record is placed | 6 | `tokens/an_address_fixed_later.lus` |
 
-The features met: `under-default` 106, `binding-with-else` 105,
-`under-waiting-match` 104, `rows-behind-name` 38, `through-loop` 17.
-The smallest seen is a `match` on an address under the default row of
-another `match`:
+B, from `memory/fields.lus` (`scratchpad/structure/one_account/match_in_front_across_records.lus`):
 
 ```lus
-match at {
-    .Full(value) { (n = 1, held = _) }
-    meeting_other { match meeting_other { .Full(value) { (n = 1, held = _) }
-    .Empty0 { (n = 0, held = _) } } }
-}
+left_of = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value, part = _)) -> (got: u64, held = _) {
+    match meeting_where() {
+        .Here { match meeting_where() { .Here { (got = at.left) } .There { (got = 0) } } }
+        .There { match meeting_where() { .Here { (got = at.left) } .There { (got = 0) } } }
+    }
+};
 ```
 
-LUS9003 at `held = _` of the first row, with the note "the branch that
-ends here does not use it". One program alone, in two seconds:
-`cargo test -p luminus_cli --test programs -- pairs=all matching/match_address.lus`.
-Not read further: which of the two readings is right is not known.
+LUS9003 at `held = _`: the search says `held` is not spent, the count
+says each row spent it. C is
+`scratchpad/structure/one_account/mark_before_a_use_of_its_record.lus`.
+On `pairs=all`, `matching/` fails 0 meetings, `memory/` 120 and
+`tokens/` 38: B and C, with the older faults below. One program alone,
+in seconds: `cargo test -p luminus_cli --test programs -- pairs=all memory/fields.lus`.
 
 The other 68 failed meetings are older than the certificate and say an
 error where the program as written has none: LUS4008 56
