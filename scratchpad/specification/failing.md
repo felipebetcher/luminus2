@@ -1564,6 +1564,61 @@ crosses it (tokens.md: a request is "answered once it is fixed, as where
 it stands"), or whether the path read before is the one the text means.
 The certificate drops those answers until this is decided.
 
+The certificate is a tuning, off in a check of `luminus`. On in every
+check, it parts in ten checks of the meetings, each a binding by a
+pattern written as the `match` of one branch it stands for (the rewrite
+`reduce-binding-pattern`), over seven programs and their definitions:
+`constants/key_copy_of_a_library_call.lus` (`made`),
+`memory/padding_read.lus` (`whole`), `memory/device_in_main` (`main`),
+`tokens/a_token_of_a_stuck_type.lus` (`reads`),
+`tokens/open_pattern.lus` (`one_unifies`) and
+`tokens/a_field_taken_before_its_record_is_opened.lus` (`one_level`,
+`two_levels`). The tunings check the programs as written and no
+rewrite, so no run saw it. The smallest:
+
+```lus
+A = tracked type { Made };
+B = tracked type { Made };
+C = tracked type { Made };
+external touch: function (a: A = _) -> (a: A);
+
+one_level = function (all: (inner: (a: A, b: B), c: C)) -> (a: A, b: B, c: C) {
+    touch();
+    match all { (inner = i1, c = c1) {
+    (a = _, b = _, c = _)
+} }};
+```
+
+LUS9003 at `all` of the `match`, with the note "the branch that ends
+here does not use it": the search's choice of the token for `touch()`
+and the count of the finished statement read `all.inner.a` otherwise.
+Written as the binding `(inner = i1, c = c1) = all;`, the two agree.
+Not read further. Once these and the eight above no longer part, the
+certificate is how every check runs, and `Certified` goes.
+
+## The cost of a check with no shortcut
+
+The whole run checks each program of `tests/` with no shortcut, no
+collection and the smallest stacks. On most programs that costs about
+five times the check as written. On four it is the costliest piece of
+the run, 35 to 75 s beside the other threads. Instructions alone, the
+base of the library (28.4G) taken off:
+
+| Program | As written | No shortcut | `stuck` alone off |
+|---|---|---|---|
+| `concurrency/region_operations.lus` | 4.7G | 353G | 224G |
+| `memory/an_address_moved_back_to_its_own_number.lus` | 54G | 310G | 113G |
+| `loops/call_taken_up_late.lus` | 9.0G | 200G | 11G |
+| `memory/mend_at_what_the_statement_asks.lus` | 5.4G | 128G | 6.4G |
+
+Neither collection nor the stacks moves these counts: the shortcuts
+carry them. `region_operations`, 110 lines, costs 48 times its check
+with `stuck` alone off: a neutral found to open no further is opened
+again at each comparison that meets it, so the plain path that shortcut
+stands for repeats the same opening. `an_address_moved_back`, 33 lines,
+costs 54G as written, where decided equality fits the moves of its law
+to their binders for five holes. Not read further.
+
 ## Kept out of every run
 
 `OWED` (`luminus_cli/tests/runner`) keeps out no program: none passes a
