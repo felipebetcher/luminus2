@@ -1,6 +1,6 @@
 //! What a request of the search for tokens reads (`luminus_checker_tokens`, `request.rs`):
 //! the head of a type asked (`headed`, `read`), whether a request is
-//! still open (`is_open`, `holds_unknown`), whether a token matches it
+//! still open (`is_open`), whether a token matches it
 //! (`matching`, `matched`, `matched_all`, `compared`), and the address a
 //! request names (`address_of`). The asking layer reads them, so they
 //! stand below the search.
@@ -276,47 +276,20 @@ pub fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
 }
 
 /// Whether an argument of a request is open, wholly or in part: it holds
-/// an unknown that is no proof, or a binder of its call given last stands
-/// in it, as `.Initialized(v)` with `v` given last, which the token found
-/// fixes. A proof left open, as the `fits` of `retype(U = u16, at = a)`,
-/// fixes nothing: two proofs of one proposition are one. The binders
+/// an unknown a reading reads (`Check::unknown_read`), or a binder of its
+/// call given last stands in it, as `.Initialized(v)` with `v` given last,
+/// which the token found fixes. An unknown of a type of one value left
+/// open, as the proof `fits` of `retype(U = u16, at = a)`, fixes nothing:
+/// two values of such a type are one. The binders
 /// given last are those `given_last_in` finds. O(the unknowns held, and
 /// the nodes of the argument down to what stands for a binder).
 pub fn is_open(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
-    if holds_unknown(check, value)? {
+    if check.unknown_read(value, &[])?.is_some() {
         return Ok(true);
     }
     let mut last = Vec::new();
     crate::token_requests::given_last_in(check, value, &mut last)?;
     Ok(!last.is_empty())
-}
-
-/// Whether a value holds an unknown that is no proof: an argument open
-/// otherwise than by a binder its call gives last. O(the unknowns held).
-fn holds_unknown(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
-    holds_unknown_besides(check, value, &[])
-}
-
-/// Whether a value holds an unknown that is no proof and none of
-/// `besides`. O(the unknowns held times `besides`).
-fn holds_unknown_besides(
-    check: &mut Asking<'_>,
-    value: Value,
-    besides: &[Unknown],
-) -> Stopping<bool> {
-    for unknown in check.unknowns_left(value)? {
-        if besides.contains(&unknown) {
-            continue;
-        }
-        let proof = match check.entry_type(unknown) {
-            Some(type_) => check.is_proposition(type_)?,
-            None => false,
-        };
-        if !proof {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// Matches an argument a request leaves open, wholly or in part, with the
@@ -393,7 +366,7 @@ fn matched(
             if !same {
                 // A former or a constructor asked is never another head,
                 // and neither is a call that nothing opens later.
-                let settled = other_data || !holds_unknown(check, theirs)?;
+                let settled = other_data || check.unknown_read(theirs, &[])?.is_none();
                 return Ok(if one_data && settled {
                     Matched::No
                 } else {
@@ -416,7 +389,7 @@ fn matched(
         // A tuple type is never a declared former or a call that nothing
         // opens later.
         ((Shape::TupleType, _), (_, Some((_, _, other_data))))
-            if other_data || !holds_unknown(check, theirs)? =>
+            if other_data || check.unknown_read(theirs, &[])?.is_none() =>
         {
             Ok(Matched::No)
         }
@@ -630,10 +603,10 @@ fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
 /// anywhere in it: under a call, a constructor, a list seen as an array or
 /// any other form (`Check::names_local`), as `append(d, done)` or
 /// `.Initialized(v)` with `d` or `v` given last, or that an unknown it
-/// waits on may name once solved. An unknown that is a proof names none:
-/// two proofs of one proposition convert (`language/theory.md`,
-/// Propositions), so what solves it fixes nothing (`holds_unknown`). The
-/// one reader of what a value leaves open by a binder given last:
+/// waits on may name once solved. An unknown of a type of one value
+/// names none: two values of such a type convert (`language/theory.md`,
+/// Eta and Propositions), so what solves it fixes nothing
+/// (`Check::unknown_read`). The one reader of what a value leaves open by a binder given last:
 /// `is_open` reads it, and so does whoever must not write in front of a
 /// statement what is bound after it begins (`luminus_checker_tokens`,
 /// `names_given_last`), so an argument the search compares never names
@@ -643,9 +616,9 @@ pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local
     if standing.iter().all(|local| found.contains(local)) {
         return Ok(());
     }
-    // Named through a wait only where the value waits on an unknown that
-    // is no proof; otherwise as written.
-    let waits = holds_unknown(check, value)?;
+    // Named through a wait only where the value waits on an unknown a
+    // reading reads; otherwise as written.
+    let waits = check.unknown_read(value, &[])?.is_some();
     for local in standing {
         if found.contains(&local) {
             continue;
@@ -663,10 +636,11 @@ pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local
 
 /// Whether a request waits for the end of its statement
 /// (`language/tokens.md`, Where the search runs): it mentions, in any
-/// argument, an unknown that is no proof and no open argument of its
-/// call, as a `_` written inside an argument; the open arguments are the
-/// binders the call gives last, which stand as variables, and the
-/// unknowns that stand for the others it leaves out, `left_out`. Or its
+/// argument, an unknown a reading reads (`Check::unknown_read`) that is
+/// no open argument of its call, as a `_` written inside an argument; the
+/// open arguments are the binders the call gives last, which stand as
+/// variables, and the unknowns that stand for the others it leaves out,
+/// `left_out`. Or its
 /// head is a binder the same call gives last, which the token written
 /// there fixes (`head_given_last`). The one answer to whether a request
 /// waits so. O(the head, the binders given last, and the unknowns its
@@ -688,7 +662,7 @@ pub fn waits_for_its_statement(
     };
     for position in 0..arguments.count() {
         let argument = check.argument_at(arguments, position)?;
-        if holds_unknown_besides(check, argument, left_out)? {
+        if check.unknown_read(argument, left_out)?.is_some() {
             return Ok(true);
         }
     }
