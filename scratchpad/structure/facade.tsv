@@ -1,9 +1,9 @@
-# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on 751f62aac. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on 0d43e98ad+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	consumer	view	reexports_named	reexports	own_named	own	parts_named
-luminus_rules	luminus_checker	source	111	272	8	28	494
+luminus_rules	luminus_checker	source	110	272	8	28	494
 luminus_rules	luminus_checker_tokens	source	94	272	1	28	302
-luminus_rules	luminus_checker_asking	source	84	272	3	28	264
-luminus_rules	luminus_checker_state	source	84	272	11	28	186
+luminus_rules	luminus_checker_state	source	84	272	11	28	187
+luminus_rules	luminus_checker_asking	source	83	272	3	28	264
 luminus_rules	luminus_checker_theories	source	44	272	2	28	145
 luminus_rules	luminus_checker_report	source	43	272	6	28	356
 luminus_rules	luminus_checker_propositions	source	37	272	2	28	152

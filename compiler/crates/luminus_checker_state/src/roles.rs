@@ -421,7 +421,7 @@ impl<'s> Members<'s> {
     /// Whether a member of a block, none for the block in work, is the
     /// one that plays a role: a role offered, which a member plays not
     /// where none does.
-    pub fn plays(&mut self, block: Option<&Arc<Block>>, member: Member, role: Role) -> bool {
+    pub(crate) fn plays(&mut self, block: Option<&Arc<Block>>, member: Member, role: Role) -> bool {
         self.offered(role)
             .is_some_and(|played| played.is(block, member))
     }

@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on 751f62aac. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on 0d43e98ad+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
@@ -60,7 +60,6 @@ luminus_rules	FieldAt	luminus_values::nodes::FieldAt	struct	luminus_values	3	lum
 luminus_rules	FoundFor	luminus_count::log::FoundFor	enum	luminus_count	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
 luminus_rules	Held	luminus_conversion::types::class::Held	enum	luminus_conversion	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
 luminus_rules	Judgment	luminus_terms::known::Judgment	enum	luminus_terms	3	luminus_checker,luminus_checker_propositions,luminus_names	
-luminus_rules	Mentioned	luminus_typing::kernel::readback::shape::Mentioned	struct	luminus_typing	3	luminus_checker,luminus_checker_asking,luminus_checker_report	
 luminus_rules	Neutral	luminus_values::nodes::Neutral	struct	luminus_values	3	luminus_checker_asking,luminus_checker_state,luminus_checker_theories	
 luminus_rules	Next	luminus_typing::kernel::steps::waiting::Next	enum	luminus_typing	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
 luminus_rules	ProofCase	luminus_writer::proof::ProofCase	struct	luminus_writer	3	luminus_checker,luminus_checker_propositions,luminus_checker_search	
@@ -92,8 +91,8 @@ luminus_rules	Later	luminus_typing::kernel::steps::brackets::Later	struct	luminu
 luminus_rules	LayoutNode	luminus_layout::layout_node::LayoutNode	enum	luminus_layout	2	luminus_checker_propositions,luminus_names	
 luminus_rules	Limits	luminus_work::run::Limits	struct	luminus_work	2	luminus_checker,luminus_cli	luminus_checker,luminus_cli
 luminus_rules	MatchEnds	luminus_typing::forms::matching::MatchEnds	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	Mentioned	luminus_typing::kernel::readback::shape::Mentioned	struct	luminus_typing	2	luminus_checker_asking,luminus_checker_report	
 luminus_rules	Mismatched	luminus_typing::kernel::typed::Mismatched	struct	luminus_typing	2	luminus_checker_state,luminus_checker_tokens	
-luminus_rules	NeutralShape	luminus_typing::kernel::readback::shape::NeutralShape	struct	luminus_typing	2	luminus_checker_asking,luminus_checker_goals	
 luminus_rules	NotFrozen	luminus_work::builder::NotFrozen	enum	luminus_work	2	luminus_checker,luminus_checker_state	
 luminus_rules	Nowhere	luminus_count::log::Nowhere	enum	luminus_count	2	luminus_checker,luminus_checker_tokens	
 luminus_rules	Owed	luminus_typing::kernel::steps::owed::Owed	struct	luminus_typing	2	luminus_checker_asking,luminus_checker_state	
@@ -182,6 +181,7 @@ luminus_rules	Matched	luminus_conversion::reduction::rules_of_computation::Match
 luminus_rules	MendPart	luminus_typing::cells::cut_and_mend::MendPart	enum	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	MendThroughPart	luminus_typing::cells::cut_and_mend::MendThroughPart	enum	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	Motive	luminus_typing::forms::matching::Motive	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	NeutralShape	luminus_typing::kernel::readback::shape::NeutralShape	struct	luminus_typing	1	luminus_checker_goals	
 luminus_rules	No	luminus_conversion::comparison::readings::No	struct	luminus_conversion	1	luminus_checker_state	
 luminus_rules	OfMatch	luminus_typing::forms::matching::OfMatch	struct	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	Offer	luminus_typing::forms::matching::Offer	struct	luminus_typing	1	luminus_checker	
