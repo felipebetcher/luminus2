@@ -103,8 +103,8 @@ use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::rules_only::WalkForRules;
 use luminus_terms::{Declaration, Known};
 
+use crate::faults::StuckAt;
 use crate::layer::Counting;
-use crate::log::StuckAt;
 use crate::value::{Elimination, Head, ListItems, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::layer::Aside;

@@ -1244,11 +1244,10 @@ impl<'s> Counting<'_, 's> {
                 replay.blamed = place;
                 match self.judge_whole(obligation)? {
                     Some(None) => {}
-                    Some(Some(kind)) => {
-                        self.count
-                            .faults_mut()
-                            .obligation_fault(place, kind, &obligation)
-                    }
+                    Some(Some(kind)) => self
+                        .count
+                        .faults_mut()
+                        .push(obligation.fault_at(place, kind)),
                     None => self.count.owe(obligation, place),
                 }
             }
@@ -1680,7 +1679,7 @@ impl CountKept {
                         .is_none_or(|&stamp| stamp <= answer.stamp)
                 });
             if found.is_some() != answer.spent.is_some() {
-                self.faults_mut().push(crate::log::Fault {
+                self.faults_mut().push(crate::faults::Fault {
                     kind: FaultKind::PathsParted,
                     local: Some(answer.local),
                     path: answer.path,

@@ -73,7 +73,7 @@ use crate::copies::{CopiesWalked, Cycles};
 use crate::value::{Environment, Region, Value};
 use luminus_conversion::class::TypeClass;
 use luminus_count::action::Reason;
-use luminus_count::log::Fault;
+use luminus_count::faults::Fault;
 use luminus_typing::declarations::Defined;
 use luminus_typing::holds::HoldsQuestion;
 use luminus_typing::kernel::types::Fields;

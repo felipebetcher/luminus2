@@ -72,7 +72,7 @@ use crate::crossing::Prototype;
 use crate::value::{ClosureNode, Environment, Instance, Mention, RigidNode, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::undecided::Conversion;
-use luminus_count::log::StuckAt;
+use luminus_count::faults::StuckAt;
 use luminus_count::replay::compiled::Copy;
 use luminus_structures::Map;
 use luminus_work::run::CopyStopped;

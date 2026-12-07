@@ -545,7 +545,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
         match self.judge_whole(obligation) {
             Ok(Some(None)) => Ok(()),
             Ok(Some(Some(kind))) => {
-                self.count.faults.obligation_fault(place, kind, &obligation);
+                self.count.faults.push(obligation.fault_at(place, kind));
                 self.count.faults.logged_last();
                 Ok(())
             }
@@ -718,7 +718,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
         for (obligation, at) in std::mem::take(&mut self.count.owed) {
             match self.judge(obligation) {
                 Ok(None) => {}
-                Ok(Some(kind)) => self.count.faults.obligation_fault(at, kind, &obligation),
+                Ok(Some(kind)) => self.count.faults.push(obligation.fault_at(at, kind)),
                 Err(Refusal::Stuck(_)) => {
                     self.count.faults.fault_at(at, FaultKind::Waits, None, None)
                 }

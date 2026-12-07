@@ -72,11 +72,11 @@ pub use luminus_conversion::unify::Equation;
 pub use luminus_conversion::values_of::ValuesAt;
 pub use luminus_count::CountReads;
 pub use luminus_count::action::Reason;
+pub use luminus_count::faults::{Fault, StuckAt};
 pub use luminus_count::here::Standing;
 pub use luminus_count::layer::{HoldsCounting, ReadsCountKept};
 pub use luminus_count::log::{
-    Began, Fault, FoundFor, MarkInside, Nowhere, StatementDepth, StuckAt, Subject, WalkGave,
-    WalkHeld,
+    Began, FoundFor, MarkInside, Nowhere, StatementDepth, Subject, WalkGave, WalkHeld,
 };
 pub use luminus_count::paths;
 pub use luminus_structures::Stacks;

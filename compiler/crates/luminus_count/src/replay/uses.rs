@@ -56,8 +56,9 @@
 
 use super::{Analysis, At, Entered, Paths, Rule, Using};
 use crate::constant::CountReads;
+use crate::faults::Fault;
 use crate::layer::Counting;
-use crate::log::{Event, Fault, SubjectKind};
+use crate::log::{Event, SubjectKind};
 use crate::paths::fills;
 use crate::value::{Local, Origin, Value};
 use luminus_conversion::class::Held;

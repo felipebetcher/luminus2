@@ -39,8 +39,9 @@
 use super::{Analysis, Entered, Paths, Rule, Using};
 use crate::constant::ConstantForRules;
 use crate::constant::CountReads;
+use crate::faults::{Fault, StuckAt};
 use crate::layer::Counting;
-use crate::log::{Computes, Event, Fault, StuckAt, SubjectKind};
+use crate::log::{Computes, Event, SubjectKind};
 use crate::value::Value;
 use crate::value::{Holding, Origin};
 use luminus_conversion::class::Held;
