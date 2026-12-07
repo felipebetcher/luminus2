@@ -239,15 +239,14 @@ fn tuned_base(run: Tunings, limits: Limits) -> Arc<Base> {
 
 /// Checks the files of a program over the base of the limits given
 /// (`base`), and counts each module of the library the run checked
-/// itself and reached through its roots (`Costs`), where the program's
-/// `std` is the library.
+/// itself (`Costs`), where the program's `std` is the library.
 pub(crate) fn check_over(program: &Program, limits: Limits, sources: &Sources) -> Report {
     counted(program, limits, base(limits).check(sources))
 }
 
 /// Counts each module of the library a check of a program within these
-/// limits checked itself and reached through its roots (`Costs`), where
-/// the program's `std` is the library.
+/// limits checked itself (`Costs`), where the program's `std` is the
+/// library.
 fn counted(program: &Program, limits: Limits, report: Report) -> Report {
     if program
         .roots
@@ -261,14 +260,14 @@ fn counted(program: &Program, limits: Limits, report: Report) -> Report {
 
 /// Where the cost of a run of the programs went, said at its end so that
 /// a cost that grows is seen the day it grows: each module of the
-/// library a run checked through its roots, by how many times under each
+/// library a run checked itself, by how many times under each
 /// set of limits, the time of each kind of piece of work, and the
 /// costliest pieces. The count of checks is exact; a time only ranks.
 /// Each count is O(1) under a lock, once a module checked.
 pub(crate) struct Costs {
     /// Each set of limits the run checked under, in the order first met.
     limits: Mutex<Vec<Limits>>,
-    /// Each module of `std` a run checked through its roots, by its name,
+    /// Each module of `std` a run checked itself, by its name,
     /// with how many runs checked it under each set of limits, by its
     /// place in `limits`.
     modules: Mutex<Map<String, Vec<usize>>>,
@@ -288,13 +287,13 @@ const COSTS_WRITTEN: usize = 12;
 
 impl Costs {
     /// Counts the modules of the library a run within these limits
-    /// checked through its roots.
+    /// checked itself.
     fn checked(&self, limits: Limits, report: &Report) {
         let of_library = |module: &&String| {
             module.starts_with(LIBRARY) && module[LIBRARY.len()..].starts_with('.')
         };
         if !report
-            .reached_checked()
+            .checked_of_roots()
             .iter()
             .any(|module| of_library(&module))
         {
@@ -311,7 +310,7 @@ impl Costs {
             }
         };
         let mut modules = self.modules.lock().expect("no count panics");
-        for module in report.reached_checked().iter().filter(of_library) {
+        for module in report.checked_of_roots().iter().filter(of_library) {
             let counts = modules.entry(module.clone()).or_default();
             if counts.len() <= at {
                 counts.resize(at + 1, 0);
@@ -342,7 +341,7 @@ impl Costs {
         let checks: usize = modules.iter().map(|(_, count)| *count).sum();
         let limits = self.limits.lock().expect("no count panics").len();
         eprintln!(
-            "costs: {checks} checks of {} modules of the library reached through a root, \
+            "costs: {checks} checks of {} modules of the library, \
              under {limits} sets of limits",
             modules.len()
         );

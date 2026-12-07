@@ -18,9 +18,9 @@
 //! module is a fact of its text, its name and the modules below it.
 //! That is what lets a `Base`, modules checked once, stand under later
 //! runs: a file that is a module of the base, with the same text and
-//! each path reaching the same module, is taken from it, and a module a
-//! run over a base checks that no path of the run names is kept in the
-//! base for the runs after it.
+//! each path reaching the same module, is taken from it, and a module of
+//! a root that a run over a base checks is kept in the base for the runs
+//! after it.
 //!
 //! A file checked is grouped into its blocks, each checked_block in an
 //! order in which it stands after the blocks it mentions; when its
@@ -96,9 +96,9 @@ pub struct Report {
     not_checked: Vec<NotChecked>,
     /// The modules taken from the base of the run.
     taken: usize,
-    /// The modules the run checked that no path of it names, each by
-    /// its name, in the order their checks ended.
-    reached: Vec<String>,
+    /// The modules of a root the run checked itself, each by its name,
+    /// in the order their checks ended.
+    of_roots: Vec<String>,
 }
 
 impl Report {
@@ -121,12 +121,12 @@ impl Report {
         self.taken
     }
 
-    /// The modules the run checked itself and reached only through its
-    /// roots, each by its name, in the order their checks ended: those
-    /// a base keeps once checked, which a later run over it takes.
+    /// The modules of a root the run checked itself, each by its name,
+    /// in the order their checks ended: those a base keeps once checked,
+    /// which a later run over it takes.
     #[must_use]
-    pub fn reached_checked(&self) -> &[String] {
-        &self.reached
+    pub fn checked_of_roots(&self) -> &[String] {
+        &self.of_roots
     }
 
     /// Whether the run fails: it has an error, or a warning that counts as
@@ -230,7 +230,7 @@ fn sorted(
         diagnostics,
         not_checked,
         taken: 0,
-        reached: Vec::new(),
+        of_roots: Vec::new(),
     }
 }
 
@@ -265,15 +265,17 @@ pub fn check_with(sources: &Sources, admissions: &Admissions, base: &Base) -> Re
 /// module is checked within the bounds of the base.
 ///
 /// The modules of the base's own run are admitted beneath every run over
-/// it. Beside them the base keeps each module a run over it checks that
-/// no path of that run names, the modules it reaches through its roots,
-/// with the blocks its check admitted (`Admissions::own`): a later run
-/// whose file is the same takes it and stands on those blocks
+/// it. Beside them the base keeps each module of a root a run over it
+/// checks, those it reaches through its roots and those of a root a path
+/// of it names, with the blocks its check admitted (`Admissions::own`):
+/// a later run whose file is the same takes it and stands on those blocks
 /// (`Admissions::stand_on`), so a module of a library is checked once for
-/// each set of limits however many runs reach it, as a library compiled
-/// once is imported (Lean's `.olean`). A run that asks for a module
-/// another run is checking waits for it, and checks none twice. Only
-/// what a run reaches is kept: the base grows with what is asked of it.
+/// each set of limits however many runs reach it or name it, as a
+/// library compiled once is imported (Lean's `.olean`). A file of no
+/// root is the program of its run and is not kept. A run that asks for a
+/// module another run is checking waits for it, and checks none twice.
+/// Only what a run checks is kept: the base grows with what is asked of
+/// it.
 ///
 /// A base within other limits over one (`within`) stands on the same
 /// modules of its own run, and takes from the other each module of the
@@ -284,9 +286,9 @@ pub struct Base {
     admitted: AdmittedBlocks,
     /// Each module of the base's own run, by its name.
     modules: Arc<Map<String, Kept>>,
-    /// Each module the runs over the base checked and no path of theirs
-    /// named, by its name: one for each text and modules below it.
-    reached: Mutex<Map<String, Vec<Arc<Kept>>>>,
+    /// Each module of a root the runs over the base checked, by its name:
+    /// one for each text and modules below it.
+    of_roots: Mutex<Map<String, Vec<Arc<Kept>>>>,
     /// The base it takes the modules of some roots from, with those
     /// roots, where it is within other limits over it (`within`).
     over: Option<(Arc<Base>, Vec<String>)>,
@@ -385,7 +387,7 @@ impl Base {
             limits,
             admitted: AdmittedBlocks::default(),
             modules: Arc::default(),
-            reached: Mutex::default(),
+            of_roots: Mutex::default(),
             over: None,
         }
     }
@@ -402,7 +404,7 @@ impl Base {
             limits,
             admitted: over.admitted.clone(),
             modules: Arc::clone(&over.modules),
-            reached: Mutex::default(),
+            of_roots: Mutex::default(),
             over: Some((
                 Arc::clone(over),
                 roots.iter().map(|root| (*root).to_owned()).collect(),
@@ -449,7 +451,7 @@ impl Base {
             limits,
             admitted: admissions.finish(),
             modules: Arc::new(modules),
-            reached: Mutex::default(),
+            of_roots: Mutex::default(),
             over: None,
         };
         (base, run.report(sources))
@@ -493,14 +495,17 @@ impl Base {
             return given;
         }
         let kept = {
-            let mut kept = self.reached.lock().expect("no check panics under the lock");
+            let mut kept = self
+                .of_roots
+                .lock()
+                .expect("no check panics under the lock");
             let variants = kept.entry(name.to_owned()).or_default();
             match variants
                 .iter()
                 .find(|variant| variant.is(sources, file, reached))
             {
                 Some(variant) => Some(Arc::clone(variant)),
-                None if sources.named(file) => None,
+                None if !sources.rooted(file) => None,
                 None => {
                     let variant = Arc::new(Kept {
                         text: sources.reduced(file).text().to_owned(),
@@ -564,7 +569,10 @@ impl Base {
             return None;
         }
         let variant = {
-            let kept = over.reached.lock().expect("no check panics under the lock");
+            let kept = over
+                .of_roots
+                .lock()
+                .expect("no check panics under the lock");
             let variants = kept.get(name)?;
             Arc::clone(
                 variants
@@ -589,9 +597,9 @@ struct Run {
     modules: Vec<Option<Arc<Module>>>,
     program: Program,
     taken: usize,
-    /// The files the run checked that no path names, in the order their
+    /// The files of a root the run checked itself, in the order their
     /// checks ended.
-    reached: Vec<File>,
+    of_roots: Vec<File>,
 }
 
 impl Run {
@@ -610,8 +618,8 @@ impl Run {
         symbols_agree(sources, &self.order, &self.found, &mut diagnostics);
         let mut report = sorted(sources, &self.order, diagnostics, not_checked);
         report.taken = self.taken;
-        report.reached = self
-            .reached
+        report.of_roots = self
+            .of_roots
             .iter()
             .map(|file| sources.module(*file).to_owned())
             .collect();
@@ -716,7 +724,7 @@ struct Checking {
     modules: Vec<Option<Arc<Module>>>,
     found: Vec<Found>,
     taken: usize,
-    reached: Vec<File>,
+    of_roots: Vec<File>,
 }
 
 /// A file taken from the queue: what it is given to be checked by.
@@ -781,7 +789,7 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
         modules: vec![None; count],
         found: vec![Found::default(); count],
         taken: 0,
-        reached: Vec::new(),
+        of_roots: Vec::new(),
     };
     let take = |index: usize, checking: &Checking| {
         let file = files[index];
@@ -844,8 +852,8 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
         checking.modules[file.index()] = Some(module);
         checking.found[file.index()] = found;
         checking.taken += usize::from(taken);
-        if !taken && !sources.named(file) {
-            checking.reached.push(file);
+        if !taken && sources.rooted(file) {
+            checking.of_roots.push(file);
         }
     };
     let checking = in_order(
@@ -865,7 +873,7 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
         modules: checking.modules,
         program: checking.program,
         taken: checking.taken,
-        reached: checking.reached,
+        of_roots: checking.of_roots,
     }
 }
 

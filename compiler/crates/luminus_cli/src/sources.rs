@@ -561,6 +561,18 @@ impl Sources {
         Some((&file.module, statement))
     }
 
+    /// Whether a file is a module of a root, named by its path from the
+    /// root: the module a path of another run reaches, whether or not a
+    /// path of this run names it. O(the roots).
+    pub(crate) fn rooted(&self, file: File) -> bool {
+        let module = &self.files[file.index()].module;
+        self.roots.iter().any(|root| {
+            module
+                .strip_prefix(root.name.as_str())
+                .is_some_and(|rest| rest.starts_with('.'))
+        })
+    }
+
     /// Whether a file is a module of the library, the root `std`: its
     /// declarations may play roles, and its declared functions are
     /// instructions of the backend.

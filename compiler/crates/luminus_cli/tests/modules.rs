@@ -237,7 +237,7 @@ fn a_module_reached_through_a_root_is_checked_once_over_a_base() {
     let first = load(&folder, "first.lus");
     let report = base.check(&first);
     assert_eq!(report.taken(), 0);
-    assert_eq!(report.reached_checked().len(), LENGTH);
+    assert_eq!(report.checked_of_roots().len(), LENGTH);
     // Another program that reaches the same links takes each, and stands
     // on the blocks its check admitted: it says what a run alone says.
     write(
@@ -247,7 +247,7 @@ fn a_module_reached_through_a_root_is_checked_once_over_a_base() {
     let second = load(&folder, "second.lus");
     let report = base.check(&second);
     assert_eq!(report.taken(), LENGTH);
-    assert!(report.reached_checked().is_empty());
+    assert!(report.checked_of_roots().is_empty());
     assert_eq!(report.diagnostics(), check(&second).diagnostics());
     // A link that changed is checked again, and each link above it; the
     // base keeps those too, beside the first.
@@ -261,10 +261,36 @@ fn a_module_reached_through_a_root_is_checked_once_over_a_base() {
     let changed = load(&folder, "first.lus");
     let report = base.check(&changed);
     assert_eq!(report.taken(), CHANGED);
-    assert_eq!(report.reached_checked().len(), LENGTH - CHANGED);
+    assert_eq!(report.checked_of_roots().len(), LENGTH - CHANGED);
     assert_eq!(report.diagnostics(), check(&changed).diagnostics());
     let report = base.check(&load(&folder, "second.lus"));
     assert_eq!(report.taken(), LENGTH);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A module of a root that a path of a run names is the module a later
+/// run reaches through the root: the base keeps it once checked, as the
+/// file of a library is checked as a program and reached by others.
+#[test]
+fn a_module_of_a_root_a_path_names_is_checked_once_over_a_base() {
+    const LENGTH: usize = 10;
+    let folder = folder("named");
+    chain(&folder, LENGTH);
+    let last = LENGTH - 1;
+    let base = Base::none(Limits::default());
+    let named = load(&folder, &format!("lib/link_{last}.lus"));
+    let report = base.check(&named);
+    assert_eq!(report.taken(), 0);
+    assert_eq!(report.checked_of_roots().len(), LENGTH);
+    write(
+        &folder.join("first.lus"),
+        &format!("top: lib.link_{last}.Flag = lib.link_{last}.value;\n"),
+    );
+    let first = load(&folder, "first.lus");
+    let report = base.check(&first);
+    assert_eq!(report.taken(), LENGTH);
+    assert!(report.checked_of_roots().is_empty());
+    assert_eq!(report.diagnostics(), check(&first).diagnostics());
     let _ = std::fs::remove_dir_all(&folder);
 }
 
