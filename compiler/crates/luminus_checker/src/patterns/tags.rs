@@ -15,8 +15,10 @@
 //! Time: O(the tokens of the class of the address), each compared once
 //! (`tokens::at_address`).
 
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_tokens::view::Tokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_diagnostics::{Diagnostic, Value as Named};
 use luminus_reduced::Node;
@@ -46,7 +48,7 @@ pub(super) fn in_cell(
         return Ok(None);
     }
     let address = check.typing().value(typed)?;
-    let Some((held, content)) = token_at(check, node, address)? else {
+    let Some((held, content)) = token_at(&mut check.tokens(), node, address)? else {
         return Err(check.checker.error_found_by(
             Code::NoAccessHere,
             "memory.md",
@@ -63,7 +65,7 @@ pub(super) fn in_cell(
     if check.typing().shell_parts(held.type_)?.is_some() {
         match check.checker.rules.converting().tag_bytes(of)? {
             TagBytes::Outside => {}
-            TagBytes::Niche => return Err(in_niche(check, node, of)?),
+            TagBytes::Niche => return Err(in_niche(&mut check.asking(), node, of)?),
             TagBytes::Unknown => {
                 return Err(check.checker.error_found_by(
                     Code::NoAccessHere,
@@ -102,12 +104,11 @@ pub(super) fn in_cell(
 /// access there, or else the shell of a cut there; none where neither is
 /// in scope unspent.
 fn token_at(
-    check: &mut Walking<'_>,
+    check: &mut Tokens<'_, '_>,
     node: Node,
     address: Value,
 ) -> Stopping<Option<(Held, Value)>> {
-    let (live, _) =
-        luminus_checker_tokens::address::at_address(&mut check.tokens(), node, address, false)?;
+    let (live, _) = luminus_checker_tokens::address::at_address(check, node, address, false)?;
     let mut shell = None;
     for held in live {
         let (content, is_access) = match (
@@ -141,22 +142,22 @@ fn token_at(
 /// is a `type` that nothing binds, the message names the type and where
 /// it is, and there is no edit. O(the names of the file) to find the
 /// statement.
-fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
+fn in_niche(check: &mut Asking<'_, '_>, node: Node, of: Value) -> Stopping<Stop> {
     let weak = check.checker.rules.converting().weak_head(of)?;
     let (block, member) = match luminus_checker_asking::shapes::called(
-        &mut check.asking(),
+        check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         weak,
     )? {
         Some((mentioned, _)) => (mentioned.block.cloned(), mentioned.member),
         None => return Err(luminus_rules::Wrong::malformed().into()),
     };
-    let written = luminus_checker_report::printer::printed(&mut check.checker, weak);
-    let run = &check.checker;
+    let written = luminus_checker_report::printer::printed(check.checker, weak);
     // The statement of the type in this file, and how many constructors
     // it has.
     let here = match &block {
-        None => run
+        None => check
+            .checker
             .members
             .own()
             .values()
@@ -164,20 +165,29 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
             .map(|own| {
                 (
                     own.statement,
-                    run.members.own_types().get(&member).map_or(0, Vec::len),
+                    check
+                        .checker
+                        .members
+                        .own_types()
+                        .get(&member)
+                        .map_or(0, Vec::len),
                 )
             }),
         Some(block)
-            if run
+            if check
+                .checker
                 .members
                 .names()
                 .holds(std::sync::Arc::as_ptr(block) as usize) =>
         {
-            run.members
+            check
+                .checker
+                .members
                 .names()
                 .statement_of(block, member)
                 .map(|statement| {
-                    let count = run
+                    let count = check
+                        .checker
                         .members
                         .names()
                         .constructors_of(block, member)
@@ -191,7 +201,7 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
         "the access to the cell is cut, and the layout of {type} keeps the tag in the bytes of a field: with no access, the tag is read through the shell only where no field covers it, as `#[tag(u8)]` before the statement of {type} keeps it",
     )
     .with("type", Named::Text(written));
-    let place = run.here.place(at_node(node));
+    let place = check.checker.here.place(at_node(node));
     let mut diagnostic = Diagnostic::new(Code::NoAccessHere, place, message).found_by("memory.md");
     if let Some((statement, count)) = here
         && let Some(&written_in) = check.checker.here.statements().get(statement as usize)

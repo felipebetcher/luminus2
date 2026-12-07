@@ -78,6 +78,7 @@
 //! above `t`), each O(the arguments squared) conversions, each of the
 //! size of the entries the layer adds.
 
+use luminus_checker_state::checker::Checker;
 use luminus_diagnostics::Value as Named;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -474,13 +475,13 @@ pub fn answers(
 /// LUS2001 where an index at a log does not hold the start a type asks
 /// it to grow from (`language/syntax.md`, Where paths meet, Logs).
 pub fn not_held(
-    check: &mut Asking<'_, '_>,
+    check: &mut Checker<'_>,
     at: luminus_names::names::At,
     (index, start): (Value, Value),
 ) -> Stop {
-    let index = luminus_checker_report::printer::printed(check.checker, index);
-    let start = luminus_checker_report::printer::printed(check.checker, start);
-    check.checker.error_found_by(
+    let index = luminus_checker_report::printer::printed(check, index);
+    let start = luminus_checker_report::printer::printed(check, start);
+    check.error_found_by(
         luminus_diagnostics::Code::TypeMismatch,
         "syntax.md#where-paths-meet",
         at,

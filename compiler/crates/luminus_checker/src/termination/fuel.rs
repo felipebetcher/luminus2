@@ -29,6 +29,7 @@
 //! them
 
 use crate::walk::root::Walking;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::fuel::{Candidate, Made, type_argument};
@@ -69,7 +70,7 @@ pub(crate) fn binder<'s>(
         .checker
         .needed(Role::Accessible, at_node(node), MEASURE)?;
     let subject = check.checker.rules.counting().subject();
-    let function = luminus_checker_asking::library::mentioned(&mut check.asking(), accessible)?;
+    let function = luminus_checker_asking::library::mentioned(check.asking().checker, accessible)?;
     let type_ = luminus_checker_tokens::checked::called(
         check,
         function,
@@ -400,7 +401,12 @@ fn gap(
         {
             Some(luminus_rules::Numeric::Natural) => Some(Candidate {
                 text: format!("truncated_difference({b_text}, {a_text})"),
-                value: measured(check, node, Role::TruncatedDifference, &[b, a])?,
+                value: measured(
+                    &mut check.asking(),
+                    node,
+                    Role::TruncatedDifference,
+                    &[b, a],
+                )?,
             }),
             Some(luminus_rules::Numeric::Fixed {
                 signed: Some(false),
@@ -409,11 +415,16 @@ fn gap(
                 let Some(width) = type_argument(&mut check.tokens(), type_, 1)? else {
                     return Ok(None);
                 };
-                let a = measured(check, node, Role::NaturalOf, &[width, a])?;
-                let b = measured(check, node, Role::NaturalOf, &[width, b])?;
+                let a = measured(&mut check.asking(), node, Role::NaturalOf, &[width, a])?;
+                let b = measured(&mut check.asking(), node, Role::NaturalOf, &[width, b])?;
                 Some(Candidate {
                     text: format!("truncated_difference(natural({b_text}), natural({a_text}))"),
-                    value: measured(check, node, Role::TruncatedDifference, &[b, a])?,
+                    value: measured(
+                        &mut check.asking(),
+                        node,
+                        Role::TruncatedDifference,
+                        &[b, a],
+                    )?,
                 })
             }
             _ => None,
@@ -500,7 +511,7 @@ fn candidate(
             };
             Some(Candidate {
                 text: format!("natural({name})"),
-                value: measured(check, node, Role::NaturalOf, &[width, local])?,
+                value: measured(&mut check.asking(), node, Role::NaturalOf, &[width, local])?,
             })
         }
         luminus_rules::Numeric::Integer
@@ -528,7 +539,7 @@ fn candidate(
                 };
                 return Ok(Some(Candidate {
                     text: format!("length({name})"),
-                    value: measured(check, node, Role::Length, &[item, local])?,
+                    value: measured(&mut check.asking(), node, Role::Length, &[item, local])?,
                 }));
             }
             // Of another inductive type, the number of its constructors.
@@ -541,7 +552,7 @@ fn candidate(
             }
             Some(Candidate {
                 text: format!("nodes({name})"),
-                value: measured(check, node, Role::Nodes, &[type_, local])?,
+                value: measured(&mut check.asking(), node, Role::Nodes, &[type_, local])?,
             })
         }
     })
@@ -553,11 +564,11 @@ const MEASURE: &str = "a measure of termination";
 
 /// A role a measure of termination reads, applied.
 fn measured(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     node: luminus_reduced::Node,
     role: Role,
     arguments: &[Value],
 ) -> Stopping<Value> {
     let played = check.checker.needed(role, at_node(node), MEASURE)?;
-    luminus_checker_asking::library::applied(&mut check.asking(), played, arguments)
+    luminus_checker_asking::library::applied(check, played, arguments)
 }

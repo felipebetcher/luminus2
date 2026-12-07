@@ -23,6 +23,7 @@ use crate::termination::measure::{Recursion, binder_entered};
 use crate::termination::order::decide;
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::termination::Source;
 use luminus_checker_tokens::fuel::{Callee, Fuel, Measured, measure_of};
@@ -64,20 +65,19 @@ pub(crate) fn again_owed<'s>(
 /// What a second walk said since `diagnostics`: the measure's verdict
 /// stands, the first walk said the rest of what the source says, and an
 /// error the first walk did not give is a fault of the compiler.
-fn verdicts_only(check: &mut Walking<'_>, diagnostics: usize) {
-    let run = &mut check.checker;
-    let said = run.said.take_said_since(diagnostics);
+fn verdicts_only(check: &mut Checker<'_>, diagnostics: usize) {
+    let said = check.said.take_said_since(diagnostics);
     for diagnostic in said {
         let measure = matches!(
             diagnostic.code,
             Code::CannotProveItEnds | Code::BudgetPassed
         );
         if measure {
-            run.said.say(diagnostic);
+            check.said.say(diagnostic);
         } else if diagnostic.code.severity() == luminus_diagnostics::Severity::Error {
             let place = diagnostic.place;
-            run.said.say(diagnostic);
-            run.said.say(luminus_diagnostics::Diagnostic::new(
+            check.said.say(diagnostic);
+            check.said.say(luminus_diagnostics::Diagnostic::new(
                 Code::CompilerFault,
                 place,
                 Message::new(
@@ -134,11 +134,10 @@ fn again_part<'s>(
     check.start_statement(statements[first as usize], first);
     let limits = check.checker.members.admissions().limits();
     check.checker.rules.within(limits);
-    let run = &mut check.checker;
-    let diagnostics = run.said.said().len();
-    let declared = run.members.places().len();
+    let diagnostics = check.checker.said.said().len();
+    let declared = check.checker.members.places().len();
     // The reasons of the first walk stand for the first bodies alone.
-    run.members.forget_reasons_of(members);
+    check.checker.members.forget_reasons_of(members);
     let walked = walk_part(check, statements, members, &sources);
     let (outcome, part) = match walked {
         Ok((part, maker)) => (Ok(()), Some((part, maker))),
@@ -146,7 +145,7 @@ fn again_part<'s>(
     };
     check.checker.cycles.clear_renamed();
     crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
-    verdicts_only(check, diagnostics);
+    verdicts_only(&mut check.checker, diagnostics);
     let Some((part, maker)) = part else {
         for &member in members {
             match check.checker.rules.failed(member) {
@@ -183,10 +182,10 @@ fn walk_part<'s>(
         let names = binder_names(check, statement, function);
         let type_ = declared_type(check, member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
-        let fueled = crate::definitions::statement::reserve(check, At::Node(function));
+        let fueled = crate::definitions::statement::reserve(&mut check.checker, At::Node(function));
         check.checker.rules.declare(fueled, &typed)?;
         let value = check.typing().value(&typed)?;
-        crate::definitions::statement::decide_by_type(check, fueled, value);
+        crate::definitions::statement::decide_by_type(&mut check.asking(), fueled, value);
         check.checker.cycles.renamed(member, fueled);
         measured.push(Measured::of(Callee::Member(fueled), position, made));
         part.push(Again {
@@ -250,13 +249,12 @@ fn in_statement<'s>(
     index: u32,
 ) -> luminus_reduced::Statement<'s> {
     let statement = statements[index as usize];
-    let run = &mut check.checker;
-    if run.here.statement_index() != index {
+    if check.checker.here.statement_index() != index {
         check.statement_walk.uses = None;
         check.statement_walk.name_places = None;
         check.statement_walk.ends_at.clear();
     }
-    run.here.stand_in_statement(statement, index);
+    check.checker.here.stand_in_statement(statement, index);
     statement
 }
 
@@ -353,7 +351,7 @@ fn walk_fueled<'s>(
                     |check, position, local, mark| match names.get(position) {
                         Some(name) => check.checker.scope.enter(*name, local),
                         None => {
-                            binder_entered(check, local);
+                            binder_entered(&mut check.tokens, local);
                             check.checker.scope.enter_own(local, mark);
                         }
                     },
@@ -388,9 +386,8 @@ fn rewritten<'s>(
     check.start_statement(statements[index as usize], index);
     let limits = check.checker.members.admissions().limits();
     check.checker.rules.within(limits);
-    let run = &mut check.checker;
-    let diagnostics = run.said.said().len();
-    let declared = run.members.places().len();
+    let diagnostics = check.checker.said.said().len();
+    let declared = check.checker.members.places().len();
     check.statement_walk.defining = Some(again.member);
     let first_unknown = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let names = &again.names;
@@ -484,7 +481,7 @@ fn rewritten<'s>(
     let outcome = body.map(|body| check.logs.bodies.push(body));
     let walked =
         crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
-    verdicts_only(check, diagnostics);
+    verdicts_only(&mut check.checker, diagnostics);
     if !walked {
         match check.checker.rules.failed(again.member) {
             // A definition walked again keeps the type its name was bound

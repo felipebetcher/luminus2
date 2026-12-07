@@ -103,11 +103,11 @@ pub(crate) fn thawed(
         let steps = match crate::relation::relation(check, node, &asked_address, &held_address)? {
             Relation::Same => Vec::new(),
             Relation::Inside(steps) => steps,
-            Relation::Stopped(spent) => return Err(budget(check, node, spent)),
+            Relation::Stopped(spent) => return Err(budget(check.checker, node, spent)),
             Relation::Other if asked_address.steps.is_empty() && held_address.steps.is_empty() => {
                 match same_argument(check, node, asked.types[at], theirs, address, true)? {
                     Same::Converts => Vec::new(),
-                    Same::Stopped(spent) => return Err(budget(check, node, spent)),
+                    Same::Stopped(spent) => return Err(budget(check.checker, node, spent)),
                     Same::Proved(_) | Same::Apart | Same::Doubt(_) => continue,
                 }
             }
@@ -120,7 +120,7 @@ pub(crate) fn thawed(
         };
         // The cell type is the fact's own, which is the record's where it
         // is at an address above the one asked.
-        let Some(of) = pointed(check, &frozen)? else {
+        let Some(of) = pointed(&mut check.asking(), &frozen)? else {
             return Ok(None);
         };
         let content = frozen.arguments[content];
@@ -138,7 +138,7 @@ pub(crate) fn thawed(
                 former,
             },
         );
-        let held = held_local(check, made[1])?;
+        let held = held_local(&mut check.checker.rules, made[1])?;
         return Ok(Some(cut_down(check, node, held, &steps)?));
     }
     Ok(None)

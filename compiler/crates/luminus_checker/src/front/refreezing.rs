@@ -45,7 +45,7 @@ pub(crate) fn frozen_again(
     };
     let freezes = instance_mentioned(&mut check.tokens(), &instance)?;
     let Some(index) = luminus_checker_search::decisions::field_index(
-        &mut check.searching(),
+        check.searching().checker,
         freezes.type_(),
         "freeze",
     )?

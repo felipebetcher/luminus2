@@ -48,6 +48,7 @@ use luminus_checker_search::deciders::Quietly;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_tokens::view::Tokens;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -60,7 +61,7 @@ use luminus_rules::Value;
 /// binder of the scope from `depth`, where the binders of its join point
 /// begin. None where it names none.
 pub(crate) fn signals_of(
-    check: &mut Walking<'_>,
+    check: &mut Tokens<'_, '_>,
     depth: usize,
 ) -> Stopping<Option<(Value, usize)>> {
     if check.checker.members.offered(Role::WaitsOn).is_none() {
@@ -83,7 +84,7 @@ pub(crate) fn signals_of(
 /// The first argument of a type whose head is the former that plays
 /// `role`. O(the head of the type).
 pub(super) fn argument_of_role(
-    check: &mut Walking<'_>,
+    check: &mut Tokens<'_, '_>,
     type_: Value,
     role: Role,
 ) -> Stopping<Option<Value>> {
@@ -94,7 +95,7 @@ pub(super) fn argument_of_role(
         type_,
     )? {
         Some((mentioned, Some(_))) => luminus_checker_state::roles::plays(
-            &mut check.checker,
+            check.checker,
             mentioned.block,
             mentioned.member,
             role,
@@ -104,7 +105,7 @@ pub(super) fn argument_of_role(
     if !plays {
         return Ok(None);
     }
-    luminus_checker_tokens::fuel::type_argument(&mut check.tokens(), type_, 0)
+    luminus_checker_tokens::fuel::type_argument(check, type_, 0)
 }
 
 /// The wait a call of a loop that names `signals`, by its binder at
@@ -147,7 +148,7 @@ pub(crate) fn wait(
         let part = luminus_rules::Typing::part_apart(check, |check| {
             let subject = check.checker.rules.counting().subject();
             let function = luminus_checker_asking::library::library(
-                &mut check.asking(),
+                check.asking().checker,
                 node,
                 Role::Waited,
                 "a turn that waits",
@@ -196,7 +197,7 @@ impl luminus_checker_state::checker::Leaves for Named {}
 fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> Stopping<bool> {
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(
-            &mut check.asking(),
+            check.asking().checker,
             node,
             Role::Waited,
             "a turn that waits",

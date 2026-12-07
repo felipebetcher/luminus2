@@ -85,6 +85,8 @@
 //! variables in the context of extensible unification", 1992): what a
 //! solution wakes is what waited on it, with no scan of what sleeps.
 
+use crate::view::AskingKept;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading;
 use luminus_diagnostics::Code;
 use luminus_rules::ConversionReads;
@@ -183,11 +185,7 @@ pub fn undecided(check: &mut Asking<'_, '_>, blocked: Blocked) -> Result<Convers
 /// The unknown a comparison waits on once its pairs were gone on from
 /// (`undecided`): that of the first pair still blocked, or that the
 /// rules found where the search left none.
-fn waits_on(
-    check: &luminus_checker_state::checker::Checker<'_>,
-    answer: Conversion,
-    owed: Owed,
-) -> Option<Unknown> {
+fn waits_on(check: &Checker<'_>, answer: Conversion, owed: Owed) -> Option<Unknown> {
     match answer {
         Conversion::Blocked(blocked) => check.rules.first_waits_on(blocked),
         Conversion::Equal | Conversion::Apart(_) => None,
@@ -218,7 +216,7 @@ pub fn answered<'s, S: GoesOn>(
         Ok((step, owed)) => {
             if let Some(owed) = owed {
                 let on = waits_on(check.checker, answer, owed);
-                owed_waits(check, owed, on);
+                owed_waits(check.checker, owed, on);
             }
             Ok(step)
         }
@@ -278,7 +276,7 @@ fn solved_from<T>(
 fn answered_kept<T>(check: &mut Asking<'_, '_>, fitted: Fitted<T>) -> Result<T, Refusal> {
     let (answer, owed) = answered_question(check, fitted)?;
     for (owed, on) in owed {
-        owed_waits(check, owed, on);
+        owed_waits(check.checker, owed, on);
     }
     Ok(answer)
 }
@@ -1003,11 +1001,16 @@ pub fn compare(
     match fitted.and_then(|fitted| answered_question(check, fitted)) {
         Ok(((), owed)) => {
             for (owed, on) in owed {
-                owed_waits_at(check, owed, on, place);
+                owed_waits_at(check.checker, owed, on, place);
             }
             Ok(())
         }
-        Err(refusal) => Err(compare_refused(check, refusal, (found, expected), place)),
+        Err(refusal) => Err(compare_refused(
+            check.checker,
+            refusal,
+            (found, expected),
+            place,
+        )),
     }
 }
 
@@ -1039,16 +1042,16 @@ fn fitted(
 /// Keeps a comparison the rules owe, where the walk stands, to ask it
 /// again once the unknown it waits on is solved; at once where it waits
 /// on none.
-fn owed_waits(check: &mut Asking<'_, '_>, owed: Owed, on: Option<Unknown>) {
-    let place = luminus_checker_state::checker::standing_place(check.checker);
+fn owed_waits(check: &mut Checker<'_>, owed: Owed, on: Option<Unknown>) {
+    let place = luminus_checker_state::checker::standing_place(check);
     owed_waits_at(check, owed, on, place);
 }
 
 /// `owed_waits`, blamed at `place` where it is refused.
-fn owed_waits_at(check: &mut Asking<'_, '_>, owed: Owed, on: Option<Unknown>, place: Place) {
-    let asked = check.checker.here.check_asked_at(place);
+fn owed_waits_at(check: &mut Checker<'_>, owed: Owed, on: Option<Unknown>, place: Place) {
+    let asked = check.here.check_asked_at(place);
     let step = Waiting::new(Waits::Owed(owed, asked), place);
-    let unknowns = luminus_checker_state::checker::unknowns(check.checker);
+    let unknowns = luminus_checker_state::checker::unknowns(check);
     match on {
         Some(on) => {
             unknowns.wait_new(on, step);
@@ -1086,21 +1089,21 @@ pub(crate) fn owed_compared(
         }
         Err(refusal) => {
             let sides = (comparison.found(), comparison.expected());
-            Err(compare_refused(check, refusal, sides, place))
+            Err(compare_refused(check.checker, refusal, sides, place))
         }
     }
 }
 
 /// A comparison refused at a place: a mismatch says both types.
 fn compare_refused(
-    check: &mut Asking<'_, '_>,
+    check: &mut Checker<'_>,
     refusal: Refusal,
     (found, expected): (Value, Value),
     place: Place,
 ) -> Stop {
     match refusal.is_mismatch() {
-        true => luminus_checker_report::blame::mismatch(check.checker, found, expected, place),
-        false => blame(check.checker, refusal.into(), place),
+        true => luminus_checker_report::blame::mismatch(check, found, expected, place),
+        false => blame(check, refusal.into(), place),
     }
 }
 
@@ -1227,8 +1230,8 @@ pub struct Since {
 
 impl Since {
     /// What a statement that begins now is to look at when it ends.
-    pub fn begin(check: &mut Asking<'_, '_>) -> Self {
-        let (unknowns, walks) = luminus_checker_state::checker::unknowns(check.checker).unsettled();
+    pub fn begin(check: &mut Checker<'_>) -> Self {
+        let (unknowns, walks) = luminus_checker_state::checker::unknowns(check).unsettled();
         Self { unknowns, walks }
     }
 
@@ -1350,13 +1353,13 @@ struct Indexed {
 // tidy(waits stop_waits): a binder of the scope whose reading waits is stuck on what it waits on,
 // and entered again once that is solved (`entered_scope`)
 fn stuck_on<T>(
-    check: &mut Asking<'_, '_>,
+    check: &mut AskingKept<'_>,
     place: usize,
     read: impl Reading<T>,
 ) -> Stopping<Option<T>> {
     match read.refused_as_none() {
         Err(Stop::Waits(on)) => {
-            let hypotheses = &mut check.asking.logs.hypotheses;
+            let hypotheses = &mut check.logs.hypotheses;
             let entry = &mut hypotheses.indexed[place];
             if !entry.stuck {
                 entry.stuck = true;
@@ -1522,8 +1525,8 @@ fn entered_scope(
     check: &mut Asking<'_, '_>,
     aside: &luminus_checker_state::kept::Aside,
 ) -> Stopping<()> {
-    let run = &mut check.checker;
-    let mut kept = run
+    let mut kept = check
+        .checker
         .scope
         .indexed_standing(&check.asking.logs.hypotheses.indexed, |indexed| {
             indexed.binder
@@ -1613,7 +1616,7 @@ fn entered_scope(
         // its fields (`language/theory.md`, The class), and a local held at
         // `ghost` holds no token in hand.
         let held = check.checker.rules.converting().held_local(local);
-        let held = stuck_on(check, place, held)?.unwrap_or(luminus_rules::Held::Ghost);
+        let held = stuck_on(check.asking, place, held)?.unwrap_or(luminus_rules::Held::Ghost);
         let type_ = check.checker.rules.local_type(local);
         let neutral = check
             .checker
@@ -1621,7 +1624,7 @@ fn entered_scope(
             .converting()
             .settled_head(type_)
             .map(|settled| settled.neutral().is_some());
-        if stuck_on(check, place, neutral)? == Some(true) {
+        if stuck_on(check.asking, place, neutral)? == Some(true) {
             let waited = check.checker.rules.converting().unknown_read(type_, &[])?;
             let hypotheses = &mut check.asking.logs.hypotheses;
             let place = hypotheses.indexed.len() - 1;
@@ -1633,7 +1636,7 @@ fn entered_scope(
         }
         // Rule 5, as the count states it (`luminus_count`, `paths.rs`).
         let ends = check.checker.rules.counting().binding_ends(local);
-        if stuck_on(check, place, ends)? == Some(true) {
+        if stuck_on(check.asking, place, ends)? == Some(true) {
             let found = Hypothesis {
                 position: position as u32,
                 order: next(),
@@ -1653,7 +1656,7 @@ fn entered_scope(
         )];
         while let Some((value, type_, inside, path, held, hidden)) = work.pop() {
             let sides = check.checker.rules.converting().equal_sides(type_);
-            if let Some([_, left, right]) = stuck_on(check, place, sides)?.flatten() {
+            if let Some([_, left, right]) = stuck_on(check.asking, place, sides)?.flatten() {
                 let found = Hypothesis {
                     position: position as u32,
                     order: next(),
@@ -1761,7 +1764,7 @@ fn entered_scope(
                     .push(linked);
             }
             let found = check.checker.rules.converting().found_in_scope(type_);
-            if stuck_on(check, place, found)? == Some(true)
+            if stuck_on(check.asking, place, found)? == Some(true)
                 || crate::unify::answers(check, type_, false)?
             {
                 let head = head_of(check, type_)?;
@@ -1784,7 +1787,7 @@ fn entered_scope(
                 // `NoSize` is, is a fact of that judgment too.
                 if head.is_none()
                     && let read = result_head(check, type_)
-                    && let Some(result) = stuck_on(check, place, read)?.flatten()
+                    && let Some(result) = stuck_on(check.asking, place, read)?.flatten()
                 {
                     check
                         .asking
@@ -1798,11 +1801,12 @@ fn entered_scope(
                 // A record stated of values is a hypothesis, and so is
                 // each of its fields.
                 let class = check.checker.rules.converting().class_of(type_);
-                if !matches!(stuck_on(check, place, class)?, Some(class) if !class.proposition) {
+                if !matches!(stuck_on(check.asking, place, class)?, Some(class) if !class.proposition)
+                {
                     continue;
                 }
             } else if let read = result_head(check, type_)
-                && let Some(head) = stuck_on(check, place, read)?.flatten()
+                && let Some(head) = stuck_on(check.asking, place, read)?.flatten()
             {
                 let found = Hypothesis {
                     position: position as u32,
@@ -1841,7 +1845,7 @@ fn entered_scope(
                 continue;
             }
             let fields = luminus_checker_report::printer::field_signs(check.checker, type_);
-            let Some((fields, signs)) = stuck_on(check, place, fields)?.flatten() else {
+            let Some((fields, signs)) = stuck_on(check.asking, place, fields)?.flatten() else {
                 continue;
             };
             let head = head_of(check, type_)?;
@@ -1866,8 +1870,8 @@ fn entered_scope(
                     .rules
                     .converting()
                     .held(mark, field_type, held);
-                let field_held =
-                    stuck_on(check, place, field_held)?.unwrap_or(luminus_rules::Held::Ghost);
+                let field_held = stuck_on(check.asking, place, field_held)?
+                    .unwrap_or(luminus_rules::Held::Ghost);
                 work.push((
                     field_value,
                     field_type,
@@ -2171,10 +2175,10 @@ pub fn live_held_of(
             }
             continue;
         }
-        if read_through_names(check, token.local, &token.path) {
+        if read_through_names(check.checker, token.local, &token.path) {
             continue;
         }
-        if spent_whole(check, token.local, &token.path)?.is_some() {
+        if spent_whole(check.checker, token.local, &token.path)?.is_some() {
             continue;
         }
         live.push((
@@ -2201,18 +2205,15 @@ pub fn live_held_of(
 /// path, so the answer reads the uses alone, and a record that holds
 /// itself costs no more than another. O(the uses of the local).
 pub fn spent_whole(
-    check: &mut Asking<'_, '_>,
+    check: &mut Checker<'_>,
     local: luminus_rules::Local,
     path: &[u32],
 ) -> Stopping<Option<Option<luminus_names::names::Place>>> {
-    if let Some(place) =
-        luminus_checker_state::path_index::spent_for_choice(check.checker, local, path)?
-    {
+    if let Some(place) = luminus_checker_state::path_index::spent_for_choice(check, local, path)? {
         return Ok(Some(luminus_names::names::Place::of_spot(place)));
     }
     // A record a statement opened into names holds its fields there.
-    if luminus_checker_state::path_index::opened_into_names(check.checker, local, path)
-        == Some(path.len())
+    if luminus_checker_state::path_index::opened_into_names(check, local, path) == Some(path.len())
     {
         return Ok(Some(None));
     }
@@ -2224,11 +2225,11 @@ pub fn spent_whole(
 /// through those names, so the field is no token of its own, and the
 /// field and its name are not two tokens. O(the uses of the local).
 pub fn read_through_names(
-    check: &mut Asking<'_, '_>,
+    check: &mut Checker<'_>,
     local: luminus_rules::Local,
     path: &[u32],
 ) -> bool {
-    luminus_checker_state::path_index::opened_into_names(check.checker, local, path)
+    luminus_checker_state::path_index::opened_into_names(check, local, path)
         .is_some_and(|opened| opened < path.len())
 }
 
@@ -2270,13 +2271,12 @@ pub fn private_constructor(check: &mut Asking<'_, '_>, type_: Value) -> Stopping
     else {
         return Ok(false);
     };
-    let run = &*check;
-    let hidden = run
+    let hidden = check
         .checker
         .members
         .constructors(mentioned.block, mentioned.member)
         .is_some_and(|constructors| constructors.iter().any(|constructor| !constructor.public));
-    Ok(hidden && run.checker.members.home(mentioned.block).is_some())
+    Ok(hidden && check.checker.members.home(mentioned.block).is_some())
 }
 
 /// The head a side of an equation is kept under: a variable, the member
@@ -2530,21 +2530,21 @@ pub fn owed_at_last(check: &mut Asking<'_, '_>, owed: Owed) -> Result<AtLast, Wr
 /// still waits on it is answered by nothing more that comes. Where a part
 /// of the statement failed, it may rest on that part, and is not said
 /// (`a_part_failed`).
-pub fn cannot_infer(check: &mut Asking<'_, '_>, unknown: Unknown) -> Stop {
+pub fn cannot_infer(check: &mut Checker<'_>, unknown: Unknown) -> Stop {
     if luminus_checker_state::unknowns::a_part_failed(
-        check.checker,
+        check,
         luminus_checker_state::unknowns::Asked::WherePathsMeet,
     ) {
         return Stop::Reported;
     }
-    let Some(entry) = luminus_checker_state::checker::unknowns(check.checker)
+    let Some(entry) = luminus_checker_state::checker::unknowns(check)
         .get(unknown)
         .cloned()
     else {
         return Wrong::malformed().into();
     };
     let message = open_message(&entry.role);
-    check.checker.error_found_by(
+    check.error_found_by(
         Code::CannotInfer,
         open_section(&entry.role),
         entry.place,
@@ -2642,7 +2642,7 @@ pub fn unknown_at(
     role: Purpose,
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.typing().hole(expected)?;
-    noted(check, unknown, at, role);
+    noted(check.checker, unknown, at, role);
     Ok((unknown, typed))
 }
 
@@ -2657,15 +2657,15 @@ pub fn found_at(
     (role, found): (Purpose, luminus_rules::FoundFor),
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.typing().found_value(expected, found)?;
-    noted(check, unknown, at, role);
+    noted(check.checker, unknown, at, role);
     Ok((unknown, typed))
 }
 
 /// Notes what an unknown is for and where it was made.
-fn noted(check: &mut Asking<'_, '_>, unknown: Unknown, at: impl Where, role: Purpose) {
-    let computed = check.checker.rules.count_kept().position_here().computed();
-    let place = at.place(&check.checker.here);
-    let entry = luminus_checker_state::checker::unknowns(check.checker).entry_mut(unknown);
+fn noted(check: &mut Checker<'_>, unknown: Unknown, at: impl Where, role: Purpose) {
+    let computed = check.rules.count_kept().position_here().computed();
+    let place = at.place(&check.here);
+    let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (role, place, computed);
 }
 

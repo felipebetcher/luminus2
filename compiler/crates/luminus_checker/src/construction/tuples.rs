@@ -98,7 +98,7 @@ pub(crate) fn tuple<'s>(
     };
     let callee = builds(check, expected.type_())?;
     let fields = read_entries(
-        check,
+        &mut check.checker,
         node,
         entries,
         &signs,
@@ -242,12 +242,11 @@ fn tuple_of<'s>(
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
             // where its type does not already say it.
-            let run = &check.checker;
             let held_ghost = fields[position]
                 .held
-                .and_then(|local| run.scope.locals().get(&local))
+                .and_then(|local| check.checker.scope.locals().get(&local))
                 .is_some_and(|binder| {
-                    run.scope.binders()[*binder as usize].mark == Some(Class::Ghost)
+                    check.checker.scope.binders()[*binder as usize].mark == Some(Class::Ghost)
                 });
             let mark = (held_ghost
                 && !matches!(

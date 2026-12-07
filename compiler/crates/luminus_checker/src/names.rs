@@ -13,6 +13,8 @@ use crate::walk::steps::{Step, postpone};
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::text;
+use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
@@ -45,20 +47,19 @@ pub(crate) fn self_with_closed(
 /// The member a name or a path stands for, read with nothing written;
 /// none for a binder, a member of the block in work and any other form.
 pub(crate) fn named_member<'s>(
-    check: &mut Walking<'s>,
+    check: &mut Checker<'s>,
     node: Node,
 ) -> Stopping<Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)>> {
-    let statement = check.checker.here.statement();
+    let statement = check.here.statement();
     let Some((head, fields)) = statement.path(node) else {
         return Ok(None);
     };
     if fields.is_empty() {
-        let run = &mut check.checker;
-        let written = run.here.statement().text(head);
-        return Ok(luminus_checker_state::resolve::member_named(run, written));
+        let written = check.here.statement().text(head);
+        return Ok(luminus_checker_state::resolve::member_named(check, written));
     }
     Ok(
-        match luminus_checker_state::resolve::path(&mut check.checker, head, &fields)? {
+        match luminus_checker_state::resolve::path(check, head, &fields)? {
             Some((Stands::Member(block, member), taken)) if taken == fields.len() => {
                 Some((block, *member))
             }
@@ -130,7 +131,9 @@ pub(crate) fn unapplied<'s>(
             let step = Step::Check { node, expected };
             return postpone(check, step, Some(expected), on, at_node(node)).map(Some);
         }
-        if let Some(found) = crate::operators::operation::at_number(check, operation, first)? {
+        if let Some(found) =
+            crate::operators::operation::at_number(&mut check.searching(), operation, first)?
+        {
             callee = found;
             redirected = true;
         }
@@ -180,7 +183,7 @@ pub(crate) fn unapplied<'s>(
             return Ok(None);
         }
         let function = luminus_checker_state::resolve::member(&mut check.checker, block, member)?;
-        stand_at(&mut check.tokens(), at_node(node));
+        stand_at(check.tokens().checker, at_node(node));
         return checked(&mut check.tokens(), node, function, expected).map(Some);
     }
     // The lambda over the binders of the type expected, which calls the
@@ -194,7 +197,7 @@ pub(crate) fn unapplied<'s>(
         |_, _| None,
         |check, _, local, mark| {
             check.checker.scope.enter_marked(None, local, mark);
-            stand_at(&mut check.tokens(), at_node(node));
+            stand_at(check.tokens().checker, at_node(node));
         },
         |check, _, result| {
             // Its binders are the entries of the scope from `depth` on.
@@ -292,12 +295,16 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
             let subject = check.checker.rules.counting().subject();
             return crate::definitions::local::called(check, node, written, None, subject);
         }
-        Some(false) => return Err(crate::definitions::local::not_called(check, name)),
+        Some(false) => {
+            return Err(crate::definitions::local::not_called(
+                &mut check.checker,
+                name,
+            ));
+        }
         None => {}
     }
     crate::definitions::root_module::mentioned(check, name);
-    let run = &mut check.checker;
-    let stands = match resolve(run, written, false) {
+    let stands = match resolve(&check.checker, written, false) {
         Resolved::Local(local) => {
             // A token of the scope around a lambda is read through its
             // environment (`environment.rs`).
@@ -312,34 +319,33 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
             return crate::places::records::used_whole(check, node, written, local);
         }
         Resolved::Own(Some(member)) => return own(&mut check.checker, member),
-        Resolved::Own(None) => return Err(untyped(&mut run.here, written, None)),
+        Resolved::Own(None) => return Err(untyped(&mut check.checker.here, written, None)),
         Resolved::Stands(stands) => Some(stands),
-        Resolved::Root | Resolved::Outside => bare(&run.members, written),
+        Resolved::Root | Resolved::Outside => bare(&check.checker.members, written),
     };
     match stands {
         Some(Stands::Member(block, member)) => {
             luminus_checker_state::resolve::member(&mut check.checker, block, *member)
         }
-        Some(Stands::Failed(failure)) => Err(untyped(&mut run.here, written, Some(failure))),
-        Some(Stands::Module(_)) => Err(run.error(
+        Some(Stands::Failed(failure)) => {
+            Err(untyped(&mut check.checker.here, written, Some(failure)))
+        }
+        Some(Stands::Module(_)) => Err(check.checker.error(
             Code::ModuleWhereValueIsAsked,
             at_name(name),
             Message::new("a module has no type: bind it, or reach a field"),
         )),
-        None if run.members.program().is_root(written) => Err(run.error(
+        None if check.checker.members.program().is_root(written) => Err(check.checker.error(
             Code::ModuleWhereValueIsAsked,
             at_name(name),
             Message::new("a root is only the head of a path"),
         )),
-        None => Err(unknown_name(run, name)),
+        None => Err(unknown_name(&mut check.checker, name)),
     }
 }
 
 /// A name no scope binds (LUS1004), with the names in scope close to it.
-pub(crate) fn unknown_name(
-    run: &mut luminus_checker_state::checker::Checker<'_>,
-    name: Name,
-) -> Stop {
+pub(crate) fn unknown_name(run: &mut Checker<'_>, name: Name) -> Stop {
     let written = run.here.statement().text(name);
     let close = close_in_scope(run, written);
     let message = if close.is_empty() {

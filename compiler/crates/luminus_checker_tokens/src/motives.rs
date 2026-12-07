@@ -11,7 +11,9 @@
 //! tidy(mentions_role): `Empty` as the type of a branch, taken by the rule of the branch
 
 use crate::view::Tokens;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
 use luminus_reduced::Node;
@@ -116,9 +118,9 @@ fn family_motive(
 }
 
 /// The `Equal` in scope at the type and the two sides of an equation.
-pub fn equal_of(check: &mut Tokens<'_, '_>, node: Node, equation: &Equation) -> Stopping<Value> {
+pub fn equal_of(check: &mut Asking<'_, '_>, node: Node, equation: &Equation) -> Stopping<Value> {
     let sides = [equation.left_type, equation.left, equation.right];
-    luminus_checker_asking::library::equal_of_role(&mut check.asking(), at_node(node), sides)
+    luminus_checker_asking::library::equal_of_role(check, at_node(node), sides)
 }
 
 /// The type a branch states for a hypothesis the rule asks of: the
@@ -132,7 +134,7 @@ pub fn stated(
     hypothesis: &Hypothesis<'_>,
 ) -> Stopping<Option<Value>> {
     match &hypothesis.stated {
-        Stated::Equation(equation) => equal_of(check, node, equation).map(Some),
+        Stated::Equation(equation) => equal_of(&mut check.asking(), node, equation).map(Some),
         // A file that knows no `Equal` or no `Empty` states none.
         Stated::Excluded(exclusion) => {
             for name in [
@@ -222,7 +224,7 @@ fn excluded(check: &mut Tokens<'_, '_>, node: Node, exclusion: &Exclusion) -> St
             }
             check.checker.scope.enter(None, local);
         },
-        |check, _| empty(check, node),
+        |check, _| empty(check.checker, node),
     );
     let (typed, _) = typed?;
     Ok(check.typing().value(&typed)?)
@@ -295,11 +297,11 @@ fn indexed_sides(
 }
 
 /// The known `Empty`, mentioned.
-pub fn empty(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<Typed> {
-    let empty = check.checker.needed(
+pub fn empty(check: &mut Checker<'_>, node: Node) -> Stopping<Typed> {
+    let empty = check.needed(
         luminus_names::role_table::Role::Empty,
         at_node(node),
         "an `Empty` the checker states",
     )?;
-    luminus_checker_state::roles::role_mention(check.checker, empty)
+    luminus_checker_state::roles::role_mention(check, empty)
 }

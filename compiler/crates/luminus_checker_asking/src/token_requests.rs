@@ -385,8 +385,8 @@ fn matched(
     let (asked_shape, _) = check.typing().shape(asked)?;
     let (theirs_shape, _) = check.typing().shape(theirs)?;
     let applied = (
-        applied_data(check, asked_shape),
-        applied_data(check, theirs_shape),
+        applied_data(&mut check.checker.rules, asked_shape),
+        applied_data(&mut check.checker.rules, theirs_shape),
     );
     match ((asked_shape, applied.0), (theirs_shape, applied.1)) {
         ((_, Some((one, ones, one_data))), (_, Some((other, others, other_data)))) => {
@@ -443,7 +443,7 @@ fn matched(
 /// from a declared member by its declaration (`data_member`). None for
 /// any other shape.
 fn applied_data<'s>(
-    check: &mut Asking<'_, 's>,
+    check: &mut luminus_rules::Check<'s>,
     shape: Shape<'s>,
 ) -> Option<(
     luminus_rules::Mentioned<'s>,
@@ -455,7 +455,7 @@ fn applied_data<'s>(
             Some((mentioned, node.as_member().arguments(), true))
         }
         Shape::Rigid(mentioned, arguments) => {
-            let data = data_member(check, mentioned.block, mentioned.member);
+            let data = data_member(&mut *check, mentioned.block, mentioned.member);
             Some((mentioned, arguments, data))
         }
         Shape::Sort(..)
@@ -545,14 +545,14 @@ fn compared(check: &mut Asking<'_, '_>, one: Value, other: Value) -> Stopping<Ma
 /// Whether a member is a former or a constructor: two calls of two such
 /// are never one.
 fn data_member(
-    check: &mut Asking<'_, '_>,
+    check: &mut luminus_rules::Check<'_>,
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     member: luminus_rules::terms::Member,
 ) -> bool {
     use luminus_rules::terms::Read as _;
     let declaration = match block {
         Some(block) => block.declaration(member),
-        None => check.checker.rules.writer().declaration(member),
+        None => check.writer().declaration(member),
     };
     match declaration.map(luminus_rules::terms::Declaration::giving) {
         Some(luminus_rules::terms::Giving::Data) => true,

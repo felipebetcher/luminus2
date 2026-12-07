@@ -22,6 +22,7 @@
 
 use crate::termination::measure::Recursion;
 use crate::walk::root::Walking;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::deciders::Quietly;
 use luminus_checker_search::view::HoldsSearching;
@@ -86,7 +87,12 @@ pub(super) fn decide(
 /// yet, that unknown, which `decide` presses: the measure is searched
 /// where its part ends, and nothing holds the search until later.
 fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -> Stopping<Value> {
-    let (every, every_type) = measured(check, place, Role::EveryNaturalIsAccessible, &[])?;
+    let (every, every_type) = measured(
+        &mut check.asking(),
+        place,
+        Role::EveryNaturalIsAccessible,
+        &[],
+    )?;
     // Where every call waits or made progress, any measure does: `0`.
     let waiting = |measured: &Measured| measured.calls.iter().all(Call::free);
     if part.members.iter().all(waiting) {
@@ -395,7 +401,7 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
         Quietly::Proved(()) => {}
         Quietly::Refuted(refutation) => {
             return Ok(Err(NotBelow::Fails(
-                refutation.values(&mut check.searching()),
+                refutation.values(check.searching().checker),
             )));
         }
         Quietly::NoAnswer => return Ok(Err(NotBelow::Fails(String::new()))),
@@ -426,7 +432,7 @@ pub(super) fn fitted(
     maker_type: Value,
     measure: Value,
 ) -> Stopping<()> {
-    let given = made_at(check, maker_type, measure)?;
+    let given = made_at(&mut check.asking(), maker_type, measure)?;
     match luminus_checker_asking::unify::fit(&mut check.asking(), given, fuel.fuel_type) {
         Ok(()) => crate::walk::steps::drain(check),
         Err(refusal) => Err(refusal.into()),
@@ -435,9 +441,9 @@ pub(super) fn fitted(
 
 /// The type of what a maker of fuels gives at a measure:
 /// `Accessible(T, less, m)`.
-fn made_at(check: &mut Walking<'_>, maker_type: Value, measure: Value) -> Stopping<Value> {
+fn made_at(check: &mut Asking<'_, '_>, maker_type: Value, measure: Value) -> Stopping<Value> {
     let mut telescope = check.checker.rules.converting().telescope(maker_type)?;
-    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, measure)?;
+    luminus_checker_asking::unify::give_fitted(check, &mut telescope, measure)?;
     Ok(check.checker.rules.converting().result(&telescope)?)
 }
 
@@ -576,7 +582,12 @@ fn steps_at(
     (caller, call): (usize, &Call),
     column: &[Choice],
 ) -> Stopping<Step> {
-    let (_, every_type) = measured(check, call.at, Role::EveryNaturalIsAccessible, &[])?;
+    let (_, every_type) = measured(
+        &mut check.asking(),
+        call.at,
+        Role::EveryNaturalIsAccessible,
+        &[],
+    )?;
     let measures = measures(check, part, column)?;
     let measured = &part.members[caller];
     fitted(check, measured, every_type, measures[caller])?;
@@ -619,7 +630,7 @@ fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) 
     {
         return Ok(Step::Stays);
     }
-    let goal = below_goal(check, binder, smaller_measure)?;
+    let goal = below_goal(&mut check.asking(), binder, smaller_measure)?;
     Ok(
         match luminus_checker_search::deciders::hole_quietly(
             &mut check.searching(),
@@ -639,10 +650,13 @@ fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) 
 }
 
 /// The goal of `fuel.below` at a smaller measure: `less(m', m)`.
-fn below_goal(check: &mut Walking<'_>, binder: Local, smaller_measure: Value) -> Stopping<Value> {
+fn below_goal(
+    check: &mut Asking<'_, '_>,
+    binder: Local,
+    smaller_measure: Value,
+) -> Stopping<Value> {
     let fuel_type = check.checker.rules.local_type(binder);
-    let Some((fields, _)) =
-        luminus_checker_report::printer::field_signs(&mut check.checker, fuel_type)?
+    let Some((fields, _)) = luminus_checker_report::printer::field_signs(check.checker, fuel_type)?
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -651,7 +665,7 @@ fn below_goal(check: &mut Walking<'_>, binder: Local, smaller_measure: Value) ->
     };
     let below_type = check.checker.rules.converting().parameter(&telescope)?;
     let mut binders = check.checker.rules.converting().telescope(below_type)?;
-    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut binders, smaller_measure)?;
+    luminus_checker_asking::unify::give_fitted(check, &mut binders, smaller_measure)?;
     Ok(check.checker.rules.converting().parameter(&binders)?)
 }
 
@@ -730,7 +744,7 @@ fn nested_fuel(
 ) -> Stopping<Option<NestedFuel>> {
     let (mut maker, mut maker_type, mut measure) = (every, every_type, last);
     for &value in before.iter().rev() {
-        let made = made_at(check, maker_type, measure)?;
+        let made = made_at(&mut check.asking(), maker_type, measure)?;
         let made = check.checker.rules.converting().weak_head(made)?;
         let (Some(rest_type), Some(rest_less)) = (
             type_argument(&mut check.tokens(), made, 0)?,
@@ -738,7 +752,7 @@ fn nested_fuel(
         ) else {
             return Ok(None);
         };
-        let (goal, _) = measured(check, place, Role::Objective, &[rest_type])?;
+        let (goal, _) = measured(&mut check.asking(), place, Role::Objective, &[rest_type])?;
         let (answer, hole, typed) = luminus_checker_search::deciders::hole_quietly(
             &mut check.searching(),
             goal,
@@ -754,7 +768,7 @@ fn nested_fuel(
         }
         let objective = check.typing().value(&typed)?;
         let (pairs, pairs_type) = measured(
-            check,
+            &mut check.asking(),
             place,
             Role::NaturalFirstPairsAreAccessible,
             &[rest_type, rest_less, maker, objective],
@@ -816,11 +830,11 @@ fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()
 /// A role a measure of termination reads, applied, with its type
 /// (LUS1004 at `at` where the run plays it not).
 pub(super) fn measured(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     at: Place,
     role: Role,
     arguments: &[Value],
 ) -> Stopping<(Value, Value)> {
     let played = check.checker.needed(role, at, "a measure of termination")?;
-    luminus_checker_asking::library::applied_typed(&mut check.asking(), played, arguments)
+    luminus_checker_asking::library::applied_typed(check, played, arguments)
 }

@@ -41,6 +41,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_tokens::view::Tokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Name, Node, Statement};
@@ -90,7 +91,7 @@ pub(super) fn started(
         return Ok(false);
     };
     let address = check.typing().value(at)?;
-    let held = whole_empty(check, item, of, address)?;
+    let held = whole_empty(&mut check.tokens(), item, of, address)?;
     let (_, shell) = luminus_checker_tokens::pieces::cut_at(
         &mut check.tokens(),
         item,
@@ -141,7 +142,9 @@ fn emptied(
     let Some(of) = check.typing().pointed(at.type_())? else {
         return Ok(false);
     };
-    let Some(array) = luminus_checker_asking::library::array_type(&mut check.asking(), of)? else {
+    let Some(array) =
+        luminus_checker_asking::library::array_type(&mut check.asking().checker.rules, of)?
+    else {
         return Ok(false);
     };
     luminus_rules::Typing::aside(check, |check| {
@@ -150,7 +153,7 @@ fn emptied(
         Ok::<_, luminus_checker_state::checker::Stop>(())
     })?;
     let address = check.typing().value(at)?;
-    whole_empty(check, item, of, address)?;
+    whole_empty(&mut check.tokens(), item, of, address)?;
     Ok(true)
 }
 
@@ -279,22 +282,18 @@ fn constructor_number(
 /// of the access there or else the whole (`language/tokens.md`, Where the
 /// hypotheses contradict), and the start cuts it as it cuts a token.
 fn whole_empty(
-    check: &mut Walking<'_>,
+    check: &mut Tokens<'_, '_>,
     item: Node,
     of: Value,
     address: Value,
 ) -> Stopping<luminus_checker_asking::token_requests::Held> {
-    let empty = luminus_checker_tokens::pieces::content(&mut check.tokens(), item, of, None)?;
+    let empty = luminus_checker_tokens::pieces::content(check, item, of, None)?;
     let access = luminus_names::role_table::Role::Access;
-    let part = match luminus_checker_tokens::address::access_part_at(
-        &mut check.tokens(),
-        item,
-        address,
-    )? {
+    let part = match luminus_checker_tokens::address::access_part_at(check, item, address)? {
         // An access in scope is of the member that plays `Access`.
         Some(part) => Some((part, check.checker.members.proved(access, access)?)),
-        None if luminus_checker_tokens::contradicts(&mut check.tokens(), item)? => {
-            let part = luminus_checker_tokens::moves::whole_part(&mut check.tokens(), item)?;
+        None if luminus_checker_tokens::contradicts(check, item)? => {
+            let part = luminus_checker_tokens::moves::whole_part(check, item)?;
             let played = check.checker.needed(
                 access,
                 at_node(item),
@@ -325,7 +324,7 @@ fn whole_empty(
             Message::new("a write of the whole cell asks its whole access"),
         ));
     }
-    match luminus_checker_tokens::found(&mut check.tokens(), item, type_)? {
+    match luminus_checker_tokens::found(check, item, type_)? {
         Some(held) => Ok(held),
         None => Err(check.checker.error_found_by(
             Code::NoAccessHere,

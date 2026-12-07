@@ -8,6 +8,7 @@
 //! declaration plays.
 
 use crate::walk::root::Walking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
@@ -54,13 +55,13 @@ pub(crate) fn role_owed(check: &mut Walking<'_>, owed: RoleOwed, member: Member)
         RoleOwed::Whole(role, node) => state_role(check, Some((role, node)), Some(member)),
         RoleOwed::Declared(role, node) => {
             let at = check.checker.here.place(at_node(node));
-            known_of(check, role, at)?;
+            known_of(&mut check.checker, role, at)?;
             crate::definitions::expected_types::type_fits(check, role, member, at)?;
             check.checker.members.role_declared(role, member);
             Ok(())
         }
         RoleOwed::Defined(role, at) => {
-            let known = known_of(check, role, at)?;
+            let known = known_of(&mut check.checker, role, at)?;
             role_known(check, role, member, known, at)?;
             if let Err(stop) =
                 luminus_checker_state::roles::names_fit(&mut check.checker, role, member, at)
@@ -85,23 +86,20 @@ pub(crate) fn role_owed(check: &mut Walking<'_>, owed: RoleOwed, member: Member)
 /// What the rules know a member that plays a role as, with each role it
 /// names beside it where the run has it; LUS1004 at the attribute for
 /// one the run does not play.
-fn known_of(check: &mut Walking<'_>, name: Role, at: Place) -> Stopping<Option<Known>> {
+fn known_of(check: &mut Checker<'_>, name: Role, at: Place) -> Stopping<Option<Known>> {
     let mut missing = None;
     let known = name.known(|name| {
         // Needed: one the run does not play is LUS1004 at the attribute
         // (`not_played`).
-        let found = check.checker.members.offered(name);
+        let found = check.members.offered(name);
         if found.is_none() {
             missing.get_or_insert(name);
         }
-        Some(found?.target(&mut check.checker))
+        Some(found?.target(check))
     });
     if let Some(missing) = missing {
         return Err(luminus_checker_state::roles::not_played(
-            &mut check.checker,
-            name,
-            missing,
-            at,
+            check, name, missing, at,
         ));
     }
     Ok(known)
@@ -148,7 +146,7 @@ pub(super) fn state_role(
         return Ok(());
     };
     let at = check.checker.here.place(at_node(node));
-    let known = known_of(check, name, at)?;
+    let known = known_of(&mut check.checker, name, at)?;
     role_known(check, name, member, known, at)?;
     if let Err(stop) = crate::definitions::expected_types::fits_expected(check, name, member, at) {
         // A member stated no known name stands as any other.

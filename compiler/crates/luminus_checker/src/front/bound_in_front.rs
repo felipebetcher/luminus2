@@ -48,6 +48,7 @@
 //! written back. Space: one statement for each part bound.
 
 use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::{
@@ -115,7 +116,7 @@ pub(crate) fn named_with_its_type(
         (typed, Some(began)) => (typed, began),
         (name, None) => (name, check.checker.rules.counting().began()),
     };
-    luminus_checker_tokens::checked::with_its_type(&mut check.tokens(), typed, began)
+    luminus_checker_tokens::checked::with_its_type(&mut check.tokens().checker.rules, typed, began)
 }
 
 /// As `named`: the name of the statement that binds the part in front,
@@ -177,7 +178,7 @@ fn named_or_kept(
     // A call bound in front is a statement of its own: what a `Frozen`
     // thawed for it is frozen again right after it.
     crate::front::refreezing::frozen_in_front(check, node, depth)?;
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
     let name = luminus_rules::Typing::part_apart(check, |check| {
         check.typing().variable(Fresh::NEW, local)
@@ -216,7 +217,7 @@ pub(crate) fn no_statement_takes(
                 .with("what", luminus_diagnostics::Value::Text(what.to_owned())),
         );
     }
-    crate::walk::entries::not_built(check, node, what, section)
+    crate::walk::entries::not_built(&mut check.checker, node, what, section)
 }
 
 /// Binds a part in front of the statement in work under a name of the
@@ -251,7 +252,7 @@ pub(crate) fn bound_named<'s>(
     };
     let local = bound?;
     crate::front::refreezing::frozen_in_front(check, node, depth)?;
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     Ok(Some(local))
 }
 
@@ -296,7 +297,7 @@ pub(crate) fn constant(
         }
     };
     let local = bound?;
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     Ok(Ok(check.typing().variable(Fresh::NEW, local)?))
 }
 
@@ -346,7 +347,7 @@ pub(crate) fn settle(
         .rules
         .writing()
         .settle_reserved(reservation.reserved, gave)?;
-    decided_late(&mut check.tokens(), local)?;
+    decided_late(&mut check.asking(), local)?;
     check.tokens.reservation_closed(unknown);
     if !check.tokens.sequence_ended(reservation.serial) && verdict != Verdict::Term {
         check.tokens.held_late(reservation.serial, held);

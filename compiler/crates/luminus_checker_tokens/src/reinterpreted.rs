@@ -46,8 +46,11 @@
 
 use super::*;
 use crate::view::Tokens;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_search::view::Searching;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsTyping;
@@ -64,7 +67,7 @@ struct Cell {
     part: Value,
 }
 
-fn cell(check: &mut Tokens<'_, '_>, held: &Held) -> Stopping<Cell> {
+fn cell(check: &mut Asking<'_, '_>, held: &Held) -> Stopping<Cell> {
     let Some([of, at, content, part]) = check.typing().access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -94,20 +97,22 @@ pub(crate) fn cut_by(
         return Ok(None);
     };
     let mut held = held;
-    let token = cell(check, &held)?;
+    let token = cell(&mut check.asking(), &held)?;
     // A cell that is no bytes goes to its bytes first.
-    if luminus_checker_asking::library::bytes_count(&mut check.asking(), token.of)?.is_none()
-        || is_bytes_of(check, to, token.of)?
+    if luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, token.of)?
+        .is_none()
+        || is_bytes_of(&mut check.searching(), to, token.of)?
     {
         held = to_bytes(check, node, &instance, &held)?;
-        if is_bytes_of(check, to, token.of)? {
+        if is_bytes_of(&mut check.searching(), to, token.of)? {
             return Ok(Some(held));
         }
     }
     // Bytes, as many as a cell of `to` or more: the first of them taken.
-    let bytes = cell(check, &held)?;
-    let count = luminus_checker_asking::library::bytes_count(&mut check.asking(), bytes.of)?
-        .ok_or(luminus_rules::Wrong::malformed())?;
+    let bytes = cell(&mut check.asking(), &held)?;
+    let count =
+        luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, bytes.of)?
+            .ok_or(luminus_rules::Wrong::malformed())?;
     let size = luminus_checker_search::valid::size(&mut check.searching(), to)?;
     if !check.asking().converts_where_it_stands(count, size)? {
         let zero = luminus_checker_asking::library::natural_value(&mut check.asking(), node, &[])?;
@@ -133,7 +138,7 @@ pub(crate) fn cut_by(
             luminus_checker_asking::library::applied(&mut check.asking(), fits, &[size, count])?;
         let printed = luminus_checker_report::printer::printed(check.checker, fits);
         let fits = crate::owed_proof(
-            check,
+            &mut check.searching(),
             node,
             fits,
             (
@@ -206,10 +211,12 @@ pub(crate) fn mended(
         return Ok(None);
     };
     let mut held = held;
-    if !is_bytes_of(check, to, of)? {
+    if !is_bytes_of(&mut check.searching(), to, of)? {
         let size = luminus_checker_search::valid::size(&mut check.searching(), to)?;
         let whole = luminus_checker_search::valid::size(&mut check.searching(), of)?;
-        if luminus_checker_asking::library::bytes_count(&mut check.asking(), to)?.is_none() {
+        if luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, to)?
+            .is_none()
+        {
             held = to_bytes(check, node, &instance, &held)?;
         }
         if !check.asking().converts_where_it_stands(size, whole)? {
@@ -218,7 +225,7 @@ pub(crate) fn mended(
     }
     // A request that asks the cell empty forgets its bytes first, where
     // they hold anything (`language/tokens.md`, Bytes).
-    if let Some(content) = super::mend::asked_content(check, asked)?
+    if let Some(content) = super::mend::asked_content(&mut check.asking(), asked)?
         && matches!(
             luminus_checker_asking::heads::content_value(
                 &mut check.asking(),
@@ -228,7 +235,7 @@ pub(crate) fn mended(
             Some(None)
         )
     {
-        let bytes = cell(check, &held)?;
+        let bytes = cell(&mut check.asking(), &held)?;
         let holds = match luminus_checker_asking::heads::content_value(
             &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -310,7 +317,7 @@ fn narrower_mended(
         None => {
             let printed = luminus_checker_report::printer::printed(check.checker, over);
             Err(crate::errors::missing(
-                check,
+                &mut check.asking(),
                 node,
                 Some((printed, Vec::new(), request.head.clone())),
                 None,
@@ -328,7 +335,7 @@ fn to_bytes<'s>(
     instance: &Instance<'s>,
     held: &Held,
 ) -> Stopping<Held> {
-    let token = cell(check, held)?;
+    let token = cell(&mut check.asking(), held)?;
     let whole =
         luminus_checker_asking::heads::is_whole(&mut check.asking(), held.type_, token.part)?;
     let mut given = vec![
@@ -345,7 +352,7 @@ fn to_bytes<'s>(
             token.content,
         )?
         else {
-            return Err(below_whole(check, node));
+            return Err(below_whole(check.checker, node));
         };
         given.push(("item", value_operand(check, node, item)?));
         given.push(("part", value_operand(check, node, token.part)?));
@@ -353,7 +360,7 @@ fn to_bytes<'s>(
     };
     given.push(("access", token_operand(check, node, held)?));
     let made = moved_through(check, node, instance, field, given, 1)?;
-    held_local(check, made[0])
+    held_local(&mut check.checker.rules, made[0])
 }
 
 /// The token at a cell of `to` over bytes as many as its size:
@@ -366,7 +373,7 @@ fn from_bytes<'s>(
     held: &Held,
     to: Value,
 ) -> Stopping<Held> {
-    let bytes = cell(check, held)?;
+    let bytes = cell(&mut check.asking(), held)?;
     // Which move is chosen reads the content where the step stands, the
     // comparison with empty cells too: through the door of a loop's head,
     // which keeps a part either rests on. Bytes `.Uninitialized` whole
@@ -417,7 +424,7 @@ fn from_bytes<'s>(
     };
     given.push(("access", token_operand(check, node, held)?));
     let made = moved_through(check, node, instance, field, given, 1)?;
-    held_local(check, made[0])
+    held_local(&mut check.checker.rules, made[0])
 }
 
 /// The proof that `bytes` are a value of `of`, by the decider of `Valid`
@@ -431,7 +438,7 @@ fn valid_proof(check: &mut Tokens<'_, '_>, node: Node, of: Value, bytes: Value) 
     let proved = luminus_rules::Typing::aside(check, |check| prove(check, node, goal))?;
     let why = match proved {
         Proved::Yes(proof) => return Ok(proof),
-        Proved::Stopped(spent) => return Err(budget(check, node, spent)),
+        Proved::Stopped(spent) => return Err(budget(check.checker, node, spent)),
         Proved::No(why) => why,
     };
     let goal = luminus_checker_report::printer::printed(check.checker, goal);
@@ -443,7 +450,7 @@ fn valid_proof(check: &mut Tokens<'_, '_>, node: Node, of: Value, bytes: Value) 
         .with("why", Named::Text(why)),
     };
     Err(reported(
-        check,
+        check.checker,
         node,
         Code::ValidFails,
         message.with("goal", Named::Text(goal)),
@@ -453,7 +460,7 @@ fn valid_proof(check: &mut Tokens<'_, '_>, node: Node, of: Value, bytes: Value) 
 /// Whether the cells of an array of type `of` are `[.Uninitialized; n]`,
 /// by conversion: an empty cell's bytes, and an empty array spread.
 fn all_empty(check: &mut Tokens<'_, '_>, cells: Value, of: Value) -> Stopping<bool> {
-    let array = luminus_checker_asking::library::array_type(&mut check.asking(), of)?
+    let array = luminus_checker_asking::library::array_type(&mut check.asking().checker.rules, of)?
         .ok_or(luminus_rules::Wrong::malformed())?;
     // `Reinterpretable`'s row writes `[.Uninitialized; n]`.
     let replicate = check
@@ -499,23 +506,24 @@ fn at_address(
         &[],
         (has, expected),
     )?;
-    held_local(check, local)
+    held_local(&mut check.checker.rules, local)
 }
 
 /// Whether `bytes` is the type of the bytes of a cell of `of`,
 /// `Array(Byte, size(of))`, its count by conversion.
-fn is_bytes_of(check: &mut Tokens<'_, '_>, bytes: Value, of: Value) -> Stopping<bool> {
-    let Some(count) = luminus_checker_asking::library::bytes_count(&mut check.asking(), bytes)?
+fn is_bytes_of(check: &mut Searching<'_, '_>, bytes: Value, of: Value) -> Stopping<bool> {
+    let Some(count) =
+        luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, bytes)?
     else {
         return Ok(false);
     };
-    let size = luminus_checker_search::valid::size(&mut check.searching(), of)?;
+    let size = luminus_checker_search::valid::size(check, of)?;
     check.asking().converts_where_it_stands(count, size)
 }
 
 /// A token below part 1 whose content is not known to be a value has no
 /// bytes to give: another holder may hold them as they are (LUS4019).
-fn below_whole(check: &mut Tokens<'_, '_>, node: Node) -> Stop {
+fn below_whole(check: &mut Checker<'_>, node: Node) -> Stop {
     let message = Message::new(
         "the bytes of a cell below part 1 are asked, and its content is not known to be a value: below part 1 only a value with no empty cell is seen as its bytes",
     );
@@ -523,13 +531,10 @@ fn below_whole(check: &mut Tokens<'_, '_>, node: Node) -> Stop {
 }
 
 /// A diagnostic of a move, found by the rule of the search.
-fn reported(check: &mut Tokens<'_, '_>, node: Node, code: Code, message: Message) -> Stop {
-    let diagnostic = luminus_diagnostics::Diagnostic::new(
-        code,
-        check.checker.here.place(at_node(node)),
-        message,
-    )
-    .found_by("tokens.md#the-search-for-tokens");
-    check.checker.said.say(diagnostic);
+fn reported(check: &mut Checker<'_>, node: Node, code: Code, message: Message) -> Stop {
+    let diagnostic =
+        luminus_diagnostics::Diagnostic::new(code, check.here.place(at_node(node)), message)
+            .found_by("tokens.md#the-search-for-tokens");
+    check.said.say(diagnostic);
     Stop::Reported
 }

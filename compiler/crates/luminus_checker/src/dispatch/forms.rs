@@ -33,7 +33,9 @@ use crate::walk::entries::{
 };
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
@@ -67,12 +69,12 @@ pub(crate) fn infer_form<'s>(
             (crate::operators::operation::Read::Value, result),
         ),
         Expression::Name(name) => mention(check, node, name),
-        Expression::Sort => sort(&mut check.tokens(), None, false),
+        Expression::Sort => sort(&mut check.asking(), None, false),
         Expression::Marked { .. } if matches!(marking(statement, node), Marking::Sort(..)) => {
             let Marking::Sort(class, lowest, _) = marking(statement, node) else {
                 return Err(luminus_rules::Wrong::malformed().into());
             };
-            sort(&mut check.tokens(), class, lowest)
+            sort(&mut check.asking(), class, lowest)
         }
         Expression::TupleType { binders } => {
             let binders: Vec<Node> = binders.collect();
@@ -133,10 +135,10 @@ pub(crate) fn infer_form<'s>(
 /// A mark that changes a class, out of the head of the type of a binder
 /// or of a field of a result tuple (LUS2018).
 fn holding_out_of_place(
-    check: &mut Walking<'_>,
+    check: &mut Checker<'_>,
     node: Node,
 ) -> luminus_checker_state::checker::Stop {
-    check.checker.error_found_by(
+    check.error_found_by(
                 Code::MarkDoesNotFit,
                 "theory.md#where-marks-are-written",
                 at_node(node),
@@ -184,14 +186,14 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                     .sort_parts()
                     .is_none()
                 {
-                    return Err(holding_out_of_place(check, node));
+                    return Err(holding_out_of_place(&mut check.checker, node));
                 }
                 let type_ = check.typing().value(&typed)?;
-                stand_at(&mut check.tokens(), at_node(node));
+                stand_at(check.tokens().checker, at_node(node));
                 check.checker.rules.counting().mark_inside(class, type_)?;
                 Ok(typed)
             }
-            Marking::Holding { .. } => Err(holding_out_of_place(check, node)),
+            Marking::Holding { .. } => Err(holding_out_of_place(&mut check.checker, node)),
             Marking::Plain | Marking::Sort(..) => Err(luminus_rules::Wrong::malformed().into()),
         },
         Expression::Hole => hole(check, node, None),
@@ -217,7 +219,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             scrutinee,
             branches,
         } => {
-            let motive = unknown_expected(check, node)?;
+            let motive = unknown_expected(&mut check.tokens(), node)?;
             let writes = crate::writes::writing_part(
                 check,
                 node,
@@ -260,7 +262,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         // A list has no type of its own: it waits for the one expected
         // of it.
         Expression::List { .. } => {
-            let expected = unknown_expected(check, node)?;
+            let expected = unknown_expected(&mut check.tokens(), node)?;
             check_against(check, node, expected)
         }
         // `function () { body }` where nothing is expected is a function
@@ -292,7 +294,12 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         | Expression::Sort
         | Expression::Operand { .. }
         | Expression::TupleType { .. }
-        | Expression::Error => Err(not_built(check, node, "this form", "syntax.md#grammar")),
+        | Expression::Error => Err(not_built(
+            &mut check.checker,
+            node,
+            "this form",
+            "syntax.md#grammar",
+        )),
     }
 }
 
@@ -338,7 +345,7 @@ pub(crate) fn check_form<'s>(
         let step = Step::Check { node, expected };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
-    if let Some(member) = named_member(check, node)?
+    if let Some(member) = named_member(&mut check.checker, node)?
         && let Some(typed) = unapplied(check, node, member, expected)?
     {
         return Ok(typed);
@@ -355,7 +362,7 @@ pub(crate) fn check_form<'s>(
     )? == luminus_checker_asking::shapes::Kind::Sort
         && let Some(some) = crate::construction::some::formed(check, node)?
     {
-        stand_at(&mut check.tokens(), at_node(node));
+        stand_at(check.tokens().checker, at_node(node));
         return checked(&mut check.tokens(), node, some, expected);
     }
     match statement.expression(node) {
@@ -443,7 +450,7 @@ pub(crate) fn check_form<'s>(
         Expression::Tuple { entries } => tuple(check, node, entries, expected),
         // A tuple type is a type: where the type expected is no sort, a
         // value is asked (`language/syntax.md`, Tuple types).
-        Expression::TupleType { .. } if !may_be_sort(check, expected.type_())? => {
+        Expression::TupleType { .. } if !may_be_sort(&mut check.asking(), expected.type_())? => {
             Err(check.checker.error(
                 Code::TupleTypeWhereValueIsExpected,
                 at_node(node),
@@ -554,7 +561,7 @@ fn computed(
     } else {
         walk(check)?
     };
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     check.typing().computes_no_type(typed.type_())?;
     if !runs {
         check.checker.rules.counting().began_unused(began)?;
@@ -609,14 +616,14 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     let wanted = expected.type_();
     // A type expected not known yet is no some-type: the form's own type
     // fits it, and fixes it (`checked`).
-    let read = match luminus_checker_tokens::pieces::fields(&mut check.tokens(), wanted) {
+    let read = match luminus_checker_tokens::pieces::fields(&mut check.asking(), wanted) {
         Ok(Some(_)) => true,
         Ok(None) | Err(Stop::Waits(_)) => number_expected(check, wanted)?,
         Err(stop) => return Err(stop),
     };
     let typed = if read {
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
-        if crate::construction::some::packs(check, walked.type_(), wanted)? {
+        if crate::construction::some::packs(&mut check.tokens(), walked.type_(), wanted)? {
             // A value of the full type where some value of the type
             // is expected.
             return crate::construction::some::packed(check, node, walked, expected);
@@ -629,14 +636,14 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     } else {
         infer_meeting(check, node, Some(expected))?
     };
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     checked(&mut check.tokens(), node, typed, expected)
 }
 
 /// Whether a type is a sort, or may become one: one that waits on an
 /// unknown or on a variable.
 // tidy(decides shape): a type that is a sort or may become one: an unknown or a call that waits
-fn may_be_sort(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
+fn may_be_sort(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<bool> {
     let weak = check.checker.rules.converting().weak_head(type_)?;
     Ok(match check.typing().shape(weak)?.0 {
         Shape::Sort(..) | Shape::Unknown { .. } | Shape::Neutral(_) => true,

@@ -46,6 +46,7 @@
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
@@ -120,7 +121,7 @@ const SCANNED: usize = 8;
 /// The node of the entry of each binder, in the order of the binders;
 /// none for a binder the list leaves out.
 pub(crate) fn read_entries(
-    check: &mut Walking<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     entries: impl Iterator<Item = Node>,
     signs: &[Sign],
@@ -128,7 +129,7 @@ pub(crate) fn read_entries(
     kind: Entries,
     one: One,
 ) -> Stopping<Vec<Option<Node>>> {
-    let statement = check.checker.here.statement();
+    let statement = check.here.statement();
     let entries: Vec<Node> = entries.collect();
     let by_name: Option<Map<&str, usize>> = (signs.len() > SCANNED).then(|| {
         let mut map = Map::with_capacity(signs.len());
@@ -160,7 +161,7 @@ pub(crate) fn read_entries(
                 }
                 // A field with no name is taken by its place.
                 None if one == One::FieldOnly && signs.iter().any(|sign| sign.name.is_some()) => {
-                    return Err(check.checker.error_found_by(
+                    return Err(check.error_found_by(
                         Code::NoSuchField,
                         "syntax.md#tuple-types",
                         at_name(name),
@@ -181,7 +182,7 @@ pub(crate) fn read_entries(
             let written = statement.text(name);
             match find(written) {
                 None => {
-                    return Err(check.checker.error_found_by(
+                    return Err(check.error_found_by(
                         Code::NoBinderOfThatName,
                         kind.section(),
                         at_name(name),
@@ -190,7 +191,7 @@ pub(crate) fn read_entries(
                     ));
                 }
                 Some(position) if filled[position].is_some() => {
-                    return Err(check.checker.error(
+                    return Err(check.error(
                         Code::EntryMissingOrGivenTwice,
                         at_name(name),
                         Message::new("`{name}` is given twice")
@@ -198,7 +199,14 @@ pub(crate) fn read_entries(
                     ));
                 }
                 Some(position) if position < cursor => {
-                    return Err(out_of_order(check, kind, &entries, signs, entry, find));
+                    return Err(out_of_order(
+                        &mut *check,
+                        kind,
+                        &entries,
+                        signs,
+                        entry,
+                        find,
+                    ));
                 }
                 Some(position) => position,
             }
@@ -212,14 +220,21 @@ pub(crate) fn read_entries(
                 None if (0..cursor)
                     .any(|at| signs[at].asked == Asked::Written && filled[at].is_none()) =>
                 {
-                    return Err(out_of_order(check, kind, &entries, signs, entry, find));
+                    return Err(out_of_order(
+                        &mut *check,
+                        kind,
+                        &entries,
+                        signs,
+                        entry,
+                        find,
+                    ));
                 }
                 None => {
                     let written = signs
                         .iter()
                         .filter(|sign| sign.asked == Asked::Written)
                         .count();
-                    return Err(check.checker.error(
+                    return Err(check.error(
                         Code::WrongNumberOfArguments,
                         at_node(node),
                         Message::new(
@@ -234,7 +249,7 @@ pub(crate) fn read_entries(
         cursor = position + 1;
     }
     if callee == Callee::Counted {
-        unnamed(check, kind, signs, &by_place, find)?;
+        unnamed(&mut *check, kind, signs, &by_place, find)?;
     }
     Ok(filled)
 }
@@ -243,13 +258,13 @@ pub(crate) fn read_entries(
 /// not the bare name of its binder, with the name written as its fix but
 /// where it is the bare name of another binder.
 fn unnamed(
-    check: &mut Walking<'_>,
+    check: &mut Checker<'_>,
     kind: Entries,
     signs: &[Sign],
     by_place: &[(Node, usize)],
     find: impl Fn(&str) -> Option<usize>,
 ) -> Stopping<()> {
-    let statement = check.checker.here.statement();
+    let statement = check.here.statement();
     let mut reported = false;
     for &(entry, position) in by_place {
         // A binder with no name is given by its place alone.
@@ -262,8 +277,7 @@ fn unnamed(
             Some(written) => find(statement.text(written)).is_some(),
             None => false,
         };
-        let run = &mut check.checker;
-        let place = run.here.place(at_node(value));
+        let place = check.here.place(at_node(value));
         let mut diagnostic = Diagnostic::new(
             Code::EntryWithoutName,
             place,
@@ -274,11 +288,11 @@ fn unnamed(
         if !other {
             let text = luminus_checker_report::written::first(statement, value);
             diagnostic = diagnostic.with_edit(
-                run.here.place(luminus_names::At::First(value)),
+                check.here.place(luminus_names::At::First(value)),
                 format!("{name} = {text}"),
             );
         }
-        run.said.say(diagnostic);
+        check.said.say(diagnostic);
         reported = true;
     }
     if reported {
@@ -292,14 +306,14 @@ fn unnamed(
 /// binder, and the others at the written binders no name took, in order.
 /// Where some entry has no binder in that reading, there is no fix.
 fn out_of_order(
-    check: &mut Walking<'_>,
+    check: &mut Checker<'_>,
     kind: Entries,
     entries: &[Node],
     signs: &[Sign],
     at: Node,
     find: impl Fn(&str) -> Option<usize>,
 ) -> luminus_checker_state::checker::Stop {
-    let statement = check.checker.here.statement();
+    let statement = check.here.statement();
     let named: Vec<Option<usize>> = entries
         .iter()
         .map(|&entry| {
@@ -319,27 +333,26 @@ fn out_of_order(
         .enumerate()
         .map(|(index, named)| named.or_else(|| open.next()).map(|binder| (binder, index)))
         .collect();
-    let run = &mut check.checker;
     let mut diagnostic = Diagnostic::new(
         Code::EntryOutOfOrder,
-        run.here.place(at_node(at)),
+        check.here.place(at_node(at)),
         Message::new("the entries go in the order of the declaration"),
     )
     .found_by(kind.section());
     if let Some(mut meant) = meant {
         meant.sort_unstable();
         if meant.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-            run.said.say(diagnostic);
+            check.said.say(diagnostic);
             return luminus_checker_state::checker::Stop::Reported;
         }
         for (index, &(_, from)) in meant.iter().enumerate() {
             if from != index {
                 let text = luminus_checker_report::written::text(statement, entries[from]);
-                diagnostic = diagnostic.with_edit(run.here.place(at_node(entries[index])), text);
+                diagnostic = diagnostic.with_edit(check.here.place(at_node(entries[index])), text);
             }
         }
     }
-    run.said.say(diagnostic);
+    check.said.say(diagnostic);
     luminus_checker_state::checker::Stop::Reported
 }
 
@@ -359,7 +372,7 @@ pub(crate) fn argument(
         Some(entry)
             if luminus_checker_tokens::called::entry_left_out(&check.checker, Some(entry))
                 && (luminus_checker_tokens::goes_last(&check.tokens(), parameter.position)
-                    || one_token(&mut check.tokens(), &parameter)?) =>
+                    || one_token(&mut check.tokens().checker.rules, &parameter)?) =>
         {
             left_out(&mut check.tokens(), entry, parameter, sign)
         }
@@ -417,7 +430,7 @@ pub(crate) fn hole(
         Some(expected) => expected,
         None => {
             let type_ =
-                luminus_checker_tokens::checked::unknown_type(&mut check.tokens(), at_node(node))?;
+                luminus_checker_tokens::checked::unknown_type(&mut check.asking(), at_node(node))?;
             check.typing().as_expected(&type_)?
         }
     };

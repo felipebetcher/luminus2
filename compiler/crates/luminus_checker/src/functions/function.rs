@@ -127,7 +127,7 @@ impl Signature {
             typed,
             type_,
             binders,
-            read_since: Unsettled::begin(check),
+            read_since: Unsettled::begin(&mut check.asking()),
         })
     }
 }
@@ -183,7 +183,7 @@ impl SettledSignature {
         closed: Vec<Item>,
         awaited: AwaitedSignature,
     ) -> Stopping<Signature> {
-        let unsettled = Unsettled::begin(check);
+        let unsettled = Unsettled::begin(&mut check.asking());
         let Self {
             typed: read,
             type_: read_type,
@@ -301,7 +301,7 @@ pub(crate) fn signature(
     kind: Option<Kind>,
     awaited: Option<AwaitedSignature>,
 ) -> Stopping<Signature> {
-    let unsettled = Unsettled::begin(check);
+    let unsettled = Unsettled::begin(&mut check.asking());
     let mut binders = Vec::new();
     let typed = luminus_rules::Typing::part_apart(check, |check| {
         let (typed, read) = signature_walked(check, node, kind, awaited)?;
@@ -408,7 +408,7 @@ fn written_signature(
                 written_type(check, result)
             }
             // A function with no `->` gives a `Unit`.
-            None => unit_typed(check, node),
+            None => unit_typed(&mut check.checker, node),
         },
     )?;
     Ok(signature)
@@ -504,9 +504,11 @@ pub(crate) fn function_read<'s>(
                         );
                         check.closed_at(index as usize, level);
                     }
-                    let run = &mut check.checker;
-                    run.scope.enter_marked(names[position], local, mark);
-                    stand_at(&mut check.tokens(), at_node(binders[position].node()));
+                    check
+                        .checker
+                        .scope
+                        .enter_marked(names[position], local, mark);
+                    stand_at(check.tokens().checker, at_node(binders[position].node()));
                 },
                 |check, _, result| {
                     // Its binders are the entries of the scope from `depth` on.
@@ -610,7 +612,7 @@ pub(crate) fn lambda<'s>(
     // where the type expected leaves one open (`environment.rs`).
     let environment = crate::functions::environment::binder(check, &telescope)?;
     let patterns = read_entries(
-        check,
+        &mut check.checker,
         node,
         parameters,
         &signs,
@@ -660,7 +662,7 @@ pub(crate) fn lambda<'s>(
                 .scope
                 .enter_marked(names[position], local, mark);
             stand_at(
-                &mut check.tokens(),
+                check.tokens().checker,
                 at_node(patterns[position].unwrap_or(node)),
             );
         },
@@ -743,11 +745,13 @@ pub(crate) fn warn_defaults(
     // and one whose type a decider answers is decided (`luminus_checker_search`, `deciders.rs`).
     let mut positions = Vec::new();
     for (position, type_) in found_by_no_rule {
-        let answered = luminus_checker_asking::instances::of_the_table(&mut check.asking(), type_)
-            .and_then(|table| {
-                Ok(table
-                    || luminus_checker_asking::unify::answers(&mut check.asking(), type_, true)?)
-            });
+        let answered = luminus_checker_asking::instances::of_the_table(
+            &mut check.asking().checker.rules,
+            type_,
+        )
+        .and_then(|table| {
+            Ok(table || luminus_checker_asking::unify::answers(&mut check.asking(), type_, true)?)
+        });
         let answered = match answered {
             Ok(answered) => answered,
             Err(Stop::Waits(_)) => true,
@@ -766,10 +770,9 @@ pub(crate) fn warn_defaults(
         let (Some((name, _)), Some(default)) = (form.bound(), form.default()) else {
             continue;
         };
-        let run = &mut check.checker;
-        let place = run.here.place(at_node(default));
+        let place = check.checker.here.place(at_node(default));
         // The `=` before the default.
-        let equals = run.here.place(luminus_names::At::Before(default));
+        let equals = check.checker.here.place(luminus_names::At::Before(default));
         let diagnostic = luminus_diagnostics::Diagnostic::new(
             Code::DefaultNoCallCanFind,
             place,
@@ -780,7 +783,7 @@ pub(crate) fn warn_defaults(
         )
         .with_edit(equals, "")
         .with_edit(place, "");
-        run.said.say(diagnostic);
+        check.checker.said.say(diagnostic);
     }
     Ok(())
 }
@@ -792,7 +795,7 @@ pub(crate) fn infer_function<'s>(
     node: Node,
     signature: crate::functions::function::Signature,
 ) -> Stopping<Typed> {
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
             crate::functions::function::function_read(

@@ -59,6 +59,7 @@
 //! heads of the goal and of `rep` at each link; a step of a length, O(1)
 //! beside the reading of `array_length`.
 
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -103,7 +104,7 @@ pub(crate) fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<A
     // list of contents, is brought to one by the closure with the rules
     // of Contents (`language/proofs.md`, Contents), and the proof cast
     // along the equation of the two goals, which the closure proves.
-    let (value, mut brought) = match initialized_value(check, content)? {
+    let (value, mut brought) = match initialized_value(&mut check.asking(), content)? {
         Some(value) => (value, None),
         None => {
             // `Full`'s row names `Content`.
@@ -111,7 +112,7 @@ pub(crate) fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<A
             let of = luminus_checker_asking::library::applied(&mut check.asking(), of, &[held])?;
             match crate::equality::constructed(check, goal, of, content)? {
                 crate::equality::Constructed::Found(found, conditions) => {
-                    match initialized_value(check, found)? {
+                    match initialized_value(&mut check.asking(), found)? {
                         Some(value) => (value, Some((found, conditions))),
                         None => return Ok(not_full()),
                     }
@@ -232,7 +233,7 @@ pub(crate) fn filled_goal(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Sto
     // (`language/memory.md`, Arrays), which no lemma of a type with no
     // array and no reading field by field is of (`language/proofs.md`,
     // `Filled`).
-    if let Some(element) = array_element(check, held)? {
+    if let Some(element) = array_element(&mut check.asking(), held)? {
         if let Some(cells) =
             offered_applied(&mut check.asking(), Role::FilledCells, &[element, value])?
         {
@@ -322,7 +323,7 @@ fn by_fields(
     // A type of several constructors, at one of them: `rep` is the record
     // of that constructor inside the sides of the choices before it, and
     // the goal computes through them to `Filled` of that record.
-    while let Some(inside) = side_of_choice(check, reps)? {
+    while let Some(inside) = side_of_choice(&mut check.asking(), reps)? {
         reps = check.checker.rules.converting().weak_head(inside)?;
     }
     let mut asked = check.checker.rules.converting().weak_head(goal.type_())?;
@@ -399,7 +400,7 @@ fn by_fields(
 /// What a side of a choice of `rep` holds: the value of an `.Ok`, or the
 /// reason of an `.Error`, of the `Result` the prelude plays; none for any
 /// other value.
-fn side_of_choice(check: &mut Searching<'_, '_>, value: Value) -> Stopping<Option<Value>> {
+fn side_of_choice(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<Value>> {
     let Some(result) = check.checker.members.offered(Role::Result) else {
         return Ok(None);
     };
@@ -409,7 +410,7 @@ fn side_of_choice(check: &mut Searching<'_, '_>, value: Value) -> Stopping<Optio
     let sides: Vec<_> = sides.iter().map(|side| side.member).collect();
     Ok(
         match luminus_checker_asking::shapes::called(
-            &mut check.asking(),
+            check,
             luminus_checker_asking::shapes::Stands::AsItStands,
             value,
         )? {
@@ -483,7 +484,7 @@ pub(crate) fn filled_cells(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> St
             }
             3 => {
                 let cell = check.checker.rules.converting().argument_at(fields, 1)?;
-                let Some(value) = initialized_value(check, cell)? else {
+                let Some(value) = initialized_value(&mut check.asking(), cell)? else {
                     return Ok(not_full());
                 };
                 let after = check.checker.rules.converting().argument_at(fields, 2)?;
@@ -526,7 +527,7 @@ pub(crate) fn filled_cells(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> St
             Err(answer) => return Ok(failed(answer)),
         };
         let Some((made, _)) = lemma(
-            check,
+            &mut check.asking(),
             Role::PrependKeepsCellsFilled,
             &[held, value, after, here, proof],
         )?
@@ -635,7 +636,7 @@ fn held_value(
     {
         return Ok(None);
     }
-    let Some((proof, filled)) = lemma(check, Role::Held, &[type_, value])? else {
+    let Some((proof, filled)) = lemma(&mut check.asking(), Role::Held, &[type_, value])? else {
         return Ok(None);
     };
     Ok(check
@@ -646,7 +647,7 @@ fn held_value(
 
 /// The value of a content written `.Initialized(v)`; none for any other.
 pub(crate) fn initialized_value(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     content: Value,
 ) -> Stopping<Option<Value>> {
     let Some(content_role) = check.checker.members.offered(Role::Content) else {
@@ -662,7 +663,7 @@ pub(crate) fn initialized_value(
         .map(|constructor| constructor.member);
     Ok(
         match luminus_checker_asking::shapes::called(
-            &mut check.asking(),
+            check,
             luminus_checker_asking::shapes::Stands::AsItStands,
             content,
         )? {
@@ -679,13 +680,13 @@ pub(crate) fn initialized_value(
 }
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
-fn array_element(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<Option<Value>> {
+fn array_element(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Value>> {
     let Some(array) = check.checker.members.offered(Role::Array) else {
         return Ok(None);
     };
     Ok(
         match luminus_checker_asking::shapes::called(
-            &mut check.asking(),
+            check,
             luminus_checker_asking::shapes::Stands::AsItStands,
             type_,
         )? {
@@ -714,7 +715,7 @@ fn goal_at(check: &mut Searching<'_, '_>, held: Value, cells: Value) -> Stopping
 /// found), so each is stepped once and none is compared here. A `length`
 /// is of the `Natural`, so an atom of another sort is none.
 pub(crate) fn length_steps(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     unknowns: &[StandsFor],
 ) -> Stopping<Vec<(Value, Value)>> {
     let mut made = Vec::new();
@@ -732,9 +733,9 @@ pub(crate) fn length_steps(
 /// The equation that steps `length(list)` of a list that is an array,
 /// `array_length`.
 // tidy(decides type_of_waiting): the array type of a list whose length is read
-fn length_step(check: &mut Searching<'_, '_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
+fn length_step(check: &mut Asking<'_, '_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
     let Some(length) = luminus_checker_asking::library::library_call(
-        &mut check.asking(),
+        check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         atom,
         &[Role::Length],
@@ -757,7 +758,7 @@ fn length_step(check: &mut Searching<'_, '_>, atom: Value) -> Stopping<Option<(V
     if on_a_variable
         && let Some(type_) = check.checker.rules.converting().type_of_waiting(list)?
         && let Some(array) =
-            luminus_checker_asking::library::array_type(&mut check.asking(), type_)?
+            luminus_checker_asking::library::array_type(&mut check.checker.rules, type_)?
     {
         return lemma(check, Role::ArrayLength, &[array.held, array.length, list]);
     }
@@ -768,7 +769,7 @@ fn length_step(check: &mut Searching<'_, '_>, atom: Value) -> Stopping<Option<(V
 /// and its type. Only a lemma declared before the statement in work: a
 /// lemma's own proof never steps by itself.
 pub(crate) fn lemma(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     name: Role,
     arguments: &[Value],
 ) -> Stopping<Option<(Value, Value)>> {
@@ -776,12 +777,8 @@ pub(crate) fn lemma(
         return Ok(None);
     };
     let target = lemma.target(check.checker);
-    luminus_checker_asking::unify::applied(
-        &mut check.asking(),
-        luminus_rules::Callee::Member(target),
-        arguments,
-    )
-    .refused_as_none()
+    luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), arguments)
+        .refused_as_none()
 }
 
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that

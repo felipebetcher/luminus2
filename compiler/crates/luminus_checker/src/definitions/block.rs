@@ -111,7 +111,7 @@ pub fn check_block<'s>(
         // its function as one that calls itself (`measure.rs`, `again`).
         crate::termination::walked_again::again_owed(&mut check, statements);
     }
-    undefined(&mut check);
+    undefined(&mut check.checker);
     // What the checker searches where the block ends, which the rules
     // hold where it ends: how each cycle left open ends, and which
     // definitions are actions.
@@ -564,8 +564,8 @@ fn block_end_said<'s>(
     if let (Err(unmet), false) = (&end.comparisons, said) {
         let place = Place::of_spot(unmet.spot)
             .unwrap_or_else(|| luminus_checker_state::checker::standing_place(check));
-        let run = &mut *check;
-        run.here
+        check
+            .here
             .stand_in_statement(statements[place.statement() as usize], place.statement());
         #[expect(
             clippy::wildcard_enum_match_arm,

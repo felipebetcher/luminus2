@@ -16,12 +16,14 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::printer::field_signs;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::called::unknown_constructor;
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::{abstracts, motive_read_off, stated};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_tokens::view::Tokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Branch, Head, Node, Pattern, Statement};
@@ -50,7 +52,7 @@ impl Rows {
         toward: Toward,
     ) -> Stopping<Option<Typed>> {
         loop {
-            rows = self.read(check, rows)?;
+            rows = self.read(&mut check.checker, rows)?;
             // A `match` with no row looks at its scrutinee still: no
             // constructor may fit.
             let (place, pattern) = match rows.first() {
@@ -115,7 +117,7 @@ impl Rows {
             Kind::Record if rows.is_empty() => {
                 match Self::constructors(check, self.places[place].type_)? {
                     Some(variant) => variant,
-                    None => return Err(self.record_has_no_branch(check, place)),
+                    None => return Err(self.record_has_no_branch(&mut check.checker, place)),
                 }
             }
             kind @ (Kind::Record | Kind::Through(_) | Kind::Variant(..)) => kind,
@@ -140,7 +142,7 @@ impl Rows {
             }
             Kind::Variant(constructors, of) => {
                 let (numbers, own, default) = Self::arms(
-                    check,
+                    &mut check.tokens(),
                     &rows,
                     place,
                     None,
@@ -154,11 +156,11 @@ impl Rows {
                 let abstracted = self.abstracted(check, place)?;
                 let node = self.node;
                 let places = self.places.len();
-                stand_at(&mut check.tokens(), at_node(self.blamed(place, pattern)));
+                stand_at(check.tokens().checker, at_node(self.blamed(place, pattern)));
                 let asking = check
                     .typing()
                     .eliminate(Fresh::NEW, typed, &subject, own, default);
-                let asking = self.answered(check, place, &constructors, asking)?;
+                let asking = self.answered(&mut check.checker, place, &constructors, asking)?;
                 let motive = motive_read_off(
                     &mut check.tokens(),
                     expected,
@@ -167,7 +169,7 @@ impl Rows {
                     abstracted,
                 )?;
                 let step = asking.answer(&mut check.typing(), motive);
-                let step = self.answered(check, place, &constructors, step)?;
+                let step = self.answered(&mut check.checker, place, &constructors, step)?;
                 let arms = Arms {
                     rows: &rows,
                     numbers: &numbers,
@@ -262,7 +264,7 @@ impl Rows {
                 }
                 SplitStep::Ends(ends) => return Ok(ends),
             };
-            step = self.answered(check, arms.place, arms.constructors, next)?;
+            step = self.answered(&mut check.checker, arms.place, arms.constructors, next)?;
         }
     }
 
@@ -271,7 +273,7 @@ impl Rows {
     /// rows name it (LUS2014).
     pub(super) fn answered<T>(
         &self,
-        check: &mut Walking<'_>,
+        check: &mut Checker<'_>,
         place: usize,
         constructors: &[Constructor],
         answer: Result<T, Refusal>,
@@ -282,7 +284,7 @@ impl Rows {
                 let name = number
                     .item(constructors)
                     .and_then(|constructor| constructor.name.as_deref());
-                Err(self.no_branch(check, place, name))
+                Err(self.no_branch(&mut *check, place, name))
             }
             Err(refusal) => Err(refusal.into()),
         }
@@ -294,7 +296,7 @@ impl Rows {
     /// constructor that is left out of those. O(the rows), beside one
     /// table of the names of the constructors.
     pub(super) fn arms(
-        check: &mut Walking<'_>,
+        check: &mut Tokens<'_, '_>,
         rows: &[Row],
         place: usize,
         but: Option<ConstructorNumber>,
@@ -341,7 +343,7 @@ impl Rows {
             };
             let Some(&number) = by_name.get(&name) else {
                 return Err(unknown_constructor(
-                    &mut check.tokens(),
+                    check.checker,
                     pattern,
                     name,
                     constructors,
@@ -567,7 +569,7 @@ impl Rows {
             let part = crate::loops::handed::current_standing(check, origin)?;
             operands.push(Operand::Walked { node: body, part });
         }
-        stand_at(&mut check.tokens(), at_node(body));
+        stand_at(check.tokens().checker, at_node(body));
         let subject = check.checker.rules.counting().subject();
         let function = check.typing().variable(Fresh::NEW, local)?;
         // The facts of the path, which the call leaves out, are proved

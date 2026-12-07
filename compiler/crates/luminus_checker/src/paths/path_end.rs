@@ -142,7 +142,7 @@ pub(crate) fn leave<'s>(
             // gives the result of; a call jumps with the current values.
             // What the scope's end refuses is said at the jump.
             let broken_value = match jump.breaks {
-                true => crate::loops::jumps::break_value(check, node, jump)?,
+                true => crate::loops::jumps::break_value(&mut check.checker, node, jump)?,
                 false => None,
             };
             let at_jump = End {
@@ -434,14 +434,14 @@ fn broken(check: &mut Walking<'_>, value: Option<Node>, asked: Value) -> Stoppin
         return Ok(Given::Nothing);
     };
     if crate::blocks::block::takes_its_type(check, node)
-        || crate::blocks::block::unit_where_known(check, asked)? != Some(true)
+        || crate::blocks::block::unit_where_known(&mut check.checker.rules, asked)? != Some(true)
     {
         return name(check, value, Some(asked));
     }
     let named = name(check, value, None)?;
     if let Given::Named(local) = named
         && let type_ = check.checker.rules.local_type(local)
-        && crate::blocks::block::unit_where_known(check, type_)? == Some(false)
+        && crate::blocks::block::unit_where_known(&mut check.checker.rules, type_)? == Some(false)
     {
         return Err(check.checker.error_found_by(
             Code::BlockHasValue,

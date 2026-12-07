@@ -68,7 +68,7 @@ pub(crate) fn facts_answering(
                         argument,
                     )?;
                 }
-                Same::Stopped(spent) => return Err(budget(check, node, spent)),
+                Same::Stopped(spent) => return Err(budget(check.checker, node, spent)),
                 Same::Apart | Same::Doubt(_) => continue 'facts,
             }
         }
@@ -105,7 +105,7 @@ fn answering_fact(
     match answering.as_slice() {
         [] => Ok(None),
         [one] => Ok(Some(*one)),
-        _ => Err(several_facts(check, node, &answering)),
+        _ => Err(several_facts(check.checker, node, &answering)),
     }
 }
 
@@ -124,7 +124,7 @@ pub(crate) fn fact_found(
         return Ok(Found::Fact(value));
     }
     if !moves {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     }
     let local = cast_in_front(
         check,

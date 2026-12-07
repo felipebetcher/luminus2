@@ -19,7 +19,6 @@ use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, st
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::unknown_type;
-use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::Node;
 use luminus_rules::CountReads;
 use luminus_rules::HoldsConverting;
@@ -433,7 +432,7 @@ pub(super) fn signature<'s>(
     };
     let gate = match layout.opened {
         true => {
-            let typed = unknown_type(&mut check.tokens(), at_node(node))?;
+            let typed = unknown_type(&mut check.asking(), at_node(node))?;
             let value = check.typing().value(&typed)?;
             check.checker.rules.converting().waits_on(value)?
         }
@@ -553,7 +552,12 @@ pub(super) fn signature<'s>(
                     return Err(luminus_rules::Wrong::malformed().into());
                 };
                 let read = (written.len(), depth);
-                let type_ = invariant_type(check, entry.shape, read, (depth + layout.given(), at))?;
+                let type_ = invariant_type(
+                    &mut check.asking(),
+                    entry.shape,
+                    read,
+                    (depth + layout.given(), at),
+                )?;
                 Ok(BinderPart {
                     name: source.name(check, at),
                     mark: source.mark(check, at),
@@ -622,7 +626,7 @@ pub(super) fn signature<'s>(
             // meeting solves to what it decides, read over them.
             Some(meeting) => {
                 let typed = luminus_checker_tokens::checked::unknown_type(
-                    &mut check.tokens(),
+                    &mut check.asking(),
                     at_node(node),
                 )?;
                 let value = check.typing().value(&typed)?;

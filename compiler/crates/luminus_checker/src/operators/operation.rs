@@ -83,9 +83,11 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::instances::{beyond_numbers, is_former, key_of, no_instance};
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::decisions::{Decides, Field, Written, decision_at, held, operation_at};
 use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::operations::{Domain, Spelling};
 use luminus_checker_tokens::checked::{checked, field_written};
@@ -117,7 +119,7 @@ pub(crate) enum Read {
 /// the field of the instance of its trait holds at the head of that type;
 /// none where the table gives the type none.
 pub(crate) fn at_number<'s>(
-    check: &mut Walking<'s>,
+    check: &mut Searching<'_, 's>,
     operation: Operation,
     operand: Value,
 ) -> Stopping<
@@ -126,26 +128,26 @@ pub(crate) fn at_number<'s>(
         luminus_rules::terms::Member,
     )>,
 > {
-    let Some(former) = former_of(check, operand)? else {
+    let Some(former) = former_of(&mut check.asking(), operand)? else {
         return Ok(None);
     };
-    held(&mut check.searching(), former, Held::Operation(operation))
+    held(check, former, Held::Operation(operation))
 }
 
 /// The slot of the table a type of operands is at: the declared former
 /// at its head; none where it is headed by no former, a variable among
 /// them. Read as the type stands: whoever asks has read that it waits
 /// on no unknown.
-pub(super) fn former_of(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<Key>> {
+pub(super) fn former_of(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Key>> {
     let Some((former, _)) = luminus_checker_asking::shapes::called(
-        &mut check.asking(),
+        check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         type_,
     )?
     else {
         return Ok(None);
     };
-    Ok(is_former(&check.checker, &former).then(|| key_of(&former)))
+    Ok(is_former(check.checker, &former).then(|| key_of(&former)))
 }
 
 /// What an operation is written as: a role of the library, where no
@@ -180,7 +182,7 @@ impl<'s> Callee<'s> {
         form: &'static str,
     ) -> Stopping<Typed> {
         match self {
-            Self::Role(role) => library(&mut check.asking(), node, role, form),
+            Self::Role(role) => library(check.asking().checker, node, role, form),
             Self::Member(block, member) => {
                 luminus_checker_state::resolve::member(&mut check.checker, block, member)
             }
@@ -354,15 +356,18 @@ pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
 
 /// What the type of a walked operand is to a number; none for an
 /// operand not walked, and for one whose type is not known yet.
-pub(super) fn numeric_of(check: &mut Walking<'_>, operand: &Operand) -> Stopping<Option<Numeric>> {
+pub(super) fn numeric_of(
+    check: &mut luminus_rules::Check<'_>,
+    operand: &Operand,
+) -> Stopping<Option<Numeric>> {
     let Operand::Walked { part, .. } = operand else {
         return Ok(None);
     };
     let type_ = part.type_();
-    if check.checker.rules.converting().waits_on(type_)?.is_some() {
+    if check.converting().waits_on(type_)?.is_some() {
         return Ok(None);
     }
-    Ok(Some(check.checker.rules.converting().numeric(type_)?))
+    Ok(Some(check.converting().numeric(type_)?))
 }
 
 /// The operands of one level, read from the left, against the type
@@ -378,7 +383,7 @@ pub(crate) fn operation<'s>(
     let mut operands = operands.peekable();
     let Some((_, first)) = operands.next() else {
         return Err(not_built(
-            check,
+            &mut check.checker,
             node,
             "an operation with no operand",
             "values.md#operators",
@@ -447,7 +452,7 @@ pub(crate) fn operation<'s>(
         };
     }
     Err(not_built(
-        check,
+        &mut check.checker,
         node,
         "an operation of one operand",
         "values.md#operators",
@@ -531,7 +536,7 @@ fn arithmetic_begun<'s>(
         left = typed(check, left)?;
         right = typed(check, right)?;
         for operand in [&left, &right] {
-            match numeric_of(check, operand)? {
+            match numeric_of(&mut check.checker.rules, operand)? {
                 Some(numeric) => {
                     let Operand::Walked { part, .. } = operand else {
                         continue;
@@ -546,10 +551,10 @@ fn arithmetic_begun<'s>(
         let operands = [left, right];
         if domain.is_none()
             && !forced
-            && let Some(on) = an_operand_waits(check, &operands)?.or(
+            && let Some(on) = an_operand_waits(&mut check.checker.rules, &operands)?.or(
                 // Where code runs is not known yet either.
                 match other {
-                    Some(_) => code_waits(check)?,
+                    Some(_) => code_waits(&mut check.checker.rules)?,
                     None => None,
                 },
             )
@@ -621,7 +626,7 @@ fn arithmetic_begun<'s>(
             .members
             .offered(domain.former())
             .map(luminus_checker_state::roles::Played::key),
-        (None, Some(type_)) => former_of(check, type_)?,
+        (None, Some(type_)) => former_of(&mut check.asking(), type_)?,
         (None, None) => None,
     };
     let found = match former {
@@ -645,7 +650,7 @@ fn arithmetic_begun<'s>(
         }
         (None, Spelling::Operator(_)) => {
             return Err(no_instance(
-                &mut check.asking(),
+                check.asking().checker,
                 node,
                 spelling,
                 operation,
@@ -805,7 +810,7 @@ pub(crate) fn read_as_number(
         | Numeric::Other => return Ok(Err(typed)),
     };
     let form = "an integer where a number is expected";
-    let function = library(&mut check.asking(), node, reading, form)?;
+    let function = library(check.asking().checker, node, reading, form)?;
     let word = Operand::Walked { node, part: typed };
     let read = call_written(check, node, function, vec![(Some("x"), word)])?;
     checked(&mut check.tokens(), node, read, expected).map(Ok)

@@ -273,7 +273,7 @@ impl Rows {
         let function = function?;
         let name = binding.name();
         crate::loops::join_point::join_ended(
-            check,
+            &mut check.asking(),
             &mut writing.sequence,
             binding,
             function,
@@ -360,7 +360,7 @@ impl Rows {
                         .written_typed_naming(fact, &naming(given.len()))
                         .refused_as_none()?
                     else {
-                        return Err(paths_disagree(check, body));
+                        return Err(paths_disagree(&mut check.checker, body));
                     };
                     return Ok(BinderPart {
                         name: None,
@@ -377,7 +377,7 @@ impl Rows {
                     .written_typed_naming(type_, &naming(position))
                     .refused_as_none()?
                 else {
-                    return Err(paths_disagree(check, body));
+                    return Err(paths_disagree(&mut check.checker, body));
                 };
                 let name = name.map(|name| check.checker.rules.name(name));
                 Ok::<_, Stop>(BinderPart {
@@ -405,7 +405,7 @@ impl Rows {
             |check, _| {
                 if let Some(meeting) = meeting {
                     let typed = luminus_checker_tokens::checked::unknown_type(
-                        &mut check.tokens(),
+                        &mut check.asking(),
                         at_node(body),
                     )?;
                     let value = check.typing().value(&typed)?;
@@ -462,7 +462,7 @@ impl Rows {
         rows: Vec<Row>,
         reached: &mut Map<Gives, Reached>,
     ) -> Stopping<()> {
-        let rows = self.read(check, rows)?;
+        let rows = self.read(&mut check.checker, rows)?;
         let (place, pattern) = match rows.first() {
             None => return Ok(()),
             Some(first) => match first.tests.first() {
@@ -518,7 +518,7 @@ impl Rows {
             }
             Kind::Variant(constructors, of) => {
                 let (numbers, own, default) = Self::arms(
-                    check,
+                    &mut check.tokens(),
                     &rows,
                     place,
                     None,
@@ -734,7 +734,7 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.checker.scope.enter(None, local),
-        |check, _| empty(&mut check.tokens(), node),
+        |check, _| empty(check.tokens().checker, node),
     );
     let (typed, _) = typed?;
     Ok(check.typing().value(&typed)?)

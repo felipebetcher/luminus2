@@ -52,6 +52,10 @@
 //! (`where_entry_stands`, `Check::in_scope_of`) or at the top of the block
 //! (`Check::at_top`).
 
+use crate::here::StatementInWork;
+use crate::members::Members;
+use crate::scope::Scope;
+use crate::termination::Cycles;
 use luminus_rules::HoldsConverting;
 use luminus_rules::TypingReads;
 use std::sync::Arc;
@@ -92,15 +96,15 @@ use luminus_structures::setting::{Bracket, Setting};
 pub struct Checker<'s, C = Check<'s>> {
     pub rules: C,
     /// The statement in work (`here.rs`).
-    pub here: crate::here::StatementInWork<'s>,
+    pub here: StatementInWork<'s>,
     /// The names in scope and what the walk stands under (`scope.rs`).
-    pub scope: crate::scope::Scope<'s>,
+    pub scope: Scope<'s>,
     /// What the block said (`said.rs`).
     pub said: crate::said::Said,
     /// The members a name, a role or an instance finds (`members.rs`).
-    pub members: crate::members::Members<'s>,
+    pub members: Members<'s>,
     /// The cycles of calls of the block (`termination.rs`).
-    pub cycles: crate::termination::Cycles,
+    pub cycles: Cycles,
     /// Read through `unknowns`, the one door to it.
     unknowns: Unknowns,
     /// The locals of the scope by the locals their types name
@@ -1158,17 +1162,17 @@ pub fn node(node: Node) -> At {
 /// stands in, or a place of any statement, which keeps its own. So what
 /// is kept past its statement is said where it was written.
 pub trait Where: Copy {
-    fn place(self, here: &crate::here::StatementInWork<'_>) -> Place;
+    fn place(self, here: &StatementInWork<'_>) -> Place;
 }
 
 impl Where for At {
-    fn place(self, here: &crate::here::StatementInWork<'_>) -> Place {
+    fn place(self, here: &StatementInWork<'_>) -> Place {
         here.place(self)
     }
 }
 
 impl Where for Place {
-    fn place(self, _: &crate::here::StatementInWork<'_>) -> Place {
+    fn place(self, _: &StatementInWork<'_>) -> Place {
         self
     }
 }

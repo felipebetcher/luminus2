@@ -101,7 +101,9 @@
 
 use luminus_checker_asking::shapes::ConstructorHead;
 use luminus_checker_asking::shapes::Former;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -760,7 +762,7 @@ fn split_variable(
         }
         let asked = (type_, Value::Local(variable), number, environment);
         let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
-            let Some(bound) = case_bound(check, probe)? else {
+            let Some(bound) = case_bound(&mut check.asking(), probe)? else {
                 return Ok(None);
             };
             let mut hypotheses = base.hypotheses.clone();
@@ -789,7 +791,7 @@ fn split_variable(
                     deciders::proved(check, &branch, decider, when)?.answer,
                 )
             });
-            let answer = answer.map(|answer| answer.of_branch(check));
+            let answer = answer.map(|answer| answer.of_branch(check.checker));
             // A branch that fails says the case it fails in: the variable as
             // the branch refined it.
             let case = match &answer {
@@ -826,7 +828,7 @@ fn split_variable(
                 let name =
                     luminus_checker_report::printer::printed(check.checker, Value::Local(variable));
                 let asked = luminus_checker_report::printer::printed(check.checker, motive);
-                return Ok(in_case(check, refutation, (name, case), asked));
+                return Ok(in_case(check.checker, refutation, (name, case), asked));
             }
             other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => return Ok(other),
         }
@@ -850,7 +852,7 @@ fn split_variable(
 /// variable, or a hypothesis is bound and no declaration plays `Equal`.
 /// O(the fields and the hypotheses).
 pub fn case_bound(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     probe: &luminus_rules::Probe,
 ) -> Stopping<Option<CaseBound>> {
     let fields = probe.fields.clone();
@@ -859,10 +861,10 @@ pub fn case_bound(
         let Some(equal) = check.checker.members.offered(Role::Equal) else {
             return Ok(None);
         };
-        let equal = luminus_checker_asking::library::value(&mut check.asking(), equal)?;
+        let equal = luminus_checker_asking::library::value(check, equal)?;
         let sides = [equation.left_type, equation.left, equation.right];
         let type_ = luminus_checker_asking::unify::applied(
-            &mut check.asking(),
+            check,
             luminus_rules::Callee::Value(equal),
             &sides,
         )?
@@ -885,7 +887,7 @@ pub struct CaseBound {
 /// one inside another each add theirs, the outermost first. A
 /// refutation with no case as it is.
 fn in_case(
-    check: &mut Searching<'_, '_>,
+    check: &mut Checker<'_>,
     refutation: deciders::Refutation,
     (name, case): (String, Option<String>),
     asked: String,
@@ -960,7 +962,7 @@ fn split_decision(
         }
         let asked = (decision_type, Value::Local(variable), number, environment);
         let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
-            let bound = match case_bound(check, probe)? {
+            let bound = match case_bound(&mut check.asking(), probe)? {
                 Some(bound) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
                 _ => return Ok(None),
             };
@@ -988,7 +990,7 @@ fn split_decision(
                     &answer,
                     Answer::Fails(Failure::Refuted(refutation)) if refutation.at_atoms()
                 );
-                (answer.of_branch(check), at_atoms)
+                (answer.of_branch(check.checker), at_atoms)
             });
             Ok::<_, luminus_checker_state::checker::Stop>(Some((bound, answer)))
         })?
@@ -1020,7 +1022,12 @@ fn split_decision(
             }),
             Answer::Fails(Failure::Refuted(refutation)) => {
                 let (name, case, asked) = case(check);
-                return Ok(Some(in_case(check, refutation, (name, Some(case)), asked)));
+                return Ok(Some(in_case(
+                    check.checker,
+                    refutation,
+                    (name, Some(case)),
+                    asked,
+                )));
             }
             // A branch refuted at atoms answers nothing of its own
             // (`Answer::of_branch`): the goal fails as its head said, in
@@ -1036,7 +1043,12 @@ fn split_decision(
                 let Some(refutation) = head.take() else {
                     return Ok(Some(Answer::NotMine));
                 };
-                return Ok(Some(in_case(check, refutation, (name, Some(case)), asked)));
+                return Ok(Some(in_case(
+                    check.checker,
+                    refutation,
+                    (name, Some(case)),
+                    asked,
+                )));
             }
             other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
                 return Ok(Some(other));

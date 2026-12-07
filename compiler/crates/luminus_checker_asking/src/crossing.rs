@@ -79,12 +79,11 @@ pub fn declared(
         Some(symbol) => statement.bytes(symbol),
         None => statement.text(name).as_bytes().to_vec(),
     };
-    let run = &mut *check;
-    let place = run
+    let place = check
         .checker
         .here
         .place(At::Text(symbol.map_or(name.text(), Literal::text)));
-    run.checker.members.keep_symbol(ExternalSymbol {
+    check.checker.members.keep_symbol(ExternalSymbol {
         symbol: written,
         prototype: crossing.map(|crossing| crossing.prototype),
         member: Some(member),

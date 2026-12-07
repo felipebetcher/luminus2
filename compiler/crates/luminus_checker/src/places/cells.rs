@@ -56,6 +56,7 @@ use crate::walk::entries::{check_against, infer};
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::roles::Played;
 use luminus_checker_tokens::checked::checked;
@@ -161,23 +162,18 @@ pub(crate) fn frame_array<'s>(
 /// nothing runs it is the call of an action, which the rules refuse
 /// there (rule 6 of `language/theory.md`, Rules).
 pub(super) fn is_frame_array(
-    check: &mut Walking<'_>,
+    check: &mut Checker<'_>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> bool {
-    !check.checker.rules.count_kept().position_here().erased()
-        && luminus_checker_state::roles::plays(
-            &mut check.checker,
-            Some(block),
-            member,
-            Role::Alloca,
-        )
+    !check.rules.count_kept().position_here().erased()
+        && luminus_checker_state::roles::plays(check, Some(block), member, Role::Alloca)
 }
 
 /// The member that plays `alloca` and the entries of its call, where a
 /// value is that call alone, by a name or a path, where code runs.
 pub(crate) fn called_frame_array<'s>(
-    check: &mut Walking<'s>,
+    check: &mut Checker<'s>,
     value: Node,
 ) -> Stopping<
     Option<(
@@ -186,7 +182,7 @@ pub(crate) fn called_frame_array<'s>(
         luminus_reduced::Children<'s>,
     )>,
 > {
-    let statement = check.checker.here.statement();
+    let statement = check.here.statement();
     let Some((primary, postfixes)) = statement.expression(value).operand() else {
         return Ok(None);
     };
@@ -211,9 +207,9 @@ pub(crate) fn called_frame_array<'s>(
     let callee = match fields.is_empty() {
         true => {
             let written = statement.text(head);
-            luminus_checker_state::resolve::member_named(&check.checker, written)
+            luminus_checker_state::resolve::member_named(&*check, written)
         }
-        false => match luminus_checker_state::resolve::path(&mut check.checker, head, &fields)? {
+        false => match luminus_checker_state::resolve::path(&mut *check, head, &fields)? {
             Some((luminus_names::names::Stands::Member(block, member), taken))
                 if taken == fields.len() =>
             {
@@ -223,7 +219,7 @@ pub(crate) fn called_frame_array<'s>(
         },
     };
     Ok(callee
-        .filter(|(block, member)| is_frame_array(check, block, *member))
+        .filter(|(block, member)| is_frame_array(&mut *check, block, *member))
         .map(|(block, member)| (block, member, entries)))
 }
 
@@ -328,7 +324,7 @@ fn made<'s>(
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.checker.rules.writing().written_typed(held)?)
         })?;
-        let cell = luminus_checker_asking::library::mentioned(&mut check.asking(), cell)?;
+        let cell = luminus_checker_asking::library::mentioned(check.asking().checker, cell)?;
         call_written(
             check,
             node,
@@ -337,7 +333,7 @@ fn made<'s>(
         )
     };
     let write_call = move |check: &mut Walking<'s>, at: Local, initial: Value| {
-        let write = luminus_checker_asking::library::mentioned(&mut check.asking(), write)?;
+        let write = luminus_checker_asking::library::mentioned(check.asking().checker, write)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.typing().variable(Fresh::NEW, at)?)
         })?;
@@ -447,7 +443,7 @@ pub(crate) fn read(
             ));
         };
         // A cell of a some-type holds the value packed.
-        let value = match luminus_checker_tokens::pieces::fields(&mut check.tokens(), cell.held)? {
+        let value = match luminus_checker_tokens::pieces::fields(&mut check.asking(), cell.held)? {
             Some(count) => check.typing().field_of(value, count as u32 - 1)?,
             None => value,
         };
@@ -484,7 +480,7 @@ pub(crate) fn written<'s>(
 pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell) -> Stopping<()> {
     let end = role(check, node, Role::EndCell)?;
     let mut walk = move |check: &mut Walking<'s>| {
-        let end = luminus_checker_asking::library::mentioned(&mut check.asking(), end)?;
+        let end = luminus_checker_asking::library::mentioned(check.asking().checker, end)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.typing().variable(Fresh::NEW, at)?)
         })?;
@@ -548,7 +544,7 @@ pub(crate) fn walked(
     name: Role,
 ) -> Stopping<luminus_rules::Typed> {
     let played = role(check, node, name)?;
-    luminus_checker_asking::library::mentioned(&mut check.asking(), played)
+    luminus_checker_asking::library::mentioned(check.asking().checker, played)
 }
 
 /// The address of the field `name` of the record in the cell at `at`
@@ -807,7 +803,7 @@ pub(super) fn read_at(
     let read = check
         .checker
         .needed(name, at_node(node), "a read of a cell")?;
-    let function = luminus_checker_asking::library::mentioned(&mut check.asking(), read)?;
+    let function = luminus_checker_asking::library::mentioned(check.asking().checker, read)?;
     let depth = check.checker.scope.entries().len();
     let made = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
@@ -886,7 +882,7 @@ pub(crate) fn initialized(
     // A value of the full type is packed where the content is of some
     // value of it.
     construct_numbered(check, node, expected, initialized, move |check, asked| {
-        if crate::construction::some::packs(check, part.type_(), asked.type_())? {
+        if crate::construction::some::packs(&mut check.tokens(), part.type_(), asked.type_())? {
             return crate::construction::some::packed(check, node, part, asked);
         }
         checked(&mut check.tokens(), node, part, asked)

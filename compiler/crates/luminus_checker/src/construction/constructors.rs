@@ -82,7 +82,7 @@ pub(crate) fn construct<'s>(
 ) -> Stopping<Typed> {
     // A some-type is the one tuple type a constructor goes through.
     if let Some(count) =
-        luminus_checker_tokens::pieces::fields(&mut check.tokens(), expected.type_())?
+        luminus_checker_tokens::pieces::fields(&mut check.asking(), expected.type_())?
     {
         return luminus_checker_tokens::called::through(
             check,
@@ -107,7 +107,7 @@ pub(crate) fn construct<'s>(
     )? != luminus_checker_asking::shapes::Kind::FunctionType
     {
         read_entries(
-            check,
+            &mut check.checker,
             node,
             entries,
             &[],
@@ -121,7 +121,7 @@ pub(crate) fn construct<'s>(
     let signs = check.checker.rules.converting().signature(&telescope)?;
     let of_fields = signs.get(count..).unwrap_or(&[]);
     let fields = read_entries(
-        check,
+        &mut check.checker,
         node,
         entries,
         of_fields,
@@ -140,7 +140,8 @@ pub(crate) fn construct<'s>(
     ));
     let last =
         luminus_checker_tokens::given_last(&mut check.tokens(), &telescope, &left_out, &waiting)?;
-    let head = luminus_checker_tokens::checked::inferred_here(&mut check.tokens(), head)?;
+    let head =
+        luminus_checker_tokens::checked::inferred_here(&mut check.tokens().checker.rules, head)?;
     let step = check.typing().call(Fresh::NEW, head, &subject, count_all)?;
     let built = luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
@@ -267,7 +268,7 @@ pub(crate) fn record_of(
                 else {
                     return Err(Stop::from(luminus_rules::Wrong::malformed()));
                 };
-                stand_at(&mut check.tokens(), at_node(at));
+                stand_at(check.tokens().checker, at_node(at));
                 checked(&mut check.tokens(), at, part, parameter.expected)
             },
         );

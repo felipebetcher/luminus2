@@ -52,7 +52,7 @@ pub(crate) fn cut_through(
         luminus_checker_asking::heads::divided_pieces(&mut check.asking(), trait_at, held.type_)??;
     let types = piece_types(check, held.type_, &pieces)?;
     let Some(statement) = crate::in_front::statement_began(check.tokens) else {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     };
     let count = types.len();
     let token = token_walked(check, held)?;
@@ -71,11 +71,11 @@ pub(crate) fn cut_through(
         crate::in_front::opened(check, node, began, cut, count)
     })?;
     let Some(locals) = made.filter(|locals| locals.len() == count) else {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     };
     let mut out = Vec::with_capacity(count);
     for (&(field, _), &local) in pieces.fields.iter().zip(&locals) {
-        out.push((field, held_local(check, local)?));
+        out.push((field, held_local(&mut check.checker.rules, local)?));
     }
     Ok(Some(out))
 }
@@ -170,7 +170,7 @@ pub(crate) fn mended_through(
         found.push(held);
     }
     let Some(statement) = crate::in_front::statement_began(check.tokens) else {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     };
     let count = found.len();
     let mut walked = Vec::with_capacity(count);
@@ -194,8 +194,8 @@ pub(crate) fn mended_through(
         crate::in_front::opened(check, node, began, mend, 1)
     })?;
     match made.as_deref() {
-        Some(&[local]) => Ok(Some(held_local(check, local)?)),
-        _ => Err(no_room(check, node)),
+        Some(&[local]) => Ok(Some(held_local(&mut check.checker.rules, local)?)),
+        _ => Err(no_room(check.checker, node)),
     }
 }
 

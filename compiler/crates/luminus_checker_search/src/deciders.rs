@@ -79,7 +79,9 @@
 //! and cases only where the goal is not proved. Space: the hypotheses and
 //! the proof.
 
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -296,7 +298,7 @@ pub(crate) enum Said {
 
 impl Said {
     /// The message, and the values it fails under as a clause.
-    fn made(self, check: &mut Searching<'_, '_>) -> (Message, String) {
+    fn made(self, check: &mut Checker<'_>) -> (Message, String) {
         match self {
             Said::Made(message, values) => (message, values),
             Said::Counterexample(counterexample) => counterexample.made(check),
@@ -334,7 +336,7 @@ impl Refutation {
 
     /// The values under which it fails, as a clause of a message, and
     /// nothing of the rest of its message.
-    pub fn values(&self, check: &mut Searching<'_, '_>) -> String {
+    pub fn values(&self, check: &mut Checker<'_>) -> String {
         match &self.said {
             Said::Made(_, values) => values.clone(),
             Said::Counterexample(counterexample) => counterexample.values(check),
@@ -343,7 +345,7 @@ impl Refutation {
     }
 
     /// Its message made where the walk stands (`Said`).
-    fn made(self, check: &mut Searching<'_, '_>) -> Self {
+    fn made(self, check: &mut Checker<'_>) -> Self {
         let (message, values) = self.said.made(check);
         Self {
             said: Said::Made(message, values),
@@ -356,7 +358,7 @@ impl Refutation {
     /// what it read and the splits it named stay.
     pub(crate) fn said(
         self,
-        check: &mut Searching<'_, '_>,
+        check: &mut Checker<'_>,
         said: impl FnOnce(Message, String) -> (Message, String),
     ) -> Self {
         let (message, values) = self.said.made(check);
@@ -436,7 +438,7 @@ impl luminus_checker_state::checker::Leaves for Unproved {}
 
 impl Answer {
     /// What of the answer leaves an attempt given up (`Unproved`).
-    pub(crate) fn unproved(self, check: &mut Searching<'_, '_>) -> Unproved {
+    pub(crate) fn unproved(self, check: &mut Checker<'_>) -> Unproved {
         match self {
             Answer::Proved(_) | Answer::NotMine => Unproved::NotMine,
             Answer::Waits(on) => Unproved::Waits(on),
@@ -447,7 +449,7 @@ impl Answer {
     /// The answer with the message of a refutation made where the walk
     /// stands: before a probe it was found under is taken back, where
     /// the values it names print otherwise (`Said`).
-    pub(crate) fn said_here(self, check: &mut Searching<'_, '_>) -> Self {
+    pub(crate) fn said_here(self, check: &mut Checker<'_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -467,7 +469,7 @@ impl Answer {
     /// again, which how a term unfolds may change: the driver says the
     /// head's failure, and the split answers nothing of its own, so
     /// nothing of what the branch says is made.
-    pub(crate) fn of_branch(self, check: &mut Searching<'_, '_>) -> Self {
+    pub(crate) fn of_branch(self, check: &mut Checker<'_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) if refutation.read.is_empty() => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -493,7 +495,7 @@ impl From<Unproved> for Answer {
 impl Failure {
     /// What the failure says, out of an attempt given up (`GivenUp`),
     /// its message made before the attempt is.
-    fn given_up(self, check: &mut Searching<'_, '_>) -> GivenUp {
+    fn given_up(self, check: &mut Checker<'_>) -> GivenUp {
         match self {
             Self::Refuted(Refutation {
                 code,
@@ -649,7 +651,7 @@ enum Whole {
 /// The answer of a part, its proof a step of `steps` that names it: the
 /// local that names it, or what was answered where it is not proved.
 fn named(
-    check: &mut Searching<'_, '_>,
+    check: &mut luminus_rules::Check<'_>,
     type_: Value,
     answer: Answer,
     steps: &mut Vec<ProofStep>,
@@ -657,7 +659,7 @@ fn named(
     match answer {
         Answer::Proved(proof) => {
             let value = proof.placed(steps);
-            let named = check.checker.rules.writing().proof_binder(type_);
+            let named = check.writing().proof_binder(type_);
             steps.push(ProofStep {
                 type_: ProofPart::Value(type_),
                 value,
@@ -717,7 +719,7 @@ impl Goal<'_> {
         steps: &mut Vec<ProofStep>,
     ) -> Stopping<Result<Value, Answer>> {
         let answer = self.part(check, type_, more)?;
-        Ok(named(check, type_, answer, steps))
+        Ok(named(&mut check.checker.rules, type_, answer, steps))
     }
 
     /// A part of the goal asked of the procedures alone: the decider of
@@ -744,7 +746,7 @@ impl Goal<'_> {
         steps: &mut Vec<ProofStep>,
     ) -> Stopping<Result<Value, Answer>> {
         let answer = self.part_of_procedures(check, type_)?;
-        Ok(named(check, type_, answer, steps))
+        Ok(named(&mut check.checker.rules, type_, answer, steps))
     }
 
     /// A part of the goal, as `part`, where `bounded` says the facts of
@@ -947,7 +949,7 @@ impl Goal<'_> {
             let hole = self.hole();
             let mut kept = Vec::with_capacity(found.len());
             for (proof, type_) in found {
-                let set_aside = match danger(check, proof, hole)? {
+                let set_aside = match danger(&mut check.checker.rules, proof, hole)? {
                     Danger::Holds => true,
                     Danger::May(_) => self.aside == Aside::HoldsOrMay,
                     Danger::None => false,
@@ -1020,7 +1022,10 @@ impl Goal<'_> {
             luminus_checker_asking::unify::facts_of_head(&mut check.asking(), self.own, head)?
         {
             if self.aside != Aside::None
-                && !matches!(danger(check, fact.0, self.hole())?, Danger::None)
+                && !matches!(
+                    danger(&mut check.checker.rules, fact.0, self.hole())?,
+                    Danger::None
+                )
             {
                 continue;
             }
@@ -1317,7 +1322,10 @@ pub fn contradicted(
         searching(check, |check| {
             Ok(match by_contradiction(check, &goal)? {
                 Some(proof) => {
-                    matches!(written(check, &goal, &proof, When::Quietly)?, Written::Done)
+                    matches!(
+                        written(check.checker, &goal, &proof, When::Quietly)?,
+                        Written::Done
+                    )
                 }
                 None => false,
             })
@@ -1388,7 +1396,7 @@ fn asked_and_written(
                         within: None,
                     };
                     if let Some(proof) = by_contradiction(check, &goal)?
-                        && let Written::Done = written(check, &goal, &proof, when)?
+                        && let Written::Done = written(check.checker, &goal, &proof, when)?
                     {
                         return Ok(Outcome::Solved);
                     }
@@ -1399,7 +1407,7 @@ fn asked_and_written(
         };
         let Asked { answer, of_head } = proved(check, &goal, decider, when)?;
         let answer = match answer {
-            Answer::Proved(proof) => match written(check, &goal, &proof, when)? {
+            Answer::Proved(proof) => match written(check.checker, &goal, &proof, when)? {
                 Written::Done => return Ok(Outcome::Solved),
                 Written::Occurs if aside == Aside::None => {
                     aside = match when {
@@ -1575,7 +1583,11 @@ pub(crate) fn at_head(
 }
 
 fn head_of_goal(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<(Value, Option<Played>)> {
-    let read = check.read_goal_head(type_, &mut |_, _| Ok::<_, Stop>(None), &mut played_at)?;
+    let read = check.read_goal_head(
+        type_,
+        &mut |_, _| Ok::<_, Stop>(None),
+        &mut |check: &mut Searching<'_, '_>, head| played_at(&mut check.asking(), head),
+    )?;
     Ok(match read {
         GoalHead::Stopped(decider, forced) => (forced, Some(decider)),
         GoalHead::Waits(_) | GoalHead::Result(_) => (type_, None),
@@ -1648,7 +1660,7 @@ fn opened<'g>(
             result = check.checker.rules.converting().result(&telescope)?;
             Ok::<_, Stop>(Some(result))
         },
-        &mut played_at,
+        &mut |check: &mut Searching<'_, '_>, head| played_at(&mut check.asking(), head),
     )?;
     let found = match read {
         GoalHead::Stopped(decider, at_head) => Some((decider, at_head)),
@@ -1689,9 +1701,9 @@ pub const DECIDED: [Role; TABLE.len()] = {
 
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
-fn played_at(check: &mut Searching<'_, '_>, head: Value) -> Stopping<Option<(Role, Decider)>> {
+fn played_at(check: &mut Asking<'_, '_>, head: Value) -> Stopping<Option<(Role, Decider)>> {
     Ok(
-        luminus_checker_asking::unify::role_at(&mut check.asking(), head, &DECIDED)?
+        luminus_checker_asking::unify::role_at(check, head, &DECIDED)?
             .and_then(|role| TABLE.iter().find(|(of, _)| *of == role).copied()),
     )
 }
@@ -1818,7 +1830,7 @@ fn one_constructor(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<A
     let built = luminus_checker_state::checker::attempt(check, |check| {
         Ok(match one_constructor_built(check, goal, type_, former)? {
             Ok(proof) => Tried::Kept(proof),
-            Err(answer) => Tried::GivenUp(answer.unproved(check)),
+            Err(answer) => Tried::GivenUp(answer.unproved(check.checker)),
         })
     });
     check.searching.in_work.pop();
@@ -2006,7 +2018,7 @@ fn contradiction(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Ans
 /// A proof of `Empty` from the hypotheses of a goal, as `contradiction`
 /// says.
 fn refuted(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(empty) = crate::equality::empty_type(check)? else {
+    let Some(empty) = crate::equality::empty_type(&mut check.asking())? else {
         return Ok(Answer::NotMine);
     };
     if let Some(refutation) = crate::equality::refuted_by_scope(check, empty)? {
@@ -2079,7 +2091,7 @@ enum Written {
 // tidy(waits stop_waits): a proof the rules refuse for what it waits on is not written where the
 // hole stands: the driver asks the decider of the head
 fn written(
-    check: &mut Searching<'_, '_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     proof: &Proof,
     when: When,
@@ -2092,19 +2104,18 @@ fn written(
     }
     mentioned(&proof.result, &mut values);
     for value in values {
-        match danger(check, value, hole)? {
+        match danger(&mut check.rules, value, hole)? {
             Danger::Holds => return Ok(Written::Occurs),
             Danger::May(on) if when != When::Last => return Ok(Written::Waits(on)),
             Danger::May(_) => return Ok(Written::Occurs),
             Danger::None => {}
         }
     }
-    match check.checker.rules.writing().solve_proof(
-        hole,
-        &goal.parameters,
-        &proof.steps,
-        &proof.result,
-    ) {
+    match check
+        .rules
+        .writing()
+        .solve_proof(hole, &goal.parameters, &proof.steps, &proof.result)
+    {
         Ok(Ok(())) => Ok(Written::Done),
         Ok(Err(Escape::Occurs)) => Ok(Written::Occurs),
         Ok(Err(Escape::Waits(on))) if on != hole => Ok(Written::Waits(on)),
@@ -2117,7 +2128,7 @@ fn written(
         )]
         Err(refusal) => match Stop::from(refusal) {
             Stop::Waits(_) => Ok(Written::Refused),
-            stop => Err(blame(check.checker, stop, goal.at)),
+            stop => Err(blame(check, stop, goal.at)),
         },
     }
 }
@@ -2243,7 +2254,11 @@ fn reported(
             section,
             said,
             ..
-        }) => (code, code.rules()[usize::from(section)], said.made(check).0),
+        }) => (
+            code,
+            code.rules()[usize::from(section)],
+            said.made(check.checker).0,
+        ),
         Failure::Stopped(budget) => (
             Code::BudgetPassed,
             "errors.md#limits",
@@ -2354,16 +2369,13 @@ enum Danger {
 }
 
 /// What a proof is to a hole. O(the proof).
-fn danger(check: &mut Searching<'_, '_>, proof: Value, hole: Unknown) -> Stopping<Danger> {
-    let held = check.checker.rules.converting().unknowns_left(proof)?;
+fn danger(check: &mut luminus_rules::Check<'_>, proof: Value, hole: Unknown) -> Stopping<Danger> {
+    let held = check.converting().unknowns_left(proof)?;
     if held.contains(&hole) {
         return Ok(Danger::Holds);
     }
     Ok(
-        match held
-            .iter()
-            .find(|&&met| check.checker.rules.scope_within(hole, met))
-        {
+        match held.iter().find(|&&met| check.scope_within(hole, met)) {
             Some(&on) => Danger::May(on),
             None => Danger::None,
         },
@@ -2371,10 +2383,7 @@ fn danger(check: &mut Searching<'_, '_>, proof: Value, hole: Unknown) -> Stoppin
 }
 
 /// The sign and the words of a number as written.
-pub fn read(
-    check: &luminus_checker_state::checker::Checker<'_>,
-    literal: Literal,
-) -> (bool, Vec<u32>) {
+pub fn read(check: &Checker<'_>, literal: Literal) -> (bool, Vec<u32>) {
     check.here.statement().number(literal)
 }
 

@@ -418,12 +418,11 @@ fn stuck_at<'s, C: Says<'s>>(
 ) -> String {
     match stuck {
         Some(luminus_rules::StuckAt::Local(local)) => {
-            let run = &*check;
-            let name = run
+            let name = check
                 .scope
                 .locals()
                 .get(&local)
-                .and_then(|binder| run.scope.binders()[*binder as usize].name);
+                .and_then(|binder| check.scope.binders()[*binder as usize].name);
             format!("`{}`, a variable that is no key", name.unwrap_or("_"))
         }
         Some(luminus_rules::StuckAt::Call(call)) => format!(

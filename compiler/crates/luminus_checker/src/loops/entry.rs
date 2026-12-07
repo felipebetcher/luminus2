@@ -20,6 +20,7 @@ use crate::writes::{carried_operand, current, type_of, written_by};
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -81,7 +82,7 @@ pub(super) fn entry_invariants<'s>(
                 None => {
                     let at = position - written.len();
                     let part = source.binder(check, at)?;
-                    invariant_erased(check, &part, invariants[at])?;
+                    invariant_erased(&mut check.asking(), &part, invariants[at])?;
                     Ok(part)
                 }
             },
@@ -260,7 +261,7 @@ pub(super) struct Entry {
 /// at the binders that hold them, from `depth` of the scope, and the
 /// invariants before it at theirs, from `invariants`.
 pub(super) fn invariant_type(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     shape: Value,
     (written, depth): (usize, usize),
     (invariants, at): (usize, usize),
@@ -271,11 +272,7 @@ pub(super) fn invariant_type(
     let before = (0..at).map(|position| invariants + position);
     for place in given.chain(before) {
         let local = check.checker.scope.entries()[place].local;
-        luminus_checker_asking::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            local.into(),
-        )?;
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, local.into())?;
     }
     Ok(check.checker.rules.converting().parameter(&telescope)?)
 }
@@ -284,7 +281,7 @@ pub(super) fn invariant_type(
 /// (LUS2022).
 // tidy(waits stop_waits): an invariant whose class waits is judged by the rules once it is known,
 // as every binder of the loop's function
-fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> Stopping<()> {
+fn invariant_erased(check: &mut Asking<'_, '_>, part: &BinderPart, item: Item) -> Stopping<()> {
     let type_ = check.typing().value(&part.type_)?;
     // One whose class waits is judged by the rules once it is known, as
     // every binder of the loop's function is.
@@ -405,7 +402,7 @@ pub(super) fn call_loop_at_entry<'s>(
         for (index, steps) in luminus_checker_asking::heads::entry_casts(&mut check.asking(), head)?
         {
             let handed = carried[index];
-            if crate::writes::searched(check, handed)? {
+            if crate::writes::searched(&mut check.checker, handed)? {
                 continue;
             }
             let local = standing(&check.checker, handed)?;

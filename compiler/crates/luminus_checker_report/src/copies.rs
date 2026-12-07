@@ -34,10 +34,9 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
     // the run compares with its other ones (LUS6006). A declared function
     // of the library is an instruction, which the table holds none of.
     for (crossed, place) in crossed {
-        let run = &mut *check;
         let member = Some(crossed.member);
         let symbol = match &crossed.block {
-            None if !run.members.names().header().library => run
+            None if !check.members.names().header().library => check
                 .members
                 .symbols()
                 .iter()
@@ -45,8 +44,8 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
                 .map(|symbol| symbol.symbol.clone()),
             None => None,
             Some(block) => luminus_names::outside::symbol(
-                run.members.names(),
-                run.members.program(),
+                check.members.names(),
+                check.members.program(),
                 block,
                 crossed.member,
             )
@@ -58,7 +57,7 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
         };
         // A C function crosses at the copy, or the call is refused there.
         let Some(prototype) = crossed.prototype else {
-            run.said.say(Diagnostic::new(
+            check.said.say(Diagnostic::new(
                 Code::NoLayout,
                 place,
                 Message::new(
@@ -80,14 +79,15 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
                     "the copy this call makes passes a vector of other than 8 or 16 bytes to a C function"
                 }
             };
-            run.said.say(Diagnostic::new(
+            check.said.say(Diagnostic::new(
                 crate::copies::refused_code(refused),
                 place,
                 Message::new(text),
             ));
             continue;
         }
-        run.members
+        check
+            .members
             .keep_symbol(luminus_names::names::ExternalSymbol {
                 symbol,
                 prototype: Some(prototype),
@@ -96,9 +96,8 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
             });
     }
     for (fails, member, place) in stopped {
-        let run = &mut *check;
         let Some(place) = luminus_names::names::Place::of_spot(place)
-            .or_else(|| member.map(|member| run.members.places()[member.index()]))
+            .or_else(|| member.map(|member| check.members.places()[member.index()]))
         else {
             continue;
         };
@@ -113,7 +112,8 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
             continue;
         }
         let (code, section, text) = error_of(fails.stopped());
-        run.said
+        check
+            .said
             .say(Diagnostic::new(code, place, Message::new(text)).found_by(section));
     }
 }

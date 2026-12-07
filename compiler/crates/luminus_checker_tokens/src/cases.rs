@@ -58,6 +58,7 @@
 //! probe, and one `match` for an argument that differs. Space: the
 //! tokens chosen, one field each, and their arguments in each case.
 
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_rules::HoldsConverting;
@@ -206,7 +207,7 @@ pub(crate) fn under_each_case(
             (answering, _) if answering.len() > 1 => {
                 // Asked under each case only where moves are written.
                 return Err(several(
-                    check,
+                    check.checker,
                     node,
                     true,
                     answering.iter().map(|&index| &live[index]),
@@ -292,10 +293,10 @@ fn scrutinee(
     live: &[Held],
     at: usize,
 ) -> Stopping<Option<Scrutinee>> {
-    let mut read = sides(check, address)?;
+    let mut read = sides(&mut check.asking(), address)?;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
-        read.extend(sides(check, theirs)?);
+        read.extend(sides(&mut check.asking(), theirs)?);
     }
     for waits in luminus_checker_search::cases::waited(&mut check.searching(), &read)? {
         let (value, through, variable, type_) = match waits {
@@ -362,7 +363,7 @@ fn in_case(
         at += 1;
         let computed = check.checker.rules.converting().weak_head(value)?;
         let mut met = vec![scrutinee.read(check, computed)?];
-        for side in sides(check, value)?.into_iter().skip(1) {
+        for side in sides(&mut check.asking(), value)?.into_iter().skip(1) {
             met.push(scrutinee.read(check, side)?);
         }
         for new in met {
@@ -383,17 +384,15 @@ fn in_case(
 
 /// A value and the other side of each equation in scope it is a side
 /// of. O(the equations with a side at its head).
-fn sides(check: &mut Tokens<'_, '_>, value: Value) -> Stopping<Vec<Value>> {
+fn sides(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Vec<Value>> {
     let mut read = vec![value];
-    for (_, type_) in
-        luminus_checker_asking::unify::equations_of_sides(&mut check.asking(), (value, value))?
-    {
+    for (_, type_) in luminus_checker_asking::unify::equations_of_sides(check, (value, value))? {
         let Some([_, left, right]) = check.checker.rules.converting().equal_sides(type_)? else {
             continue;
         };
-        if check.asking().converts_where_it_stands(left, value)? {
+        if check.converts_where_it_stands(left, value)? {
             read.push(right);
-        } else if check.asking().converts_where_it_stands(right, value)? {
+        } else if check.converts_where_it_stands(right, value)? {
             read.push(left);
         }
     }
@@ -529,7 +528,7 @@ fn written_in_front(
     types: &[Value],
 ) -> Stopping<Held> {
     let Some(statement) = crate::in_front::statement_began(check.tokens) else {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     };
     let count = types.len();
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
@@ -583,8 +582,8 @@ fn written_in_front(
         crate::in_front::opened(check, node, began, typed, count)
     })?;
     match made.as_deref() {
-        Some([first, ..]) => held_local(check, *first),
-        _ => Err(no_room(check, node)),
+        Some([first, ..]) => held_local(&mut check.checker.rules, *first),
+        _ => Err(no_room(check.checker, node)),
     }
 }
 
@@ -624,7 +623,7 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
             luminus_checker_asking::unify::written_back(&mut check.asking(), value, of)?
         }
     };
-    let typed = crate::checked::inferred_here(&mut check.tokens(), typed)?;
+    let typed = crate::checked::inferred_here(&mut check.tokens().checker.rules, typed)?;
     let asking = check.tokens().typing().eliminate(
         Fresh::NEW,
         typed,

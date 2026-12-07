@@ -142,7 +142,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
         // A loop as a statement gives no value: its exits give none, and
         // a `break` with one is LUS2027 (`path_end.rs`).
         StatementForm::Expression(value) if is_loop(value) => {
-            let unit = unit_typed(check, value)?;
+            let unit = unit_typed(&mut check.checker, value)?;
             let unit = check.typing().value(&unit)?;
             bind(check, None, Some(Declared::Of(unit, false)), value).map(|_| ())
         }
@@ -202,7 +202,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
         | StatementForm::Declaration { .. }
         | StatementForm::External { .. }
         | StatementForm::Error => Err(not_built(
-            check,
+            &mut check.checker,
             item,
             "this statement in a block",
             "syntax.md#blocks",
@@ -285,7 +285,7 @@ pub(crate) fn taken_apart(check: &mut Walking<'_>, value: Node, pattern: Node) -
         .is_some_and(|(head, _)| head.is_tuple());
     match (tuple, source.expression(value)) {
         (true, Expression::Operation { operands, .. }) => {
-            stand_at(&mut check.tokens(), at_node(value));
+            stand_at(check.tokens().checker, at_node(value));
             crate::operators::operation::operation(
                 check,
                 value,
@@ -342,14 +342,13 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
         })?;
         check.typing().given_up(walked);
     }
-    let run = &mut check.checker;
     match (pattern, stands) {
-        (Err(name), stands) => run.scope.bind_alias(source.text(name), stands),
+        (Err(name), stands) => check.checker.scope.bind_alias(source.text(name), stands),
         (Ok(fields), Stands::Module(module)) => {
             for entry in fields {
                 let entry = source.entry(entry);
                 let Some(bound) = source.pattern(entry.value).bare() else {
-                    return Err(run.error_found_by(
+                    return Err(check.checker.error_found_by(
                         Code::StatementNotAllowedHere,
                         "syntax.md#modules-and-visibility",
                         at_node(entry.value),
@@ -361,11 +360,14 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
                 let field = entry.name.unwrap_or(bound);
                 match module.field(source.text(field)) {
                     (luminus_names::names::Found::Public, Some(stands)) => {
-                        run.scope.bind_alias(source.text(bound), stands);
+                        check.checker.scope.bind_alias(source.text(bound), stands);
                     }
                     (found, _) => {
                         return Err(luminus_checker_state::resolve::no_field(
-                            run, module, field, found,
+                            &mut check.checker,
+                            module,
+                            field,
+                            found,
                         ));
                     }
                 }

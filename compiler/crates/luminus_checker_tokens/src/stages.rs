@@ -25,6 +25,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_search::deciders::{Decision, When};
 use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried};
 use luminus_checker_state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
@@ -110,7 +111,7 @@ fn woken(check: &mut Tokens<'_, '_>, unknown: Unknown, ended: bool) -> Stopping<
 pub fn stages(check: &mut Tokens<'_, '_>, over: &Over, ending: Ending) -> Stopping<()> {
     let mut begin = 0;
     loop {
-        let end = over.count(check);
+        let end = over.count(check.checker);
         if begin >= end {
             return Ok(());
         }
@@ -120,7 +121,7 @@ pub fn stages(check: &mut Tokens<'_, '_>, over: &Over, ending: Ending) -> Stoppi
                 if answered[n - begin] {
                     continue;
                 }
-                let Some(index) = over.index(check, n) else {
+                let Some(index) = over.index(check.checker, n) else {
                     continue;
                 };
                 let Some(open) = Open::at(check, index)? else {
@@ -178,7 +179,7 @@ pub fn stages(check: &mut Tokens<'_, '_>, over: &Over, ending: Ending) -> Stoppi
         if ending == Ending::Statement {
             for n in begin..end {
                 if !answered[n - begin]
-                    && let Some(index) = over.index(check, n)
+                    && let Some(index) = over.index(check.checker, n)
                 {
                     unanswered(check, index)?;
                 }
@@ -358,7 +359,10 @@ fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> Stopping<St
         // The token of the place of its moves, in scope where the request
         // was made, is no candidate of it.
         let aside = match moves {
-            Some(place) => vec![crate::moves::held_local(check, place.token)?],
+            Some(place) => vec![crate::moves::held_local(
+                &mut check.checker.rules,
+                place.token,
+            )?],
             None => Vec::new(),
         };
         let standing = luminus_checker_state::path_index::StandingAt(match moves {
@@ -576,7 +580,7 @@ fn used_at_binder(
             .collect();
         let mut part = check.typing().variable(luminus_rules::Fresh::NEW, local)?;
         for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
-            let whole = crate::checked::inferred_here(check, part)?;
+            let whole = crate::checked::inferred_here(&mut check.checker.rules, part)?;
             part = check
                 .typing()
                 .projection(luminus_rules::Fresh::NEW, whole, &subject, field)?;
@@ -654,7 +658,7 @@ fn hypothesis(
 pub fn propositions_with_unknowns(check: &mut Tokens<'_, '_>, over: &Over) -> Stopping<()> {
     let mut open = Vec::new();
     let mut next = 0;
-    while let Some(index) = over.index(check, next) {
+    while let Some(index) = over.index(check.checker, next) {
         next += 1;
         let entry = luminus_checker_state::checker::unknowns(check.checker)
             .at(index)
@@ -835,7 +839,7 @@ pub fn settled_in_scope<'s, L: crate::view::HoldsTokens<'s>, T>(
     check: &mut L,
     walk: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
-    let since = Since::begin(&mut check.asking());
+    let since = Since::begin(check.asking().checker);
     let walked = walk(check)?;
     settle_hypotheses(&mut check.tokens(), since)?;
     Ok(walked)
@@ -1190,7 +1194,7 @@ pub fn pressed<'s, L: crate::view::HoldsTokens<'s>, T>(
         if open(check) {
             return match at.says_what_is_open() {
                 true => Err(luminus_checker_asking::unify::cannot_infer(
-                    &mut check.asking(),
+                    check.asking().checker,
                     on,
                 )),
                 false => Err(luminus_checker_state::checker::waits(on)),
@@ -1410,7 +1414,7 @@ mod value_open {
 impl Open {
     /// The unknown at `index`, where it is open (`is_open`).
     fn at(check: &mut Tokens<'_, '_>, index: usize) -> Stopping<Option<Self>> {
-        if !Self::is_open(check, index) {
+        if !Self::is_open(check.checker, index) {
             return Ok(None);
         }
         let entry = luminus_checker_state::checker::unknowns(check.checker)
@@ -1433,16 +1437,16 @@ impl Open {
     /// was given up, or is the kind of a function type, which no stage
     /// answers. Each of those stays so while the stages run, so an
     /// unknown found closed is never offered again (`Over::still_open`).
-    fn is_open(check: &mut Tokens<'_, '_>, index: usize) -> bool {
-        let entry = luminus_checker_state::checker::unknowns(check.checker).at(index);
+    fn is_open(check: &mut Checker<'_>, index: usize) -> bool {
+        let entry = luminus_checker_state::checker::unknowns(check).at(index);
         // What stands for a part that failed is filled by no stage.
         let (unknown, unfilled) = (
             entry.unknown,
             matches!(entry.role, Purpose::Kind | Purpose::Failed(_)),
         );
-        !(check.checker.rules.entry_given_up(unknown)
+        !(check.rules.entry_given_up(unknown)
             || unfilled
-            || check.checker.rules.writer().solution(unknown).is_some())
+            || check.rules.writer().solution(unknown).is_some())
     }
 }
 
@@ -1494,7 +1498,7 @@ impl Over {
     /// (`Open::is_open`), so it is left out, and a run costs what is still
     /// open and what is new, not what the statement made. O(those it
     /// holds now).
-    pub fn still_open(&self, check: &mut Tokens<'_, '_>) -> Self {
+    pub fn still_open(&self, check: &mut Checker<'_>) -> Self {
         let mut listed = Vec::new();
         for n in 0..self.count(check) {
             if let Some(index) = self.index(check, n)
@@ -1503,7 +1507,7 @@ impl Over {
                 listed.push(index);
             }
         }
-        let unknowns = luminus_checker_state::checker::unknowns(check.checker);
+        let unknowns = luminus_checker_state::checker::unknowns(check);
         let then = match self.then {
             Then::Unsettled(_) => Then::Unsettled(unknowns.unsettled().0),
             Then::Made(_) => Then::Made(unknowns.made()),
@@ -1513,8 +1517,8 @@ impl Over {
     }
 
     /// How many there are now.
-    fn count(&self, check: &mut Tokens<'_, '_>) -> usize {
-        let unknowns = luminus_checker_state::checker::unknowns(check.checker);
+    fn count(&self, check: &mut Checker<'_>) -> usize {
+        let unknowns = luminus_checker_state::checker::unknowns(check);
         self.listed.len()
             + match self.then {
                 Then::Unsettled(from) => unknowns.unsettled().0.saturating_sub(from),
@@ -1524,12 +1528,12 @@ impl Over {
     }
 
     /// The index of the `n`th, where it still stands.
-    fn index(&self, check: &mut Tokens<'_, '_>, n: usize) -> Option<usize> {
+    fn index(&self, check: &mut Checker<'_>, n: usize) -> Option<usize> {
         if let Some(&index) = self.listed.get(n) {
             return Some(index);
         }
         let n = n - self.listed.len();
-        let unknowns = luminus_checker_state::checker::unknowns(check.checker);
+        let unknowns = luminus_checker_state::checker::unknowns(check);
         match self.then {
             Then::Unsettled(from) => unknowns.unsettled_at(from + n),
             Then::Made(from) => (from + n < unknowns.made()).then_some(from + n),

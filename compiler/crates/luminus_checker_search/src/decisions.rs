@@ -34,6 +34,7 @@
 use crate::view::Searching;
 use luminus_checker_asking::instances::{is_former, key_of};
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::resolve::InTable;
@@ -97,7 +98,7 @@ fn field_member<'s>(
             None => break,
         }
     }
-    let Some(index) = field_index(check, type_, field)? else {
+    let Some(index) = field_index(check.checker, type_, field)? else {
         return Ok(None);
     };
     // The record is its constructor at the parameters of the trait, then
@@ -127,13 +128,8 @@ fn field_member<'s>(
 }
 
 /// The number of the field of that name of a record type.
-pub fn field_index(
-    check: &mut Searching<'_, '_>,
-    type_: Value,
-    field: &str,
-) -> Stopping<Option<usize>> {
-    let Some((_, signs)) = luminus_checker_report::printer::field_signs(check.checker, type_)?
-    else {
+pub fn field_index(check: &mut Checker<'_>, type_: Value, field: &str) -> Stopping<Option<usize>> {
+    let Some((_, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
     Ok(signs
@@ -183,7 +179,7 @@ fn instance_field<'s>(
                 }
                 type_ = check.checker.rules.converting().result(&telescope)?;
             }
-            Ok::<_, Stop>(field_index(check, type_, field)?.map(|index| (index, binders)))
+            Ok::<_, Stop>(field_index(check.checker, type_, field)?.map(|index| (index, binders)))
         })();
         Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp(
             read,

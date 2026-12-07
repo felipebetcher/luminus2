@@ -14,7 +14,6 @@ use crate::meetings::meeting::{Change, Opening};
 use crate::meetings::opened::{opened_at, opened_type};
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -72,8 +71,8 @@ pub(super) fn constructor_here(
     else {
         return Ok(None);
     };
-    let run = &check.checker;
-    Ok(run
+    Ok(check
+        .checker
         .members
         .constructors(former.block, former.member)
         .and_then(|constructors| {
@@ -112,7 +111,7 @@ pub(super) fn read_back(
             return Ok(None);
         };
         let value = opened_at(check, meeting, end, (*at, path))?;
-        if names_inside(check, value, depth)? {
+        if names_inside(&mut check.checker, value, depth)? {
             return Ok(None);
         }
         match values.iter().find(|(one, _)| *one == number) {
@@ -127,7 +126,7 @@ pub(super) fn read_back(
     let Some(type_) = opened_type(check, meeting, (*at, path))? else {
         return Ok(None);
     };
-    if names_inside(check, type_, depth)? {
+    if names_inside(&mut check.checker, type_, depth)? {
         return Ok(None);
     }
     let of = check.checker.rules.local_type(variable);
@@ -148,7 +147,7 @@ pub(super) fn read_back(
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (of, Value::Local(variable), number, environment);
         let Some(bound) = luminus_rules::Typing::probing(check, asked, |check, probe| {
-            luminus_checker_search::cases::case_bound(&mut check.searching(), probe)
+            luminus_checker_search::cases::case_bound(&mut check.asking(), probe)
         })?
         else {
             continue;

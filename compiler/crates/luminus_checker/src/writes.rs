@@ -64,7 +64,9 @@ use crate::paths::labels::{jumps_out, label};
 use crate::walk::root::Walking;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
@@ -144,8 +146,7 @@ pub(crate) fn read_after<'s>(
     node: Node,
     names: &[&'s str],
 ) -> Stopping<Vec<&'s str>> {
-    let run = &mut check.checker;
-    let statement = run.here.statement();
+    let statement = check.checker.here.statement();
     let body = check
         .statement_walk
         .body()
@@ -368,8 +369,7 @@ pub(crate) fn written_by<'s>(
     check: &mut Walking<'s>,
     node: Node,
 ) -> Vec<luminus_names::blocks::Written<'s>> {
-    let run = &mut check.checker;
-    let statement = run.here.statement();
+    let statement = check.checker.here.statement();
     check
         .statement_walk
         .uses
@@ -424,8 +424,8 @@ pub(crate) fn current_local<'s>(
     check: &mut Walking<'s>,
     name: &'s str,
 ) -> Stopping<luminus_rules::Local> {
-    let run = &check.checker;
-    let Some(local) = run
+    let Some(local) = check
+        .checker
         .scope
         .innermost_named_unless(name, |scope, local| scope.hides(scope.origin_of(local)))
     else {
@@ -443,9 +443,8 @@ pub(crate) fn current_local<'s>(
 /// write stands for what it writes (`write`), so a write of the binding
 /// is passed over with it.
 pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, local: luminus_rules::Local) {
-    let run = &check.checker;
     let hides = check.frames.iter::<InWork>().any(|(_, in_work)| {
-        in_work.written.contains(&name) && in_work.depth < run.scope.entries().len()
+        in_work.written.contains(&name) && in_work.depth < check.checker.scope.entries().len()
     });
     if hides {
         check.checker.scope.mark_hiding(local);
@@ -456,10 +455,11 @@ pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, local: luminus_rules::
 /// binder or a field that holds the local takes it, so that it holds the
 /// value as the local does.
 pub(crate) fn mark_of(check: &Walking<'_>, name: &str) -> Option<luminus_rules::terms::Class> {
-    let run = &check.checker;
-    run.scope
+    check
+        .checker
+        .scope
         .find(name)
-        .and_then(|entry| run.scope.binders()[entry.binder as usize].mark)
+        .and_then(|entry| check.checker.scope.binders()[entry.binder as usize].mark)
 }
 
 /// The type of a local a name is bound to where the walk stands.
@@ -671,7 +671,7 @@ pub(crate) fn exit<'s>(
     };
     // The value ran as a statement of the block, whatever its type
     // (`path_end.rs`), and the tuple holds its name.
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     // A meeting decided to give the value alone gives it so.
     if let Some(meeting) = check.frames.get::<Ends>(ends).meeting
         && !crate::meetings::decision::gives_tuple(check, meeting)
@@ -732,7 +732,7 @@ pub(crate) fn exit<'s>(
     let signs = check.checker.rules.converting().signature(&telescope)?;
     let mut left_out = vec![false; signs.len()];
     for (at, &handed) in carried.iter().enumerate() {
-        left_out[written.len() + 1 + at] = searched(check, handed)?;
+        left_out[written.len() + 1 + at] = searched(&mut check.checker, handed)?;
     }
     let last = luminus_checker_tokens::given_last(&mut check.tokens(), &telescope, &left_out, &[])?;
     let count = written.len() + 1 + carried.len();
@@ -774,7 +774,7 @@ pub(crate) fn carried_operand<'s>(
     node: Node,
     handed: Handed<'s>,
 ) -> Stopping<Operand> {
-    if searched(check, handed)? {
+    if searched(&mut check.checker, handed)? {
         return Ok(Operand::LeftOut(node));
     }
     let part = current_standing(check, handed.origin)?;
@@ -783,12 +783,12 @@ pub(crate) fn carried_operand<'s>(
 
 /// Whether what a part hands on is left out for the search where it is
 /// handed (`carried_operand`).
-pub(crate) fn searched(check: &mut Walking<'_>, handed: Handed<'_>) -> Stopping<bool> {
+pub(crate) fn searched(check: &mut Checker<'_>, handed: Handed<'_>) -> Stopping<bool> {
     if handed.cell || !handed.token {
         return Ok(handed.cell);
     }
-    let local = standing(&check.checker, handed)?;
-    Ok(luminus_checker_state::path_index::spent(&mut check.checker, local, &[])?.is_some())
+    let local = standing(&*check, handed)?;
+    Ok(luminus_checker_state::path_index::spent(check, local, &[])?.is_some())
 }
 
 /// The result of a part opened in front of the statement in work: each
@@ -842,7 +842,7 @@ pub(crate) fn opened<'s>(
                     let subject = check.checker.rules.counting().subject();
                     let result = check.typing().variable(Fresh::NEW, local)?;
                     let result = luminus_checker_tokens::checked::inferred_here(
-                        &mut check.tokens(),
+                        &mut check.tokens().checker.rules,
                         result,
                     )?;
                     bindings = check.typing().open_statement(
@@ -882,7 +882,7 @@ pub(crate) fn opened<'s>(
         ));
     };
     let value = value?;
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     let Some(value) = value else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -928,7 +928,7 @@ pub(crate) fn writing_part<'s, B>(
     let value = match expected {
         Some(expected) => expected,
         None => {
-            let typed = unknown_type(&mut check.tokens(), at_node(node))?;
+            let typed = unknown_type(&mut check.asking(), at_node(node))?;
             check.typing().as_expected(&typed)?
         }
     };
@@ -1051,7 +1051,7 @@ pub(crate) fn write<'s>(
     if !steps.is_empty() {
         let (root, taken) = match local_of(&check.checker.scope, text) {
             Some((local, _)) => (crate::places::place::Root::Local(local), 0),
-            _ => match address_named(check, name, &steps)? {
+            _ => match address_named(&mut check.asking(), name, &steps)? {
                 Some((address, taken)) => (crate::places::place::Root::Value(address), taken),
                 None => return Err(no_local(check, name)),
             },
@@ -1105,8 +1105,7 @@ pub(crate) fn write<'s>(
 pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Value> {
     let mut naming = Vec::new();
     for local in check.checker.rules.counting().locals_named(type_)? {
-        let run = &check.checker;
-        let Some((name, level)) = run.scope.bound_as(local) else {
+        let Some((name, level)) = check.checker.scope.bound_as(local) else {
             continue;
         };
         let written = check
@@ -1142,20 +1141,19 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
 /// for, where its type is an address: a cell of static memory, or a
 /// declared address. With it, how many of the steps the path took.
 fn address_named<'s>(
-    check: &mut Walking<'s>,
+    check: &mut Asking<'_, 's>,
     name: Name,
     steps: &[Postfix<'s>],
 ) -> Stopping<Option<(luminus_rules::Typed, usize)>> {
     let fields: Vec<Name> = steps.iter().map_while(|step| step.field()).collect();
-    let reached = match luminus_checker_state::resolve::path(&mut check.checker, name, &fields)? {
+    let reached = match luminus_checker_state::resolve::path(check.checker, name, &fields)? {
         Some((luminus_names::names::Stands::Member(block, member), taken)) => {
             Some((block, *member, taken))
         }
         Some(_) => None,
         None => {
-            let run = &mut check.checker;
-            let text = run.here.statement().text(name);
-            luminus_checker_state::resolve::member_named(run, text)
+            let text = check.checker.here.statement().text(name);
+            luminus_checker_state::resolve::member_named(check.checker, text)
                 .map(|(block, member)| (block, member, 0))
         }
     };
@@ -1165,7 +1163,7 @@ fn address_named<'s>(
     if taken == steps.len() {
         return Ok(None);
     }
-    let mention = luminus_checker_state::resolve::member(&mut check.checker, block, member)?;
+    let mention = luminus_checker_state::resolve::member(check.checker, block, member)?;
     if check.typing().pointed(mention.type_())?.is_none() {
         check.typing().given_up(mention);
         return Ok(None);
@@ -1177,12 +1175,11 @@ fn address_named<'s>(
 /// definition, which is never written, and LUS1004 where nothing binds
 /// it.
 fn no_local(check: &mut Walking<'_>, name: Name) -> Stop {
-    let run = &mut check.checker;
-    let text = run.here.statement().text(name);
-    let named = match luminus_checker_state::resolve::resolve(run, text, false) {
+    let text = check.checker.here.statement().text(name);
+    let named = match luminus_checker_state::resolve::resolve(&check.checker, text, false) {
         luminus_checker_state::resolve::Resolved::Outside
         | luminus_checker_state::resolve::Resolved::Root => {
-            luminus_checker_state::resolve::bare(&run.members, text).is_some()
+            luminus_checker_state::resolve::bare(&check.checker.members, text).is_some()
         }
         luminus_checker_state::resolve::Resolved::Local(_)
         | luminus_checker_state::resolve::Resolved::Own(_)

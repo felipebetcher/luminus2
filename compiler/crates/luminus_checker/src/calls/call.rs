@@ -93,9 +93,9 @@ pub(crate) fn call<'s>(
     // the parameters of the type given already.
     let mut signs = check.checker.rules.converting().signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
-    let callee = kind_of_callee(check, &telescope)?;
+    let callee = kind_of_callee(&mut check.checker.rules, &telescope)?;
     let filled = read_entries(
-        check,
+        &mut check.checker,
         node,
         entries,
         &signs,
@@ -103,7 +103,7 @@ pub(crate) fn call<'s>(
         Entries::Values,
         One::ByPlace,
     )?;
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     let count = signs.len();
     let called = check.typing().value(&function)?;
     let left_out = entries_left_out(&check.tokens(), &filled);
@@ -111,7 +111,10 @@ pub(crate) fn call<'s>(
     let mut met = met_in_one_binder(check, node, function_type, &filled, &left_out)?;
     let last =
         luminus_checker_tokens::given_last(&mut check.tokens(), &telescope, &left_out, &waiting)?;
-    let function = luminus_checker_tokens::checked::inferred_here(&mut check.tokens(), function)?;
+    let function = luminus_checker_tokens::checked::inferred_here(
+        &mut check.tokens().checker.rules,
+        function,
+    )?;
     let step = check.typing().call(Fresh::NEW, function, &subject, count)?;
     let written = (0..count)
         .map(|position| filled[position].is_some() && !left_out[position])
@@ -267,7 +270,7 @@ fn met_in_one_binder(
             | luminus_checker_state::operations::Domain::Float => Role::Natural,
         };
         let system =
-            luminus_checker_asking::library::library(&mut check.asking(), call, system, form)?;
+            luminus_checker_asking::library::library(check.asking().checker, call, system, form)?;
         let of = check.typing().as_expected(&system)?;
         let system = check.typing().value(&system)?;
         met.insert(binder, Met::Binder(system));
@@ -295,19 +298,17 @@ pub(crate) fn walked(check: &mut Walking<'_>, node: Node) -> Stopping<Operand> {
 /// What a function is as a callee, by the kind of its type: erased, or
 /// counted where it runs, is tracked or is run by the checker.
 fn kind_of_callee(
-    check: &mut Walking<'_>,
+    check: &mut luminus_rules::Check<'_>,
     telescope: &luminus_rules::Telescope,
 ) -> Stopping<Callee> {
-    Ok(
-        match check.checker.rules.converting().telescope_kind(telescope)? {
-            Kind::Erased => Callee::Erased,
-            Kind::Runs | Kind::Tracked | Kind::Checked => Callee::Counted,
-        },
-    )
+    Ok(match check.converting().telescope_kind(telescope)? {
+        Kind::Erased => Callee::Erased,
+        Kind::Runs | Kind::Tracked | Kind::Checked => Callee::Counted,
+    })
 }
 
 /// What a function of a type is as a callee.
-pub(crate) fn callee_of(check: &mut Walking<'_>, type_: Value) -> Stopping<Callee> {
-    let telescope = check.checker.rules.converting().telescope(type_)?;
-    kind_of_callee(check, &telescope)
+pub(crate) fn callee_of(check: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<Callee> {
+    let telescope = check.converting().telescope(type_)?;
+    kind_of_callee(&mut *check, &telescope)
 }

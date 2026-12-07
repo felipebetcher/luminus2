@@ -20,6 +20,7 @@ use crate::walk::root::Walking;
 use crate::writes::{Ends, exit, opened};
 use luminus_checker_asking::heads::Handed;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::here::CheckAsked;
 use luminus_checker_tokens::view::HoldsTokens;
@@ -198,16 +199,16 @@ pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
 
 /// What `name.break(...)` leaves its loop with: the one value, or none.
 pub(crate) fn break_value(
-    check: &mut Walking<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     jump: Jump<'_>,
 ) -> Stopping<Option<Node>> {
-    let statement = check.checker.here.statement();
+    let statement = check.here.statement();
     let entries: Vec<Node> = jump.entries.collect();
     match entries[..] {
         [] => Ok(None),
         [entry] => Ok(Some(statement.entry(entry).value)),
-        _ => Err(check.checker.error(
+        _ => Err(check.error(
             Code::WrongNumberOfArguments,
             at_node(node),
             Message::new("`break` leaves a loop with one value, or with none"),
@@ -276,7 +277,7 @@ pub(crate) fn jumped<'s>(
             crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node))?;
         let value = check.typing().value(&placeholder)?;
         if let Some(at) = check.checker.rules.converting().waits_on(value)? {
-            luminus_checker_asking::heads::stands(&mut check.asking(), head, path, at);
+            luminus_checker_asking::heads::stands(check.asking().asking, head, path, at);
         }
         return Ok(placeholder);
     }

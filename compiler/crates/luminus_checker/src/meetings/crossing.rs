@@ -49,7 +49,9 @@ use crate::meetings::opened::part_at;
 use crate::walk::root::Walking;
 use luminus_checker_asking::heads::{Most, argument_types, arguments, covering, differing, most};
 use luminus_checker_asking::token_requests::Held;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -71,7 +73,7 @@ pub(super) fn fixed(
     given: Option<luminus_rules::Local>,
 ) -> Stopping<Vec<Held>> {
     let depth = check.meetings[meeting].depth;
-    let live = left(check, given)?;
+    let live = left(&mut check.asking(), given)?;
     let mut crossing = Vec::with_capacity(live.len());
     let mut answers = Vec::with_capacity(live.len());
     for (position, held) in live {
@@ -93,8 +95,8 @@ pub(super) fn fixed(
             for (at, argument) in arguments.into_iter().enumerate() {
                 inside(check, argument, depth, vec![at as u32], &mut opened)?;
             }
-        } else if names_inside(check, held.type_, depth)? {
-            return Err(stays_in_branch(check, node));
+        } else if names_inside(&mut check.checker, held.type_, depth)? {
+            return Err(stays_in_branch(&mut check.checker, node));
         }
         let logs = logged(check, meeting, &held, origin)?;
         crossing.push(Crossing {
@@ -182,11 +184,11 @@ fn logged(
     let mut logged = Vec::with_capacity(logs.len());
     for log in logs {
         let at = [log.position as u32];
-        let Some((start, _)) = part_at(check, first.type_, &at)? else {
+        let Some((start, _)) = part_at(&mut check.asking(), first.type_, &at)? else {
             return Ok(Vec::new());
         };
         for other in &chosen[1..] {
-            match part_at(check, other.type_, &at)? {
+            match part_at(&mut check.asking(), other.type_, &at)? {
                 Some((index, _)) if check.asking().converts_with_parts_open(index, start)? => {}
                 _ => return Ok(Vec::new()),
             }
@@ -214,7 +216,7 @@ pub(super) fn entries_left(
         let mut taken = Vec::with_capacity(logs.len());
         for Logged { log, start } in logs {
             let position = log.position as u32;
-            let Some((index, _)) = part_at(check, held.type_, &[position])? else {
+            let Some((index, _)) = part_at(&mut check.asking(), held.type_, &[position])? else {
                 taken.push(None);
                 continue;
             };
@@ -270,7 +272,7 @@ pub(super) fn answered(
             if let Some((local, path)) = outside
                 && luminus_checker_state::path_index::spent(&mut check.checker, local, &path)?
                     .is_none()
-                && let Some(held) = live_as(check, local, &path)?
+                && let Some(held) = live_as(&mut check.asking(), local, &path)?
             {
                 answers[at] = Some(held);
                 continue;
@@ -281,7 +283,7 @@ pub(super) fn answered(
             let taken: Vec<Held> = answers.iter().flatten().cloned().collect();
             let held = match request(check, node, (type_, &opened), (&taken, given))? {
                 Some(held) => held,
-                None => kept_most(check, node, (type_, &opened), (&taken, given))?,
+                None => kept_most(&mut check.asking(), node, (type_, &opened), (&taken, given))?,
             };
             let differ = differing(&mut check.asking(), type_, &opened, held.type_)?;
             if check.meetings[meeting].crossing.is_some() {
@@ -297,13 +299,13 @@ pub(super) fn answered(
     }
     let answers: Vec<Held> = answers.into_iter().flatten().collect();
     // A token this end leaves that nothing asked crosses on no path.
-    for (_, held) in left(check, given)? {
+    for (_, held) in left(&mut check.asking(), given)? {
         let taken = answers
             .iter()
             .any(|answer| answer.local == held.local && answer.path == held.path);
         if !taken {
             return Err(tokens_differ(
-                check,
+                &mut check.checker,
                 node,
                 "this path leaves a token the first path of the `match` does not: use it, or leave it on every path",
             ));
@@ -323,7 +325,7 @@ fn place_fixed(
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let (asked, _) = open_arguments(check, node, type_, opened)?;
-        let fixed = luminus_checker_tokens::part_fixed_at_address(&mut check.tokens(), asked)?;
+        let fixed = luminus_checker_tokens::part_fixed_at_address(&mut check.asking(), asked)?;
         Ok(Tried::<(), bool>::GivenUp(fixed))
     })?;
     Ok(match tried {
@@ -334,26 +336,24 @@ fn place_fixed(
 
 /// The tokens an end leaves: those live there, but what its value holds.
 fn left(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     given: Option<luminus_rules::Local>,
 ) -> Stopping<Vec<(usize, Held)>> {
-    let mut live = luminus_checker_asking::unify::live_held(&mut check.asking())?;
+    let mut live = luminus_checker_asking::unify::live_held(check)?;
     live.retain(|(_, held)| Some(held.local) != given);
     Ok(live)
 }
 
 /// A token of the scope at a local and a path, where no use spent it.
 fn live_as(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     local: luminus_rules::Local,
     path: &[u32],
 ) -> Stopping<Option<Held>> {
-    Ok(
-        luminus_checker_asking::unify::live_held(&mut check.asking())?
-            .into_iter()
-            .map(|(_, held)| held)
-            .find(|held| held.local == local && held.path == path),
-    )
+    Ok(luminus_checker_asking::unify::live_held(check)?
+        .into_iter()
+        .map(|(_, held)| held)
+        .find(|held| held.local == local && held.path == path))
 }
 
 /// The search asked for a token of `type_` with the arguments that hold
@@ -452,16 +452,16 @@ fn open_arguments(
 /// the most of it (`keeping_most`). LUS4023 where none is of the former,
 /// or none keeps the most.
 fn kept_most(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     node: Node,
     (type_, opened): (Value, &[Vec<u32>]),
     (answered, given): (&[Held], Option<luminus_rules::Local>),
 ) -> Stopping<Held> {
-    match most(&mut check.asking(), (type_, opened), (answered, given))? {
+    match most(check, (type_, opened), (answered, given))? {
         Most::One(held) => Ok(held),
-        Most::None => Err(missing(check, node)),
+        Most::None => Err(missing(check.checker, node)),
         Most::Several => Err(tokens_differ(
-            check,
+            check.checker,
             node,
             "two tokens here could be the one the first path of the `match` leaves, and neither keeps more of it: use one before the end",
         )),
@@ -471,14 +471,14 @@ fn kept_most(
 /// LUS4023 at a meeting, in these words: none where a part of the
 /// statement failed, which was taken back with the tokens it would leave
 /// and take, so what the paths leave may rest on it (`a_part_failed`).
-fn tokens_differ(check: &mut Walking<'_>, node: Node, words: &'static str) -> Stop {
+fn tokens_differ(check: &mut Checker<'_>, node: Node, words: &'static str) -> Stop {
     if luminus_checker_state::unknowns::a_part_failed(
-        &mut check.checker,
+        check,
         luminus_checker_state::unknowns::Asked::WherePathsMeet,
     ) {
         return Stop::Reported;
     }
-    check.checker.error_found_by(
+    check.error_found_by(
         Code::TokensDifferWherePathsMeet,
         "syntax.md#where-paths-meet",
         at_node(node),
@@ -487,18 +487,18 @@ fn tokens_differ(check: &mut Walking<'_>, node: Node, words: &'static str) -> St
 }
 
 /// The error of a token the first end leaves that this one has none of.
-fn missing(check: &mut Walking<'_>, node: Node) -> Stop {
+fn missing(check: &mut Checker<'_>, node: Node) -> Stop {
     tokens_differ(
-        check,
+        &mut *check,
         node,
         "the first path of the `match` leaves a token this one does not: leave it here too, or use it on that path",
     )
 }
 
 /// The error of a token whose type names what only its branch has.
-fn stays_in_branch(check: &mut Walking<'_>, node: Node) -> Stop {
+fn stays_in_branch(check: &mut Checker<'_>, node: Node) -> Stop {
     tokens_differ(
-        check,
+        &mut *check,
         node,
         "a token here has a type that names what only this branch has: give it in the value of the branch",
     )
@@ -513,7 +513,7 @@ pub(super) fn inside(
     path: Vec<u32>,
     found: &mut Vec<Vec<u32>>,
 ) -> Stopping<()> {
-    if !names_inside(check, value, depth)? {
+    if !names_inside(&mut check.checker, value, depth)? {
         return Ok(());
     }
     match arguments(&mut check.asking(), value)? {
@@ -537,22 +537,21 @@ pub(super) fn inside(
 /// no value, is what only the path has. O(the values read through), each
 /// local once.
 // tidy(ends): each local once, by `seen`
-pub(super) fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) -> Stopping<bool> {
+pub(super) fn names_inside(check: &mut Checker<'_>, value: Value, depth: usize) -> Stopping<bool> {
     let mut read = vec![value];
     let mut seen: luminus_structures::Set<luminus_rules::Local> =
         luminus_structures::Set::default();
     while let Some(value) = read.pop() {
-        for local in check.checker.rules.counting().locals_named(value)? {
-            let run = &check.checker;
-            let level = run
+        for local in check.rules.counting().locals_named(value)? {
+            let level = check
                 .scope
                 .locals()
                 .get(&local)
-                .map(|&binder| run.scope.binders()[binder as usize].level as usize);
+                .map(|&binder| check.scope.binders()[binder as usize].level as usize);
             if !level.is_some_and(|level| level >= depth) || !seen.insert(local) {
                 continue;
             }
-            match check.checker.rules.converting().local_value(local) {
+            match check.rules.converting().local_value(local) {
                 Some(bound_to) => read.push(bound_to),
                 None => return Ok(true),
             }

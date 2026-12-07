@@ -475,7 +475,10 @@ impl Rows {
                     return Err(Wrong::malformed().into());
                 };
                 let variable = check.typing().variable(Fresh::NEW, local)?;
-                Ok((inferred_here(&mut check.tokens(), variable)?, subject))
+                Ok((
+                    inferred_here(&mut check.tokens().checker.rules, variable)?,
+                    subject,
+                ))
             }
         }
     }
@@ -733,7 +736,7 @@ impl Rows {
         let form = statement.pattern(pattern);
         let tuple = form.apart().is_some_and(|(head, _)| head.is_tuple());
         if !tuple
-            && let Some(count) = luminus_checker_tokens::pieces::fields(&mut check.tokens(), type_)?
+            && let Some(count) = luminus_checker_tokens::pieces::fields(&mut check.asking(), type_)?
         {
             return Ok(Kind::Through(count));
         }
@@ -802,8 +805,12 @@ impl Rows {
     /// a test read: what is left to test is a constructor or a tuple on a
     /// place. An or-pattern is a row for each of its sides, in order.
     // tidy(ends): the patterns of the rows, each row taken past one head of its pattern, a tree
-    pub(super) fn read(&self, check: &mut Walking<'_>, rows: Vec<Row>) -> Stopping<Vec<Row>> {
-        let statement = check.checker.here.statement();
+    pub(super) fn read(
+        &self,
+        check: &mut luminus_checker_state::checker::Checker<'_>,
+        rows: Vec<Row>,
+    ) -> Stopping<Vec<Row>> {
+        let statement = check.here.statement();
         let mut read = Vec::with_capacity(rows.len());
         let mut work: Vec<Row> = rows.into_iter().rev().collect();
         'rows: while let Some(mut row) = work.pop() {
@@ -827,7 +834,7 @@ impl Rows {
                     }
                     Pattern::Alternatives { sides, .. } => {
                         let sides: Vec<Node> = sides.collect();
-                        same_names(check, pattern, &sides)?;
+                        same_names(&mut *check, pattern, &sides)?;
                         for side in sides.into_iter().rev() {
                             let mut one = row.clone();
                             one.tests[at] = Test::new(place, side);
@@ -868,7 +875,7 @@ impl Rows {
         };
         let callee = builds(check, self.places[place].type_)?;
         let read = read_entries(
-            check,
+            &mut check.checker,
             pattern,
             entries.into_iter().flatten(),
             signs,
@@ -960,7 +967,7 @@ impl Rows {
         // The name of each field is that of the first row that names it.
         let names = Self::field_names(check, &split, first, fields.count);
         let (typed, subject) = self.mention(check, place)?;
-        stand_at(&mut check.tokens(), at_node(self.blamed(place, pattern)));
+        stand_at(check.tokens().checker, at_node(self.blamed(place, pattern)));
         let bindings = Self::opened(check, writing, typed, &subject, &names)?;
         if place == 0 {
             self.paths_begin(check)?;
@@ -999,7 +1006,7 @@ impl Rows {
     ) -> Stopping<Vec<Row>> {
         let (typed, subject) = self.mention(check, place)?;
         let first = self.places.len();
-        stand_at(&mut check.tokens(), at_node(self.blamed(place, pattern)));
+        stand_at(check.tokens().checker, at_node(self.blamed(place, pattern)));
         let bindings = Self::opened(check, writing, typed, &subject, &vec![None; count])?;
         if place == 0 {
             self.paths_begin(check)?;
@@ -1062,8 +1069,7 @@ impl Rows {
                     .map(|test| test.pattern)
             });
             if let Some(pattern) = written {
-                let run = &mut check.checker;
-                let place = run.here.place(at_node(pattern));
+                let place = check.checker.here.place(at_node(pattern));
                 check
                     .checker
                     .rules
@@ -1081,12 +1087,11 @@ impl Rows {
                     signs.get(position).and_then(|sign| sign.name.clone()),
                 ),
             );
-            let run: &mut luminus_checker_state::checker::Checker<'_> = &mut check.checker;
-            let writer = &mut run.rules;
-            let level = run.scope.entries().len() as u32;
+            let writer = &mut check.checker.rules;
+            let level = check.checker.scope.entries().len() as u32;
             let written = name.map(|name| statement.text(name));
             bound.push(written.map(|written| writer.name(written)));
-            run.scope.enter(written, *field);
+            check.checker.scope.enter(written, *field);
             let type_ = check.checker.rules.local_type(*field);
             self.places.push(Place {
                 at: Stands::Level(level),
@@ -1150,7 +1155,7 @@ pub(super) fn opens(
         return check.checker.may_write(of, constructor, at_node(pattern));
     }
     Err(unknown_constructor(
-        &mut check.tokens(),
+        check.tokens().checker,
         pattern,
         written,
         &known,

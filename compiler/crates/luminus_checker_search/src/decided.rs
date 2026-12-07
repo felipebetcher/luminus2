@@ -79,7 +79,9 @@
 
 use crate::deciders::{Answer, Failure, Goal, Proof, Said};
 use crate::held::{Asked, Held, Solved};
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::HoldsConverting;
@@ -128,7 +130,7 @@ fn from_hypotheses(
     // What the checker makes of the equalities of fixed integers in
     // scope, after them.
     let mut hypotheses = hypotheses;
-    let of_values = through_views(check, &hypotheses)?;
+    let of_values = through_views(&mut check.asking(), &hypotheses)?;
     hypotheses.extend(of_values);
     let mut stepping = crate::conditional::Stepping::default();
     let mut held = Held::new();
@@ -230,7 +232,7 @@ fn from_hypotheses(
                 };
                 let locals = closed.locals()?;
                 let Some(alone) = check.typing().decided_reading(closed.goal(), locals)? else {
-                    return Err(fault(check, goal.at()));
+                    return Err(fault(check.checker, goal.at()));
                 };
                 // Searched again within what the question has left: where
                 // that runs out, the goal stopped, and nothing is a fault.
@@ -241,11 +243,11 @@ fn from_hypotheses(
                             luminus_rules::Budget::Operations,
                         )));
                     }
-                    Searched::Holds(_) => return Err(fault(check, goal.at())),
+                    Searched::Holds(_) => return Err(fault(check.checker, goal.at())),
                 };
                 let Some(read) = luminus_rules::refutes(&alone.problem, &certificate).answer()
                 else {
-                    return Err(fault(check, goal.at()));
+                    return Err(fault(check.checker, goal.at()));
                 };
                 let named = alone.named(&read);
                 if named.len() == used.len() {
@@ -326,7 +328,7 @@ fn atoms_of(unknowns: &[StandsFor]) -> Vec<Value> {
 /// else the `Natural` or the `Integer` it stands for.
 // tidy(decides type_of_waiting): the type an atom of the arithmetic is interned at
 pub(crate) fn typed_atoms(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     unknowns: &[StandsFor],
 ) -> Stopping<Vec<(Value, Value)>> {
     let mut typed = Vec::new();
@@ -345,7 +347,7 @@ pub(crate) fn typed_atoms(
         ) {
             (Some(type_), _) => Some(type_),
             (None, Some(role)) => {
-                luminus_checker_asking::library::offered_applied(&mut check.asking(), role, &[])?
+                luminus_checker_asking::library::offered_applied(check, role, &[])?
             }
             (None, None) => None,
         };
@@ -387,7 +389,7 @@ pub(crate) fn from_given(
 /// `range_of`): `in_range` of the view at the value the atom is called on,
 /// a hypothesis whose proof is that call. O(the atoms).
 pub(crate) fn ranges(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     unknowns: &[StandsFor],
 ) -> Stopping<Vec<(Value, Value)>> {
     let mut made = Vec::new();
@@ -395,7 +397,7 @@ pub(crate) fn ranges(
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
             continue;
         };
-        if let Some(range) = luminus_checker_asking::views::range_of(&mut check.asking(), *atom)? {
+        if let Some(range) = luminus_checker_asking::views::range_of(check, *atom)? {
             made.push(range);
         }
     }
@@ -453,7 +455,9 @@ pub(crate) fn in_hand_bounds(
         }
         bounded.push(local);
         let type_ = check.checker.rules.local_type(local);
-        if let Some(fact) = crate::contents::lemma(check, Role::HeldBounded, &[type_, at])? {
+        if let Some(fact) =
+            crate::contents::lemma(&mut check.asking(), Role::HeldBounded, &[type_, at])?
+        {
             made.push(fact);
         }
     }
@@ -467,7 +471,7 @@ pub(crate) fn in_hand_bounds(
 /// not differ, which the reading takes as the equation. Each is a call of
 /// a lemma of the prelude over the view (`luminus_checker_asking`, `views.rs`). O(the hypotheses).
 pub(crate) fn through_views(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     hypotheses: &[(Value, Value)],
 ) -> Stopping<Vec<(Value, Value)>> {
     use luminus_names::role_table::Role;
@@ -477,8 +481,7 @@ pub(crate) fn through_views(
         let Some(found) = check.checker.rules.converting().relation(*type_)? else {
             continue;
         };
-        let Some(view) = luminus_checker_asking::views::view_of(&mut check.asking(), found.of)?
-        else {
+        let Some(view) = luminus_checker_asking::views::view_of(check, found.of)? else {
             continue;
         };
         let role = match found.relation {
@@ -487,7 +490,7 @@ pub(crate) fn through_views(
             Relation::NotDiffer => Role::ViewNotDiffer,
         };
         if let Some(lemma) = luminus_checker_asking::views::lemma(
-            &mut check.asking(),
+            check,
             role,
             view,
             &[found.left, found.right, *value],
@@ -744,8 +747,8 @@ impl Counterexample {
     /// first product the values break, in its template; and the values
     /// as a clause shows them (`values`). O(the atoms and the hypotheses
     /// read, each as a term).
-    pub(crate) fn made(&self, check: &mut Searching<'_, '_>) -> (Message, String) {
-        let goal = luminus_checker_report::printer::printed(check.checker, self.goal);
+    pub(crate) fn made(&self, check: &mut Checker<'_>) -> (Message, String) {
+        let goal = luminus_checker_report::printer::printed(check, self.goal);
         let asked = asked_by(check, self.hole);
         let atoms = self.atoms(check);
         let shown = shown(&atoms);
@@ -764,7 +767,7 @@ impl Counterexample {
             .map(|&type_| {
                 Named::Text(format!(
                     "`{}`",
-                    luminus_checker_report::printer::printed(check.checker, type_)
+                    luminus_checker_report::printer::printed(check, type_)
                 ))
             })
             .collect();
@@ -784,7 +787,7 @@ impl Counterexample {
     /// The values of the atoms, as a message that says it in a clause
     /// shows them: `, where a = 3 and b = 0`, or nothing. O(the atoms,
     /// each as a term).
-    pub(crate) fn values(&self, check: &mut Searching<'_, '_>) -> String {
+    pub(crate) fn values(&self, check: &mut Checker<'_>) -> String {
         let atoms = self.atoms(check);
         shown(&atoms)
     }
@@ -793,7 +796,7 @@ impl Counterexample {
     /// stands, with its value in the solution: a number, `m/n` at the
     /// rational sort. A product is not an atom. O(the atoms, and each as
     /// a term).
-    fn atoms(&self, check: &mut Searching<'_, '_>) -> Vec<(String, String)> {
+    fn atoms(&self, check: &mut Checker<'_>) -> Vec<(String, String)> {
         let values = &self.values;
         let mut atoms = Vec::new();
         for (unknown, stands) in self.unknowns.iter().enumerate() {
@@ -805,7 +808,7 @@ impl Counterexample {
                 StandsFor::Below(_) | StandsFor::Made | StandsFor::Product(_) => continue,
             };
             atoms.push((
-                luminus_checker_report::printer::printed(check.checker, atom),
+                luminus_checker_report::printer::printed(check, atom),
                 value.to_string(),
             ));
         }
@@ -855,15 +858,15 @@ fn shown(atoms: &[(String, String)]) -> String {
 
 /// What asked for a hole, in words (`language/errors.md`): the `_` the
 /// program wrote, a binder a call leaves out, or what an operator owes.
-fn asked_by(check: &mut Searching<'_, '_>, unknown: Unknown) -> String {
-    let Some(entry) = luminus_checker_state::checker::unknowns(check.checker)
+fn asked_by(check: &mut Checker<'_>, unknown: Unknown) -> String {
+    let Some(entry) = luminus_checker_state::checker::unknowns(check)
         .get(unknown)
         .cloned()
     else {
         return "the checker".to_owned();
     };
     // The place of a hole is read in its own statement.
-    let written = check.checker.here.written(entry.place);
+    let written = check.here.written(entry.place);
     let operator = match written.at {
         At::Node(node) => written.statement.expression(node).operation().is_some(),
         At::Text(_) | At::First(_) | At::Before(_) => false,
@@ -895,8 +898,8 @@ fn asked_by(check: &mut Searching<'_, '_>, unknown: Unknown) -> String {
 
 /// The search refuted the problem of every hypothesis but not that of
 /// those its certificate named: a fault of the compiler.
-pub(crate) fn fault(check: &mut Searching<'_, '_>, at: impl Where) -> Stop {
-    check.checker.error(
+pub(crate) fn fault(check: &mut Checker<'_>, at: impl Where) -> Stop {
+    check.error(
         Code::CompilerFault,
         at,
         Message::new("the hypotheses a decided goal used do not decide it alone"),

@@ -170,7 +170,10 @@ pub(super) fn at_the_turn(
         return Ok(None);
     };
     let type_ = check.checker.rules.local_type(entry.local);
-    Ok(crate::meetings::opened::part_at(check, type_, &[argument])?.map(|(value, _)| value))
+    Ok(
+        crate::meetings::opened::part_at(&mut check.asking(), type_, &[argument])?
+            .map(|(value, _)| value),
+    )
 }
 
 fn loop_depth(check: &Walking<'_>, join: luminus_rules::Local) -> Option<usize> {
@@ -196,7 +199,7 @@ fn waited_at<'s>(
     let Some(depth) = loop_depth(check, join) else {
         return Ok(false);
     };
-    let Some(signals) = crate::termination::waits::signals_of(check, depth)? else {
+    let Some(signals) = crate::termination::waits::signals_of(&mut check.tokens(), depth)? else {
         return Ok(false);
     };
     for (at, &handed) in carried.iter().enumerate() {

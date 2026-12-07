@@ -11,6 +11,7 @@ use crate::patterns::tree::Arms;
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::text;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
@@ -98,9 +99,9 @@ impl Rows {
             self.rest = None;
             // The parameters are the names of the pattern, bound where it
             // is written.
-            stand_at(&mut check.tokens(), at_node(pattern));
+            stand_at(check.tokens().checker, at_node(pattern));
             let parameters = crate::paths::labels::label_ended(
-                check,
+                &mut check.asking(),
                 &mut writing.sequence,
                 binding,
                 entry?,
@@ -129,10 +130,9 @@ impl Rows {
 
     /// The error of the one constructor of a record, or of a tuple type,
     /// at a place no row takes: named by the type of the place.
-    pub(super) fn record_has_no_branch(&self, check: &mut Walking<'_>, place: usize) -> Stop {
-        let type_ =
-            luminus_checker_report::printer::printed(&mut check.checker, self.places[place].type_);
-        check.checker.error_found_by(
+    pub(super) fn record_has_no_branch(&self, check: &mut Checker<'_>, place: usize) -> Stop {
+        let type_ = luminus_checker_report::printer::printed(check, self.places[place].type_);
+        check.error_found_by(
             Code::ConstructorHasNoBranch,
             self.section,
             at_node(self.node),
@@ -150,14 +150,14 @@ impl Rows {
     /// O(the splits on the way).
     pub(super) fn no_branch(
         &self,
-        check: &mut Walking<'_>,
+        check: &mut Checker<'_>,
         place: usize,
         name: Option<&str>,
     ) -> Stop {
         // The constructor of a record, which only a `match` with no row
         // looks at, is named by its type.
         if name.is_none() && !self.from.contains_key(&place) {
-            return self.record_has_no_branch(check, place);
+            return self.record_has_no_branch(&mut *check, place);
         }
         let mut pattern = match name {
             Some(name) => format!(".{name}"),
@@ -199,7 +199,7 @@ impl Rows {
             };
             at = *parent;
         }
-        check.checker.error_found_by(
+        check.error_found_by(
             Code::ConstructorHasNoBranch,
             self.section,
             at_node(self.node),
@@ -231,7 +231,7 @@ impl Rows {
             {
                 continue;
             }
-            stand_at(&mut check.tokens(), at_name(name));
+            stand_at(check.tokens().checker, at_name(name));
             self.bind_place(check, place, Some(name))?
                 .ok_or(Wrong::malformed())?;
         }
@@ -255,7 +255,7 @@ impl Rows {
         (constructors, of): (&[Constructor], Option<usize>),
     ) -> Stopping<Vec<Row>> {
         let (all, _, _) = Self::arms(
-            check,
+            &mut check.tokens(),
             rows,
             place,
             None,
@@ -268,7 +268,7 @@ impl Rows {
         };
         let others = &rows[1..];
         let (numbers, own, default) = Self::arms(
-            check,
+            &mut check.tokens(),
             others,
             place,
             Some(taken),
@@ -303,12 +303,12 @@ impl Rows {
             .iter()
             .map(|written| written.map(|written| check.checker.rules.name(written)))
             .collect();
-        stand_at(&mut check.tokens(), at_node(self.blamed(place, pattern)));
+        stand_at(check.tokens().checker, at_node(self.blamed(place, pattern)));
         let asking =
             check
                 .typing()
                 .take_statement(&writing.sequence, typed, subject, taken, own, default);
-        let asking = self.answered(check, place, constructors, asking)?;
+        let asking = self.answered(&mut check.checker, place, constructors, asking)?;
         let motive = motive_read_off(
             &mut check.tokens(),
             asking.expected(),
@@ -320,7 +320,7 @@ impl Rows {
             Next::Step(step) => step,
             Next::Waits(waiting) => {
                 let step = luminus_checker_asking::unify::answered(&mut check.asking(), *waiting)?;
-                self.answered(check, place, constructors, step)?
+                self.answered(&mut check.checker, place, constructors, step)?
             }
         };
         let arms = Arms {
@@ -334,7 +334,7 @@ impl Rows {
         };
         let rest = self.split_driven(check, step, &arms)?;
         let step = rest.bind(&mut check.typing(), &mut writing.sequence, interned);
-        let mut step = self.answered(check, place, constructors, step)?;
+        let mut step = self.answered(&mut check.checker, place, constructors, step)?;
         let mut bindings = loop {
             step = match step {
                 RestStep::AsksHypothesis(asking) => {
@@ -392,8 +392,8 @@ pub(super) fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
 
 /// Refuses an or-pattern whose sides do not bind the same names.
 // tidy(ends): the sides of a pattern, trees
-pub(super) fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node]) -> Stopping<()> {
-    let statement = check.checker.here.statement();
+pub(super) fn same_names(check: &mut Checker<'_>, pattern: Node, sides: &[Node]) -> Stopping<()> {
+    let statement = check.here.statement();
     let names = |side: Node| {
         let mut names = Vec::new();
         let mut work = vec![side];
@@ -416,7 +416,7 @@ pub(super) fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node])
     if sides.iter().all(|side| Some(names(*side)) == first) {
         return Ok(());
     }
-    Err(check.checker.error(
+    Err(check.error(
         Code::NamesOfPathsDisagree,
         at_node(pattern),
         Message::new("each side of an or-pattern binds the same names"),
@@ -433,8 +433,8 @@ pub(super) fn has_alternatives(check: &Walking<'_>, rows: &[Row]) -> bool {
 
 /// LUS2056 where the type of a name a row binds names what one path to
 /// it has of its own.
-pub(super) fn paths_disagree(check: &mut Walking<'_>, at: Node) -> Stop {
-    check.checker.error(
+pub(super) fn paths_disagree(check: &mut Checker<'_>, at: Node) -> Stop {
+    check.error(
         Code::NamesOfPathsDisagree,
         at_node(at),
         Message::new(

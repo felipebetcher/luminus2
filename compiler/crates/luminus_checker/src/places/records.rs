@@ -24,6 +24,7 @@
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -47,7 +48,6 @@ pub(crate) struct Written {
 
 /// The fields written of a local that still stand in scope.
 fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
-    let run = &check.checker;
     check
         .logs
         .written_fields
@@ -55,7 +55,8 @@ fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
         .filter(|written| {
             written.of == local
                 && !check.logs.used_whole.contains(&local)
-                && run
+                && check
+                    .checker
                     .scope
                     .entries()
                     .get(written.at)
@@ -78,16 +79,15 @@ pub(super) fn field_read(check: &Walking<'_>, local: Local, field: u32) -> Optio
 /// The number of a field of a local's record by its name; none where its
 /// type has no such field.
 pub(super) fn field_number(
-    check: &mut Walking<'_>,
+    check: &mut Checker<'_>,
     local: Local,
     name: Name,
 ) -> Stopping<Option<u32>> {
-    let type_ = check.checker.rules.local_type(local);
-    let Some((_, signs)) = luminus_checker_report::printer::field_signs(&mut check.checker, type_)?
-    else {
+    let type_ = check.rules.local_type(local);
+    let Some((_, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.checker.here.statement().text(name);
+    let written = check.here.statement().text(name);
     Ok(signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -187,10 +187,10 @@ pub(super) fn path_written(
     }
     let type_ = check.checker.rules.local_type(local);
     if luminus_checker_asking::unify::private_constructor(&mut check.asking(), type_)? {
-        return Err(private(check, first));
+        return Err(private(&mut check.checker, first));
     }
     let Some((number, type_)) = field_of(check, local, first)? else {
-        return Err(no_field(check, first));
+        return Err(no_field(&mut check.checker, first));
     };
     // What the first field holds now: the value written to it, or the
     // field of the local as it was.
@@ -227,19 +227,19 @@ fn rebuilt(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     if luminus_checker_asking::unify::private_constructor(&mut check.asking(), type_)? {
-        return Err(private(check, first));
+        return Err(private(&mut check.checker, first));
     }
     let Some((record, signs)) =
         luminus_checker_report::printer::field_signs(&mut check.checker, type_)?
     else {
-        return Err(no_field(check, first));
+        return Err(no_field(&mut check.checker, first));
     };
     let written = check.checker.here.statement().text(first);
     let Some(position) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
     else {
-        return Err(no_field(check, first));
+        return Err(no_field(&mut check.checker, first));
     };
     let Some(mut telescope) = record.telescope else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -281,8 +281,8 @@ fn rebuilt(
     crate::construction::constructors::record_of(check, node, type_, parts)
 }
 
-fn private(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::checker::Stop {
-    check.checker.error_found_by(
+fn private(check: &mut Checker<'_>, field: Name) -> luminus_checker_state::checker::Stop {
+    check.error_found_by(
         Code::TokensOpenedOutsideModule,
         "memory.md#the-cut",
         at_name(field),
@@ -290,8 +290,8 @@ fn private(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::check
     )
 }
 
-fn no_field(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::checker::Stop {
-    check.checker.error_found_by(
+fn no_field(check: &mut Checker<'_>, field: Name) -> luminus_checker_state::checker::Stop {
+    check.error_found_by(
         Code::NoSuchField,
         "memory.md",
         at_name(field),
@@ -345,7 +345,7 @@ pub(crate) fn whole<'s>(
             None => {
                 let mark = signs.get(field as usize).and_then(|sign| sign.mark);
                 match luminus_checker_tokens::pieces::unwritten(
-                    &mut check.tokens(),
+                    &mut check.asking(),
                     mark,
                     type_now,
                     Some(type_was),

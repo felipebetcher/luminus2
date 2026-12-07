@@ -85,7 +85,7 @@ pub(crate) fn viewed_back(
     // pieces, is taken back.
     let mut views = Vec::new();
     for role in [Role::Access, Role::Shell] {
-        let Some(head) = role_head(check, role) else {
+        let Some(head) = role_head(&mut check.checker.members, role) else {
             continue;
         };
         let (live, _) = at_class(check, (&head, None), target.root)?;
@@ -119,7 +119,7 @@ pub(crate) fn viewed_back(
             }
         }
     }
-    let Some(access) = role_head(check, Role::Access) else {
+    let Some(access) = role_head(&mut check.checker.members, Role::Access) else {
         return Ok(None);
     };
     for at in views {
@@ -178,7 +178,7 @@ fn moved(
     into: bool,
 ) -> Stopping<Held> {
     let Some(statement) = crate::in_front::statement_began(check.tokens) else {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     };
     let token = token_walked(check, held)?;
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
@@ -193,7 +193,7 @@ fn moved(
         crate::in_front::opened(check, node, began, moved, 1)
     })?;
     match made.as_deref() {
-        Some(&[local]) => held_local(check, local),
-        _ => Err(no_room(check, node)),
+        Some(&[local]) => held_local(&mut check.checker.rules, local),
+        _ => Err(no_room(check.checker, node)),
     }
 }

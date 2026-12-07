@@ -27,7 +27,9 @@
 
 use super::*;
 use crate::view::Tokens;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -49,7 +51,7 @@ pub(crate) fn mended_at(
     (asked, former): (Option<Value>, &Head),
     target: &luminus_checker_asking::addresses::Address,
 ) -> Stopping<Option<Held>> {
-    let Some(head) = role_head(check, Role::Shell) else {
+    let Some(head) = role_head(&mut check.checker.members, Role::Shell) else {
         return Ok(None);
     };
     let (live, _) = at_class(check, (&head, None), target.root)?;
@@ -63,7 +65,8 @@ pub(crate) fn mended_at(
             continue;
         }
         // The shell gives back a token of its family, of the former asked.
-        let token = crate::pieces::family_at(check, node, family, [of, at, content, part])?;
+        let token =
+            crate::pieces::family_at(&mut check.asking(), node, family, [of, at, content, part])?;
         if token_head(&mut check.asking(), token)?.as_ref() == Some(former) {
             shell = Some(held);
             break;
@@ -91,7 +94,12 @@ pub(crate) fn mended_at(
     else {
         return Ok(None);
     };
-    let token_type = crate::pieces::family_at(check, node, family, [of, at, held_content, part])?;
+    let token_type = crate::pieces::family_at(
+        &mut check.asking(),
+        node,
+        family,
+        [of, at, held_content, part],
+    )?;
     let whole = luminus_checker_asking::heads::is_whole(&mut check.asking(), token_type, part)?;
     // A content asked that packs other parameters than the shell's asks
     // each `tracked` field at another type than the one it had: the first
@@ -107,7 +115,7 @@ pub(crate) fn mended_at(
         )?,
     ) {
         (Some(asks), Some(Some(before))) => {
-            crate::pieces::packs_other_parameters(check, of, before, asks)?
+            crate::pieces::packs_other_parameters(&mut check.asking(), of, before, asks)?
         }
         _ => false,
     };
@@ -121,7 +129,7 @@ pub(crate) fn mended_at(
         kept,
         whole,
     )??;
-    let named = named_tokens(check, taken)?;
+    let named = named_tokens(&mut check.asking(), taken)?;
     // Each piece found, by the field it is of (`Piece::field`).
     let mut found: Vec<(u32, Held)> = Vec::with_capacity(old.len());
     let mut named = named.into_iter();
@@ -144,7 +152,7 @@ pub(crate) fn mended_at(
                     .steps
                     .push(luminus_checker_asking::addresses::Step::Field(field));
                 let Some(held) = piece_at(check, node, &below, (Some(family), former))? else {
-                    return Err(missing(check, node, None, None));
+                    return Err(missing(&mut check.asking(), node, None, None));
                 };
                 let Some([_, _, content, _]) = check.typing().family_parts(family, held.type_)?
                 else {
@@ -192,7 +200,8 @@ pub(crate) fn mended_at(
                 ..
             } => {
                 all_empty = false;
-                let type_ = crate::pieces::token_type(check, node, type_, scaled, part)?;
+                let type_ =
+                    crate::pieces::token_type(&mut check.asking(), node, type_, scaled, part)?;
                 let token = if single {
                     token_of_type(check, type_)?
                 } else {
@@ -237,10 +246,10 @@ pub(crate) fn mended_at(
         .unwrap_or_default()
         .into_iter()
         .filter(|&(_, local)| {
-            let run = &*check;
-            run.checker
+            check
+                .checker
                 .scope
-                .standing_for(run.checker.scope.origin_of(local))
+                .standing_for(check.checker.scope.origin_of(local))
                 .is_some_and(|(_, standing)| standing == local)
         })
         .collect();
@@ -289,7 +298,12 @@ pub(crate) fn mended_at(
                     held_content,
                 )?,
             };
-            let before = match crate::pieces::every_field_given(check, of, constructor, &changed)? {
+            let before = match crate::pieces::every_field_given(
+                &mut check.asking(),
+                of,
+                constructor,
+                &changed,
+            )? {
                 true => None,
                 false => luminus_checker_asking::heads::full_value(
                     &mut check.asking(),
@@ -309,7 +323,7 @@ pub(crate) fn mended_at(
                 )?,
             };
             let Some((record, tokens)) = record else {
-                return Err(no_record(check, node));
+                return Err(no_record(check.checker, node));
             };
             found.extend(tokens);
             // The fields fix the index they fix: where it does not convert
@@ -318,7 +332,7 @@ pub(crate) fn mended_at(
             // (`language/memory.md`, An index). A cell of a some-type
             // holds the record packed at the parameters it was built at,
             // a value of the cell's type already, whatever they are.
-            let record = match crate::pieces::fields(check, of)? {
+            let record = match crate::pieces::fields(&mut check.asking(), of)? {
                 Some(_) => record,
                 None => {
                     let typed = check.checker.rules.writing().written_typed(record)?;
@@ -357,7 +371,13 @@ pub(crate) fn mended_at(
     if let (Some(cut), Some(asked)) = (constructor, asked_constructor)
         && cut != asked
     {
-        return Err(content_differs(check, node, content, held_content, &shell));
+        return Err(content_differs(
+            check.checker,
+            node,
+            content,
+            held_content,
+            &shell,
+        ));
     }
     // Each piece of the new content is answered by its field: the piece
     // found there, a cell asked empty that holds a value of class `free`
@@ -375,15 +395,17 @@ pub(crate) fn mended_at(
                 // holds none: the record is not whole
                 // (`language/memory.md`, The mend).
                 luminus_rules::Piece::Cell { value: Some(_), .. }
-                    if holds_no_value(check, &held, family)? =>
+                    if holds_no_value(&mut check.asking(), &held, family)? =>
                 {
-                    Err(no_record(check, node))
+                    Err(no_record(check.checker, node))
                 }
                 luminus_rules::Piece::Cell { .. } | luminus_rules::Piece::Token { .. } => Ok(held),
             };
         }
         match (piece, given.iter().find(|&&(of, _)| of == field)) {
-            (luminus_rules::Piece::Token { .. }, Some(&(_, local))) => held_local(check, local),
+            (luminus_rules::Piece::Token { .. }, Some(&(_, local))) => {
+                held_local(&mut check.checker.rules, local)
+            }
             // A field whose named token is gone holds the token in scope
             // of its type in the content asked, which, of a type whose
             // values differ, is that content's field.
@@ -397,15 +419,15 @@ pub(crate) fn mended_at(
                 None,
             ) if in_field.contains(&field) => {
                 let Some(held) = token_in_field(check, node, type_)? else {
-                    return Err(missing(check, node, None, None));
+                    return Err(missing(&mut check.asking(), node, None, None));
                 };
-                let holds = held_value(check, &held)?;
+                let holds = held_value(&mut check.asking(), &held)?;
                 match single || check.asking().converts_where_it_stands(holds, value)? {
                     true => Ok(held),
-                    false => Err(missing(check, node, None, None)),
+                    false => Err(missing(&mut check.asking(), node, None, None)),
                 }
             }
-            _ => Err(missing(check, node, None, None)),
+            _ => Err(missing(&mut check.asking(), node, None, None)),
         }
     })?;
     Ok(Some(mended))
@@ -442,8 +464,8 @@ pub(crate) fn token_in_field(
 // tidy(decides read_of_cell_not_full): a record mended whole where a field in the program holds no
 // value: emptied since the cut, not given where the shell's content is `.Uninitialized`, or empty
 // where the content asked holds a value in it
-fn no_record(check: &mut Tokens<'_, '_>, node: Node) -> Stop {
-    check.checker.error_found_by(
+fn no_record(check: &mut Checker<'_>, node: Node) -> Stop {
+    check.error_found_by(
         Code::ReadOfCellNotFull,
         "memory.md",
         at_node(node),
@@ -452,7 +474,7 @@ fn no_record(check: &mut Tokens<'_, '_>, node: Node) -> Stop {
 }
 
 /// The value of a token in hand: its local, read through its fields.
-pub(crate) fn held_value(check: &mut Tokens<'_, '_>, held: &Held) -> Stopping<Value> {
+pub(crate) fn held_value(check: &mut Asking<'_, '_>, held: &Held) -> Stopping<Value> {
     let mut value = Value::Local(held.local);
     for &step in &held.path {
         value = check.typing().field_of(value, step)?;
@@ -461,13 +483,13 @@ pub(crate) fn held_value(check: &mut Tokens<'_, '_>, held: &Held) -> Stopping<Va
 }
 
 /// Whether a token of `family` is of an empty cell, as it stands.
-fn holds_no_value(check: &mut Tokens<'_, '_>, held: &Held, family: Value) -> Stopping<bool> {
+fn holds_no_value(check: &mut Asking<'_, '_>, held: &Held, family: Value) -> Stopping<bool> {
     let Some([_, _, content, _]) = check.typing().family_parts(family, held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(matches!(
         luminus_checker_asking::heads::content_value(
-            &mut check.asking(),
+            check,
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             content
         )?,
@@ -526,9 +548,9 @@ pub(crate) fn piece_at(
 }
 
 /// The content a request fixes, where it fixes one.
-pub(crate) fn asked_content(check: &mut Tokens<'_, '_>, asked: &Asked) -> Stopping<Option<Value>> {
+pub(crate) fn asked_content(check: &mut Asking<'_, '_>, asked: &Asked) -> Stopping<Option<Value>> {
     match asked.roles.content {
-        Some(position) if !is_open(&mut check.asking(), asked.arguments[position])? => {
+        Some(position) if !is_open(check, asked.arguments[position])? => {
             Ok(Some(asked.arguments[position]))
         }
         _ => Ok(None),
@@ -547,7 +569,7 @@ enum Named {
 /// The tokens a shell names in `taken`, in order, where each is one.
 // tidy(as_it_stands): the tokens a shell names, each the local written there: a piece that is no
 // local, an unknown among them, names no token held
-fn named_tokens(check: &mut Tokens<'_, '_>, taken: Value) -> Stopping<Vec<Option<Named>>> {
+fn named_tokens(check: &mut Asking<'_, '_>, taken: Value) -> Stopping<Vec<Option<Named>>> {
     let Some(named) = check.typing().named_pieces(taken)? else {
         return Ok(Vec::new());
     };
@@ -557,7 +579,7 @@ fn named_tokens(check: &mut Tokens<'_, '_>, taken: Value) -> Stopping<Vec<Option
         tokens.push(match token.as_it_stands().local() {
             Some(local) => Some(
                 match luminus_checker_state::path_index::spent(check.checker, local, &[])? {
-                    None => Named::InHand(held_local(check, local)?),
+                    None => Named::InHand(held_local(&mut check.checker.rules, local)?),
                     Some(_) => Named::Spent(local),
                 },
             ),
@@ -573,16 +595,16 @@ fn named_tokens(check: &mut Tokens<'_, '_>, taken: Value) -> Stopping<Vec<Option
 /// through its fields, is that one. The type is asked first: conversion
 /// takes two values as one where the type of the first has one value.
 /// O(the tokens of the scope).
-fn field_named(check: &mut Tokens<'_, '_>, named: Value) -> Stopping<Option<Held>> {
+fn field_named(check: &mut Asking<'_, '_>, named: Value) -> Stopping<Option<Held>> {
     let Some(type_) = check.typing().type_of_value(named)? else {
         return Ok(None);
     };
-    for (_, held) in luminus_checker_asking::unify::live_held(&mut check.asking())? {
-        if held.path.is_empty() || !check.asking().converts_where_it_stands(held.type_, type_)? {
+    for (_, held) in luminus_checker_asking::unify::live_held(check)? {
+        if held.path.is_empty() || !check.converts_where_it_stands(held.type_, type_)? {
             continue;
         }
         let holds = held_value(check, &held)?;
-        if check.asking().converts_where_it_stands(holds, named)? {
+        if check.converts_where_it_stands(holds, named)? {
             return Ok(Some(held));
         }
     }
@@ -611,7 +633,7 @@ fn rebuilt(
         let Some(held) = token_in_field(check, node, type_)? else {
             return Ok(Tried::GivenUp(()));
         };
-        let holds = held_value(check, &held)?;
+        let holds = held_value(&mut check.asking(), &held)?;
         Ok(
             match check
                 .asking()
@@ -635,7 +657,7 @@ fn rebuilt(
 // answers, a statement in front with every entry left out, as a request is built
 fn built_in_front(check: &mut Tokens<'_, '_>, node: Node, type_: Value) -> Stopping<Held> {
     let Some(statement) = crate::in_front::statement_began(check.tokens) else {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     };
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.checker.rules.counting().began();
@@ -652,8 +674,8 @@ fn built_in_front(check: &mut Tokens<'_, '_>, node: Node, type_: Value) -> Stopp
         crate::in_front::bound_local(check, node, began, typed)
     })?;
     match made {
-        Some(local) => held_local(check, local),
-        None => Err(no_room(check, node)),
+        Some(local) => held_local(&mut check.checker.rules, local),
+        None => Err(no_room(check.checker, node)),
     }
 }
 

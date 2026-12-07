@@ -63,7 +63,9 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
             .find(|(index, _)| *index == carried)
             .and_then(|(_, held)| held.as_ref());
         let at = match held {
-            Some(held) => crate::meetings::opened::part_at(check, held.type_, &[argument])?,
+            Some(held) => {
+                crate::meetings::opened::part_at(&mut check.asking(), held.type_, &[argument])?
+            }
             None => None,
         };
         types.push(at.map(|(_, type_)| type_));
@@ -75,7 +77,7 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
                 else {
                     let at = at_node(node);
                     return Err(luminus_checker_asking::log_entries::not_held(
-                        &mut check.asking(),
+                        check.asking().checker,
                         at,
                         (index, start),
                     ));

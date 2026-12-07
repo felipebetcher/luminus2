@@ -11,7 +11,6 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::motives::equal_of;
-use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -34,7 +33,7 @@ pub(super) fn respected(
     names: [luminus_rules::Local; 3],
     equation: &Equation,
 ) -> Stopping<Typed> {
-    let goal = equal_of(&mut check.tokens(), node, equation)?;
+    let goal = equal_of(&mut check.asking(), node, equation)?;
     for name in names {
         check.checker.scope.enter(None, name);
     }

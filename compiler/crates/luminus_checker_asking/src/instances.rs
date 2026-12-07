@@ -25,6 +25,7 @@
 
 use crate::operands::Operand;
 use crate::view::Asking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::operations::Domain;
@@ -54,10 +55,7 @@ pub fn key_of(mentioned: &luminus_rules::Mentioned<'_>) -> Key {
 
 /// Whether a rigid head is a declared former: a `type`, or an `external`
 /// that gives a sort. A constructor is none.
-pub fn is_former(
-    check: &luminus_checker_state::checker::Checker<'_>,
-    mentioned: &luminus_rules::Mentioned<'_>,
-) -> bool {
+pub fn is_former(check: &Checker<'_>, mentioned: &luminus_rules::Mentioned<'_>) -> bool {
     use luminus_rules::terms::Read as _;
     match match mentioned.block {
         Some(block) => block.declaration(mentioned.member),
@@ -83,39 +81,37 @@ pub fn is_former(
 /// argument where it is a family (`Check::family_head`). None where the type is
 /// no such application. Where the head of its first argument is still
 /// open, it waits on it.
-pub fn slot_of(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Slot>> {
+pub fn slot_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Slot>> {
     // A judgment by its former, before a definition of one, as `NoSize`,
     // unfolds to what it states.
     let (trait_, argument) = if let Some((judgment, argument)) =
-        check.checker.rules.converting().judgment_goal(type_)?
+        check.rules.converting().judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
-        && let Some(played) = check.checker.members.offered(role)
+        && let Some(played) = check.members.offered(role)
     {
         (played.key(), argument)
     } else {
         let Some((trait_, Some(arguments))) =
-            luminus_checker_report::printer::called_as_it_stands(&mut check.checker.rules, type_)?
+            luminus_checker_report::printer::called_as_it_stands(&mut check.rules, type_)?
         else {
             return Ok(None);
         };
-        if arguments.count() == 0 || !is_former(check.checker, &trait_) {
+        if arguments.count() == 0 || !is_former(check, &trait_) {
             return Ok(None);
         }
         (
             key_of(&trait_),
-            check.checker.rules.converting().argument_at(arguments, 0)?,
+            check.rules.converting().argument_at(arguments, 0)?,
         )
     };
     // A trait at a family of tokens, as `Fractional`, is at the former
     // the family's body is headed by.
-    let weak = check.checker.rules.converting().family_head(argument)?;
-    if let Some(unknown) = check.checker.rules.converting().waits_on(weak)? {
+    let weak = check.rules.converting().family_head(argument)?;
+    if let Some(unknown) = check.rules.converting().waits_on(weak)? {
         return Err(luminus_checker_state::checker::waits(unknown));
     }
-    match luminus_checker_report::printer::called_as_it_stands(&mut check.checker.rules, weak)? {
-        Some((former, _)) if is_former(check.checker, &former) => {
-            Ok(Some((trait_, key_of(&former))))
-        }
+    match luminus_checker_report::printer::called_as_it_stands(&mut check.rules, weak)? {
+        Some((former, _)) if is_former(check, &former) => Ok(Some((trait_, key_of(&former)))),
         _ => Ok(None),
     }
 }
@@ -124,9 +120,9 @@ pub fn slot_of(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Slot
 /// applied to a type, whose head a call may fix at any former. A binder
 /// of it that writes `= _` is found there, at a call whose former has an
 /// instance.
-pub fn of_the_table(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<bool> {
+pub fn of_the_table(check: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<bool> {
     Ok(matches!(
-        luminus_checker_report::printer::called_as_it_stands(&mut check.checker.rules, type_).refused_as_none()?,
+        luminus_checker_report::printer::called_as_it_stands(&mut *check, type_).refused_as_none()?,
         Some(Some((_, Some(arguments)))) if arguments.count() > 0
     ))
 }
@@ -160,7 +156,7 @@ pub fn from_table(
     // hypothesis that unifies among them, which may answer what the
     // table cannot read yet (`language/syntax.md`, A proposition left
     // out).
-    let slot = match slot_of(check, type_) {
+    let slot = match slot_of(check.checker, type_) {
         Ok(Some(slot)) => slot,
         Ok(None) | Err(Stop::Waits(_)) => return Ok(false),
         Err(stop) => return Err(stop),
@@ -334,7 +330,7 @@ fn applied(
 /// no `-`, or as a type that is no number has none where the operation
 /// is erased (`language/values.md`, Where an operator stands).
 pub fn no_instance(
-    check: &mut Asking<'_, '_>,
+    check: &mut Checker<'_>,
     node: Node,
     spelling: Spelling<'_>,
     operation: Operation,
@@ -346,11 +342,11 @@ pub fn no_instance(
         .map(|(role, _, _)| *role);
     let at = luminus_checker_state::checker::node(node);
     for role in role.into_iter().chain(domain.map(Domain::former)) {
-        if let Err(stop) = check.checker.needed(role, at, spelling.form()) {
+        if let Err(stop) = check.needed(role, at, spelling.form()) {
             return stop;
         }
     }
-    check.checker.error_found_by(
+    check.error_found_by(
         Code::TypeMismatch,
         "values.md#operators",
         at_node(node),
@@ -392,8 +388,7 @@ pub fn beyond_numbers(
             fix = Some(format!("{written}.{field}(a = {a}, b = {b})"));
         }
     }
-    let run = &mut *check;
-    let place = run.checker.here.place(at_node(node));
+    let place = check.checker.here.place(at_node(node));
     let mut diagnostic = luminus_diagnostics::Diagnostic::new(
         Code::OperatorCannotBeUsed,
         place,
@@ -406,7 +401,7 @@ pub fn beyond_numbers(
     if let Some(fix) = fix {
         diagnostic = diagnostic.with_edit(place, fix);
     }
-    run.checker.said.say(diagnostic);
+    check.checker.said.say(diagnostic);
     Stop::Reported
 }
 
@@ -423,15 +418,14 @@ fn instance_written(check: &mut Asking<'_, '_>, trait_: Role, type_: Value) -> O
     let (former, _) =
         luminus_checker_report::printer::called_as_it_stands(&mut check.checker.rules, type_)
             .ok()??;
-    let run = &*check;
-    match run.checker.members.instance((trait_, key_of(&former))) {
-        InTable::Declared(Some(block), member) => run
+    match check.checker.members.instance((trait_, key_of(&former))) {
+        InTable::Declared(Some(block), member) => check
             .checker
             .members
             .names()
             .written(block, member)
             .map(|(_, text)| text.to_owned()),
-        InTable::Declared(None, member) => run
+        InTable::Declared(None, member) => check
             .checker
             .members
             .own()

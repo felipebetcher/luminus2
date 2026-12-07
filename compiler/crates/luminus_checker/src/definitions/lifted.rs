@@ -7,6 +7,7 @@
 
 use crate::functions::function::{Awaited, Before, expected_kind, function, kind_asked, lambda};
 use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
@@ -64,7 +65,7 @@ pub(super) fn lifted_member<'s>(
         AwaitedSignature,
     ) -> Stopping<(Typed, Value, Typed)>,
 ) -> Stopping<Member> {
-    let member = crate::definitions::statement::reserve(check, at_node(node));
+    let member = crate::definitions::statement::reserve(&mut check.checker, at_node(node));
     let unnamed = luminus_checker_state::checker::SelfValue(None);
     let walked = luminus_structures::setting::with(check, unnamed, |check| {
         luminus_rules::Typing::member_inside(check, member, walk)
@@ -88,7 +89,7 @@ pub(super) fn lifted_member<'s>(
                 }
             };
             crate::statement_end::members_owed::member_written(check, defined)?;
-            crate::definitions::statement::decide_by_type(check, member, type_);
+            crate::definitions::statement::decide_by_type(&mut check.asking(), member, type_);
             Ok(member)
         }
         Err(stop) => {

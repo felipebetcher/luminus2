@@ -157,8 +157,7 @@ fn through<'s>(
     start: Option<&'s Arc<Module>>,
     steps: &[Name],
 ) -> Stopping<(&'s Stands, usize)> {
-    let run = check;
-    let statement = run.here.statement();
+    let statement = check.here.statement();
     let mut standing = match start {
         Some(module) => Standing::Module(module),
         None => Standing::Root(statement.text(head).to_owned()),
@@ -172,7 +171,7 @@ fn through<'s>(
         match standing {
             Standing::Root(mut path) => {
                 let Some(step) = step else {
-                    return Err(run.error(
+                    return Err(check.error(
                         Code::ModuleWhereValueIsAsked,
                         at_name(steps.last().copied().unwrap_or(head)),
                         Message::new("a root or a folder is only the head of a path"),
@@ -181,7 +180,7 @@ fn through<'s>(
                 taken += 1;
                 path.push('.');
                 path.push_str(statement.text(step));
-                let program: &'s Program = run.members.program();
+                let program: &'s Program = check.members.program();
                 standing = match luminus_names::outside::path(program, &path) {
                     Some(Reached::Folder) => Standing::Root(path),
                     Some(Reached::File(file)) => match program.module(file) {
@@ -189,9 +188,9 @@ fn through<'s>(
                             reached = Some(module);
                             Standing::Module(module.module())
                         }
-                        None => return Err(not_loaded(run, step)),
+                        None => return Err(not_loaded(check, step)),
                     },
-                    None => return Err(not_loaded(run, step)),
+                    None => return Err(not_loaded(check, step)),
                 };
             }
             Standing::Module(module) => {
@@ -211,7 +210,7 @@ fn through<'s>(
                     // A member, or a definition that failed, which whoever
                     // reads it says.
                     (Found::Public, Some(stands)) => return Ok((stands, taken)),
-                    (found, _) => return Err(no_field(run, module, step, found)),
+                    (found, _) => return Err(no_field(check, module, step, found)),
                 }
             }
         }
@@ -268,9 +267,8 @@ pub fn path<'s>(
     head: Name,
     fields: &[Name],
 ) -> Stopping<Option<(&'s Stands, usize)>> {
-    let run = &*check;
-    let written = run.here.statement().text(head);
-    let start = match resolve(run, written, !fields.is_empty()) {
+    let written = check.here.statement().text(head);
+    let start = match resolve(check, written, !fields.is_empty()) {
         Resolved::Stands(stands @ Stands::Module(_)) => Some(stands),
         Resolved::Root => None,
         Resolved::Outside if !fields.is_empty() => match bare(&check.members, written) {
@@ -293,23 +291,22 @@ pub fn path<'s>(
 /// another module: the name it is bound to is then that module or that
 /// member. None for any other value, which is checked_block as a value.
 pub fn stands_for<'s>(check: &mut Checker<'s>, value: Node) -> Stopping<Option<&'s Stands>> {
-    let run = &*check;
-    let Some((head, steps)) = run.here.statement().path(value) else {
+    let Some((head, steps)) = check.here.statement().path(value) else {
         return Ok(None);
     };
-    let written = run.here.statement().text(head);
+    let written = check.here.statement().text(head);
     let of_another = |members: &Members<'s>, stands: &Stands| match stands {
         Stands::Member(block, _) => members.home(Some(block)).is_some(),
         Stands::Module(_) => true,
         Stands::Failed(_) => false,
     };
     if steps.is_empty() {
-        let stands = match resolve(run, written, false) {
+        let stands = match resolve(check, written, false) {
             Resolved::Stands(stands) => Some(stands),
-            Resolved::Outside => bare(&run.members, written),
+            Resolved::Outside => bare(&check.members, written),
             Resolved::Local(_) | Resolved::Own(_) | Resolved::Root => None,
         };
-        return Ok(stands.filter(|stands| of_another(&run.members, stands)));
+        return Ok(stands.filter(|stands| of_another(&check.members, stands)));
     }
     match path(check, head, &steps)? {
         Some((stands, taken)) if taken == steps.len() => Ok(Some(stands)),

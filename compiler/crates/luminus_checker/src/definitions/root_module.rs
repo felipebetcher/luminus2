@@ -38,6 +38,7 @@ use crate::calls::written::call_written;
 use crate::walk::root::Walking;
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping, Tried};
 use luminus_checker_state::holder::HoldsChecker;
@@ -56,23 +57,28 @@ use luminus_rules::terms::{Member, Read};
 
 /// Where the statement just checked_block in a root module defines `main`,
 /// asks its type.
-pub(crate) fn defined(check: &mut Walking<'_>) {
-    let run = &check.checker;
-    let Some(main) = run.main_of_build() else {
+pub(crate) fn defined(check: &mut Asking<'_, '_>) {
+    let Some(main) = check.checker.main_of_build() else {
         return;
     };
-    let Some(member) = run.members.own().get(MAIN).and_then(|own| own.member) else {
+    let Some(member) = check
+        .checker
+        .members
+        .own()
+        .get(MAIN)
+        .and_then(|own| own.member)
+    else {
         return;
     };
     let at = luminus_checker_state::checker::name(main.name());
     if let Err(stop) = typed(check, member, at) {
-        luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at);
+        luminus_checker_report::blame::blame_ended(check.checker, stop, at);
     }
 }
 
 /// Says LUS6005 at `main` where its type is none of the three. The
 /// definition stands: what mentions it is checked as written.
-fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
+fn typed(check: &mut Asking<'_, '_>, member: Member, at: At) -> Stopping<()> {
     let type_ = match check.checker.rules.writer().declaration(member) {
         Some(
             luminus_rules::terms::Declaration::Definition { type_, .. }
@@ -104,16 +110,17 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
 /// Says LUS2041 where a name is the `main` of a root module, a
 /// definition of the file, mentioned in code that runs.
 pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
-    let run = &check.checker;
-    let written = run.here.statement().text(name);
-    if !run.members.is_main_of_build(written)
+    let written = check.checker.here.statement().text(name);
+    if !check.checker.members.is_main_of_build(written)
         || check.checker.rules.count_kept().position_here().erased()
     {
         return;
     }
-    let of_file = match luminus_checker_state::resolve::resolve(run, written, false) {
+    let of_file = match luminus_checker_state::resolve::resolve(&check.checker, written, false) {
         luminus_checker_state::resolve::Resolved::Own(_) => true,
-        luminus_checker_state::resolve::Resolved::Stands(_) => run.members.names().defines(written),
+        luminus_checker_state::resolve::Resolved::Stands(_) => {
+            check.checker.members.names().defines(written)
+        }
         luminus_checker_state::resolve::Resolved::Local(_)
         | luminus_checker_state::resolve::Resolved::Root
         | luminus_checker_state::resolve::Resolved::Outside => false,
@@ -129,7 +136,7 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
         Code::MainUsedAsValue,
         place,
         Message::new(
-            "`main` runs once: a call of it, or its name as a value in code that runs, would run it again",
+            "`main` runs once: a call of it, or its name as a value in code that runs, would check.checker it again",
         ),
     ));
 }
@@ -137,8 +144,8 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
 /// Says LUS2041 where `self`, or the label of its function, names the
 /// `main` of a root module in code that runs.
 pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
-    let run = &check.checker;
-    let defines_main = run
+    let defines_main = check
+        .checker
         .main_of_build()
         .is_some_and(|main| main.value().is_some());
     if !defines_main
@@ -151,7 +158,7 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
     check.checker.said.say(luminus_diagnostics::Diagnostic::new(
         Code::MainUsedAsValue,
         place,
-        Message::new("`main` runs once: `self` inside it would run it again"),
+        Message::new("`main` runs once: `self` inside it would check.checker it again"),
     ));
 }
 
@@ -159,9 +166,8 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
 /// as the statement in work writes it, whose type is one of the three: a
 /// `main` of another type (LUS6005) is given nothing.
 pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool> {
-    let run = &check.checker;
-    let statement = run.here.statement();
-    let Some(value) = run.main_of_build().and_then(|main| main.value()) else {
+    let statement = check.checker.here.statement();
+    let Some(value) = check.checker.main_of_build().and_then(|main| main.value()) else {
         return Ok(false);
     };
     match statement.expression(value).function() {
@@ -222,11 +228,11 @@ pub(crate) fn entered<'s>(
         return Ok(Vec::new());
     }
     let mut items = Vec::new();
-    let Some(mask) = mask_at_top(check, function)? else {
+    let Some(mask) = mask_at_top(&mut check.asking(), function)? else {
         return Ok(items);
     };
     items.push(Item::Stated(function, mask));
-    if let Some(owed) = obligations(check, function, true)? {
+    if let Some(owed) = obligations(&mut check.asking(), function, true)? {
         items.push(Item::Stated(function, owed));
     }
     for address in declared_addresses(check)? {
@@ -352,30 +358,29 @@ fn cell_access(
 }
 
 /// `Mask(first, .Top)`, where the run plays the three.
-fn mask_at_top(check: &mut Walking<'_>, node: Node) -> Stopping<Option<Value>> {
+fn mask_at_top(check: &mut Asking<'_, '_>, node: Node) -> Stopping<Option<Value>> {
     let (Some(first), Some(bound)) = (
-        luminus_checker_asking::library::offered_value(&mut check.asking(), Role::FirstThread)?,
-        luminus_checker_asking::library::offered_value(&mut check.asking(), Role::Bound)?,
+        luminus_checker_asking::library::offered_value(check, Role::FirstThread)?,
+        luminus_checker_asking::library::offered_value(check, Role::Bound)?,
     ) else {
         return Ok(None);
     };
     let top = luminus_rules::enumerations::BoundForm::Top.number();
-    let Some(top) =
-        luminus_checker_asking::unify::constructor_fields(&mut check.asking(), bound, top, &[])?
-            .and_then(|at| at.value)
+    let Some(top) = luminus_checker_asking::unify::constructor_fields(check, bound, top, &[])?
+        .and_then(|at| at.value)
     else {
         return Ok(None);
     };
     let _ = node;
-    luminus_checker_asking::library::offered_applied(&mut check.asking(), Role::Mask, &[first, top])
+    luminus_checker_asking::library::offered_applied(check, Role::Mask, &[first, top])
 }
 
 /// `Obligations(first, owed)`: with nothing owed where `nothing`, and
 /// else owing an unknown the search finds.
-fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<Option<Value>> {
+fn obligations(check: &mut Asking<'_, '_>, node: Node, nothing: bool) -> Stopping<Option<Value>> {
     let (Some(former), Some(first)) = (
-        luminus_checker_asking::library::offered_value(&mut check.asking(), Role::Obligations)?,
-        luminus_checker_asking::library::offered_value(&mut check.asking(), Role::FirstThread)?,
+        luminus_checker_asking::library::offered_value(check, Role::Obligations)?,
+        luminus_checker_asking::library::offered_value(check, Role::FirstThread)?,
     ) else {
         return Ok(None);
     };
@@ -383,17 +388,12 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
         return Ok(None);
     };
     let mut telescope = check.checker.rules.converting().telescope(declared)?;
-    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, first)?;
+    luminus_checker_asking::unify::give_fitted(check, &mut telescope, first)?;
     let list = check.checker.rules.converting().parameter(&telescope)?;
     let owed = if nothing {
         let empty = luminus_rules::enumerations::ListForm::Nil.number();
-        match luminus_checker_asking::unify::constructor_fields(
-            &mut check.asking(),
-            list,
-            empty,
-            &[],
-        )?
-        .and_then(|at| at.value)
+        match luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
+            .and_then(|at| at.value)
         {
             Some(empty) => empty,
             None => return Ok(None),
@@ -402,18 +402,14 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
         let list = check.checker.rules.writing().written_typed(list)?;
         let expected = check.typing().as_expected(&list)?;
         let (_, owed) = luminus_checker_asking::unify::unknown_at(
-            &mut check.asking(),
+            check,
             expected,
             luminus_checker_state::checker::node(node),
             luminus_checker_state::unknowns::Purpose::Part,
         )?;
         check.typing().value(&owed)?
     };
-    luminus_checker_asking::library::offered_applied(
-        &mut check.asking(),
-        Role::Obligations,
-        &[first, owed],
-    )
+    luminus_checker_asking::library::offered_applied(check, Role::Obligations, &[first, owed])
 }
 
 /// The declared values of the module of type `Pointer(T)`, each an
@@ -445,14 +441,14 @@ fn declared_addresses<'s>(check: &mut Walking<'s>) -> Stopping<Vec<(Value, Value
         let is_address = luminus_checker_state::checker::attempt(check, |check| {
             let address = address(check)?;
             Ok(Tried::<(), bool>::GivenUp(
-                pointee(check, address)?.is_some(),
+                pointee(&mut check.asking(), address)?.is_some(),
             ))
         })?;
         if !matches!(is_address, Tried::GivenUp(true)) {
             continue;
         }
         let address = address(check)?;
-        if let Some(pointee) = pointee(check, address)? {
+        if let Some(pointee) = pointee(&mut check.asking(), address)? {
             addresses.push((address, pointee));
         }
     }
@@ -461,7 +457,7 @@ fn declared_addresses<'s>(check: &mut Walking<'s>) -> Stopping<Vec<(Value, Value
 
 /// The type a value of type `Pointer(T)` points to; none for a value of
 /// any other type.
-fn pointee(check: &mut Walking<'_>, value: Value) -> Stopping<Option<Value>> {
+fn pointee(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<Value>> {
     let Some(type_) = check.typing().type_of_value(value)? else {
         return Ok(None);
     };
@@ -528,8 +524,8 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
     for asked in asked {
         let found = luminus_checker_state::checker::attempt(check, |check| {
             let type_ = match asked {
-                Asked::Mask => mask_at_top(check, node)?,
-                Asked::Obligations => obligations(check, node, false)?,
+                Asked::Mask => mask_at_top(&mut check.asking(), node)?,
+                Asked::Obligations => obligations(&mut check.asking(), node, false)?,
                 Asked::Device(address) => whole_device(check, node, address)?,
                 Asked::Cell(cell) => cell_access(check, node, cell, Open::Found)?,
             };

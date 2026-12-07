@@ -65,10 +65,13 @@
 use crate::walk::root::Walking;
 use luminus_checker_asking::heads::Answered;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::deciders::Quietly;
 use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
+use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -120,8 +123,12 @@ pub(crate) fn progressed_at(
         let Some(turned) = answer.turned else {
             continue;
         };
-        if crate::termination::waits::argument_of_role(check, answer.held.type_, Role::Effects)?
-            .is_none()
+        if crate::termination::waits::argument_of_role(
+            &mut check.tokens(),
+            answer.held.type_,
+            Role::Effects,
+        )?
+        .is_none()
         {
             continue;
         }
@@ -164,7 +171,7 @@ pub(crate) fn given(
 ) -> Stopping<Typed> {
     let subject = check.checker.rules.counting().subject();
     let function = luminus_checker_asking::library::library(
-        &mut check.asking(),
+        check.asking().checker,
         node,
         Role::Progressed,
         "a turn of a server loop",
@@ -207,7 +214,7 @@ impl luminus_checker_state::checker::Leaves for Decided {}
 fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stopping<bool> {
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(
-            &mut check.asking(),
+            check.asking().checker,
             node,
             Role::Progressed,
             "a turn of a server loop",
@@ -223,7 +230,7 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
         // That `now` is `did` in front of `done`: by conversion, as the
         // taking off found it where it used no law of the monoid.
         let grown = check.checker.rules.converting().parameter(&binders)?;
-        if !sides_convert(check, grown)? {
+        if !sides_convert(&mut check.asking(), grown)? {
             return Ok(Tried::<(), Decided>::GivenUp(Decided::No));
         }
         // The proof of `grown` and the token, which the goal of
@@ -231,7 +238,11 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
         check.checker.rules.converting().bind(&mut binders)?;
         check.checker.rules.converting().bind(&mut binders)?;
         let progress = check.checker.rules.converting().parameter(&binders)?;
-        Ok(Tried::GivenUp(decided(check, node, progress)?))
+        Ok(Tried::GivenUp(decided(
+            &mut check.searching(),
+            node,
+            progress,
+        )?))
     })?;
     match tried {
         Tried::GivenUp(Decided::Yes) => Ok(true),
@@ -251,7 +262,7 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
 /// Whether the two sides of an `Equal` convert as they stand.
 // tidy(decides converts_with_parts_open): that a turn's trace is what it did in front of the trace
 // at the head, once cast along the laws the head's taking off used
-fn sides_convert(check: &mut Walking<'_>, goal: Value) -> Stopping<bool> {
+fn sides_convert(check: &mut Asking<'_, '_>, goal: Value) -> Stopping<bool> {
     let Some((luminus_rules::terms::Known::Equal { .. }, sides)) =
         check.checker.rules.converting().known_applied(goal)?
     else {
@@ -260,17 +271,17 @@ fn sides_convert(check: &mut Walking<'_>, goal: Value) -> Stopping<bool> {
     let [_, left, right] = sides[..] else {
         return Ok(false);
     };
-    check.asking().converts_with_parts_open(left, right)
+    check.converts_with_parts_open(left, right)
 }
 
 /// A goal decided quietly where the call stands, nothing of it kept.
 // tidy(decides quietly): that a turn of a loop made progress, where the call stands
 // tidy(waits stop_waits): a quiet probe whether a turn made progress, taken back whole: one that
 // waits shows no progress, and the call's measure must go down
-fn decided(check: &mut Walking<'_>, node: Node, goal: Value) -> Stopping<Decided> {
+fn decided(check: &mut Searching<'_, '_>, node: Node, goal: Value) -> Stopping<Decided> {
     Ok(
         match luminus_checker_search::deciders::quietly(
-            &mut check.searching(),
+            check,
             goal,
             Some(at_node(node)),
             None,

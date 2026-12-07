@@ -26,6 +26,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::instances::beyond_numbers;
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::operations::{Domain, Spelling, form};
@@ -96,7 +97,7 @@ fn folded(
             let mut parts = parts.into_iter();
             let Some((_, first)) = parts.next() else {
                 return Err(not_built(
-                    check,
+                    &mut check.checker,
                     node,
                     "an operation with no operand",
                     "values.md#operators",
@@ -131,13 +132,16 @@ fn folded(
 /// Whether a leaf of the operators of arithmetic is walked at a type
 /// known that is no number. A loop over a stack of its own.
 // tidy(ends): the operators as written, a tree
-fn a_leaf_is_no_number(check: &mut Walking<'_>, sums: &[Option<Sum>; 2]) -> Stopping<bool> {
+fn a_leaf_is_no_number(
+    check: &mut luminus_rules::Check<'_>,
+    sums: &[Option<Sum>; 2],
+) -> Stopping<bool> {
     let mut work: Vec<&Sum> = sums.iter().flatten().collect();
     while let Some(sum) = work.pop() {
         match sum {
             Sum::Chain(_, parts) => work.extend(parts.iter().map(|(_, part)| part)),
             Sum::Leaf(leaf) => {
-                if let Some(Numeric::Other) = numeric_of(check, leaf)? {
+                if let Some(Numeric::Other) = numeric_of(&mut *check, leaf)? {
                     return Ok(true);
                 }
             }
@@ -158,7 +162,7 @@ pub(crate) fn met(
     meet: Domain,
     of: Expected,
 ) -> Stopping<Operand> {
-    let kind = numeric_of(check, &operand)?;
+    let kind = numeric_of(&mut check.checker.rules, &operand)?;
     // The operands meet in the `Natural` or in the `Integer`.
     let reading = if meet == Domain::Natural {
         Role::NaturalOf
@@ -177,7 +181,7 @@ pub(crate) fn met(
                 ));
             }
             let part = luminus_rules::Typing::part_apart(check, |check| {
-                let function = library(&mut check.asking(), node, reading, form)?;
+                let function = library(check.asking().checker, node, reading, form)?;
                 call_written(check, node, function, vec![(Some("x"), operand)])
             })?;
             Operand::Walked { node, part }
@@ -269,14 +273,14 @@ pub(super) fn compared<'s>(
     // An operator of arithmetic whose leaf is of a type that is no number
     // is no number either: it is the operation of that type's instance,
     // and the comparison is read at that type.
-    if a_leaf_is_no_number(check, &sums)? {
+    if a_leaf_is_no_number(&mut check.checker.rules, &sums)? {
         for position in 0..2 {
             if let Some(sum) = sums[position].take() {
                 operands[position] = folded(check, sum, None)?;
             }
         }
     }
-    if an_address(check, &operands)? {
+    if an_address(&mut check.asking(), &operands)? {
         if proposition {
             return addresses(check, node, relation, spelling, operands, proposition);
         }
@@ -289,7 +293,8 @@ pub(super) fn compared<'s>(
     // that is not known yet.
     if !forced
         && sums.iter().all(Option::is_none)
-        && let Some(on) = an_operand_waits(check, &operands)?.or(code_waits(check)?)
+        && let Some(on) = an_operand_waits(&mut check.checker.rules, &operands)?
+            .or(code_waits(&mut check.checker.rules)?)
     {
         let operated = Operated::Comparison {
             relation,
@@ -298,8 +303,8 @@ pub(super) fn compared<'s>(
         return waits(check, node, spelling, operated, operands, on);
     }
     let kinds = [
-        numeric_of(check, &operands[0])?,
-        numeric_of(check, &operands[1])?,
+        numeric_of(&mut check.checker.rules, &operands[0])?,
+        numeric_of(&mut check.checker.rules, &operands[1])?,
     ];
     // An operator of arithmetic is of the `Integer` where a leaf of it
     // is one, is a word of a signed type or of a sign not known, or is
@@ -312,7 +317,7 @@ pub(super) fn compared<'s>(
                 Sum::Chain(_, parts) => work.extend(parts.iter().map(|(_, part)| part)),
                 Sum::Leaf(leaf) => {
                     negative |= is_literal(check, leaf) == Some(true);
-                    leaf_kinds.extend(numeric_of(check, leaf)?);
+                    leaf_kinds.extend(numeric_of(&mut check.checker.rules, leaf)?);
                 }
             }
         }
@@ -367,7 +372,7 @@ pub(super) fn compared<'s>(
         if let (
             Some(numeric @ (Numeric::Part | Numeric::Rational | Numeric::Float { .. })),
             Operand::Walked { .. },
-        ) = (numeric_of(check, operand)?, operand)
+        ) = (numeric_of(&mut check.checker.rules, operand)?, operand)
         {
             part = Domain::of(numeric);
             break;
@@ -396,7 +401,7 @@ pub(super) fn compared<'s>(
             .offered(domain.former())
             .map(Played::key),
         None if proposition || !code_runs => match type_of_operands(&operands) {
-            Some(type_) => former_of(check, type_)?,
+            Some(type_) => former_of(&mut check.asking(), type_)?,
             None => None,
         },
         None => None,
@@ -455,7 +460,7 @@ pub(super) fn compared<'s>(
             )
         } else {
             not_built(
-                check,
+                &mut check.checker,
                 node,
                 "`!=` deciding two numbers",
                 "values.md#operators",
@@ -472,7 +477,7 @@ pub(super) fn compared<'s>(
         } else {
             Role::Rational
         };
-        let of = library(&mut check.asking(), node, former, spelling.form())?;
+        let of = library(check.asking().checker, node, former, spelling.form())?;
         let of = check.typing().as_expected(&of)?;
         for position in 0..2 {
             if let Some(sum) = sums[position].take() {
@@ -486,7 +491,7 @@ pub(super) fn compared<'s>(
         } else {
             Role::Integer
         };
-        let of = library(&mut check.asking(), node, written, spelling.form())?;
+        let of = library(check.asking().checker, node, written, spelling.form())?;
         let of = check.typing().as_expected(&of)?;
         for position in 0..2 {
             operands[position] = match sums[position].take() {
@@ -517,7 +522,7 @@ pub(super) fn compared<'s>(
             // decision of `a == b`, its `Objective` a hole the checker
             // decides.
             let part = luminus_rules::Typing::part_apart(check, called)?;
-            let function = library(&mut check.asking(), node, Role::DecideNot, form)?;
+            let function = library(check.asking().checker, node, Role::DecideNot, form)?;
             let decided = Operand::Walked { node, part };
             return call_written(check, node, function, vec![(Some("decided"), decided)]);
         }
@@ -529,7 +534,7 @@ pub(super) fn compared<'s>(
         let part = luminus_rules::Typing::part_apart(check, called)?;
         // `a != b` is `Not(Equal(a, b))`, and of two floats `Not(Same(a,
         // b))`.
-        let function = library(&mut check.asking(), node, Role::Not, form)?;
+        let function = library(check.asking().checker, node, Role::Not, form)?;
         let equal = Operand::Walked { node, part };
         call_written(check, node, function, vec![(Some("P"), equal)])
     };
@@ -541,12 +546,12 @@ pub(super) fn compared<'s>(
 }
 
 /// Whether an operand is an address (`addresses::is_address_type`).
-fn an_address(check: &mut Walking<'_>, operands: &[Operand; 2]) -> Stopping<bool> {
+fn an_address(check: &mut Asking<'_, '_>, operands: &[Operand; 2]) -> Stopping<bool> {
     for operand in operands {
         let Operand::Walked { part, .. } = operand else {
             continue;
         };
-        if luminus_checker_asking::addresses::is_address_type(&mut check.asking(), part.type_())? {
+        if luminus_checker_asking::addresses::is_address_type(check, part.type_())? {
             return Ok(true);
         }
     }
@@ -570,7 +575,7 @@ fn addresses(
     let form = spelling.form();
     let named = |check: &mut Walking<'_>, name: Role| {
         let played = check.checker.needed(name, at_node(node), form)?;
-        luminus_checker_asking::library::mentioned(&mut check.asking(), played)
+        luminus_checker_asking::library::mentioned(check.asking().checker, played)
     };
     let [left, right] = operands;
     if matches!(relation, Relation::Less | Relation::LessOrEqual) {
@@ -609,7 +614,7 @@ fn addresses(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let equal = move |check: &mut Walking<'_>| {
-        let function = library(&mut check.asking(), node, Role::Equal, form)?;
+        let function = library(check.asking().checker, node, Role::Equal, form)?;
         call_written(
             check,
             node,
@@ -621,7 +626,7 @@ fn addresses(
         return equal(check);
     }
     let part = luminus_rules::Typing::part_apart(check, equal)?;
-    let function = library(&mut check.asking(), node, Role::Not, form)?;
+    let function = library(check.asking().checker, node, Role::Not, form)?;
     call_written(
         check,
         node,

@@ -188,11 +188,10 @@ pub(crate) fn handed_locals<'s>(
         if handed.iter().any(|&(_, _, at)| at == local) || written.contains(&local) {
             continue;
         }
-        let run = &check.checker;
-        let name = run.scope.entries()[position]
-            .name
-            .filter(|name| run.scope.find_depth(name) == Some(position) && !bound.contains(name));
-        let origin = run.scope.origin_of(local);
+        let name = check.checker.scope.entries()[position].name.filter(|name| {
+            check.checker.scope.find_depth(name) == Some(position) && !bound.contains(name)
+        });
+        let origin = check.checker.scope.origin_of(local);
         read_locals.push(local);
         let (token, cell) = (true, false);
         handed.push((
@@ -246,14 +245,13 @@ pub(crate) fn handed_locals<'s>(
             {
                 continue;
             }
-            let run = &check.checker;
-            let name = run.scope.entries()[position]
+            let name = check.checker.scope.entries()[position]
                 .name
-                .filter(|name| run.scope.find_depth(name) == Some(position));
+                .filter(|name| check.checker.scope.find_depth(name) == Some(position));
             if name.is_some_and(|name| bound.contains(&name)) {
                 continue;
             }
-            let (origin, token, cell) = (run.scope.origin_of(dependent), false, false);
+            let (origin, token, cell) = (check.checker.scope.origin_of(dependent), false, false);
             handed.push((
                 position,
                 Handed {
@@ -279,8 +277,7 @@ pub(crate) fn used_once_in_rest<'s>(
     node: Node,
     bound: &[&'s str],
 ) -> Stopping<Vec<Handed<'s>>> {
-    let run = &mut check.checker;
-    let statement = run.here.statement();
+    let statement = check.checker.here.statement();
     let (places, parents) = check
         .statement_walk
         .name_places

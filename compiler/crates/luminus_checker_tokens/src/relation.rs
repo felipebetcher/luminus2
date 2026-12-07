@@ -10,6 +10,7 @@
 
 use crate::view::Tokens;
 use luminus_checker_asking::addresses::*;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_names::role_table::Role;
@@ -136,8 +137,8 @@ pub(crate) enum Relation {
 /// class), as `Equal(back, home)` of `from_exposed` makes `back` the cell
 /// `home` is. O(the roots of the two classes, squared).
 fn of_two_allocations(check: &mut Tokens<'_, '_>, one: Value, other: Value) -> Stopping<bool> {
-    let ones = linked_roots(check, one)?;
-    let others = linked_roots(check, other)?;
+    let ones = linked_roots(&mut check.asking(), one)?;
+    let others = linked_roots(&mut check.asking(), other)?;
     for &one in &ones {
         for &other in &others {
             if check
@@ -156,13 +157,13 @@ fn of_two_allocations(check: &mut Tokens<'_, '_>, one: Value, other: Value) -> S
 /// A root and the roots the links in scope make one with it.
 // tidy(as_it_stands): the root an address is kept by, as it stands, as the links in scope keep it
 // (`luminus_checker_asking`, `addresses.rs`, `key`)
-fn linked_roots(check: &mut Tokens<'_, '_>, root: Value) -> Stopping<Vec<Value>> {
+fn linked_roots(check: &mut Asking<'_, '_>, root: Value) -> Stopping<Vec<Value>> {
     // The root as it stands, as the links in scope keep it.
     let Some(local) = root.as_it_stands().local() else {
         return Ok(vec![root]);
     };
     let mut roots = vec![root];
-    for linked in class(&mut check.asking(), local)? {
+    for linked in class(check, local)? {
         if linked != local {
             roots.push(Value::Local(linked));
         }
@@ -269,7 +270,7 @@ fn step_relation(
 ) -> Stopping<Relation> {
     let (asked_from, asked_count, asked_cell) = match asked {
         Step::View(asked) => return view_relation(check, asked, held),
-        Step::Retype(asked) => return retype_relation(check, asked, held),
+        Step::Retype(asked) => return retype_relation(&mut check.asking(), asked, held),
         Step::Field(asked) => {
             return Ok(match held {
                 Step::Field(held) if held == asked => Relation::Same,
@@ -409,17 +410,17 @@ fn view_relation(
 /// (`retype_retype`: the bytes seen at a type are the cell seen at it).
 /// Two other types are two views of its first bytes, which neither
 /// proves apart. O(one conversion and the array's type).
-fn retype_relation(check: &mut Tokens<'_, '_>, asked: Value, held: Step) -> Stopping<Relation> {
+fn retype_relation(check: &mut Asking<'_, '_>, asked: Value, held: Step) -> Stopping<Relation> {
     let Step::Retype(held) = held else {
         return Ok(Relation::Doubt(
             "a cell seen at another type and a step inside it".to_string(),
         ));
     };
-    if check.asking().converts_where_it_stands(asked, held)? {
+    if check.converts_where_it_stands(asked, held)? {
         return Ok(Relation::Same);
     }
     Ok(
-        match luminus_checker_asking::library::bytes_count(&mut check.asking(), held)? {
+        match luminus_checker_asking::library::bytes_count(&mut check.checker.rules, held)? {
             Some(_) => Relation::Inside(vec![Step::Retype(asked)]),
             None => Relation::Doubt("one cell seen at two types".to_string()),
         },

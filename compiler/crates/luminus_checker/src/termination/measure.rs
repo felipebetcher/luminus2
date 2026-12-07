@@ -47,9 +47,11 @@
 
 use crate::termination::order::{decide, fitted, natural, solve_call};
 use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_tokens::fuel::{Callee, Fuel, Made, Measured};
+use luminus_checker_tokens::view::TokensKept;
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 use luminus_rules::{Local, Passed, Value};
@@ -58,13 +60,13 @@ use luminus_rules::{Local, Passed, Value};
 /// here on, in its fuel, which outlives the function: `given_up` or
 /// `ends` pops it after the body.
 pub(crate) fn begins(
-    check: &mut Walking<'_>,
+    check: &mut TokensKept<'_>,
     join: Local,
     position: usize,
     made: Made,
 ) -> PushedFrame<Fuel> {
-    check.tokens.fueled(join, position);
-    check.tokens.push_fuel(Fuel {
+    check.fueled(join, position);
+    check.push_fuel(Fuel {
         members: vec![Measured::of(Callee::Join(join), position, made)],
         current: 0,
     })
@@ -72,8 +74,8 @@ pub(crate) fn begins(
 
 /// The body of a join point with a fuel failed: its fuel, which `begins`
 /// pushed, is popped with no measure read.
-pub(crate) fn given_up(check: &mut Walking<'_>, fuel: PushedFrame<Fuel>) -> Stopping<()> {
-    check.tokens.pop_fuel(fuel)?;
+pub(crate) fn given_up(check: &mut TokensKept<'_>, fuel: PushedFrame<Fuel>) -> Stopping<()> {
+    check.pop_fuel(fuel)?;
     Ok(())
 }
 
@@ -118,8 +120,8 @@ pub(crate) fn turn_at_last_call(
 }
 
 /// The fuel binder of the function whose body is walked next.
-pub(crate) fn binder_entered(check: &mut Walking<'_>, local: luminus_rules::Local) {
-    check.tokens.change_last_frame::<Fuel, ()>(|fuel| {
+pub(crate) fn binder_entered(check: &mut TokensKept<'_>, local: luminus_rules::Local) {
+    check.change_last_frame::<Fuel, ()>(|fuel| {
         let current = fuel.current;
         let before = fuel.members[current].binder.replace(local);
         (
@@ -183,8 +185,12 @@ pub(crate) fn ends(
     let binder = measured.binder.ok_or(luminus_rules::Wrong::malformed())?;
     if let Some(order) = luminus_checker_state::termination::join_order(calls, place) {
         // The list goes down: the fuel is passed as it is.
-        let (every, every_type) =
-            super::order::measured(check, place, Role::EveryNaturalIsAccessible, &[])?;
+        let (every, every_type) = super::order::measured(
+            &mut check.asking(),
+            place,
+            Role::EveryNaturalIsAccessible,
+            &[],
+        )?;
         let zero = natural(check, 0)?;
         fitted(check, measured, every_type, zero)?;
         for call in &measured.calls {

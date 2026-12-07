@@ -113,10 +113,14 @@ fn index<'c>(check: &'c mut Checker<'_>, read: Read) -> &'c mut ByLocalNamed {
 
 /// What the index reads of a local: its type, or its value where it has
 /// one.
-fn of(check: &mut Checker<'_>, read: Read, local: luminus_rules::Local) -> Option<Value> {
+fn of(
+    check: &mut luminus_rules::Check<'_>,
+    read: Read,
+    local: luminus_rules::Local,
+) -> Option<Value> {
     match read {
-        Read::Type => Some(check.rules.local_type(local)),
-        Read::Value => check.rules.converting().local_value(local),
+        Read::Type => Some(check.local_type(local)),
+        Read::Value => check.converting().local_value(local),
     }
 }
 
@@ -135,7 +139,7 @@ fn asked(
         if !standing(index(check, read), dependent) {
             continue;
         }
-        let Some(value) = of(check, read, dependent.local) else {
+        let Some(value) = of(&mut check.rules, read, dependent.local) else {
             continue;
         };
         if check.rules.converting().unknown_left(value)?.is_some() {
@@ -167,12 +171,11 @@ fn asked(
 
 /// Enters the binders of the scope past those the index entered.
 fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
-    let run = &*check;
     let indexed = match read {
-        Read::Type => &run.dependents.types.indexed,
-        Read::Value => &run.dependents.values.indexed,
+        Read::Type => &check.dependents.types.indexed,
+        Read::Value => &check.dependents.values.indexed,
     };
-    let kept = run.scope.indexed_standing(indexed, |&binder| binder);
+    let kept = check.scope.indexed_standing(indexed, |&binder| binder);
     index(check, read).indexed.truncate(kept);
     for position in kept..check.scope.entries().len() {
         let entry = &check.scope.entries()[position];
@@ -183,7 +186,7 @@ fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
             binder,
             local,
         };
-        let Some(value) = of(check, read, local) else {
+        let Some(value) = of(&mut check.rules, read, local) else {
             continue;
         };
         if check.rules.converting().unknown_left(value)?.is_some() {

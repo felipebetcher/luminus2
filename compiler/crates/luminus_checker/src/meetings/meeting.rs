@@ -49,6 +49,7 @@ use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping, Tried, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_tokens::view::Tokens;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -321,7 +322,7 @@ pub(crate) fn begin<'s>(
     (written, handed): (Vec<&'s str>, Vec<luminus_checker_asking::heads::Handed<'s>>),
     (value, begins): (Expected, Begins),
 ) -> Stopping<(usize, Expected)> {
-    let result = crate::walk::entries::unknown_expected(check, node)?;
+    let result = crate::walk::entries::unknown_expected(&mut check.tokens(), node)?;
     let depth = check.checker.scope.entries().len();
     let begun_unreached = check.tokens.is_unreached()
         || luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some();
@@ -400,9 +401,9 @@ pub(crate) fn end<'s>(
         let closed = crate::paths::path_end::closed(check, at, value, |check, _| {
             named_value(check, node, value, asked)
         })?;
-        let reach = ended_since(check, reach)?;
+        let reach = ended_since(&mut check.tokens(), reach)?;
         if reach == Reach::Refuted {
-            return refuted(check, node, expected);
+            return refuted(&mut check.tokens(), node, expected);
         }
         return match tuple {
             true => crate::writes::exit(check, node, ends, closed, expected),
@@ -620,7 +621,7 @@ fn reached(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<Reac
 /// read answered so gives back, is asked nothing. Asked once the value is
 /// made: by `met`, which is handed it, and where a meeting decided before
 /// its end names the value.
-fn ended_since(check: &mut Walking<'_>, reach: Reach) -> Stopping<Reach> {
+fn ended_since(check: &mut Tokens<'_, '_>, reach: Reach) -> Stopping<Reach> {
     if reach != Reach::Ended
         && (check.tokens.is_unreached()
             || luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some())
@@ -666,7 +667,7 @@ fn met<'s>(
     // What the end leaves is read here, so a request on its path that
     // waits is answered first (`pressed`).
     crate::meetings::meeting::pressed(check)?;
-    let reach = ended_since(check, reach)?;
+    let reach = ended_since(&mut check.tokens(), reach)?;
     // An end in a branch no value reaches fixes nothing and is asked
     // nothing: it need not leave what the others leave.
     let first = reach == Reach::Reached && check.meetings[meeting].crossing.is_none();
@@ -718,7 +719,7 @@ fn met<'s>(
     // where it ends.
     if matches!(check.meetings[meeting].ends[end], End::Refuted) {
         return match value {
-            EndValue::Named(_) => refuted(check, node, expected),
+            EndValue::Named(_) => refuted(&mut check.tokens(), node, expected),
             EndValue::Part(_) => Err(luminus_rules::Wrong::malformed().into()),
         };
     }

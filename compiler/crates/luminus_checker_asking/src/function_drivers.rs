@@ -8,6 +8,7 @@
 //! Time: O(the binders) beside the walk of their types.
 
 use crate::view::Asking;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_reduced::{BinderForm, Node};
 use luminus_rules::HoldsTyping;
@@ -20,10 +21,7 @@ use luminus_rules::{
 /// The binders of a signature: each `_` in the place of an argument in
 /// the type of a binder is a binder of its own before it. O(the nodes of
 /// the types down to their arguments).
-pub fn of_signature(
-    check: &luminus_checker_state::checker::Checker<'_>,
-    binders: &[Node],
-) -> Vec<Item> {
+pub fn of_signature(check: &Checker<'_>, binders: &[Node]) -> Vec<Item> {
     let statement = check.here.statement();
     let mut items = Vec::with_capacity(binders.len());
     let mut holes = Vec::new();

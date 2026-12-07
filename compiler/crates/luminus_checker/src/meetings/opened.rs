@@ -17,6 +17,7 @@
 use crate::meetings::meeting::{End, Logged, Opening};
 use crate::walk::root::Walking;
 use luminus_checker_asking::heads::{argument_types, arguments};
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_rules::HoldsTyping;
@@ -24,17 +25,17 @@ use luminus_rules::{Nesting, Value};
 
 /// The part of a value at a path, and the type of its binder there.
 pub(crate) fn part_at(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     value: Value,
     path: &[u32],
 ) -> Stopping<Option<(Value, Value)>> {
     let mut at = value;
     let mut type_ = None;
     for &step in path {
-        let Some(values) = arguments(&mut check.asking(), at)? else {
+        let Some(values) = arguments(check, at)? else {
             return Ok(None);
         };
-        let types = argument_types(&mut check.asking(), at, &values)?;
+        let types = argument_types(check, at, &values)?;
         let (Some(&next), Some(&of)) = (values.get(step as usize), types.get(step as usize)) else {
             return Ok(None);
         };
@@ -127,21 +128,21 @@ pub(super) fn opened_at(
             let node = reached.node;
             let Logged { log, start } =
                 check.meetings[meeting].crossing.as_ref().unwrap()[crossing].logs[*log];
-            let index =
-                part_at(check, held, &[log.position as u32])?.map_or(held, |(index, _)| index);
+            let index = part_at(&mut check.asking(), held, &[log.position as u32])?
+                .map_or(held, |(index, _)| index);
             let at = at_node(node);
             return Err(luminus_checker_asking::log_entries::not_held(
-                &mut check.asking(),
+                check.asking().checker,
                 at,
                 (index, start),
             ));
         }
     };
-    if let Some((value, _)) = part_at(check, held, path)? {
+    if let Some((value, _)) = part_at(&mut check.asking(), held, path)? {
         return Ok(value);
     }
     let fixed = check.meetings[meeting].crossing.as_ref().unwrap()[crossing].type_;
-    part_at(check, fixed, path)?
+    part_at(&mut check.asking(), fixed, path)?
         .map(|(value, _)| value)
         .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
@@ -157,7 +158,7 @@ pub(super) fn opened_type(
     match part {
         Opening::Argument(path) => {
             let fixed = at.type_;
-            Ok(part_at(check, fixed, path)?.map(|(_, type_)| type_))
+            Ok(part_at(&mut check.asking(), fixed, path)?.map(|(_, type_)| type_))
         }
         Opening::Entries(log) => Ok(Some(at.logs[*log].log.of)),
     }

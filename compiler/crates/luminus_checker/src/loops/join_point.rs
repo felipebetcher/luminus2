@@ -28,6 +28,7 @@ use crate::writes::{
 };
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of};
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
@@ -131,7 +132,7 @@ pub(crate) fn loop_<'s>(
             let value = match expected {
                 Some(expected) => expected,
                 None => {
-                    let typed = unknown_type(&mut check.tokens(), at_node(node))?;
+                    let typed = unknown_type(&mut check.asking(), at_node(node))?;
                     let value = check.typing().value(&typed)?;
                     if let Some(unknown) = check.checker.rules.converting().waits_on(value)? {
                         luminus_checker_state::checker::unknowns(&mut check.checker)
@@ -323,7 +324,12 @@ fn join_in<'s>(
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
     let fuel = made.map(|made| {
-        crate::termination::measure::begins(check, binding.name(), layout.fuel_at(), made)
+        crate::termination::measure::begins(
+            &mut check.tokens,
+            binding.name(),
+            layout.fuel_at(),
+            made,
+        )
     });
     let (in_work, function) = crate::walk::root::framed(check, in_work, |check, _| {
         let inside = check.checker.scope.entries().len();
@@ -377,7 +383,7 @@ fn join_in<'s>(
                 }
                 Place::Opened => check.checker.scope.enter_own(local, mark),
                 Place::Fuel => {
-                    crate::termination::measure::binder_entered(check, local);
+                    crate::termination::measure::binder_entered(&mut check.tokens, local);
                     check.checker.scope.enter_own(local, mark);
                 }
                 // An invariant stands for what the entry found, which the
@@ -422,7 +428,7 @@ fn join_in<'s>(
         Ok(function) => function,
         Err(stop) => {
             if let Some(fuel) = fuel {
-                crate::termination::measure::given_up(check, fuel)?;
+                crate::termination::measure::given_up(&mut check.tokens, fuel)?;
             }
             return Err(stop);
         }
@@ -456,14 +462,20 @@ fn join_in<'s>(
         Err(stop) => {
             // The statement is written as one that may not end, so the
             // sequence stays whole; the error refuses it.
-            join_ended(check, &mut writing.sequence, binding, function, None)?;
+            join_ended(
+                &mut check.asking(),
+                &mut writing.sequence,
+                binding,
+                function,
+                None,
+            )?;
             return Err(stop);
         }
     };
     // What the statement says of how the loop ends stands at the loop.
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     let ended = join_ended(
-        check,
+        &mut check.asking(),
         &mut writing.sequence,
         binding,
         function,
@@ -498,13 +510,13 @@ fn join_in<'s>(
 /// its function compared with its type, then the statement ended
 /// (`luminus_rules`, `join.rs`). The answer is the name.
 pub(crate) fn join_ended(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     sequence: &mut luminus_rules::InAttempt<luminus_rules::Sequence>,
     binding: luminus_rules::InAttempt<luminus_rules::JoinBinding>,
     function: Typed,
     order: Option<&[u32]>,
 ) -> Stopping<Value> {
     let walked = binding.function(&mut check.typing(), function)?;
-    let walked = luminus_checker_asking::unify::next(&mut check.asking(), walked)?;
+    let walked = luminus_checker_asking::unify::next(check, walked)?;
     Ok(walked.ends(&mut check.typing(), sequence, order)?)
 }

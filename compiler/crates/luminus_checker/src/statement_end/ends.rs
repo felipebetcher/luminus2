@@ -94,6 +94,7 @@
 use crate::walk::root::Walking;
 use crate::walk::steps::{drain, take_up_chosen};
 use luminus_checker_asking::unify::{Since, at_an_end};
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{open_message, open_section};
 use luminus_checker_state::checker::Stopping;
@@ -119,7 +120,7 @@ pub(crate) fn settled<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<Settled<T>> {
-    let unsettled = Unsettled::begin(check);
+    let unsettled = Unsettled::begin(&mut check.asking());
     let walked = walk(check)?;
     unsettled.settle(check, walked)
 }
@@ -130,7 +131,7 @@ pub(crate) fn ended<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    let unsettled = Unsettled::begin(check);
+    let unsettled = Unsettled::begin(&mut check.asking());
     let walked = walk(check)?;
     unsettled.end(check)?;
     Ok(walked)
@@ -148,9 +149,9 @@ pub(crate) struct Unsettled {
 
 impl Unsettled {
     /// A statement that begins where the walk stands.
-    pub(crate) fn begin(check: &mut Walking<'_>) -> Self {
+    pub(crate) fn begin(check: &mut Asking<'_, '_>) -> Self {
         Self {
-            since: Since::begin(&mut check.asking()),
+            since: Since::begin(check.checker),
         }
     }
 
@@ -215,7 +216,7 @@ impl Settled<luminus_rules::Typed> {
         scrutinee: luminus_reduced::Node,
         began: luminus_rules::Began,
     ) -> Stopping<Settled<crate::patterns::matches::Scrutinee>> {
-        let unsettled = Unsettled::begin(check);
+        let unsettled = Unsettled::begin(&mut check.asking());
         let named =
             crate::front::bound_in_front::named_with_its_type(check, scrutinee, began, self.0)?;
         let value = check.typing().value(&named)?;
@@ -239,7 +240,8 @@ impl Settled<crate::patterns::matches::Scrutinee> {
         let (typed, _) = self.0;
         let address = (check.typing().value(&typed)?, typed.type_());
         check.typing().given_up(typed);
-        let tag = luminus_checker_tokens::checked::inferred_here(&mut check.tokens(), tag)?;
+        let tag =
+            luminus_checker_tokens::checked::inferred_here(&mut check.tokens().checker.rules, tag)?;
         Ok((Settled((tag, value)), address))
     }
 }
@@ -317,7 +319,7 @@ fn stages_and_woken(
         if !crate::walk::steps::drained(check)? {
             return Ok(());
         }
-        over = over.still_open(&mut check.tokens());
+        over = over.still_open(check.tokens().checker);
     }
 }
 
@@ -430,10 +432,9 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         | Purpose::Failed(_)
         | Purpose::LoopValue { .. } => None,
     };
-    let run = &mut check.checker;
     // The part is read in its own statement, which an unknown of an
     // earlier statement of the definition is not.
-    let written = run.here.written(at);
+    let written = check.checker.here.written(at);
     if let (Some(part_type), At::Node(node)) = (part, written.at) {
         // The walk of a part waited to the end on the type it reads.
         let statement = written.statement;
@@ -455,9 +456,8 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                     }
                     None => None,
                 };
-                let run = &mut check.checker;
                 let Some(expected) = typed else {
-                    return Err(run.error(
+                    return Err(check.checker.error(
                         Code::ConstructorWithoutType,
                         at,
                         Message::new(
@@ -472,7 +472,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                     unknown,
                 );
                 return Err(luminus_checker_tokens::called::unknown_constructor_of(
-                    &mut check.tokens(),
+                    check.tokens().checker,
                     Place::new(at.statement(), At::Node(constructed)),
                     name,
                     &[],
@@ -496,10 +496,17 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                 "nothing gives the type this reads: write it",
             ),
         };
-        return Err(run.error_found_by(code, "syntax.md#application", at, Message::new(message)));
+        return Err(check.checker.error_found_by(
+            code,
+            "syntax.md#application",
+            at,
+            Message::new(message),
+        ));
     }
     let message = open_message(&entry.role);
-    Err(run.error_found_by(Code::CannotInfer, open_section(&entry.role), at, message))
+    Err(check
+        .checker
+        .error_found_by(Code::CannotInfer, open_section(&entry.role), at, message))
 }
 
 /// Ends a definition: the comparisons that still wait are asked at last,

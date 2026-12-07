@@ -27,6 +27,7 @@ use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use crate::writes::{Ends, begin_ends, end_ends, places_of, read_after, type_of, written_locals};
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, standing};
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
@@ -58,14 +59,14 @@ pub(crate) fn label_bound<'s>(
 /// bound, each named as `names` says, and the rest of the sequence
 /// opened as its body. The answer is the parameters.
 pub(crate) fn label_ended(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     sequence: &mut luminus_rules::InAttempt<luminus_rules::Sequence>,
     binding: luminus_rules::InAttempt<luminus_rules::LabelBinding>,
     entry: Typed,
     names: &[Option<&str>],
 ) -> Stopping<Vec<luminus_rules::Local>> {
     let entry = binding.entry(&mut check.typing(), entry)?;
-    let entry = luminus_checker_asking::unify::next(&mut check.asking(), entry)?;
+    let entry = luminus_checker_asking::unify::next(check, entry)?;
     let interned: Vec<Option<luminus_rules::terms::Name>> = names
         .iter()
         .map(|name| name.map(|name| check.checker.rules.name(name)))
@@ -94,8 +95,7 @@ fn handed_to_label<'s>(
 ) -> Stopping<(Vec<&'s str>, Vec<Handed<'s>>)> {
     let written = written_locals(check, node)?;
     let written = read_after(check, node, &written)?;
-    let run = &mut check.checker;
-    let statement = run.here.statement();
+    let statement = check.checker.here.statement();
     // A call of the loop in work after the part passes all it writes
     // and carries.
     let Some((until, handed, also)) = check.frames.last::<InWork>().map(|in_work| {
@@ -153,7 +153,7 @@ pub(crate) fn label<'s>(
     let value = match declared {
         Some(declared) => declared,
         None => {
-            let typed = unknown_type(&mut check.tokens(), at_node(node))?;
+            let typed = unknown_type(&mut check.asking(), at_node(node))?;
             check.typing().as_expected(&typed)?
         }
     };
@@ -168,7 +168,7 @@ pub(crate) fn label<'s>(
             };
             // The entry is checked against a type of its own, which the type of
             // the sequence solves, so that its ends are told from any other.
-            let own = unknown_type(&mut check.tokens(), at_node(node))?;
+            let own = unknown_type(&mut check.asking(), at_node(node))?;
             let own = check.typing().as_expected(&own)?;
             let statement = writing.statement.clone();
             let kind = check.checker.rules.count_kept().position_here().kind();
@@ -225,8 +225,13 @@ pub(crate) fn label<'s>(
                     );
                     end_ends(check, ends)?;
                     let entry = entry?;
-                    let parameters =
-                        label_ended(check, &mut writing.sequence, binding, entry, &names)?;
+                    let parameters = label_ended(
+                        &mut check.asking(),
+                        &mut writing.sequence,
+                        binding,
+                        entry,
+                        &names,
+                    )?;
                     bound.extend(names.iter().copied().zip(parameters));
                     Ok::<_, Stop>(())
                 },
@@ -251,7 +256,7 @@ pub(crate) fn label<'s>(
         return Err(not_a_jump(check, node));
     };
     let bound = bound?;
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     let Some(value) = bound.get(written.len()).map(|&(_, value)| value) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -304,12 +309,11 @@ fn label_signature<'s>(
 
 /// The join point a label names, where no local bound since hides it.
 pub(crate) fn label_join(check: &Walking<'_>, name: &str) -> Option<luminus_rules::Local> {
-    let run = &check.checker;
     let (_, recursive) = check
         .frames
         .iter::<Recursive>()
         .find(|(_, recursive)| recursive.label == Some(name))?;
-    match run.scope.find_depth(name) {
+    match check.checker.scope.find_depth(name) {
         Some(depth) if depth >= recursive.depth => None,
         _ => Some(recursive.join),
     }

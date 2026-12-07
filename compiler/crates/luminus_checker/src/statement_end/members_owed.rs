@@ -11,6 +11,7 @@
 use crate::definitions::roles::role_owed;
 use crate::definitions::statement::state_budget;
 use crate::walk::root::Walking;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::said;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_rules::terms::Member;
@@ -36,7 +37,7 @@ pub(crate) fn statement_ends(
     let mut bodies = Vec::new();
     let (walked, ended) = match outcome {
         Ok(()) => {
-            crate::definitions::root_module::defined(check);
+            crate::definitions::root_module::defined(&mut check.asking());
             // A member owed its end ends before the statement where it
             // can, so what the statement computes after it reads it whole.
             let ended = owed

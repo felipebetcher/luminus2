@@ -49,8 +49,8 @@ pub fn spent_for_choice(
 }
 
 /// Where the binding of a local stands (`Counting::path_bound_at`).
-pub fn bound_at(check: &mut Checker<'_>, local: Local) -> Option<Order> {
-    check.rules.counting().path_bound_at(local)
+pub fn bound_at(check: &mut luminus_rules::Check<'_>, local: Local) -> Option<Order> {
+    check.counting().path_bound_at(local)
 }
 
 /// As `spent`, of a use that stands before `before`

@@ -15,6 +15,7 @@ use crate::places::place::{Place, Root};
 use crate::walk::entries::{infer, not_built};
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::text;
 use luminus_checker_report::printer::constructor_field_signs;
@@ -86,9 +87,8 @@ pub(crate) fn operand<'s>(
                     ));
                 }
                 Stands::Failed(failure) => {
-                    let run = &mut check.checker;
-                    let written = run.here.statement().text(head);
-                    return Err(untyped(&mut run.here, written, Some(failure)));
+                    let written = check.checker.here.statement().text(head);
+                    return Err(untyped(&mut check.checker.here, written, Some(failure)));
                 }
             });
         }
@@ -105,9 +105,8 @@ pub(crate) fn operand<'s>(
     let callee = match (reached, primary_name) {
         (Some(reached), _) => Some(reached),
         (None, Some(name)) => {
-            let run = &mut check.checker;
-            let written = run.here.statement().text(name);
-            luminus_checker_state::resolve::member_named(run, written)
+            let written = check.checker.here.statement().text(name);
+            luminus_checker_state::resolve::member_named(&check.checker, written)
         }
         (None, None) => None,
     };
@@ -143,7 +142,7 @@ pub(crate) fn operand<'s>(
     // the path it heads (`cells.rs`, `frame_array`).
     let frame_array = match (callee, postfixes.peek().and_then(|next| next.call())) {
         (Some((block, member)), Some(entries))
-            if crate::places::cells::is_frame_array(check, block, member) =>
+            if crate::places::cells::is_frame_array(&mut check.checker, block, member) =>
         {
             postfixes.next();
             let subject = subjects.pop().expect("one subject for each postfix");
@@ -205,7 +204,7 @@ pub(crate) fn operand<'s>(
             return Ok(typed);
         }
         return Err(not_built(
-            check,
+            &mut check.checker,
             node,
             "this after `Self`",
             "syntax.md#inductive-types",
@@ -296,7 +295,12 @@ pub(crate) fn operand<'s>(
                     let subject = check.checker.rules.counting().subject();
                     crate::definitions::local::called(check, node, written, None, subject)?
                 }
-                _ => return Err(crate::definitions::local::not_called(check, name)),
+                _ => {
+                    return Err(crate::definitions::local::not_called(
+                        &mut check.checker,
+                        name,
+                    ));
+                }
             })
         }
         (None, None, None, None) => Root::Value(infer(check, primary)?),
@@ -367,7 +371,7 @@ pub(crate) fn operand<'s>(
             }
             Postfix::Field(_) | Postfix::Dereference | Postfix::Index(_) | Postfix::Error => {
                 return Err(not_built(
-                    check,
+                    &mut check.checker,
                     node,
                     "this after an operand",
                     "syntax.md#grammar",
@@ -420,9 +424,9 @@ fn before_the_postfix<'s>(
 /// Whether what stands before a dot is a type, so that the dot names a
 /// constructor of it: its type is a sort, or it is the former of a `type`.
 /// Anything else is a value, and the dot reads a field of it.
-pub(super) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopping<bool> {
+pub(super) fn stands_for_a_type(check: &mut Asking<'_, '_>, typed: &Typed) -> Stopping<bool> {
     if luminus_checker_asking::shapes::kind(
-        &mut check.asking(),
+        check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         typed.type_(),
     )? == luminus_checker_asking::shapes::Kind::Sort
@@ -432,7 +436,7 @@ pub(super) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopp
     let value = check.typing().value(typed)?;
     Ok(
         match luminus_checker_asking::shapes::called(
-            &mut check.asking(),
+            check,
             luminus_checker_asking::shapes::Stands::AsItStands,
             value,
         )? {
@@ -478,9 +482,10 @@ pub(crate) fn project<'s>(
         let Some(position) = position else {
             // A path goes through some value of a type to the value.
             if let Some(count) =
-                luminus_checker_tokens::pieces::fields(&mut check.tokens(), value.type_())?
+                luminus_checker_tokens::pieces::fields(&mut check.asking(), value.type_())?
             {
-                let whole = with_its_type(&mut check.tokens(), value, subject.began())?;
+                let whole =
+                    with_its_type(&mut check.tokens().checker.rules, value, subject.began())?;
                 value = check
                     .typing()
                     .projection(Fresh::NEW, whole, &subject, count as u32 - 1)?;
@@ -494,7 +499,7 @@ pub(crate) fn project<'s>(
                 Message::new("this value has no field `{name}`").with("name", text(written)),
             ));
         };
-        let whole = with_its_type(&mut check.tokens(), value, subject.began())?;
+        let whole = with_its_type(&mut check.tokens().checker.rules, value, subject.began())?;
         let whole_type = whole.type_();
         let projected = check
             .typing()
@@ -521,12 +526,17 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
     else {
         return Ok(());
     };
-    let run = &check.checker;
-    let hidden = run
+    let hidden = check
+        .checker
         .members
         .constructors(mentioned.block, mentioned.member)
         .is_some_and(|constructors| constructors.iter().any(|constructor| !constructor.public));
-    let Some(module) = run.members.home(mentioned.block).filter(|_| hidden) else {
+    let Some(module) = check
+        .checker
+        .members
+        .home(mentioned.block)
+        .filter(|_| hidden)
+    else {
         return Ok(());
     };
     match check

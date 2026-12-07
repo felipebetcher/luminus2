@@ -126,7 +126,7 @@ fn decision(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping
         Err(stop) => return Err(stop),
     };
     let function = luminus_checker_asking::library::library(
-        &mut check.asking(),
+        check.asking().checker,
         node,
         Role::DecideNot,
         "`decide`",

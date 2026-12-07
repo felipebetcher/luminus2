@@ -52,7 +52,9 @@
 //! the tokens in scope. Space: the accesses found at nodes, and the
 //! facts tried.
 
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_decide::closure::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -124,7 +126,7 @@ pub(crate) fn instances(
         )?
         .is_some()
         {
-            for found in at_address(check, value)? {
+            for found in at_address(&mut check.asking(), value)? {
                 facts.at_nodes.push((node, found));
             }
             continue;
@@ -186,7 +188,7 @@ fn bounded(check: &mut Searching<'_, '_>, found: &Found) -> Stopping<Vec<Fact>> 
     };
     let [type_, at, content, part] = found.parts;
     let mut made = fact_of(check, Role::TokenBounded, &found.parts, 1, &[access], &[1])?;
-    for (frozen, frozen_type) in frozen_at(check, at)? {
+    for (frozen, frozen_type) in frozen_at(&mut check.asking(), at)? {
         let Some(arguments) = luminus_checker_asking::library::library_call(
             &mut check.asking(),
             luminus_checker_asking::shapes::Stands::AsItStands,
@@ -290,7 +292,7 @@ fn two(
     else {
         return Ok(None);
     };
-    Ok(together(check, &left.token, &right.token)?.then_some([left_access, right_access]))
+    Ok(together(check.checker, &left.token, &right.token)?.then_some([left_access, right_access]))
 }
 
 /// The facts of the atoms a reading of the arithmetic read: of an atom
@@ -309,10 +311,10 @@ pub(crate) fn of_atoms(
                 made.extend(of_term(check, facts, atom, Spoken::Part)?);
             }
             luminus_rules::StandsFor::Natural(atom) | luminus_rules::StandsFor::Above(atom) => {
-                let Some(at) = numbered(check, atom)? else {
+                let Some(at) = numbered(&mut check.asking(), atom)? else {
                     continue;
                 };
-                for found in at_address(check, at)? {
+                for found in at_address(&mut check.asking(), at)? {
                     if one_token(check, facts, Role::Placed, &found)? {
                         made.extend(placed(check, &found)?);
                     }
@@ -372,7 +374,7 @@ fn of_term(
                 }
             }
             Spoken::Content => {
-                for other in at_address(check, at)? {
+                for other in at_address(&mut check.asking(), at)? {
                     made.extend(agree(check, facts, &found, &other)?);
                 }
             }
@@ -393,8 +395,8 @@ fn of_term(
 // stands: owed to read through `tokens::at_address`
 // tidy(decides addresses_root): the key of the accesses a fact of tokens is stated of: owed to read
 // through `tokens::at_address`
-fn at_address(check: &mut Searching<'_, '_>, at: Value) -> Stopping<Vec<Found>> {
-    let Some(root) = luminus_checker_asking::addresses::root(&mut check.asking(), at)?
+fn at_address(check: &mut Asking<'_, '_>, at: Value) -> Stopping<Vec<Found>> {
+    let Some(root) = luminus_checker_asking::addresses::root(&mut check.checker.rules, at)?
         .as_it_stands()
         .local()
     else {
@@ -402,13 +404,13 @@ fn at_address(check: &mut Searching<'_, '_>, at: Value) -> Stopping<Vec<Found>> 
     };
     let mut found = Vec::new();
     for token in luminus_checker_asking::unify::tokens_at(
-        &mut check.asking(),
+        check,
         &[luminus_checker_asking::addresses::Root::Local(root)],
     )? {
         let Some(parts) = check.typing().access_parts(token.type_)? else {
             continue;
         };
-        if check.asking().converts_where_it_stands(parts[1], at)? {
+        if check.converts_where_it_stands(parts[1], at)? {
             let token = Held {
                 local: token.local,
                 path: token.path,
@@ -504,7 +506,7 @@ fn fact_of(
 }
 
 /// The address an atom is the number of, through its view.
-fn numbered(check: &mut Searching<'_, '_>, atom: Value) -> Stopping<Option<Value>> {
+fn numbered(check: &mut Asking<'_, '_>, atom: Value) -> Stopping<Option<Value>> {
     let weak = check.checker.rules.converting().weak_head(atom)?;
     let Some((_, arguments)) = check.typing().application(weak)? else {
         return Ok(None);
@@ -513,7 +515,7 @@ fn numbered(check: &mut Searching<'_, '_>, atom: Value) -> Stopping<Option<Value
         return Ok(None);
     };
     let Some(call) = luminus_checker_asking::library::library_call(
-        &mut check.asking(),
+        check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         number_of,
         &[Role::AddressOf],
@@ -528,16 +530,16 @@ fn numbered(check: &mut Searching<'_, '_>, atom: Value) -> Stopping<Option<Value
 }
 
 /// The `Frozen` facts in scope at an address.
-fn frozen_at(check: &mut Searching<'_, '_>, at: Value) -> Stopping<Vec<Fact>> {
+fn frozen_at(check: &mut Asking<'_, '_>, at: Value) -> Stopping<Vec<Fact>> {
     let Some(frozen) = check.checker.members.offered(Role::Frozen) else {
         return Ok(Vec::new());
     };
     let (block, member) = frozen.key();
     let head = (block, member.index() as u32);
     let mut found = Vec::new();
-    for (fact, type_) in luminus_checker_asking::unify::facts_here(&mut check.asking(), head)? {
+    for (fact, type_) in luminus_checker_asking::unify::facts_here(check, head)? {
         let Some(arguments) = luminus_checker_asking::library::library_call(
-            &mut check.asking(),
+            check,
             luminus_checker_asking::shapes::Stands::AsItStands,
             type_,
             &[Role::Frozen],
@@ -548,7 +550,7 @@ fn frozen_at(check: &mut Searching<'_, '_>, at: Value) -> Stopping<Vec<Fact>> {
         let [_, frozen_at, _] = arguments[..] else {
             continue;
         };
-        if check.asking().converts_where_it_stands(frozen_at, at)? {
+        if check.converts_where_it_stands(frozen_at, at)? {
             found.push((fact, type_));
         }
     }
@@ -573,7 +575,7 @@ fn held(check: &mut Searching<'_, '_>, token: &Held) -> Stopping<Option<Value>> 
             .local_value(token.local)
             .is_some()
         || luminus_checker_asking::unify::read_through_names(
-            &mut check.asking(),
+            check.asking().checker,
             token.local,
             &token.path,
         )
@@ -598,22 +600,17 @@ fn held(check: &mut Searching<'_, '_>, token: &Held) -> Stopping<Option<Value>> 
 /// (`replay/uses.rs`, `looked`): no use of either stands before the
 /// later of their bindings, in the order the count reads (`path_index.rs`,
 /// `Order`). O(the uses of each).
-fn together(check: &mut Searching<'_, '_>, left: &Held, right: &Held) -> Stopping<bool> {
+fn together(check: &mut Checker<'_>, left: &Held, right: &Held) -> Stopping<bool> {
     let point = [left.local, right.local]
         .into_iter()
         .map(|local| {
-            luminus_checker_state::path_index::bound_at(check.checker, local).unwrap_or((0, 0))
+            luminus_checker_state::path_index::bound_at(&mut check.rules, local).unwrap_or((0, 0))
         })
         .max()
         .unwrap_or((0, 0));
     for token in [left, right] {
-        if luminus_checker_state::path_index::spent_before(
-            check.checker,
-            token.local,
-            &token.path,
-            point,
-        )?
-        .is_some()
+        if luminus_checker_state::path_index::spent_before(check, token.local, &token.path, point)?
+            .is_some()
         {
             return Ok(false);
         }

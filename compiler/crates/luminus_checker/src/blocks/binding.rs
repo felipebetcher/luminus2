@@ -23,6 +23,7 @@ use crate::statement_end::ends::ended;
 use crate::walk::entries::{check_against, infer, written_type};
 use crate::walk::root::Walking;
 use luminus_checker_asking::unify::unknown_at;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
@@ -63,7 +64,7 @@ pub(crate) fn bind_unnamed(
     type_: Option<Value>,
 ) -> Stopping<luminus_rules::Local> {
     let begun = check.checker.rules.counting().statement_depth();
-    statement_begins(check, begun, true);
+    statement_begins(&mut check.tokens, begun, true);
     let declared = type_.map(|type_| Declared::Of(type_, false));
     bind(check, None, declared, value).map(|(_, binding)| binding)
 }
@@ -134,7 +135,8 @@ pub(super) fn frame_array_bound<'s>(
     name: Name,
     value: Node,
 ) -> Stopping<bool> {
-    let Some((block, member, entries)) = crate::places::cells::called_frame_array(check, value)?
+    let Some((block, member, entries)) =
+        crate::places::cells::called_frame_array(&mut check.checker, value)?
     else {
         return Ok(false);
     };
@@ -164,7 +166,10 @@ pub(crate) fn opened_statement<'s>(
         let opened = (|| {
             let subject = check.checker.rules.counting().subject();
             let part = check.typing().variable(Fresh::NEW, whole)?;
-            let part = luminus_checker_tokens::checked::inferred_here(&mut check.tokens(), part)?;
+            let part = luminus_checker_tokens::checked::inferred_here(
+                &mut check.tokens().checker.rules,
+                part,
+            )?;
             bindings =
                 check
                     .typing()
@@ -256,15 +261,15 @@ pub(crate) fn bind_with<'s>(
     let typed = match walked {
         Ok(typed) => {
             if let Some(computed) = computed {
-                stand_at(&mut check.tokens(), at_node(computed));
+                stand_at(check.tokens().checker, at_node(computed));
                 check.typing().computes_no_type(typed.type_())?;
             }
             typed
         }
-        Err(walk_failed) => failed(check, expected, value, walk_failed)?,
+        Err(walk_failed) => failed(&mut check.asking(), expected, value, walk_failed)?,
     };
     // The name is blamed where it is written.
-    stand_at(&mut check.tokens(), name.map_or(at_node(value), at_name));
+    stand_at(check.tokens().checker, name.map_or(at_node(value), at_name));
     let (level, binding) = crate::patterns::rows::in_block(check, |check, writing| {
         writing.in_statement.clear();
         writing.reserve(&mut check.tokens(), 1);
@@ -281,7 +286,7 @@ pub(crate) fn bind_with<'s>(
                 ))
             })
     })?;
-    luminus_checker_tokens::in_front::decided_late(&mut check.tokens(), binding)?;
+    luminus_checker_tokens::in_front::decided_late(&mut check.asking(), binding)?;
     Ok((level, binding))
 }
 
@@ -292,7 +297,7 @@ pub(crate) fn bind_with<'s>(
 /// are checked against that type, and what reads more of it waits on it
 /// to the end, which says nothing of it.
 fn failed(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     expected: Option<Expected>,
     value: Node,
     failed: luminus_checker_state::checker::Failed,
@@ -302,17 +307,11 @@ fn failed(
         None => {
             let (unknown, type_) = check.typing().type_hole()?;
             let place = check.checker.here.place(at_node(value));
-            let entry =
-                luminus_checker_state::checker::unknowns(&mut check.checker).entry_mut(unknown);
+            let entry = luminus_checker_state::checker::unknowns(check.checker).entry_mut(unknown);
             (entry.role, entry.place) = (Purpose::Failed(failed), place);
             check.typing().as_expected(&type_)?
         }
     };
-    let (_, typed) = unknown_at(
-        &mut check.asking(),
-        expected,
-        at_node(value),
-        Purpose::Failed(failed),
-    )?;
+    let (_, typed) = unknown_at(check, expected, at_node(value), Purpose::Failed(failed))?;
     Ok(typed)
 }

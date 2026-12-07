@@ -28,8 +28,10 @@
 //! the instances used.
 
 use crate::view::Searching;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
+use luminus_checker_state::checker::Checker;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::{FactRead, JudgedFacts, Judgment, Premises, Value};
@@ -68,7 +70,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stop
     // those that answer for the judgment it asks, in that order.
     let mut facts: Vec<Fact> = Vec::new();
     for answering in JUDGED {
-        if let Some(head) = judgment_head(check, answering, part)? {
+        if let Some(head) = judgment_head(&mut check.asking(), answering, part)? {
             facts.extend(goal.facts_of_head(check, head)?);
         }
     }
@@ -107,7 +109,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stop
                         return Ok(Answer::Fails(fails(judgment, (part, failing))));
                     }
                     Err(Stop::Reported) => return Err(Stop::Reported),
-                    Err(stop) => return refused(check, goal, stop),
+                    Err(stop) => return refused(check.checker, goal, stop),
                 }
             }
         }
@@ -127,7 +129,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stop
             Ok(Answer::Proved(Proof { steps, result }))
         }
         Ok(Some(failing)) => Ok(Answer::Fails(fails(judgment, (part, failing)))),
-        Err(refusal) => refused(check, goal, refusal.into()),
+        Err(refusal) => refused(check.checker, goal, refusal.into()),
     }
 }
 
@@ -140,18 +142,18 @@ pub(crate) fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stop
 )]
 // tidy(waits stop_waits): the walk of a judgment that waits answers the driver of deciders, which
 // weighs it among the deciders (`deciders.rs`, `Answer`)
-fn refused(check: &mut Searching<'_, '_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
+fn refused(check: &mut Checker<'_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
     match stop {
         Stop::Waits(on) if on != goal.hole() => Ok(Answer::Waits(on)),
         Stop::Waits(_) => Ok(Answer::NotMine),
-        stop => Err(blame(check.checker, stop, goal.at())),
+        stop => Err(blame(check, stop, goal.at())),
     }
 }
 
 /// The head a fact of a judgment is kept under: its former, read at
 /// `part`, where the file reaches it.
 fn judgment_head(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     judgment: Judgment,
     part: Value,
 ) -> Stopping<Option<(usize, u32)>> {
@@ -164,12 +166,12 @@ fn judgment_head(
     };
     let target = former.target(check.checker);
     let asked = luminus_checker_asking::unify::applied(
-        &mut check.asking(),
+        check,
         luminus_rules::Callee::Member(target),
         &[part],
     )?
     .0;
-    luminus_checker_asking::unify::head_of(&mut check.asking(), asked)
+    luminus_checker_asking::unify::head_of(check, asked)
 }
 
 /// The error of a judgment that does not hold, naming the type judged
@@ -201,9 +203,9 @@ pub(crate) struct Judged {
 
 impl Judged {
     /// The message, the type and the part printed where the walk stands.
-    pub(crate) fn message(&self, check: &mut Searching<'_, '_>) -> Message {
-        let type_ = luminus_checker_report::printer::printed(check.checker, self.judged);
-        let part = luminus_checker_report::printer::printed(check.checker, self.failing);
+    pub(crate) fn message(&self, check: &mut Checker<'_>) -> Message {
+        let type_ = luminus_checker_report::printer::printed(check, self.judged);
+        let part = luminus_checker_report::printer::printed(check, self.failing);
         Message::new(self.template)
             .with("type", luminus_diagnostics::Value::Text(type_))
             .with("part", luminus_diagnostics::Value::Text(part))

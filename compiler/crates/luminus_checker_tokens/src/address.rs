@@ -17,7 +17,9 @@
 
 use super::*;
 use crate::view::Tokens;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::members::Members;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -124,7 +126,7 @@ pub(crate) fn by_address(
         same.push((piece, None, true));
     } else if moves
         && !covered.is_empty()
-        && let content = asked_content(check, asked)?
+        && let content = asked_content(&mut check.asking(), asked)?
         && let target = luminus_checker_asking::addresses::read(&mut check.asking(), address)?
         && let Some(mended) =
             super::sliced::mended(check, node, (asked, content), at, &target, covered)?
@@ -150,14 +152,14 @@ pub(crate) fn by_address(
         // A cell held at another type is taken back.
         same.push((back, None, true));
     } else if moves
-        && asks_access(check, asked)
+        && asks_access(&mut check.checker.members, asked)
         && let target = luminus_checker_asking::addresses::read(&mut check.asking(), address)?
         && let Some(back) = viewed_back(check, node, &target)?
     {
         // A cell of a some-type held at a view of it is taken back.
         same.push((back, None, true));
     } else if moves
-        && !asks_access(check, asked)
+        && !asks_access(&mut check.checker.members, asked)
         && let Some(mended) = super::divided::mended_through(check, node, type_, asked)?
     {
         same.push((mended, None, true));
@@ -204,7 +206,7 @@ pub(crate) fn by_address(
     }
     if same.len() > 1 && asked.roles.part.is_none() {
         return Err(several(
-            check,
+            check.checker,
             node,
             moves,
             same.iter().map(|(held, _, _)| held),
@@ -213,7 +215,7 @@ pub(crate) fn by_address(
     // A piece proved at the address by no more than decided equality is
     // cast to it, a move.
     if !moves && same.iter().any(|(_, proof, _)| proof.is_some()) {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     }
     // Each piece at the address asked.
     let mut pieces = Vec::with_capacity(same.len());
@@ -396,7 +398,7 @@ impl Undecided {
 /// LUS4008: a token in scope at an address neither proved the same as
 /// the one asked nor apart from it, with what the arithmetic found.
 pub(crate) fn in_doubt(check: &mut Tokens<'_, '_>, node: Node, why: String) -> Stop {
-    if crate::errors::rests_on_a_failure(check) {
+    if crate::errors::rests_on_a_failure(check.checker) {
         return Stop::Reported;
     }
     let message = if why.is_empty() {
@@ -451,7 +453,7 @@ pub(crate) fn taken(
                 false,
             )? {
                 Same::Converts | Same::Proved(_) => holds.push(index),
-                Same::Stopped(spent) => return Err(budget(check, node, spent)),
+                Same::Stopped(spent) => return Err(budget(check.checker, node, spent)),
                 Same::Apart | Same::Doubt(_) => {}
             }
         }
@@ -463,9 +465,14 @@ pub(crate) fn taken(
     }
     if !moves && pieces.len() > 1 {
         return Err(match holding {
-            None => several(check, node, moves, pieces.iter()),
-            Some(holds) if holds.is_empty() => no_room(check, node),
-            Some(holds) => several(check, node, moves, holds.iter().map(|&at| &pieces[at])),
+            None => several(check.checker, node, moves, pieces.iter()),
+            Some(holds) if holds.is_empty() => no_room(check.checker, node),
+            Some(holds) => several(
+                check.checker,
+                node,
+                moves,
+                holds.iter().map(|&at| &pieces[at]),
+            ),
         });
     }
     let mut pieces = pieces.into_iter();
@@ -480,14 +487,14 @@ pub(crate) fn taken(
 }
 
 /// Whether a request is for an `Access`, which a mend gives.
-fn asks_access(check: &mut Tokens<'_, '_>, asked: &Asked) -> bool {
-    role_head(check, Role::Access).is_some_and(|access| asked.head == access)
+fn asks_access(check: &mut Members<'_>, asked: &Asked) -> bool {
+    role_head(&mut *check, Role::Access).is_some_and(|access| asked.head == access)
 }
 
 /// Whether a token is an `Access`, which is cut with its shell.
-fn is_access(check: &mut Tokens<'_, '_>, held: &Held) -> Stopping<bool> {
-    Ok(match read(&mut check.asking(), held.type_)? {
-        Some(asked) => asks_access(check, &asked),
+fn is_access(check: &mut Asking<'_, '_>, held: &Held) -> Stopping<bool> {
+    Ok(match read(check, held.type_)? {
+        Some(asked) => asks_access(&mut check.checker.members, &asked),
         None => false,
     })
 }
@@ -559,7 +566,7 @@ pub(crate) fn compare(
             doubt.why.get_or_insert(why);
             return Ok(());
         }
-        Relation::Stopped(spent) => return Err(budget(check, node, spent)),
+        Relation::Stopped(spent) => return Err(budget(check.checker, node, spent)),
         // Decided equality compares the two addresses whole, and writes
         // the proof the cast reads.
         Relation::Equal | Relation::Other => {}
@@ -580,7 +587,7 @@ pub(crate) fn compare(
         Same::Doubt(why) => {
             doubt.why.get_or_insert(why);
         }
-        Same::Stopped(spent) => return Err(budget(check, node, spent)),
+        Same::Stopped(spent) => return Err(budget(check.checker, node, spent)),
     }
     Ok(())
 }
@@ -603,7 +610,7 @@ pub(crate) fn cut_down(
             // any values, full at the values its content packs alone.
             Step::View(values) => {
                 let Some([some, at, ..]) = check.typing().access_parts(held.type_)? else {
-                    return Err(missing(check, node, None, None));
+                    return Err(missing(&mut check.asking(), node, None, None));
                 };
                 let values = (0..values.count())
                     .map(|position| {
@@ -617,21 +624,21 @@ pub(crate) fn cut_down(
                 let view = crate::pieces::view_address(check, at, some, &values)?;
                 held = match into_view(check, node, &held, view)? {
                     Some(viewed) => viewed,
-                    None => return Err(missing(check, node, None, None)),
+                    None => return Err(missing(&mut check.asking(), node, None, None)),
                 };
                 continue;
             }
             Step::Retype(to) => {
                 held = match super::reinterpreted::cut_by(check, node, held, to)? {
                     Some(piece) => piece,
-                    None => return Err(missing(check, node, None, None)),
+                    None => return Err(missing(&mut check.asking(), node, None, None)),
                 };
                 continue;
             }
             Step::Cell(_) | Step::Range { .. } => {
                 held = match super::sliced::cut_by(check, node, held, step)? {
                     Some(piece) => piece,
-                    None => return Err(missing(check, node, None, None)),
+                    None => return Err(missing(&mut check.asking(), node, None, None)),
                 };
                 continue;
             }
@@ -641,16 +648,16 @@ pub(crate) fn cut_down(
         // and one of another constructor than the field's gives no access
         // to it (`language/tokens.md`, Cutting and mending;
         // `language/memory.md`, A variant in a cell).
-        if is_access(check, &held)? {
+        if is_access(&mut check.asking(), &held)? {
             held = match at_its_constructor(check, node, held, asked)? {
                 Some(held) => held,
-                None => return Err(missing(check, node, None, None)),
+                None => return Err(missing(&mut check.asking(), node, None, None)),
             };
         }
         // An access is cut with its shell; a token of another former with
         // its shell through its instance of `Shelled`, or with none
         // through its instance of `Divisible`.
-        let shelled = match is_access(check, &held)? {
+        let shelled = match is_access(&mut check.asking(), &held)? {
             true => Some(crate::pieces::cut(check, node, &held)?),
             false => super::divided::cut_shelled(check, node, &held)?,
         };
@@ -664,7 +671,7 @@ pub(crate) fn cut_down(
                 .collect(),
             None => match super::divided::cut_through(check, node, &held)? {
                 Some(pieces) => pieces,
-                None => return Err(missing(check, node, None, None)),
+                None => return Err(missing(&mut check.asking(), node, None, None)),
             },
         };
         let Some(piece) = pieces
@@ -745,13 +752,14 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
     // the source is: the cell type and the content as they stand, and the
     // proof that it is full a hole at the binder's type, `Full(content)`.
     let Some(statement) = crate::in_front::statement_began(check.tokens) else {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     };
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.checker.rules.counting().began();
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, gives, |check| {
-                let head = luminus_checker_asking::library::mentioned(&mut check.asking(), lemma)?;
+                let head =
+                    luminus_checker_asking::library::mentioned(check.asking().checker, lemma)?;
                 let subject = check.checker.rules.counting().subject();
                 crate::checked::called(check, head, &subject, 3, |check, parameter| match parameter
                     .position
@@ -773,7 +781,7 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
         crate::in_front::opened(check, node, began, typed, 3)
     })?;
     let Some(&[value, _, same]) = made.as_deref() else {
-        return Err(no_room(check, node));
+        return Err(no_room(check.checker, node));
     };
     // The lemma's row names `Content`.
     let content = check
@@ -781,7 +789,7 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
         .members
         .proved(Role::Content, Role::FullContentIsInitialized)?;
     let initialized = crate::pieces::constructor_at(
-        check,
+        &mut check.asking(),
         content,
         luminus_rules::enumerations::ContentForm::Initialized.number(),
         &[of, Value::Local(value)],
@@ -808,7 +816,7 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
         std::slice::from_ref(&step),
         (has, expected),
     )?;
-    held_local(check, local)
+    held_local(&mut check.checker.rules, local)
 }
 
 /// A token cast to the arguments a request fixes at `positions`, along
@@ -883,7 +891,7 @@ pub(crate) fn cast_fit(
         &steps,
         (has, expected),
     )?;
-    held_local(check, local)
+    held_local(&mut check.checker.rules, local)
 }
 
 /// A part, a token or a fact that `walk` walks, of the type `has`, cast
@@ -904,9 +912,9 @@ pub(crate) fn cast_in_front<'s, L: crate::view::HoldsTokens<'s>>(
     (has, expected): (Value, Value),
 ) -> Stopping<Local> {
     let Some(statement) = crate::in_front::statement_began(check.tokens().tokens) else {
-        return Err(no_room(&mut check.tokens(), node));
+        return Err(no_room(check.tokens().checker, node));
     };
-    let (mut casts, along) = crate::proof_casts::planned_along(&mut check.tokens(), has, steps)?;
+    let (mut casts, along) = crate::proof_casts::planned_along(&mut check.asking(), has, steps)?;
     let Some(equal) =
         crate::proof_casts::planned_where_equal(&mut check.tokens(), node, along, expected)?
     else {
@@ -930,7 +938,7 @@ pub(crate) fn cast_in_front<'s, L: crate::view::HoldsTokens<'s>>(
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(local),
-        _ => Err(no_room(&mut check.tokens(), node)),
+        _ => Err(no_room(check.tokens().checker, node)),
     }
 }
 
@@ -946,7 +954,7 @@ pub fn token_of_field(
     field: u32,
 ) -> Stopping<Option<Held>> {
     use crate::relation::Relation;
-    let Some(access) = role_head(check, Role::Access) else {
+    let Some(access) = role_head(&mut check.checker.members, Role::Access) else {
         return Ok(None);
     };
     let asked = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
@@ -959,7 +967,7 @@ pub fn token_of_field(
         let held = match crate::relation::relation(check, node, &asked, &theirs)? {
             Relation::Same => held,
             Relation::Inside(steps) => cut_down(check, node, held, &steps)?,
-            Relation::Stopped(spent) => return Err(budget(check, node, spent)),
+            Relation::Stopped(spent) => return Err(budget(check.checker, node, spent)),
             Relation::Equal
             | Relation::Covers
             | Relation::Apart
@@ -999,13 +1007,17 @@ pub fn at_address(
     above: bool,
 ) -> Stopping<(Vec<Held>, Vec<Held>)> {
     use crate::relation::Relation;
-    let Some(root) = luminus_checker_asking::addresses::root(&mut check.asking(), address)?
-        .as_it_stands()
-        .local()
+    let Some(root) =
+        luminus_checker_asking::addresses::root(&mut check.asking().checker.rules, address)?
+            .as_it_stands()
+            .local()
     else {
         return Ok((Vec::new(), Vec::new()));
     };
-    let tokens = of_class(check, luminus_checker_asking::addresses::Root::Local(root))?;
+    let tokens = of_class(
+        &mut check.asking(),
+        luminus_checker_asking::addresses::Root::Local(root),
+    )?;
     let (live, spent) = sorted(check, tokens)?;
     let asked = luminus_checker_asking::addresses::read(&mut check.asking(), address)?;
     let placed = |check: &mut Tokens<'_, '_>, tokens: Vec<Held>| -> Stopping<Vec<Held>> {
@@ -1018,7 +1030,7 @@ pub fn at_address(
             match crate::relation::relation(check, node, &asked, &theirs)? {
                 Relation::Same => found.push(held),
                 Relation::Inside(_) if above => found.push(held),
-                Relation::Stopped(spent) => return Err(budget(check, node, spent)),
+                Relation::Stopped(spent) => return Err(budget(check.checker, node, spent)),
                 Relation::Equal
                 | Relation::Inside(_)
                 | Relation::Covers

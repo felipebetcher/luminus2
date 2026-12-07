@@ -20,6 +20,7 @@ use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_tokens::view::Tokens;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -383,7 +384,7 @@ pub(crate) fn give<'s>(
             if let EndValue::Part(part) = value {
                 check.typing().given_up(part);
             }
-            return refuted(check, node, expected);
+            return refuted(&mut check.tokens(), node, expected);
         }
         End::Ended | End::Reached(_) => {}
     }
@@ -498,15 +499,14 @@ fn entries_cast(
 /// The refutation an end no value reaches gives at the type expected,
 /// as a body with no value gives it there: a `match` with no branch,
 /// after which the path ends (`block.rs`, `refuted_body`).
-pub(super) fn refuted(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
-    match luminus_checker_tokens::called::refuted_body(&mut check.tokens(), node, expected, true)? {
-        Some(typed) => {
-            luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, expected)
-        }
-        None => Err(luminus_checker_tokens::called::no_value(
-            &mut check.tokens(),
-            node,
-        )),
+pub(super) fn refuted(
+    check: &mut Tokens<'_, '_>,
+    node: Node,
+    expected: Expected,
+) -> Stopping<Typed> {
+    match luminus_checker_tokens::called::refuted_body(check, node, expected, true)? {
+        Some(typed) => luminus_checker_tokens::checked::checked(check, node, typed, expected),
+        None => Err(luminus_checker_tokens::called::no_value(check, node)),
     }
 }
 
@@ -518,7 +518,6 @@ pub(crate) fn opened_fields<'s>(
     check: &Walking<'s>,
     meeting: usize,
 ) -> Vec<Option<luminus_checker_asking::heads::Handed<'s>>> {
-    let run = &check.checker;
     let meeting = &check.meetings[meeting];
     let Some(decided) = meeting.decided.as_ref() else {
         return Vec::new();
@@ -538,15 +537,16 @@ pub(crate) fn opened_fields<'s>(
         fields.push(match outside {
             Some(local) => {
                 let local = &local;
-                let origin = run.scope.origin_of(*local);
-                let name = run
+                let origin = check.checker.scope.origin_of(*local);
+                let name = check
+                    .checker
                     .scope
                     .locals()
                     .get(local)
-                    .map(|&binder| run.scope.binders()[binder as usize].level as usize)
+                    .map(|&binder| check.checker.scope.binders()[binder as usize].level as usize)
                     .and_then(|level| {
-                        let name = run.scope.entries().get(level)?.name?;
-                        (run.scope.find_depth(name) == Some(level)).then_some(name)
+                        let name = check.checker.scope.entries().get(level)?.name?;
+                        (check.checker.scope.find_depth(name) == Some(level)).then_some(name)
                     });
                 Some(luminus_checker_asking::heads::Handed {
                     origin,

@@ -11,6 +11,7 @@ use crate::loops::join_point::join_ended;
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -150,7 +151,8 @@ fn recursive_join<'s>(
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
     let fuel_at = names.len();
-    let fuel = made.map(|made| crate::termination::measure::begins(check, join, fuel_at, made));
+    let fuel = made
+        .map(|made| crate::termination::measure::begins(&mut check.tokens, join, fuel_at, made));
     let expected = binding.expected();
     let recursive = Recursive { label, join, depth };
     let (_, function) = crate::walk::root::framed(check, recursive, |check, _| {
@@ -169,7 +171,7 @@ fn recursive_join<'s>(
             |check, position, local, mark| match names.get(position) {
                 Some(name) => check.checker.scope.enter(*name, local),
                 None => {
-                    crate::termination::measure::binder_entered(check, local);
+                    crate::termination::measure::binder_entered(&mut check.tokens, local);
                     check.checker.scope.enter_own(local, mark);
                 }
             },
@@ -184,7 +186,7 @@ fn recursive_join<'s>(
         Ok(function) => function,
         Err(stop) => {
             if let Some(fuel) = fuel {
-                crate::termination::measure::given_up(check, fuel)?;
+                crate::termination::measure::given_up(&mut check.tokens, fuel)?;
             }
             return Err(stop);
         }
@@ -214,7 +216,13 @@ fn recursive_join<'s>(
         reason = "the order's stop passes up below, once the join point is ended"
     )]
     let read = order.as_deref().map_or(&[][..], |order| order);
-    let ends = join_ended(check, &mut writing.sequence, binding, function, Some(read));
+    let ends = join_ended(
+        &mut check.asking(),
+        &mut writing.sequence,
+        binding,
+        function,
+        Some(read),
+    );
     order?;
     ends?;
     Ok(join)

@@ -1211,9 +1211,8 @@ impl<'a> Reader<'a> {
 impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the scope).
     fn new<C: Reads<'s>>(check: &'r Checker<'s, C>) -> Self {
-        let run = check;
-        let names = run.scope.entries().iter().map(|entry| {
-            let name = run.scope.binders()[entry.binder as usize].name;
+        let names = check.scope.entries().iter().map(|entry| {
+            let name = check.scope.binders()[entry.binder as usize].name;
             name.map(str::to_owned)
         });
         Self::named(check, names.collect())
@@ -1223,14 +1222,15 @@ impl<'r, 's> Spelling<'r, 's> {
     /// closed since: of the binder of each local of its environment.
     /// O(the scope).
     fn of_unknown<C: Reads<'s>>(check: &'r Checker<'s, C>, unknown: Unknown) -> Self {
-        let run = check;
         let depth = check.rules.scope_depth(unknown).unwrap_or(Depth::OUTERMOST);
         let names = depth.binders().map(|level| {
-            let binder = *run
+            let binder = *check
                 .scope
                 .locals()
                 .get(&check.rules.scope_local(unknown, level)?)?;
-            run.scope.binders()[binder as usize].name.map(str::to_owned)
+            check.scope.binders()[binder as usize]
+                .name
+                .map(str::to_owned)
         });
         Self::named(check, names.collect())
     }

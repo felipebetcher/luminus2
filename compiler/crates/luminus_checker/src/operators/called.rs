@@ -19,6 +19,7 @@ use crate::operators::comparisons::comparison;
 use crate::operators::operation::{Read, arithmetic};
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::operations::{Domain, Spelling};
 use luminus_names::operations::Held;
@@ -119,7 +120,7 @@ pub(crate) fn operation_called<'s>(
 /// run has not read.
 // tidy(drops_error): an operation of a number not read yet is read again by the next block, which
 // may stand on the instance
-pub(crate) fn read_number_operations(check: &mut luminus_checker_search::view::Searching<'_, '_>) {
+pub(crate) fn read_number_operations(check: &mut Searching<'_, '_>) {
     const DOMAINS: [Domain; 6] = [
         Domain::Natural,
         Domain::Integer,

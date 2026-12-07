@@ -125,16 +125,19 @@ pub(super) fn transport<'s>(
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
-            let run = &check.checker;
-            let depth = run.scope.entries().len();
-            let named = run
+            let depth = check.checker.scope.entries().len();
+            let named = check
+                .checker
                 .scope
                 .entries()
                 .iter()
                 .rev()
                 .find(|entry| Value::from(entry.local) == variable)
                 .and_then(|entry| {
-                    Some((entry.name?, run.scope.binders()[entry.binder as usize].mark))
+                    Some((
+                        entry.name?,
+                        check.checker.scope.binders()[entry.binder as usize].mark,
+                    ))
                 });
             let Some((name, mark)) = named else {
                 return check_against(check, *body, expected);

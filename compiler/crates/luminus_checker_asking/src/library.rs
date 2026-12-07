@@ -76,19 +76,22 @@ pub fn offered_value(check: &mut Asking<'_, '_>, role: Role) -> Stopping<Option<
 /// A name of the library that a form of the language stands for, with
 /// its type: LUS1004, naming the form, where the run has none.
 pub fn library(
-    check: &mut Asking<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     node: Node,
     role: Role,
     form: &'static str,
 ) -> Stopping<Typed> {
-    let played = check.checker.needed(role, at_node(node), form)?;
+    let played = check.needed(role, at_node(node), form)?;
     mentioned(check, played)
 }
 
 /// The member that plays a role mentioned for a form that names it, a
 /// part its caller gives a rule: a callee, a type.
-pub fn mentioned<'s>(check: &mut Asking<'_, 's>, played: Played<'s>) -> Stopping<Typed> {
-    role_mention(check.checker, played)
+pub fn mentioned<'s>(
+    check: &mut luminus_checker_state::checker::Checker<'s>,
+    played: Played<'s>,
+) -> Stopping<Typed> {
+    role_mention(check, played)
 }
 
 /// The member that plays a role, as a value: its mention a part walked
@@ -123,14 +126,17 @@ pub struct ArrayType {
 }
 
 /// The array a type is, or none.
-pub fn array_type(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<ArrayType>> {
+pub fn array_type(
+    check: &mut luminus_rules::Check<'_>,
+    type_: Value,
+) -> Stopping<Option<ArrayType>> {
     let Some((
         Known::Former {
             table: Some(Table::Array),
             ..
         },
         arguments,
-    )) = check.checker.rules.converting().known_applied(type_)?
+    )) = check.converting().known_applied(type_)?
     else {
         return Ok(None);
     };
@@ -138,7 +144,7 @@ pub fn array_type(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<A
         return Ok(None);
     };
     Ok(Some(ArrayType {
-        type_: check.checker.rules.converting().weak_head(type_)?,
+        type_: check.converting().weak_head(type_)?,
         held,
         length,
     }))
@@ -147,27 +153,25 @@ pub fn array_type(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<A
 /// The count of an `Array(Byte, n)`, raw memory (`language/memory.md`,
 /// Bytes); none for any other type. `Array` and `Byte` are read by the
 /// former each is to the backend's table, which their roles state.
-pub fn bytes_count(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Value>> {
-    let Some(array) = array_type(check, type_)? else {
+pub fn bytes_count(check: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<Option<Value>> {
+    let Some(array) = array_type(&mut *check, type_)? else {
         return Ok(None);
     };
-    Ok(
-        match check.checker.rules.converting().known_applied(array.held)? {
-            Some((
-                Known::Former {
-                    table: Some(Table::Byte),
-                    ..
-                },
-                _,
-            )) => Some(array.length),
-            _ => None,
-        },
-    )
+    Ok(match check.converting().known_applied(array.held)? {
+        Some((
+            Known::Former {
+                table: Some(Table::Byte),
+                ..
+            },
+            _,
+        )) => Some(array.length),
+        _ => None,
+    })
 }
 
 /// The `Natural` asked of a length.
 pub fn natural_expected(check: &mut Asking<'_, '_>, node: Node) -> Stopping<Expected> {
-    let natural = crate::library::library(check, node, Role::Natural, "an array")?;
+    let natural = crate::library::library(check.checker, node, Role::Natural, "an array")?;
     Ok(check.typing().as_expected(&natural)?)
 }
 

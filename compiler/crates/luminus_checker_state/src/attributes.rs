@@ -481,17 +481,16 @@ pub fn read(
                             .with("name", Named::Text(text.to_owned())),
                     ));
                 };
-                let run = &*check;
-                let here = run
+                let here = check
                     .members
                     .names()
                     .header()
                     .role_module
-                    .map(|module| (module, run.here.statement_index()));
-                let first = run.members.program().roles.declaration(role);
+                    .map(|module| (module, check.here.statement_index()));
+                let first = check.members.program().roles.declaration(role);
                 if first != here {
                     let module =
-                        first.map_or("", |(module, _)| run.members.program().roles.name(module));
+                        first.map_or("", |(module, _)| check.members.program().roles.name(module));
                     return Err(check.error_found_by(
                         Code::NameDefinedTwice,
                         "library.md#roles",

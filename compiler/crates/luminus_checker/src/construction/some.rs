@@ -17,6 +17,7 @@ use crate::calls::entries::{Callee, Entries, One, read_entries};
 use crate::walk::entries::{check_against, infer};
 use crate::walk::root::Walking;
 use luminus_checker_asking::unify::unknown_at;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
@@ -26,6 +27,7 @@ use luminus_checker_tokens::called::through;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::fields;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_tokens::view::Tokens;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -78,15 +80,20 @@ pub(crate) fn formed<'s>(
     // said by the walk that reads the expression as written.
     if let Some(name) = statement.expression(primary).name() {
         let written = statement.text(name);
-        let run = &check.checker;
-        let now = run.here.statement_index();
-        let of_file = run
+        let now = check.checker.here.statement_index();
+        let of_file = check
+            .checker
             .members
             .own()
             .get(written)
             .is_some_and(|own| own.statement < now)
-            || run.members.names().entries().contains_key(written);
-        if run.scope.find(written).is_some() || !of_file {
+            || check
+                .checker
+                .members
+                .names()
+                .entries()
+                .contains_key(written);
+        if check.checker.scope.find(written).is_some() || !of_file {
             return Ok(None);
         }
     }
@@ -104,7 +111,7 @@ pub(crate) fn formed<'s>(
         Some((_, None))
     ) || !check.typing().has_constructors(weak)?
     {
-        return Ok(given_up(check, head));
+        return Ok(given_up(&mut check.asking(), head));
     }
     if luminus_checker_asking::shapes::kind(
         &mut check.asking(),
@@ -112,13 +119,13 @@ pub(crate) fn formed<'s>(
         head_type,
     )? != luminus_checker_asking::shapes::Kind::FunctionType
     {
-        return Ok(given_up(check, head));
+        return Ok(given_up(&mut check.asking(), head));
     }
     let telescope = check.checker.rules.converting().telescope(head_type)?;
     let signs = check.checker.rules.converting().signature(&telescope)?;
     let filled = match entries {
         Some(entries) => read_entries(
-            check,
+            &mut check.checker,
             node,
             entries,
             &signs,
@@ -147,7 +154,7 @@ pub(crate) fn formed<'s>(
             None if sign.asked != Asked::Written => {}
             // A type parameter is written: one left out is found as a
             // call finds it.
-            None => return Ok(given_up(check, head)),
+            None => return Ok(given_up(&mut check.asking(), head)),
         }
         check.checker.rules.converting().bind(&mut probe)?;
     }
@@ -158,7 +165,7 @@ pub(crate) fn formed<'s>(
             return crate::calls::written::call_with(check, node, head, subject, Vec::new(), None)
                 .map(Some);
         }
-        return Ok(given_up(check, head));
+        return Ok(given_up(&mut check.asking(), head));
     }
 
     let depth = check.checker.scope.entries().len();
@@ -294,7 +301,7 @@ pub(crate) fn formed<'s>(
 
 /// The head of what is no some-type, walked to tell, given up: it is
 /// read again as it is written. None.
-fn given_up(check: &mut Walking<'_>, head: Typed) -> Option<Typed> {
+fn given_up(check: &mut Asking<'_, '_>, head: Typed) -> Option<Typed> {
     check.typing().given_up(head);
     None
 }
@@ -302,8 +309,8 @@ fn given_up(check: &mut Walking<'_>, head: Typed) -> Option<Typed> {
 /// Whether a value of a type found is packed where a type is expected:
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
-pub(crate) fn packs(check: &mut Walking<'_>, found: Value, expected: Value) -> Stopping<bool> {
-    if fields(&mut check.tokens(), expected)?.is_none() {
+pub(crate) fn packs(check: &mut Tokens<'_, '_>, found: Value, expected: Value) -> Stopping<bool> {
+    if fields(&mut check.asking(), expected)?.is_none() {
         return Ok(false);
     }
     Ok(luminus_checker_asking::shapes::called(
@@ -324,7 +331,7 @@ pub(crate) fn packed(
     expected: Expected,
 ) -> Stopping<Typed> {
     let count =
-        fields(&mut check.tokens(), expected.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
+        fields(&mut check.asking(), expected.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
     through(check, node, expected, count, |check, asked| {
         checked(&mut check.tokens(), node, walked, asked)
     })

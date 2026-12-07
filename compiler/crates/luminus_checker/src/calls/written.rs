@@ -69,7 +69,7 @@ pub(crate) fn call_with<'s>(
     filled.resize_with(signs.len(), || None);
     if let Some((entries, callee)) = written {
         let read = read_entries(
-            check,
+            &mut check.checker,
             node,
             entries.into_iter(),
             &signs[count..],
@@ -81,7 +81,7 @@ pub(crate) fn call_with<'s>(
             *slot = entry.map(Operand::Node);
         }
     }
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     fill_and_call(check, node, function, subject, signs, filled, &mut entry)
 }
 
@@ -112,7 +112,7 @@ fn tuple_written(
     }
     let left_out: Vec<bool> = filled.iter().map(Option::is_none).collect();
     let last = luminus_checker_tokens::given_last(&mut check.tokens(), &telescope, &left_out, &[])?;
-    stand_at(&mut check.tokens(), at_node(node));
+    stand_at(check.tokens().checker, at_node(node));
     let step = check.typing().tuple(Fresh::NEW, expected, signs.len())?;
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;

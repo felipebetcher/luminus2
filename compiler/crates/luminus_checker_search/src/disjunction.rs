@@ -32,6 +32,7 @@
 //! chain of decisions, asked in turn as a loop (`chain`). Space: the
 //! proof, and one level of the chain for each case decided.
 
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
@@ -238,7 +239,7 @@ fn fields_proved(
                 Ok::<_, luminus_checker_state::checker::Stop>(Ok(Proof { steps, result }))
             })()? {
                 Ok(proof) => Tried::Kept(proof),
-                Err(answer) => Tried::GivenUp(answer.unproved(check)),
+                Err(answer) => Tried::GivenUp(answer.unproved(check.checker)),
             },
         )
     })?;
@@ -327,7 +328,7 @@ impl Chain<'_, '_> {
         let yes = DecisionForm::Yes.number();
         let asked = (decision_type, Value::Local(variable), yes, environment);
         let probed = luminus_rules::Typing::probing(check, asked, |check, probe| {
-            let Some(bound) = single_field(check, probe)? else {
+            let Some(bound) = single_field(&mut check.asking(), probe)? else {
                 return Ok(None);
             };
             // `.Yes(p)`: the case at `p`.
@@ -344,7 +345,7 @@ impl Chain<'_, '_> {
             });
             // A failure says the case as the probe refined it.
             let branch = match branch {
-                Ok(Err(answer)) => Ok(Err(answer.said_here(check))),
+                Ok(Err(answer)) => Ok(Err(answer.said_here(check.checker))),
                 other => other,
             };
             Ok::<_, luminus_checker_state::checker::Stop>(Some((bound, branch)))
@@ -429,7 +430,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'_, 's>> for Chain<'_, '_> {
         check: &mut Searching<'_, 's>,
         probe: &luminus_rules::Probe,
     ) -> Stopping<Option<luminus_rules::ProbeAsked>> {
-        let Some(bound) = single_field(check, probe)? else {
+        let Some(bound) = single_field(&mut check.asking(), probe)? else {
             if let Some(level) = self.levels.last_mut() {
                 level.ended = true;
             }
@@ -460,7 +461,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'_, 's>> for Chain<'_, '_> {
         }
         let branch = self.inner.take().ok_or(luminus_rules::Wrong::malformed())?;
         // A failure says the case as the probe refined it.
-        let branch = branch.map_err(|answer| answer.said_here(check));
+        let branch = branch.map_err(|answer| answer.said_here(check.checker));
         self.inner = Some(match (branch, level.no.take()) {
             (Ok(proof), Some(bound)) => {
                 level.branches.push(ProofCase {
@@ -482,7 +483,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'_, 's>> for Chain<'_, '_> {
 /// What the branch of a probe binds, where it binds one field and no
 /// hypothesis, as a branch of a decision does; none for any other.
 fn single_field(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     probe: &luminus_rules::Probe,
 ) -> Stopping<Option<crate::cases::CaseBound>> {
     Ok(crate::cases::case_bound(check, probe)?

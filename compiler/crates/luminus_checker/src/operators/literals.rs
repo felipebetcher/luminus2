@@ -77,9 +77,13 @@ use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_asking::woken::fits;
 use luminus_checker_search::deciders::{fits_a_word, read};
+use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_search::view::Searching;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -95,12 +99,12 @@ use luminus_structures::natural;
 
 /// A type of the library as a value.
 fn library_type(
-    check: &mut Walking<'_>,
+    check: &mut Asking<'_, '_>,
     node: Node,
     name: Role,
     form: &'static str,
 ) -> Stopping<Value> {
-    let typed = library(&mut check.asking(), node, name, form)?;
+    let typed = library(check.checker, node, name, form)?;
     Ok(check.typing().value(&typed)?)
 }
 
@@ -125,10 +129,10 @@ fn converted(
     // `Empty`, and where a contradiction gives it the number is no value,
     // as any code no value reaches (`absurd` of the prelude).
     if !fits_a_word(negative, words) {
-        let function = library(&mut check.asking(), node, Role::Absurd, form)?;
+        let function = library(check.asking().checker, node, Role::Absurd, form)?;
         let first = luminus_checker_state::checker::unknowns(&mut check.checker).made();
         let built = call_written(check, node, function, Vec::new())?;
-        fit_holes(check, first, &["e"], expected);
+        fit_holes(&mut check.searching(), first, &["e"], expected);
         return luminus_checker_tokens::checked::checked(
             &mut check.tokens(),
             node,
@@ -149,7 +153,7 @@ fn converted(
                 .number(Fresh::NEW, at_word, negative, words)?,
         )
     })?;
-    let function = library(&mut check.asking(), node, Role::Convert, form)?;
+    let function = library(check.asking().checker, node, Role::Convert, form)?;
     let first = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let built = call_written(
         check,
@@ -157,7 +161,7 @@ fn converted(
         function,
         vec![(Some("x"), Operand::Walked { node, part: number })],
     )?;
-    fit_holes(check, first, &["fits", "under"], expected);
+    fit_holes(&mut check.searching(), first, &["fits", "under"], expected);
     let to = luminus_checker_tokens::checked::field_written(&mut check.tokens(), built, 0)?;
     luminus_checker_tokens::checked::checked(&mut check.tokens(), node, to, expected)
 }
@@ -165,10 +169,10 @@ fn converted(
 /// The holes a call made since `first` for the binders `names`: the fit
 /// of a literal at the type `expected` of it, which LUS2015 names
 /// (`luminus_checker_search`, `deciders.rs`, `reported`).
-fn fit_holes(check: &mut Walking<'_>, first: usize, names: &[&str], expected: Expected) {
-    let count = luminus_checker_state::checker::unknowns(&mut check.checker).made();
+fn fit_holes(check: &mut Searching<'_, '_>, first: usize, names: &[&str], expected: Expected) {
+    let count = luminus_checker_state::checker::unknowns(check.checker).made();
     for index in first..count {
-        let entry = luminus_checker_state::checker::unknowns(&mut check.checker)
+        let entry = luminus_checker_state::checker::unknowns(check.checker)
             .at(index)
             .clone();
         if let luminus_checker_state::unknowns::Purpose::Binder {
@@ -192,7 +196,7 @@ fn word_type(
     negative: bool,
     form: &'static str,
 ) -> Stopping<Typed> {
-    let former = library(&mut check.asking(), node, Role::FixedInteger, form)?;
+    let former = library(check.asking().checker, node, Role::FixedInteger, form)?;
     let subject = check.checker.rules.counting().subject();
     // The constructors of `Sign` and `Width`, numbered as the rules
     // read them (`luminus_rules`, `enumerations.rs`).
@@ -237,7 +241,7 @@ pub(crate) fn number(
 ) -> Stopping<Typed> {
     let expected = match expected {
         Some(expected) => expected,
-        None => crate::walk::entries::unknown_expected(check, node)?,
+        None => crate::walk::entries::unknown_expected(&mut check.tokens(), node)?,
     };
     let (negative, words) = read(&check.checker, literal);
     // A number waits on the type expected of it, and at an integer
@@ -287,7 +291,12 @@ pub(crate) fn number(
         } else {
             Role::Natural
         };
-        let default = library_type(check, node, name, "a number that nothing gives a type")?;
+        let default = library_type(
+            &mut check.asking(),
+            node,
+            name,
+            "a number that nothing gives a type",
+        )?;
         fits(
             &mut check.asking(),
             default,
@@ -349,7 +358,7 @@ fn float(
 ) -> Stopping<Typed> {
     let expected = match expected {
         Some(expected) => expected,
-        None => crate::walk::entries::unknown_expected(check, node)?,
+        None => crate::walk::entries::unknown_expected(&mut check.tokens(), node)?,
     };
     if let Some(on) = check
         .checker
@@ -423,7 +432,7 @@ fn float_at(
         let (single, double) = (bits(false)?, bits(true)?);
         let form = "a float at a precision that is a key";
         let function = luminus_checker_asking::library::library(
-            &mut check.asking(),
+            check.asking().checker,
             node,
             Role::FloatLiteral,
             form,
@@ -456,8 +465,12 @@ fn float_at(
     };
     let words = bits(double)?;
     let form = "a float";
-    let function =
-        luminus_checker_asking::library::library(&mut check.asking(), node, Role::FromBits, form)?;
+    let function = luminus_checker_asking::library::library(
+        check.asking().checker,
+        node,
+        Role::FromBits,
+        form,
+    )?;
     let built = luminus_checker_tokens::checked::called(
         check,
         function,
@@ -484,8 +497,8 @@ fn float_at(
 fn fraction_of(check: &mut Walking<'_>, node: Node, fraction: Role) -> Stopping<Typed> {
     let form = "a number where a part or a rational is expected";
     let function =
-        luminus_checker_asking::library::library(&mut check.asking(), node, fraction, form)?;
-    let natural = library(&mut check.asking(), node, Role::Natural, form)?;
+        luminus_checker_asking::library::library(check.asking().checker, node, fraction, form)?;
+    let natural = library(check.asking().checker, node, Role::Natural, form)?;
     let natural = check.typing().as_expected(&natural)?;
     let one = luminus_rules::Typing::part_apart(check, |check| {
         Ok::<_, Stop>(check.typing().number(Fresh::NEW, natural, false, &[1])?)
@@ -527,7 +540,7 @@ pub(crate) fn repeated(
     count: Node,
 ) -> Stopping<Typed> {
     let function = library(
-        &mut check.asking(),
+        check.asking().checker,
         node,
         Role::Replicate,
         "a value repeated, `[e; n]`,",
@@ -582,13 +595,13 @@ pub(crate) fn vector(
     let (first, rest, written) = match items {
         VectorItems::Listed(items) => {
             let Some((&first, rest)) = items.split_first() else {
-                return Err(no_lanes(check, node, &[]));
+                return Err(no_lanes(&mut check.checker, node, &[]));
             };
             let written = natural::from_word(items.len() as u64);
             (first, rest.to_vec(), Some(written))
         }
         VectorItems::Repeated { item, count } => {
-            let natural = library(&mut check.asking(), node, Role::Natural, form)?;
+            let natural = library(check.asking().checker, node, Role::Natural, form)?;
             let natural = check.typing().as_expected(&natural)?;
             // The count is read for its value, which the type holds.
             let length = luminus_rules::Typing::aside(check, |check| {
@@ -644,7 +657,7 @@ pub(crate) fn vector(
             };
             match found {
                 Some(lanes) => lanes,
-                None => return Err(no_lanes(check, node, &written)),
+                None => return Err(no_lanes(&mut check.checker, node, &written)),
             }
         }
     };
@@ -661,7 +674,7 @@ pub(crate) fn vector(
             lanes_type,
         )?)
     })?;
-    let splat = library(&mut check.asking(), node, Role::Splat, form)?;
+    let splat = library(check.asking().checker, node, Role::Splat, form)?;
     let mut vector = luminus_rules::Typing::part_apart(check, |check| {
         let built = call_written(
             check,
@@ -686,7 +699,7 @@ pub(crate) fn vector(
             let index = luminus_rules::Typing::part_apart(check, |check| {
                 Ok::<_, Stop>(check.typing().number(Fresh::NEW, at_word, false, &index)?)
             })?;
-            let insert = library(&mut check.asking(), item, Role::Insert, form)?;
+            let insert = library(check.asking().checker, item, Role::Insert, form)?;
             let before = vector;
             vector = luminus_rules::Typing::part_apart(check, |check| {
                 let built = call_written(
@@ -713,8 +726,8 @@ pub(crate) fn vector(
 }
 
 /// LUS2001: a vector literal of a count no lanes have.
-fn no_lanes(check: &mut Walking<'_>, node: Node, count: &[u32]) -> Stop {
-    check.checker.error_found_by(
+fn no_lanes(check: &mut Checker<'_>, node: Node, count: &[u32]) -> Stop {
+    check.error_found_by(
         Code::TypeMismatch,
         "memory.md#vectors",
         at_node(node),

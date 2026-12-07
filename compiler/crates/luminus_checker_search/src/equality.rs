@@ -166,7 +166,9 @@
 //! each a quote of the values it names, a row O(its fields). Space: the
 //! nodes.
 
+use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::checker::Checker;
 use luminus_decide::closure::{
     By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
 };
@@ -354,18 +356,14 @@ pub(crate) fn equal(check: &mut Searching<'_, '_>, goal: &deciders::Goal<'_>) ->
 }
 
 /// The type `Empty`, where the run has its role.
-pub(crate) fn empty_type(check: &mut Searching<'_, '_>) -> Stopping<Option<Value>> {
+pub(crate) fn empty_type(check: &mut Asking<'_, '_>) -> Stopping<Option<Value>> {
     let Some(empty) = check.checker.members.offered(Role::Empty) else {
         return Ok(None);
     };
     let import = empty.target(check.checker);
     Ok(Some(
-        luminus_checker_asking::unify::applied(
-            &mut check.asking(),
-            luminus_rules::Callee::Member(import),
-            &[],
-        )?
-        .0,
+        luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(import), &[])?
+            .0,
     ))
 }
 
@@ -387,7 +385,7 @@ pub(crate) fn closure(
         Some([of, left, right]) => Opened {
             goal: Goal::Equal { of, left, right },
         },
-        None if is_member(check, type_, Role::Empty)? => Opened { goal: Goal::Empty },
+        None if is_member(&mut check.asking(), type_, Role::Empty)? => Opened { goal: Goal::Empty },
         None => return Ok(Answer::NotMine),
     };
     let Some(lemmas) = lemmas(check)? else {
@@ -576,7 +574,7 @@ pub(crate) fn of_atoms(
     // closure proves equal to a closed number: the call with that number
     // in its place, which the reading reads by a literal.
     for &node in &read_calls {
-        let replaced = closed_arguments(check, reader, node)?;
+        let replaced = closed_arguments(&mut check.asking(), reader, node)?;
         if replaced.is_empty() {
             continue;
         }
@@ -704,7 +702,7 @@ impl Reader {
 /// constructor whose fields are closed. O(the class and what its
 /// constructors hold).
 fn closed_in_class(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     reader: &Reader,
     node: Node,
 ) -> Stopping<Option<Node>> {
@@ -720,7 +718,7 @@ fn closed_in_class(
 /// constructor at closed fields.
 // tidy(decides shape): decided equality: a node of the closure that is a literal, as written
 // tidy(ends): nodes of the closure, each interned after its arguments: no cycle
-fn closed(check: &mut Searching<'_, '_>, reader: &Reader, node: Node) -> Stopping<bool> {
+fn closed(check: &mut Asking<'_, '_>, reader: &Reader, node: Node) -> Stopping<bool> {
     let mut work = vec![node];
     while let Some(at) = work.pop() {
         match reader.closure.applied(at) {
@@ -760,7 +758,7 @@ fn stated_equal(
     (left, right): (Node, Node),
     steps: &mut Vec<ProofStep>,
 ) -> Stopping<Option<(Value, Value)>> {
-    let type_ = equation_of(check, reader, lemmas, left, right)?;
+    let type_ = equation_of(&mut check.asking(), reader, lemmas, left, right)?;
     let mut writing = Writing {
         steps: Vec::new(),
         placed: Map::default(),
@@ -775,7 +773,7 @@ fn stated_equal(
         })
         });
     if !after_steps {
-        return solved_hole(check, type_, &writing, place);
+        return solved_hole(&mut check.asking(), type_, &writing, place);
     }
     let value = Proof {
         steps: writing.steps,
@@ -794,7 +792,7 @@ fn stated_equal(
 /// A hole of a type solved by the steps written, the last at `place`:
 /// its value and its type, or none where the rules refuse the proof.
 fn solved_hole(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     type_: Value,
     writing: &Writing,
     place: usize,
@@ -823,7 +821,7 @@ fn solved_hole(
 /// The compared arguments of a call that the closure proves equal to
 /// closed values, each with its position, its node and the closed node.
 fn closed_arguments(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     reader: &Reader,
     node: Node,
 ) -> Stopping<Vec<(usize, Node, Node)>> {
@@ -932,7 +930,7 @@ fn on_values(
     )?
     .0;
     Ok(
-        solved_hole(check, type_, &writing, place)?.map(|(proof, type_)| {
+        solved_hole(&mut check.asking(), type_, &writing, place)?.map(|(proof, type_)| {
             (
                 Given {
                     proof,
@@ -982,10 +980,10 @@ fn reduced(
             }
             // A closed argument is what its class can give; a closed value
             // computes the call the furthest.
-            if closed(check, reader, argument)? {
+            if closed(&mut check.asking(), reader, argument)? {
                 continue;
             }
-            let value = match closed_in_class(check, reader, argument)? {
+            let value = match closed_in_class(&mut check.asking(), reader, argument)? {
                 Some(closed) => Some(closed),
                 None => reader.closure.constructor_in(argument),
             };
@@ -1060,7 +1058,7 @@ fn stepped_in_class(
             // Only where a rule of computation steps the call read there:
             // any other call of the class gives a congruence the closure
             // has, and reading each would make the nodes it reads again.
-            if !stepped_there(check, reader, node, position, member)? {
+            if !stepped_there(&mut check.asking(), reader, node, position, member)? {
                 continue;
             }
             let replaced = [(position, argument, member)];
@@ -1078,7 +1076,7 @@ fn stepped_in_class(
 /// argument at `position` read as `member` (`Check::rule_read`). O(the
 /// arguments, and one walk of the tree of the head's rules).
 fn stepped_there(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     reader: &Reader,
     node: Node,
     position: usize,
@@ -1096,7 +1094,7 @@ fn stepped_there(
         .collect();
     values[position] = reader.nodes[member.0 as usize].value;
     let Some((value, _)) = luminus_checker_asking::unify::applied(
-        &mut check.asking(),
+        check,
         luminus_rules::Callee::Member(import),
         &values,
     )
@@ -1157,12 +1155,12 @@ fn lemmas(check: &mut Searching<'_, '_>) -> Stopping<Option<Lemmas>> {
 }
 
 /// Whether a value is a member of the library, unapplied.
-fn is_member(check: &mut Searching<'_, '_>, value: Value, name: Role) -> Stopping<bool> {
+fn is_member(check: &mut Asking<'_, '_>, value: Value, name: Role) -> Stopping<bool> {
     let Some(played) = check.checker.members.offered(name) else {
         return Ok(false);
     };
     let Some((mentioned, None)) = luminus_checker_asking::shapes::called(
-        &mut check.asking(),
+        check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         value,
     )?
@@ -1332,7 +1330,7 @@ fn search(
     {
         return Ok(Searched::Found(
             Vec::new(),
-            Part::Value(reflexivity(check, lemmas, opened)?),
+            Part::Value(reflexivity(&mut check.asking(), lemmas, opened)?),
         ));
     }
     let mut reader = new_reader();
@@ -1392,7 +1390,7 @@ fn search(
             }
         }
         (None, Some((left, right))) if left == right => {
-            Part::Value(reflexivity(check, lemmas, opened)?)
+            Part::Value(reflexivity(&mut check.asking(), lemmas, opened)?)
         }
         (None, Some((left, right))) if reader.closure.equal(left, right) => {
             let (steps, last) = reader.closure.explain(left, right).expect("one class");
@@ -1988,18 +1986,18 @@ fn shared(
 }
 
 /// The proof of a goal whose two sides are one node: `.Reflexivity`.
-fn reflexivity(check: &mut Searching<'_, '_>, lemmas: &Lemmas, opened: &Opened) -> Stopping<Value> {
+fn reflexivity(check: &mut Asking<'_, '_>, lemmas: &Lemmas, opened: &Opened) -> Stopping<Value> {
     let Goal::Equal { of, left, .. } = opened.goal else {
         unreachable!("an equation");
     };
     let type_ = luminus_checker_asking::unify::applied(
-        &mut check.asking(),
+        check,
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, left, left],
     )?
     .0;
     Ok(luminus_checker_asking::unify::constructor_fields(
-        &mut check.asking(),
+        check,
         type_,
         ConstructorNumber::ONLY,
         &[],
@@ -2421,7 +2419,7 @@ fn written_calls(check: &mut Searching<'_, '_>, reader: &mut Reader, value: Valu
         // it named splits of numbers the cases did not end
         // (`tests/memory/cells.lus`, `stepped`).
         let start = check.checker.rules.converting().reading_starts();
-        let opened = computed(check, value)?;
+        let opened = computed(&mut check.asking(), value)?;
         if check.checker.rules.converting().rests_on(start).refined
             || check
                 .checker
@@ -2468,7 +2466,7 @@ fn intern_once<'s>(
     if let Some(node) = seen_node(check, reader, value, type_)? {
         return Ok(node);
     }
-    let mut read = computed(check, value)?;
+    let mut read = computed(&mut check.asking(), value)?;
     // A list written as a literal is its constructors, as the rules
     // read it: `[a]` is `.Prepend(a, .Nil)`. A number stays a leaf,
     // which the arithmetic reads.
@@ -2481,7 +2479,7 @@ fn intern_once<'s>(
     // A value of a record that is no constructor is read as the
     // constructor at its fields (`language/theory.md`, Eta).
     if !plain
-        && !written_with_constructor(check, read)?
+        && !written_with_constructor(&mut check.asking(), read)?
         && let Some(node) = eta(check, reader, forced, type_)?
     {
         return Ok(node);
@@ -2520,7 +2518,7 @@ fn intern_once<'s>(
 /// stands.
 // tidy(decides shape): decided equality: whether a value is written as a tuple or a constructor, as
 // it stands
-fn written_with_constructor(check: &mut Searching<'_, '_>, value: Value) -> Stopping<bool> {
+fn written_with_constructor(check: &mut Asking<'_, '_>, value: Value) -> Stopping<bool> {
     Ok(match check.typing().shape(value)?.0 {
         Shape::Tuple(_) => true,
         Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => {
@@ -2558,7 +2556,7 @@ fn call_node(
         Some((mentioned, arguments)) => Some((mentioned.block, mentioned.member, arguments)),
         None => match shape {
             Shape::Neutral(neutral) => called(&check.checker.rules, neutral)
-                .or(without_body(check, neutral)?)
+                .or(without_body(&mut check.asking(), neutral)?)
                 .map(|(block, member, arguments)| (block, member, Some(arguments))),
             Shape::Sort(..)
             | Shape::FunctionType
@@ -2648,7 +2646,7 @@ fn other_leaf(
 /// unfold. None for any other neutral.
 // tidy(decides shape): decided equality: the member at the head of a call that waits
 fn without_body<'s>(
-    check: &mut Searching<'_, 's>,
+    check: &mut Asking<'_, 's>,
     neutral: luminus_rules::Neutral,
 ) -> Stopping<Option<Call<'s>>> {
     let shape = check.checker.rules.neutral(neutral);
@@ -2677,7 +2675,7 @@ fn without_body<'s>(
 // tidy(decides unfold): a value computed a call at a time, to the last call it is stuck at: no goal
 // tidy(decides shape): decided equality: a value computed as far as it goes, a literal or a
 // variable
-fn computed(check: &mut Searching<'_, '_>, value: Value) -> Stopping<Value> {
+fn computed(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Value> {
     let mut at = check.checker.rules.converting().read_through(value)?;
     let mut last_call = None;
     let mut operation = None;
@@ -2775,11 +2773,7 @@ fn computed(check: &mut Searching<'_, '_>, value: Value) -> Stopping<Value> {
 /// again: one head, one elimination of one kind, of one value.
 // tidy(as_it_stands): whether a step gave back the value it was given, made again: two values
 // compared by their form
-fn same_stuck(
-    check: &luminus_checker_state::checker::Checker<'_>,
-    before: Value,
-    after: Value,
-) -> bool {
+fn same_stuck(check: &Checker<'_>, before: Value, after: Value) -> bool {
     if before == after {
         return true;
     }
@@ -2995,7 +2989,8 @@ fn seen_node<'s>(
     {
         return Ok(None);
     }
-    let Some(array) = luminus_checker_asking::library::array_type(&mut check.asking(), type_)?
+    let Some(array) =
+        luminus_checker_asking::library::array_type(&mut check.asking().checker.rules, type_)?
     else {
         return Ok(None);
     };
@@ -3726,7 +3721,7 @@ fn written(
 
 /// The type of an equation of two nodes, at the type of the first.
 fn equation_of(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     reader: &Reader,
     lemmas: &Lemmas,
     left: Node,
@@ -3735,7 +3730,7 @@ fn equation_of(
     let node = |at: Node| &reader.nodes[at.0 as usize];
     let (of, left, right) = (node(left).type_, node(left).value, node(right).value);
     Ok(luminus_checker_asking::unify::applied(
-        &mut check.asking(),
+        check,
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, left, right],
     )?
@@ -3760,7 +3755,7 @@ fn written_step(
             writing.push(given.type_, Part::Value(given.proof))
         }
         By::Symmetry(before) => {
-            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            let type_ = equation_of(&mut check.asking(), reader, lemmas, step.left, step.right)?;
             let value = Part::Apply(
                 Box::new(Part::Value(lemmas.symmetry)),
                 vec![
@@ -3774,7 +3769,7 @@ fn written_step(
         }
         By::Transitivity(first, second) => {
             let middle = steps[*first as usize].right;
-            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            let type_ = equation_of(&mut check.asking(), reader, lemmas, step.left, step.right)?;
             let value = Part::Apply(
                 Box::new(Part::Value(lemmas.transitivity)),
                 vec![
@@ -3800,7 +3795,7 @@ fn written_step(
         By::Converts => {
             // `.Reflexivity` at the left side, of the type of the step:
             // the two sides convert.
-            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            let type_ = equation_of(&mut check.asking(), reader, lemmas, step.left, step.right)?;
             let reflexive = luminus_checker_asking::unify::applied(
                 &mut check.asking(),
                 luminus_rules::Callee::Member(lemmas.equal),
@@ -3824,7 +3819,7 @@ fn written_step(
             let calls = steps[*before as usize].left;
             let (constructor, _) = reader.closure.applied(calls).expect("a call");
             let parameters = reader.callees[constructor.0 as usize].parameters as u32;
-            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            let type_ = equation_of(&mut check.asking(), reader, lemmas, step.left, step.right)?;
             writing.push(
                 type_,
                 Part::Field(
@@ -3856,11 +3851,18 @@ fn congruence(
     let import = match reader.callees[head.0 as usize].kind {
         Calls::Member(import) => import,
         Calls::Constructor { .. } | Calls::Tuple => {
-            return congruence_of_fields(check, reader, lemmas, writing, (left, right), proofs);
+            return congruence_of_fields(
+                &mut check.asking(),
+                reader,
+                lemmas,
+                writing,
+                (left, right),
+                proofs,
+            );
         }
         Calls::Seen { element, count } => {
             return congruence_of_seen(
-                check,
+                &mut check.asking(),
                 reader,
                 lemmas,
                 writing,
@@ -3871,7 +3873,7 @@ fn congruence(
         }
         Calls::Field(field) => {
             return congruence_of_field(
-                check,
+                &mut check.asking(),
                 reader,
                 lemmas,
                 writing,
@@ -3912,7 +3914,7 @@ fn congruence(
 /// The congruence of two lists seen as arrays of one type, from the
 /// equation of the lists: `equal_contents_give_equal_arrays` at them.
 fn congruence_of_seen(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -4026,7 +4028,7 @@ fn congruence_of_tuple(
     )?
     .0;
     let value = congruence_of_call(
-        check,
+        &mut check.asking(),
         lemmas,
         (head_value, callee_type),
         &left_values,
@@ -4050,7 +4052,7 @@ fn congruence_of_tuple(
 /// left side of a `type` with no index is stated as its constructor at
 /// its fields, which it converts with (Eta). O(the fields).
 fn congruence_of_fields(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -4084,7 +4086,7 @@ fn congruence_of_fields(
             let mut telescope = check.checker.rules.converting().telescope(constructor)?;
             for &argument in left_arguments {
                 luminus_checker_asking::unify::give_fitted(
-                    &mut check.asking(),
+                    check,
                     &mut telescope,
                     value_of(argument),
                 )?;
@@ -4107,17 +4109,13 @@ fn congruence_of_fields(
             .iter()
             .map(|&at| value_of(at))
             .collect();
-        left_value = luminus_checker_asking::unify::constructor_fields(
-            &mut check.asking(),
-            of,
-            number,
-            &field_values,
-        )?
-        .and_then(|at| at.value)
-        .ok_or(luminus_rules::Wrong::malformed())?;
+        left_value =
+            luminus_checker_asking::unify::constructor_fields(check, of, number, &field_values)?
+                .and_then(|at| at.value)
+                .ok_or(luminus_rules::Wrong::malformed())?;
     }
     let type_ = luminus_checker_asking::unify::applied(
-        &mut check.asking(),
+        check,
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, left_value, value_of(right)],
     )?
@@ -4127,19 +4125,19 @@ fn congruence_of_fields(
 
 /// `.Reflexivity` of a value at its type.
 fn reflexivity_at(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     lemmas: &Lemmas,
     of: Value,
     value: Value,
 ) -> Stopping<Value> {
     let type_ = luminus_checker_asking::unify::applied(
-        &mut check.asking(),
+        check,
         luminus_rules::Callee::Member(lemmas.equal),
         &[of, value, value],
     )?
     .0;
     Ok(luminus_checker_asking::unify::constructor_fields(
-        &mut check.asking(),
+        check,
         type_,
         ConstructorNumber::ONLY,
         &[],
@@ -4151,7 +4149,7 @@ fn reflexivity_at(
 /// The congruence of a field of two values: `congruence` over the
 /// function that takes the field.
 fn congruence_of_field(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -4238,7 +4236,7 @@ struct Called {
 /// nothing is held and it is `congruence`. O(the arguments), each type
 /// written three times.
 fn congruence_of_call(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     lemmas: &Lemmas,
     (head, callee): (Value, Value),
     arguments: &[Value],
@@ -4258,11 +4256,7 @@ fn congruence_of_call(
     for (position, &argument) in arguments.iter().enumerate() {
         let type_ = check.checker.rules.converting().parameter(&telescope)?;
         let variable = check.checker.rules.writing().proof_binder(type_);
-        luminus_checker_asking::unify::give_fitted(
-            &mut check.asking(),
-            &mut telescope,
-            Value::Local(variable),
-        )?;
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::Local(variable))?;
         match differing.iter().position(|&at| at == position) {
             Some(field) => {
                 apart.push((variable, Part::Value(type_), None));
@@ -4391,7 +4385,7 @@ fn congruence_over(
         )?
         .0;
         let value = congruence_of_call(
-            check,
+            &mut check.asking(),
             lemmas,
             (head, callee_type),
             &current,
@@ -4816,7 +4810,7 @@ fn cycle_refuted(
         )?
         .0;
         let value = congruence_of_call(
-            check,
+            &mut check.asking(),
             lemmas,
             (head_value, callee_type),
             &values,
@@ -4905,9 +4899,9 @@ pub(crate) struct NotEqual {
 
 impl NotEqual {
     /// The message, the two sides printed where the walk stands.
-    pub(crate) fn message(&self, check: &mut Searching<'_, '_>) -> Message {
-        let left = luminus_checker_report::printer::printed(check.checker, self.left);
-        let right = luminus_checker_report::printer::printed(check.checker, self.right);
+    pub(crate) fn message(&self, check: &mut Checker<'_>) -> Message {
+        let left = luminus_checker_report::printer::printed(check, self.left);
+        let right = luminus_checker_report::printer::printed(check, self.right);
         Message::new(
             "`{left}` and `{right}` are not proved equal by the equations in scope: they differ {place}",
         )

@@ -65,6 +65,7 @@
 //! Space: the problem, its hypotheses, the numbers read, and one
 //! solution.
 
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_decide::{Answer as Searched, decide};
 use luminus_rules::HoldsConverting;
 use luminus_rules::terms::arithmetic::Form;
@@ -224,7 +225,7 @@ impl Held {
             }
             let new: Vec<StandsFor> = self.reading.reading().unknowns[self.stated..].to_vec();
             self.stated = unknowns;
-            let mut made = crate::decided::ranges(check, &new)?;
+            let mut made = crate::decided::ranges(&mut check.asking(), &new)?;
             made.extend(crate::decided::in_hand_bounds(
                 check,
                 &new,
@@ -232,9 +233,9 @@ impl Held {
             )?);
             let facts = self.facts.get_or_insert_default();
             made.extend(crate::token_facts::of_atoms(check, &new, facts)?);
-            made.extend(crate::contents::length_steps(check, &new)?);
+            made.extend(crate::contents::length_steps(&mut check.asking(), &new)?);
             if let Some(stepping) = rules.as_deref_mut() {
-                let roots = crate::decided::typed_atoms(check, &new)?;
+                let roots = crate::decided::typed_atoms(&mut check.asking(), &new)?;
                 if !roots.is_empty() {
                     let mut steps = crate::conditional::steps(check, goal, &roots, stepping)?;
                     if let Some(budget) = steps.stopped {
@@ -312,7 +313,7 @@ impl Held {
             };
             match asked {
                 Some(asked) => Ok(Some(asked)),
-                None => Err(crate::decided::fault(check, goal.at())),
+                None => Err(crate::decided::fault(check.checker, goal.at())),
             }
         })
     }
@@ -332,7 +333,7 @@ impl Held {
     ) -> Stopping<()> {
         if !self.given {
             self.given = true;
-            let through_views = crate::decided::through_views(check, hypotheses)?;
+            let through_views = crate::decided::through_views(&mut check.asking(), hypotheses)?;
             self.read_each(check, hypotheses.iter().copied().chain(through_views))?;
         }
         let told = self.told.min(shared.len());

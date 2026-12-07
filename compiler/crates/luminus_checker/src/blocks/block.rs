@@ -31,6 +31,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::unify::unknown_at;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Refused, Stop, Stopping, node as at_node,
 };
@@ -41,6 +42,8 @@ use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::in_front::{Front, Writing};
 use luminus_checker_tokens::stages::settled_in_scope;
 use luminus_checker_tokens::view::HoldsTokens;
+use luminus_checker_tokens::view::Tokens;
+use luminus_checker_tokens::view::TokensKept;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Name, Node, TypeSource};
@@ -157,7 +160,7 @@ fn statements_and_value<'s>(
     let mut walked = Ok(());
     if !owed.is_empty() {
         let begun = check.checker.rules.counting().statement_depth();
-        statement_begins(check, begun, false);
+        statement_begins(&mut check.tokens, begun, false);
         walked = ended(check, |check| {
             crate::places::place::binder_cells(check, node, &owed)
         })
@@ -171,7 +174,7 @@ fn statements_and_value<'s>(
         }
         let first = check.checker.scope.entries().len();
         let begun = check.checker.rules.counting().statement_depth();
-        statement_begins(check, begun, false);
+        statement_begins(&mut check.tokens, begun, false);
         walked = ended(check, |check| statement(check, item))
             // What lives for the statement, an access a fact thawed and
             // the cell of a value in no place, ends with it, as on a path
@@ -212,8 +215,11 @@ fn statements_and_value<'s>(
 // tidy(waits stop_waits): a type not known yet is neither the unit nor another: the value of the
 // block is checked against the type expected, which solves it or refuses (`language/syntax.md`,
 // Blocks)
-pub(crate) fn unit_where_known(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<bool>> {
-    match check.checker.rules.is_the_unit(type_).decided() {
+pub(crate) fn unit_where_known(
+    check: &mut luminus_rules::Check<'_>,
+    type_: Value,
+) -> Stopping<Option<bool>> {
+    match check.is_the_unit(type_).decided() {
         Ok(Ok(unit)) => Ok(Some(unit)),
         Ok(Err(Refused { .. })) | Err(Stop::Waits(_)) => Ok(None),
         Err(stop) => Err(stop),
@@ -224,11 +230,11 @@ pub(crate) fn unit_where_known(check: &mut Walking<'_>, type_: Value) -> Stoppin
 /// where `unless_lent`, not in a sequence lent to a block with no
 /// statement of its own.
 pub(super) fn statement_begins(
-    check: &mut Walking<'_>,
+    check: &mut TokensKept<'_>,
     begun: luminus_rules::StatementDepth,
     unless_lent: bool,
 ) {
-    check.tokens.change_last_frame::<Front, ()>(|front| {
+    check.change_last_frame::<Front, ()>(|front| {
         let Front::Writing(writing) = front else {
             return ((), Box::new(|_| {}));
         };
@@ -347,10 +353,10 @@ pub(crate) fn block_value(
         }
         (Some(value), Some(expected)) => {
             if !takes_its_type(check, value)
-                && unit_where_known(check, expected.type_())? == Some(true)
+                && unit_where_known(&mut check.checker.rules, expected.type_())? == Some(true)
             {
                 let typed = infer(check, value)?;
-                if unit_where_known(check, typed.type_())? == Some(false) {
+                if unit_where_known(&mut check.checker.rules, typed.type_())? == Some(false) {
                     return Err(check.checker.error_found_by(
                         Code::BlockHasValue,
                         "syntax.md#blocks",
@@ -363,7 +369,7 @@ pub(crate) fn block_value(
             check_against(check, value, expected)
         }
         (Some(value), None) => infer(check, value),
-        (None, None) => unit(check, node),
+        (None, None) => unit(&mut check.tokens(), node),
         (None, Some(expected)) => {
             // An end of the type of the environment in force waits for
             // the environment to close, once the body is whole
@@ -397,7 +403,7 @@ pub(crate) fn block_value(
                     Ok(built)
                 }
                 (Shape::Unknown { .. }, _) => {
-                    let typed = unit(check, node)?;
+                    let typed = unit(&mut check.tokens(), node)?;
                     checked(&mut check.tokens(), node, typed, expected)
                 }
                 // Where the hypotheses in scope contradict, the body is
@@ -450,19 +456,19 @@ pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stoppi
 }
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
-pub(crate) fn unit_typed(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    let unit = check.checker.needed(
+pub(crate) fn unit_typed(check: &mut Checker<'_>, node: Node) -> Stopping<Typed> {
+    let unit = check.needed(
         Role::Unit,
         at_node(node),
         "a function with no `->` and a block with no value",
     )?;
-    role_mention(&mut check.checker, unit)
+    role_mention(check, unit)
 }
 
 /// The value of `Unit` and its type: what a block with no value is where
 /// nothing is expected of it.
-fn unit(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    let type_ = unit_typed(check, node)?;
+fn unit(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<Typed> {
+    let type_ = unit_typed(check.checker, node)?;
     let expected = check.typing().as_expected(&type_)?;
-    luminus_checker_tokens::called::constructed(&mut check.tokens(), node, expected)
+    luminus_checker_tokens::called::constructed(check, node, expected)
 }

@@ -204,14 +204,14 @@ fn type_labelled<'s>(
     let stated = closed.len() + written_stated;
     let former = match ahead {
         Some(member) => member,
-        None => reserve(check, name),
+        None => reserve(&mut check.checker, name),
     };
     // What its declared type owes of its class is asked where it is
     // written, and the walk stands where it stood after.
     let standing = check.checker.rules.count_kept().standing_spot();
     let at = declared_at.map_or(name, |(_, at)| at);
     if declared_at.is_some() {
-        luminus_checker_tokens::checked::stand_at(&mut check.tokens(), at);
+        luminus_checker_tokens::checked::stand_at(check.tokens().checker, at);
     }
     // The former stands at its declared type: what one of the two leaves
     // to find, the other fills, as a body fills the type of a definition.
@@ -266,7 +266,7 @@ fn type_labelled<'s>(
         for &field in &fields {
             if statement.binder(field).bound().is_none() {
                 return Err(not_built(
-                    check,
+                    &mut check.checker,
                     field,
                     "this field",
                     "syntax.md#inductive-types",
@@ -321,20 +321,22 @@ fn type_labelled<'s>(
                 ),
             ));
         }
-        let member = reserve(check, at);
+        let member = reserve(&mut check.checker, at);
         let name = form.name.map(|name| statement.text(name));
         forming.declare_constructor(&mut check.typing(), member, &type_, name)?;
-        let run = &mut check.checker;
         let written = Constructor {
             name: name.map(str::to_owned),
             member,
             public: form.public || unbound,
         };
-        run.members.declare_constructor(former, written.clone());
+        check
+            .checker
+            .members
+            .declare_constructor(former, written.clone());
         check.fields.insert(
             member,
             Written {
-                statement: run.here.statement_index(),
+                statement: check.checker.here.statement_index(),
                 parameters: stated as u32,
                 fields,
                 result: form.result,
@@ -350,11 +352,10 @@ fn type_labelled<'s>(
     crate::walk::steps::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
     // where the block ends, and the refusal is said at its name.
-    let run = &mut check.checker;
     check
         .logs
         .formers_owed
-        .push((former, run.here.statement_index(), name));
+        .push((former, check.checker.here.statement_index(), name));
     formed
         .judged(&mut check.checker.rules.typing())
         .map_err(|refusal| blame(&mut check.checker, refusal.into(), name))

@@ -138,7 +138,7 @@ pub struct Address {
 /// O(the steps, and the equations of each root with a side that is it).
 pub fn read(check: &mut Asking<'_, '_>, address: Value) -> Stopping<Address> {
     let mut seen: Set<Value> = Set::default();
-    let mut read = steps_off(check, address)?;
+    let mut read = steps_off(&mut check.checker.rules, address)?;
     let mut steps = Vec::new();
     let mut retyped_twice = false;
     loop {
@@ -152,7 +152,7 @@ pub fn read(check: &mut Asking<'_, '_>, address: Value) -> Stopping<Address> {
         let Some(defined) = defined_below(check, (read.written, read.root))? else {
             break;
         };
-        read = steps_off(check, defined)?;
+        read = steps_off(&mut check.checker.rules, defined)?;
     }
     steps.reverse();
     Ok(Address {
@@ -242,12 +242,12 @@ struct SteppedOff {
 /// The steps of an address taken off, through what it is bound to: the
 /// equations of the scope are kept by their sides as written, a local
 /// bound to the root. O(the steps).
-fn steps_off(check: &mut Asking<'_, '_>, address: Value) -> Stopping<SteppedOff> {
+fn steps_off(check: &mut luminus_rules::Check<'_>, address: Value) -> Stopping<SteppedOff> {
     let mut steps = Vec::new();
     let mut written = address;
-    let mut at = check.checker.rules.converting().read_through(address)?;
+    let mut at = check.converting().read_through(address)?;
     let mut retyped_twice = false;
-    while let Some((of, step)) = check.checker.rules.converting().address_step(at)? {
+    while let Some((of, step)) = check.converting().address_step(at)? {
         let step = match step {
             AddressStep::Field(field) => Step::Field(field),
             AddressStep::Cell { index } => Step::Cell(index),
@@ -261,7 +261,7 @@ fn steps_off(check: &mut Asking<'_, '_>, address: Value) -> Stopping<SteppedOff>
         } else {
             steps.push(step);
         }
-        (written, at) = (of, check.checker.rules.converting().read_through(of)?);
+        (written, at) = (of, check.converting().read_through(of)?);
     }
     steps.reverse();
     Ok(SteppedOff {
@@ -309,7 +309,7 @@ fn defined_below(
         } else {
             continue;
         };
-        let read = steps_off(check, other)?;
+        let read = steps_off(&mut check.checker.rules, other)?;
         if !read.steps.is_empty() && !check.converts_where_it_stands(read.root, root)? {
             return Ok(Some(other));
         }
@@ -319,8 +319,8 @@ fn defined_below(
 
 /// The root as the address is written, no link read: the key the tokens
 /// of the scope are kept under, and what a link is made from.
-pub fn root(check: &mut Asking<'_, '_>, address: Value) -> Stopping<Value> {
-    Ok(steps_off(check, address)?.root)
+pub fn root(check: &mut luminus_rules::Check<'_>, address: Value) -> Stopping<Value> {
+    Ok(steps_off(&mut *check, address)?.root)
 }
 
 /// The key of a token of the head `head` whose address is `address`, or
@@ -338,7 +338,7 @@ pub fn key(
     // A token is kept by the root as it stands: keeping it reads nothing
     // of a part of a loop's head, so the part stays open to the decision
     // until a search at an address compares with it.
-    let root = root(check, address)?;
+    let root = root(&mut check.checker.rules, address)?;
     Ok(match root.as_it_stands().local() {
         Some(local) => Root::Local(local),
         None => match check.checker.rules.converting().waits_on(root)? {
@@ -363,7 +363,10 @@ pub(crate) fn link(
     left: Value,
     right: Value,
 ) -> Stopping<Option<Link>> {
-    let (left, right) = (root(check, left)?, root(check, right)?);
+    let (left, right) = (
+        root(&mut check.checker.rules, left)?,
+        root(&mut check.checker.rules, right)?,
+    );
     let order =
         |check: &Asking<'_, '_>, local: Local| check.checker.scope.locals().get(&local).copied();
     Ok(match (left, right) {
