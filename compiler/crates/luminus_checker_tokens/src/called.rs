@@ -435,14 +435,16 @@ pub fn left_out(
         luminus_checker_asking::unify::found_at(check, parameter.expected, at_node(call), found)?;
     let made = check.value(&typed)?;
     crate::made_for_left_out(check, made);
-    // A proposition whose type holds no unknown is answered where it
-    // stands, by a hypothesis in scope or a decider; only one whose type
-    // holds an unknown waits for the end of its statement, after the
-    // tokens (`language/syntax.md`, A proposition left out). So a token
+    // A proposition whose type holds no unknown a reading reads
+    // (`Check::unknown_read`) is answered where it stands, by a hypothesis
+    // in scope or a decider; only one whose type holds such an unknown
+    // waits for the end of its statement, after the tokens
+    // (`language/syntax.md`, A proposition left out): there the one taken
+    // fixes the unknown, and one of a type of one value no answer fixes. So a token
     // the call gives last, whose type reads its proof, is searched for
     // with that proof in scope.
     let type_ = parameter.expected.type_();
-    if check.is_proposition(type_)? && check.unknown_left(type_)?.is_none() {
+    if check.is_proposition(type_)? && check.unknown_read(type_, &[])?.is_none() {
         crate::stages::answered_where_it_stands(check, unknown)?;
     }
     Ok(Answer::Given(typed))
@@ -485,7 +487,7 @@ pub(crate) fn contradiction_answers(
     refuted_arguments(check, node, type_)?;
     let (hole, typed) =
         luminus_checker_asking::unify::unknown_at(check, asked, at_node(node), Purpose::Hole)?;
-    if check.unknown_left(type_)?.is_none() {
+    if check.unknown_read(type_, &[])?.is_none() {
         luminus_checker_search::deciders::contradicted(check, hole, type_, at_node(node))?;
     }
     Ok(typed)

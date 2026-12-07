@@ -1557,7 +1557,8 @@ pub fn contradicts_where_paths_meet(check: &mut Tokens<'_>, node: Node) -> Stopp
 /// (`luminus_checker_asking`, `token_requests.rs`, `matching`): each is
 /// decided at its own type. So what a token fixes is fixed where none is
 /// taken, and nothing after reads it open. An unknown whose type waits on
-/// another is left to what fixes that one. O(the nodes of the arguments
+/// another a reading reads (`Check::unknown_read`) is left to what fixes
+/// that one. O(the nodes of the arguments
 /// of the request), and one decided goal for each unknown they hold.
 // tidy(decides shape): an argument of a request that is an unknown, refuted by the contradiction
 pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<()> {
@@ -1575,7 +1576,7 @@ pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value
                     None => continue,
                 },
             };
-            if check.unknown_left(goal)?.is_some() {
+            if check.unknown_read(goal, &[])?.is_some() {
                 continue;
             }
             luminus_checker_search::deciders::contradicted(check, unknown, goal, at_node(node))?;
