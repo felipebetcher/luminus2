@@ -70,6 +70,15 @@ At its end a run writes where its cost went: how many times each module
 of the library was checked, the time of each kind of piece of work, and
 its costliest pieces.
 
+A loop of the check that does not end spends the budgets of `Limits`,
+and its program is refused with LUS9002. A piece of work that runs past
+800 s, ten times the costliest piece of the closing run, is held by a
+loop that the budgets do not end in time: the run writes each piece
+still running, by program and tuning, and fails at once. Whoever runs
+a command takes one at three times its usual time as hung and does not
+wait on it: `sample <pid> 2`, then `kill <pid>`. The loop the sample
+shows is the finding.
+
 One run holds two nets. The first is the marks. It also checks each
 program again under each tuning of `Limits` at its extremes
 (`luminus_cli/tests/runner`, `tunings`), since no answer depends on how a

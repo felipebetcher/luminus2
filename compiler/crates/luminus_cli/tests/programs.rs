@@ -60,6 +60,9 @@
 //! it; a tuning that does not say what it says as written fails it as
 //! any program.
 //!
+//! A piece of work that runs past `HUNG` fails the run at once, with the
+//! name of each piece still running (`Shared::watch`).
+//!
 //! Only the programs that fail are written, each with what was expected
 //! and with the whole text of a diagnostic nobody marked. The run holds
 //! for each program its report and what each net keeps of it.
@@ -182,6 +185,10 @@ struct Queue {
     /// The pieces taken and not ended: none, with none ready, is the end
     /// of the run, since only a piece that ends makes another ready.
     running: usize,
+    /// The pieces taken and not ended, each by the order it was made
+    /// ready in, with its name and when it was taken: what the watch of
+    /// the run reads (`Shared::watch`).
+    taken: Map<usize, (String, Instant)>,
     /// The programs whose check as written has not ended.
     unwritten: usize,
     /// What the check of each program as written gave, once it ended.
@@ -274,6 +281,7 @@ fn main() -> ExitCode {
         ready: BinaryHeap::new(),
         made_ready: 0,
         running: 0,
+        taken: Map::default(),
         unwritten: programs.len(),
         firsts: programs.iter().map(|_| None).collect(),
         meetings: None,
@@ -294,7 +302,10 @@ fn main() -> ExitCode {
         written: OnceLock::new(),
     };
     let threads = available_threads();
-    in_parallel(&vec![(); threads], threads, |()| shared.serve());
+    std::thread::scope(|scope| {
+        scope.spawn(|| shared.watch());
+        in_parallel(&vec![(); threads], threads, |()| shared.serve());
+    });
     let Shared { queue, written, .. } = shared;
     let queue = queue.into_inner().expect("no piece panics under the lock");
     let written = written.get().copied().unwrap_or_default();
@@ -417,12 +428,16 @@ impl Shared<'_> {
     /// end. O(log of the pieces ready) for each piece, under the lock.
     fn serve(&self) {
         loop {
-            let work = {
+            let taken = {
                 let mut queue = self.queue.lock().expect("no piece panics under the lock");
                 loop {
                     if let Some(ready) = queue.ready.pop() {
                         queue.running += 1;
-                        break Some(ready.work);
+                        let named = self.named(&ready.work);
+                        queue
+                            .taken
+                            .insert(ready.order, (named.clone(), Instant::now()));
+                        break Some((ready.order, ready.work, named));
                     }
                     if queue.running == 0 {
                         break None;
@@ -433,17 +448,18 @@ impl Shared<'_> {
                         .expect("no piece panics under the lock");
                 }
             };
-            let Some(work) = work else {
+            let Some((order, work, named)) = taken else {
                 self.woken.notify_all();
                 return;
             };
-            let done = caught(|| self.work(&work)).unwrap_or_else(|message| {
+            let done = caught(|| self.work(&work, named)).unwrap_or_else(|message| {
                 Some(Done::Panicked(format!(
                     "FAILED the run\n  a piece of its work panicked: {message}\n"
                 )))
             });
             let mut queue = self.queue.lock().expect("no piece panics under the lock");
             queue.running -= 1;
+            queue.taken.remove(&order);
             queue.done.extend(done);
             if let Work::Written(index) = work {
                 self.written_ended(&mut queue, index);
@@ -453,12 +469,69 @@ impl Shared<'_> {
         }
     }
 
+    /// Watches the pieces taken, until the run ends: one taken longer
+    /// than `HUNG` is held by a loop that the budgets of the check do not
+    /// end in time, which would hold the run without end. The run then writes
+    /// each piece that has not ended with how long it ran, and fails at
+    /// once, since a thread cannot be stopped from outside. It wakes when
+    /// a piece ends and when the oldest piece would pass the bound, so it
+    /// costs a look at the pieces taken for each piece that ends.
+    fn watch(&self) {
+        let mut queue = self.queue.lock().expect("no piece panics under the lock");
+        loop {
+            if queue.ready.is_empty() && queue.running == 0 {
+                return;
+            }
+            let oldest = queue.taken.values().map(|(_, since)| *since).min();
+            let left = oldest.map_or(HUNG, |since| HUNG.saturating_sub(since.elapsed()));
+            if left.is_zero() {
+                let mut said = String::from("FAILED the run\n");
+                for (named, since) in queue.taken.values() {
+                    let ran = since.elapsed().as_secs();
+                    let _ = writeln!(said, "  {named}: running for {ran} s");
+                }
+                let _ = writeln!(
+                    said,
+                    "  a piece past {} s has not ended within the budgets of the check: \
+                     the loop that holds it is the finding (`tests/CLAUDE.md`, Running)",
+                    HUNG.as_secs()
+                );
+                eprint!("{said}");
+                std::process::exit(1);
+            }
+            queue = self
+                .woken
+                .wait_timeout(queue, left)
+                .expect("no piece panics under the lock")
+                .0;
+        }
+    }
+
+    /// The name of a piece of work, as the costs of the run write it.
+    fn named(&self, work: &Work) -> String {
+        match work {
+            Work::Written(index) => format!("{}, as written", self.programs[*index].0),
+            Work::Tuning(index, tuning) => {
+                let name = &self.programs[*index].0;
+                let (_, said) = tunings(self.run.tunings, name)[*tuning];
+                format!("{name}, {said}")
+            }
+            Work::Job(job) => {
+                let originals = self
+                    .originals
+                    .get()
+                    .expect("a job is made with its originals");
+                job.named(originals, &self.run.meetings)
+            }
+        }
+    }
+
     /// Runs a piece of work, and gives what it found; a check as written
     /// keeps what it gives in `Queue::firsts`, where it ends.
-    fn work(&self, work: &Work) -> Option<Done> {
+    fn work(&self, work: &Work, named: String) -> Option<Done> {
         let start = Instant::now();
         let run = self.run;
-        let (done, kind, named) = match work {
+        let (done, kind) = match work {
             Work::Written(index) => {
                 let (name, path) = &self.programs[*index];
                 let first = on_large_stack(|| {
@@ -476,17 +549,13 @@ impl Shared<'_> {
                 queue.firsts[*index] = Some(first);
                 drop(queue);
                 // The check as written, its fixes and their tunings.
-                (None, "as written", format!("{name}, as written"))
+                (None, "as written")
             }
             Work::Tuning(index, tuning) => {
                 let (program, report) = self.kept[*index].get().expect("a program tuned is kept");
                 let (_, said) = tunings(run.tunings, &program.name)[*tuning];
                 let how = tuned(program, report, run.tunings, *tuning);
-                (
-                    Some(Done::Program(*index, how)),
-                    said,
-                    format!("{}, {said}", program.name),
-                )
+                (Some(Done::Program(*index, how)), said)
             }
             Work::Job(job) => {
                 let originals = self
@@ -496,7 +565,6 @@ impl Shared<'_> {
                 (
                     Some(Done::Meetings(meetings::job(originals, job, &run.meetings))),
                     "meetings",
-                    job.named(originals, &run.meetings),
                 )
             }
         };
@@ -549,6 +617,14 @@ impl Shared<'_> {
         queue.meetings = Some((total, made));
     }
 }
+
+/// How long a piece of work may run before the run takes it as one that
+/// does not end: ten times the costliest piece of the closing run, about
+/// 80 s, so that no piece under the load of other runs reaches it. A loop
+/// of the check that spends a step of its budgets ends there, with
+/// LUS9002 on its program; this bound is the last guard, for a loop that
+/// spends none, or whose steps grow dearer as it goes.
+const HUNG: Duration = Duration::from_secs(800);
 
 /// When the run started, which the costs it writes read.
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
