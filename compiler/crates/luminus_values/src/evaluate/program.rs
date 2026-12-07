@@ -129,6 +129,16 @@ impl<'s> State<'s> {
         }
     }
 
+    /// Whether a declared member is stated to give a result that names
+    /// no value at any arguments (`Read::names_no_value`). O(1).
+    #[inline]
+    pub fn names_no_value(&self, work: &TermBuilder<'s>, global: Global) -> bool {
+        match self.sources[global.source.0 as usize].block {
+            None => work.names_no_value(global.member),
+            Some(block) => block.names_no_value(global.member),
+        }
+    }
+
     /// A reading of a block that no block of the program imports: the
     /// types the rules write themselves (`equality.rs`). The block is one
     /// source of the check, however often it is asked. O(those blocks),

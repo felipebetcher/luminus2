@@ -626,6 +626,20 @@ impl<'s> TermBuilder<'s> {
             .only_when_closed = true;
     }
 
+    /// States that a declared member's result names no value at any
+    /// arguments. The rules find it from its type (`Read::names_no_value`).
+    ///
+    /// # Panics
+    ///
+    /// When the member is not declared.
+    pub fn state_names_no_value(&mut self, member: Member) {
+        self.store.members[member.index()]
+            .as_mut()
+            .expect("a member is declared before it is stated to name no value")
+            .stated
+            .names_no_value = true;
+    }
+
     /// States that a member is a name the rules know, or none. The
     /// rules check its shape.
     ///

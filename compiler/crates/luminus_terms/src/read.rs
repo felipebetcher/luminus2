@@ -121,6 +121,15 @@ pub trait Read {
             .is_some_and(|stated| stated.only_when_closed)
     }
 
+    /// Whether a declared member is stated to give, at any arguments, a
+    /// result that names no value: a call of it is never computed by the
+    /// equation of its result (`luminus_conversion`, `equation.rs`).
+    /// False where nothing is stated, and a call is then asked.
+    fn names_no_value(&self, member: Member) -> bool {
+        self.stated(member)
+            .is_some_and(|stated| stated.names_no_value)
+    }
+
     /// The name of the language a member is stated to be.
     fn known(&self, member: Member) -> Option<Known> {
         self.stated(member).and_then(|stated| stated.known)
@@ -201,6 +210,10 @@ impl<R: Read + ?Sized> Read for &R {
 
     fn only_when_closed(&self, member: Member) -> bool {
         (**self).only_when_closed(member)
+    }
+
+    fn names_no_value(&self, member: Member) -> bool {
+        (**self).names_no_value(member)
     }
 
     fn known(&self, member: Member) -> Option<Known> {

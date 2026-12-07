@@ -43,6 +43,7 @@ pub mod rules_only {
     pub use crate::reduction::AddressesForRules;
     pub use crate::reduction::CastForRules;
     pub use crate::reduction::CheckedForRules;
+    pub use crate::reduction::EquationForRules;
     pub use crate::reduction::FloatsForRules;
     pub use crate::reduction::HeldForRules;
     pub use crate::reduction::RulesOfComputationForRules;

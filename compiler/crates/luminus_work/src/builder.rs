@@ -244,6 +244,10 @@ impl<'s> Writer<'s> {
         self.builder.state_only_when_closed(member);
     }
 
+    pub fn state_names_no_value(&mut self, member: Member) {
+        self.builder.state_names_no_value(member);
+    }
+
     /// States that a former declares a log (`TermBuilder::state_log`).
     pub fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
         self.builder.state_log(former, log);

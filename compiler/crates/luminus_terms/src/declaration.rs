@@ -231,7 +231,8 @@ impl Termination {
 
 /// What a block states of a member beside its terms, which the rules
 /// check: whether it is an action, how it ends, the name of the
-/// language it is, and whether it gives a proof; the `n` of
+/// language it is, whether it gives a proof, and whether a declared
+/// member's result names no value at any arguments; the `n` of
 /// `budget(n)` it is checked within, which the rules read and need not
 /// check, since a budget only refuses; and whether it unfolds only on
 /// closed arguments (`#[unfolds_only_when_closed]`), which only holds a
@@ -255,6 +256,7 @@ pub struct Stated {
     pub(crate) gives_proof: bool,
     pub(crate) budget: Option<std::num::NonZeroU64>,
     pub(crate) only_when_closed: bool,
+    pub(crate) names_no_value: bool,
     pub logs: Box<[Log]>,
 }
 
@@ -278,6 +280,7 @@ impl Stated {
             gives_proof,
             budget,
             only_when_closed,
+            names_no_value,
             logs,
         } = self;
         Self {
@@ -289,6 +292,7 @@ impl Stated {
             gives_proof: *gives_proof,
             budget: *budget,
             only_when_closed: *only_when_closed,
+            names_no_value: *names_no_value,
             logs: logs
                 .iter()
                 .map(|log| Log {

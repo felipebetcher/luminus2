@@ -53,7 +53,7 @@ use crate::store::{
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
 // tidy(constant): a mark: the format of a block as bytes, and the word of an observation in it
-const FORMAT: u32 = 17;
+const FORMAT: u32 = 18;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
@@ -416,6 +416,7 @@ impl Out<'_> {
             gives_proof,
             budget,
             only_when_closed,
+            names_no_value,
             logs,
         } = stated;
         self.word(match acts {
@@ -462,6 +463,7 @@ impl Out<'_> {
         self.flag(*gives_proof);
         self.wide(budget.map_or(0, NonZeroU64::get));
         self.flag(*only_when_closed);
+        self.flag(*names_no_value);
         self.word(logs.len() as u32);
         for log in logs {
             self.word(log.binder);
@@ -973,6 +975,7 @@ impl In<'_> {
         let gives_proof = self.flag()?;
         let budget = NonZeroU64::new(self.wide()?);
         let only_when_closed = self.flag()?;
+        let names_no_value = self.flag()?;
         let count = self.length()?;
         let logs = (0..count)
             .map(|_| {
@@ -989,6 +992,7 @@ impl In<'_> {
             gives_proof,
             budget,
             only_when_closed,
+            names_no_value,
             logs,
         })
     }

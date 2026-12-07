@@ -43,6 +43,7 @@
 
 use luminus_conversion::layer::HoldsConversionKept;
 use luminus_conversion::layer::HoldsConverting;
+use luminus_conversion::rules_only::EquationForRules;
 use luminus_conversion::rules_only::JudgmentForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_typing::for_rules::TypingForRules;
@@ -615,7 +616,9 @@ impl<'s> Check<'s> {
 
     /// What every statement owes where it ends, stood or failed: each
     /// member it declared whose type has a proposition for its result is
-    /// stated to give a proof at any arguments, which the rules read.
+    /// stated to give a proof at any arguments, and each declared member
+    /// whose result names no value at any arguments is stated so
+    /// (`luminus_conversion`, `equation.rs`), which the rules read.
     fn statement_closes(&mut self) {
         let members: Vec<Member> = self
             .work()
@@ -631,6 +634,11 @@ impl<'s> Check<'s> {
             };
             if matches!(self.class_of(type_), Ok(class) if class.proposition) {
                 self.work_mut().state_gives_proof(member, true);
+            }
+            if declaration.external().is_some()
+                && matches!(self.converting().names_no_value(type_), Ok(true))
+            {
+                self.work_mut().state_names_no_value(member);
             }
         }
         self.ended.members_before += members.len();

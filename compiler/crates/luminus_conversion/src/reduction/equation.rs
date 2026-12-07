@@ -93,9 +93,24 @@
 //! call, as Lean's kernel reads a term again in its caches of the weak
 //! head by the term itself (`type_checker.cpp`, `whnf_core`, `whnf`).
 //!
+//! **A result that names no value.** Whether a result may name a value
+//! is read from its head: a record, two constructors of one field each,
+//! or a head that waits and may become one (`may_name`). A head that is
+//! whole stays that head at any arguments, so where the result of the
+//! declared type at new variables for its binders has a head that names
+//! nothing, no call of the member computes by its result: `FixedInteger`
+//! gives a sort, `natural` a `Natural`. The rules state so of the member
+//! where its statement ends (`luminus_rules`, `statement_closes`), once
+//! for the block, which keeps it (`Read::names_no_value`), and a call of
+//! it is then never read through its type: a type of a declared former
+//! is met at every weak head of a type.
+//!
 //! Time: the binders of the declared type, and the steps that read the
 //! equation, once for each shape of a call while its answer holds; a call
-//! of a shape computed before, O(its arguments). Space: the values those
+//! of a shape computed before, O(its arguments); a call of a member
+//! stated to name no value, O(its arguments) for its shape and nothing
+//! of its type. Stating it is the binders of the type and the weak head
+//! of its result, once for each declared member. Space: the values those
 //! make, and an answer for each shape.
 //!
 //! tidy(as_it_stands): a step of a comparison or of a decider's reading: an unknown it meets is
@@ -121,6 +136,40 @@ use crate::reduction::spine::{Spine, Stepped};
 use crate::value::{Elimination, Head, LiteralNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
+
+/// What of `equation.rs` the layers of the rules above conversion run,
+/// and whoever drives the rules cannot: `luminus_rules` does not
+/// re-export it. Each method is written once, in the `impl` below.
+pub trait EquationForRules<'s> {
+    /// Whether a declared member of this type gives, at any arguments, a
+    /// result that names no value (the top of the module): its type is
+    /// no function type, or its result at new variables for its binders
+    /// has a whole head that `may_name` refuses. False where the type
+    /// waits.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a type no typed term has.
+    fn names_no_value(&mut self, type_: Value) -> Result<bool, Wrong>;
+}
+
+impl<'s> EquationForRules<'s> for Converting<'_, 's> {
+    fn names_no_value(&mut self, type_: Value) -> Result<bool, Wrong> {
+        let head = self.weak_head(type_)?;
+        if !matches!(head.blocking(), crate::value::Blocking::Whole) {
+            return Ok(false);
+        }
+        let Some(closure) = head.as_it_stands().function_type() else {
+            return Ok(true);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        while telescope.given() < telescope.count() {
+            self.bind(&mut telescope)?;
+        }
+        let result = self.result(&telescope)?;
+        Ok(!self.may_name(result)?)
+    }
+}
 
 impl<'s> Converting<'_, 's> {
     /// A spine whose lowest node is a call of a declared function whose
@@ -391,6 +440,11 @@ impl<'s> Converting<'_, 's> {
                 return Ok(self.address_of_field(field)?.map(|(record, _)| record));
             }
             _ => {}
+        }
+        // A result that names no value at any arguments, as the block
+        // states it, is not read (the top of the module).
+        if self.machine.names_no_value(self.writer, member.global()) {
+            return Ok(None);
         }
         let type_ = self.machine.declared_type(self.writer, member.mention())?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
@@ -996,20 +1050,10 @@ impl<'s> Converting<'_, 's> {
         else {
             return Ok(None);
         };
-        let constructors = self
-            .machine
-            .constructor_mentions(self.writer, former.mention());
-        if constructors.len() != 2 {
+        let Some((parameters, sides)) = self.sides(former)? else {
             return Ok(None);
-        }
-        let parameters = self.machine.parameters(self.writer, former.global())?;
-        for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
-            let (Some(telescope), _) = self.fields_of(former, constructor)? else {
-                return Ok(None);
-            };
-            if telescope.count() != parameters + 1 {
-                return Ok(None);
-            }
+        };
+        for (number, telescope) in sides {
             let field = self.parameter(&telescope)?;
             let value = match self.named_by_equation(field, None)? {
                 Some(value) => value,
@@ -1040,6 +1084,65 @@ impl<'s> Converting<'_, 's> {
             )?));
         }
         Ok(None)
+    }
+
+    /// The two constructors of one field each of a type `one_side` reads,
+    /// each with its fields at the type's parameters, and how many
+    /// parameters the type has; none for any other type. O(the
+    /// constructors).
+    fn sides(
+        &mut self,
+        former: crate::value::RigidNode,
+    ) -> Result<
+        Option<(
+            u32,
+            Vec<(ConstructorNumber, crate::types::telescope::Telescope)>,
+        )>,
+        Wrong,
+    > {
+        let constructors = self
+            .machine
+            .constructor_mentions(self.writer, former.mention());
+        if constructors.len() != 2 {
+            return Ok(None);
+        }
+        let parameters = self.machine.parameters(self.writer, former.global())?;
+        let mut sides = Vec::with_capacity(2);
+        for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
+            let (Some(telescope), _) = self.fields_of(former, constructor)? else {
+                return Ok(None);
+            };
+            if telescope.count() != parameters + 1 {
+                return Ok(None);
+            }
+            sides.push((number, telescope));
+        }
+        Ok(Some((parameters, sides)))
+    }
+
+    /// Whether a result may name a value at some arguments: its head is a
+    /// record (`named_by_equation`), a type of two sides (`one_side`), a
+    /// call of a member that is no former, which may compute to either,
+    /// or a head that waits (the top of the module). O(the weak head,
+    /// and the constructors of a former).
+    fn may_name(&mut self, result: Value) -> Result<bool, Wrong> {
+        let head = self.weak_head(result)?;
+        if !matches!(head.blocking(), crate::value::Blocking::Whole) {
+            return Ok(true);
+        }
+        let read = head.as_it_stands();
+        if read.tuple_type().is_some() {
+            return Ok(true);
+        }
+        let Some(applied) = read.member_applied(self.machine.region()) else {
+            return Ok(false);
+        };
+        let former = self
+            .machine
+            .declaration(self.writer, applied.global())
+            .and_then(Declaration::former)
+            .is_some();
+        Ok(!former || self.sides(applied)?.is_some())
     }
 
     /// Whether a proposition holds on closed values alone: it computes
