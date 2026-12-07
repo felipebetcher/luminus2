@@ -89,6 +89,7 @@ use luminus_rules::Local;
 use luminus_rules::Nesting;
 use luminus_rules::TypingReads;
 use luminus_rules::Value;
+use luminus_rules::ValueForm;
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
 
 /// What the cases give a request.
@@ -321,7 +322,7 @@ fn scrutinee(
         let (value, through, variable, type_) = match waits {
             luminus_checker_search::cases::Waited::Variable(variable) => {
                 let type_ = check.checker.rules.local_type(variable);
-                (Value::Local(variable), Vec::new(), variable, type_)
+                (Value::local(variable), Vec::new(), variable, type_)
             }
             // A scrutinee that is no variable is first bound with no name
             // (`language/tokens.md`, An address that is a `match`): a new
@@ -429,7 +430,7 @@ fn under_fitting<'s, L: crate::view::HoldsTokens<'s>, T>(
     let environment = check.checker().rules.writer().environment_now();
     let asked = (
         scrutinee.type_,
-        Value::Local(scrutinee.variable),
+        Value::local(scrutinee.variable),
         number,
         environment,
     );
@@ -610,6 +611,8 @@ fn written_in_front(
 /// constructor that fits, whose body `branch` gives at the type of the
 /// branch, the case by its place among those that fit. The fields and
 /// the hypotheses of a branch are names of the scope while it is walked.
+// tidy(as_it_stands): the value of a scrutinee as it was walked: a variable is typed as itself, and
+// any other value, an unknown among them, is written back from its type
 fn matched<'s, L: crate::view::HoldsTokens<'s>>(
     check: &mut L,
     node: Node,
@@ -618,20 +621,20 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
     branch: &mut dyn FnMut(&mut L, usize, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let subject = check.checker().rules.counting().subject();
-    let typed = match scrutinee.value {
-        Value::Local(variable) => check.tokens().typing().variable(Fresh::NEW, variable)?,
-        value @ (Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_)) => {
+    let typed = match scrutinee.value.as_it_stands() {
+        ValueForm::Local(variable) => check.tokens().typing().variable(Fresh::NEW, variable)?,
+        value @ (ValueForm::Sort(..)
+        | ValueForm::FunctionType(_)
+        | ValueForm::Function(_)
+        | ValueForm::Rigid(_)
+        | ValueForm::TupleType(_)
+        | ValueForm::Tuple(_)
+        | ValueForm::Constructed(_)
+        | ValueForm::Unknown(_)
+        | ValueForm::Neutral(_)
+        | ValueForm::Suspended(_)
+        | ValueForm::Over(_)
+        | ValueForm::Literal(_)) => {
             let of = check
                 .tokens()
                 .checker
@@ -639,7 +642,11 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
                 .writing()
                 .written_typed(scrutinee.type_)?;
             let of = check.tokens().typing().as_expected(&of)?;
-            luminus_checker_asking::unify::written_back(&mut check.asking(), value, of)?
+            luminus_checker_asking::unify::written_back(
+                &mut check.asking(),
+                Value::from(value),
+                of,
+            )?
         }
     };
     let typed = crate::call::checked::inferred_here(&mut check.tokens().checker.rules, typed)?;

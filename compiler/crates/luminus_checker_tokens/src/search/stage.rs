@@ -131,7 +131,7 @@ pub(super) fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> 
                 fixed_by(check, settled, type_)?;
             }
             let first = place.token;
-            let value = Value::Local(first);
+            let value = Value::local(first);
             let held = check.checker.rules.local_type(first);
             return used_at_binder(
                 check,
@@ -170,7 +170,7 @@ pub(super) fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> 
         };
         let (value, path) = match settled {
             crate::search::AnswerAtEnd::Token(local, path) => {
-                let mut value = Value::Local(local);
+                let mut value = Value::local(local);
                 for &field in &path {
                     value = check.typing().field_of(value, field)?;
                 }
@@ -226,7 +226,7 @@ fn fixed_by(
 ) -> Stopping<()> {
     let held = match settled {
         crate::search::AnswerAtEnd::Token(local, path) => {
-            let mut value = Value::Local(local);
+            let mut value = Value::local(local);
             for &field in &path {
                 value = check.typing().field_of(value, field)?;
             }

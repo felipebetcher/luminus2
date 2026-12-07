@@ -153,5 +153,5 @@ pub use luminus_writer::writes::{ClosedGoal, Late, Reserved};
 pub use luminus_writer::{RuleRefused, Stood};
 pub use value::{
     Addressed, Arguments, Blocking, Environment, Local, Neutral, ReadUnder, ReadingStart,
-    Refinement, Region, StuckOn, Value,
+    Refinement, Region, StuckOn, Value, ValueForm,
 };

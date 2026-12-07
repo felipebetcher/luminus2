@@ -133,8 +133,8 @@ fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Optio
     };
     for field in 0..number as u32 {
         let current = match field_read(check, local, field) {
-            Some(held) => Value::Local(held),
-            None => check.typing().field_of(Value::Local(local), field)?,
+            Some(held) => Value::local(held),
+            None => check.typing().field_of(Value::local(local), field)?,
         };
         luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, current)?;
     }
@@ -269,7 +269,7 @@ fn rebuilt(
         }
         Ok(at)
     };
-    let whole = path.iter().try_fold(Value::Local(base), |at, &step| {
+    let whole = path.iter().try_fold(Value::local(base), |at, &step| {
         check.typing().field_of(at, step)
     })?;
     let mut parts = Vec::with_capacity(record.count);
@@ -351,13 +351,13 @@ pub(crate) fn whole<'s>(
         };
         let type_now = check.checker.rules.converting().parameter(now)?;
         let type_was = check.checker.rules.converting().parameter(was)?;
-        let as_it_was = check.typing().field_of(Value::Local(local), field)?;
+        let as_it_was = check.typing().field_of(Value::local(local), field)?;
         let (part, value) = match written.iter().rev().find(|&&(at, _)| at == field) {
             Some(&(_, held)) => (
                 luminus_rules::Typing::part_apart(check, |check| {
                     check.typing().variable(Fresh::NEW, held)
                 })?,
-                Value::Local(held),
+                Value::local(held),
             ),
             None => {
                 let mark = signs.get(field as usize).and_then(|sign| sign.mark);

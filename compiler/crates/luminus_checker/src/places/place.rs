@@ -1231,7 +1231,7 @@ fn own_address(
     path: &luminus_names::blocks::Addressing,
 ) -> Stopping<bool> {
     let mut type_ = check.checker.rules.local_type(local);
-    let mut whole = Value::Local(local);
+    let mut whole = Value::local(local);
     for &field in &path.fields {
         if check.typing().pointed(type_)?.is_some() {
             return Ok(false);

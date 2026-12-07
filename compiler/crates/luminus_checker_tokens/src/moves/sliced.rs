@@ -771,7 +771,7 @@ fn cast_to_cells(
         path: path.clone(),
         of: array_type,
         to,
-        proof: Value::Local(equal),
+        proof: Value::local(equal),
     };
     let expected = check.typing().replaced(held.type_, &path, to)?;
     let has = held.type_;

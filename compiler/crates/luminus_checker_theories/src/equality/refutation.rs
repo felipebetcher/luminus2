@@ -278,7 +278,7 @@ fn cycle_refuted(
     // The term over `x`, built from the last constructor inwards: each
     // constructor's value with its field replaced by the term so far.
     let variable = check.checker.rules.writing().proof_binder(of);
-    let (mut over_x, mut over_z) = (value_of(reader, x), Value::Local(variable));
+    let (mut over_x, mut over_z) = (value_of(reader, x), Value::local(variable));
     let mut terms = Vec::with_capacity(cycle.len());
     for &(constructor, position) in cycle.iter().rev() {
         let (head, arguments) = reader.closure.applied(constructor).expect("a constructor");
@@ -438,7 +438,7 @@ fn cycle_refuted(
     let same_type = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(lemmas.equal),
-        &[of, Value::Local(variable), over_z],
+        &[of, Value::local(variable), over_z],
     )?
     .0;
     let same = check.checker.rules.writing().proof_binder(same_type);
@@ -449,7 +449,7 @@ fn cycle_refuted(
             (same, Part::Value(same_type), None),
         ],
         body: Box::new(Part::NoBranch {
-            scrutinee: Box::new(Part::Value(Value::Local(same))),
+            scrutinee: Box::new(Part::Value(Value::local(same))),
             motive: Box::new(Part::Value(lemmas.empty)),
         }),
     };

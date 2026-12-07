@@ -386,6 +386,8 @@ impl Rows {
     /// The branch of an arm of a split: the rows it holds, as a tree
     /// under the fields it binds and then its hypotheses, which are
     /// names of the scope that the source cannot write.
+    // tidy(as_it_stands): the value of a place of the rows, as made: the scrutinee, the local a
+    // binder bound or a field of one; whether it is a local of the scope is a question of its form
     fn branch<'s>(
         &mut self,
         check: &mut Walking<'s>,
@@ -416,13 +418,10 @@ impl Rows {
             _ => None,
         };
         let root = match (self.places[place], offer.given_back) {
-            (
-                Place {
-                    value: Value::Local(local),
-                    ..
-                },
-                Some(_),
-            ) if check.checker.scope.locals().contains_key(&local) => {
+            (Place { value, .. }, Some(_))
+                if let Some(local) = value.as_it_stands().local()
+                    && check.checker.scope.locals().contains_key(&local) =>
+            {
                 Some((self.root.take(), self.root_is))
             }
             (

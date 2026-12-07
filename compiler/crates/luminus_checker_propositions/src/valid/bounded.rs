@@ -56,7 +56,7 @@ pub fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answe
         if let Some((proof, bound)) = luminus_checker_goals::lemmas::lemma(
             &mut check.asking(),
             Role::HeldBounded,
-            &[type_, Value::Local(local)],
+            &[type_, Value::local(local)],
         )? {
             hypotheses.push((proof, bound));
         }

@@ -379,7 +379,7 @@ fn named<'s, C: Says<'s>>(check: &mut Checker<'s, C>, fault: &Fault) -> String {
     };
     let mut text = check.scope.named_local(local).to_owned();
     let mut type_ = check.rules.local_type(local);
-    let mut value = luminus_rules::Value::Local(local);
+    let mut value = luminus_rules::Value::local(local);
     for &field in &fault.path {
         let Some(fields) = check.rules.fields(type_).worded().flatten() else {
             break;

@@ -55,6 +55,7 @@
 //! indices. Space: the nodes.
 
 use super::*;
+use luminus_rules::ValueForm;
 
 /// The node of a value of a type, brought to its normal form one level at
 /// a time.
@@ -444,13 +445,15 @@ fn without_body<'s>(
 // tidy(decides unfold): a value computed a call at a time, to the last call it is stuck at: no goal
 // tidy(decides shape): decided equality: a value computed as far as it goes, a literal or a
 // variable
+// tidy(as_it_stands): decided equality's reading of a value as far as it computes: it stops at an
+// unknown, an atom of the decided theory, and the proof it proposes the rules check
 fn computed(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Value> {
     let mut at = check.checker.rules.converting().read_through(value)?;
     let mut last_call = None;
     let mut operation = None;
     loop {
-        match at {
-            Value::Neutral(neutral) if called(&check.checker.rules, neutral).is_some() => {
+        match at.as_it_stands() {
+            ValueForm::Neutral(neutral) if called(&check.checker.rules, neutral).is_some() => {
                 last_call = Some(at);
                 if operation.is_none()
                     && check.checker.rules.converting().is_number_operation(at)?
@@ -470,7 +473,7 @@ fn computed(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Value> {
                     _ => break,
                 }
             }
-            Value::Neutral(neutral) => {
+            ValueForm::Neutral(neutral) => {
                 // One step, so that a call it opens to is met; a step that
                 // gives the same stuck value again is none.
                 if let Some(next) = check.typing().unfold(neutral)? {
@@ -486,7 +489,7 @@ fn computed(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Value> {
                 }
                 at = weak;
             }
-            Value::Local(local) => {
+            ValueForm::Local(local) => {
                 // A binding is its value.
                 if let Some(next) = check.checker.rules.converting().local_value(local) {
                     at = check.checker.rules.converting().read_through(next)?;
@@ -500,25 +503,25 @@ fn computed(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Value> {
             }
             // A call of a declared member is read by a rule of
             // computation on its head, as conversion reads it.
-            Value::Rigid(_) | Value::Constructed(_) => {
+            ValueForm::Rigid(_) | ValueForm::Constructed(_) => {
                 let weak = check.checker.rules.converting().weak_head(at)?;
                 if weak == at {
                     break;
                 }
                 at = weak;
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => break,
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => break,
         }
     }
-    Ok(match (at, last_call, operation) {
+    Ok(match (at.as_it_stands(), last_call, operation) {
         // A number the arithmetic reads by its operation, as `p + q` of a
         // fraction type, is not read as what it opens to: it stays the
         // call, a number the arithmetic is told of (`language/proofs.md`,
@@ -533,7 +536,7 @@ fn computed(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Value> {
         {
             operation
         }
-        (Value::Neutral(_), Some(call), _) => call,
+        (ValueForm::Neutral(_), Some(call), _) => call,
         _ => at,
     })
 }
@@ -904,8 +907,8 @@ fn field_node<'s>(
         return Ok(None);
     };
     let subject = match (shape.of, shape.head) {
-        (Some(of), _) => Value::Neutral(of),
-        (None, HeadShape::Local(local)) => Value::Local(local),
+        (Some(of), _) => Value::neutral(of),
+        (None, HeadShape::Local(local)) => Value::local(local),
         (None, HeadShape::Member(member)) => member,
         _ => return Ok(None),
     };

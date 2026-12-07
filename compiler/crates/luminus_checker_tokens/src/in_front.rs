@@ -346,7 +346,7 @@ pub fn taken_apart(
     let type_ = check.checker.rules.local_type(proof);
     let environment = check.checker.rules.writer().environment_now();
     let probed = luminus_checker_asking::heads::where_it_stands(check, |check| {
-        let asked = (type_, Value::Local(proof), constructor, environment);
+        let asked = (type_, Value::local(proof), constructor, environment);
         // A refusal is the rule's to say where the statement is written.
         luminus_rules::Typing::probing(check, asked, |_, _| ()).refused_as_none()?;
         Ok(())

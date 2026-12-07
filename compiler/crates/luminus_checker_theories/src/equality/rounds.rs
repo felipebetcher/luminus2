@@ -109,7 +109,7 @@ pub(super) fn stated_equal(
         value,
         names: Some(named),
     });
-    Ok(Some((Value::Local(named), type_)))
+    Ok(Some((Value::local(named), type_)))
 }
 
 /// A hole of a type solved by the steps written, the last at `place`:

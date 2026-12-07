@@ -372,7 +372,7 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let smaller_measure = measure_of(&mut check.asking(), asked)?;
-    let fuel = Value::Local(binder);
+    let fuel = Value::local(binder);
     let fuel_type = check.checker.rules.local_type(binder);
     let Some((fields, _)) =
         luminus_checker_report::printer::field_signs(&mut check.checker, fuel_type)?

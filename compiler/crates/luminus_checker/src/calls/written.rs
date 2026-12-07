@@ -215,7 +215,7 @@ pub(crate) fn given_back(
         {
             continue;
         }
-        let Some(type_) = check.typing().type_of_value(Value::Local(local))? else {
+        let Some(type_) = check.typing().type_of_value(Value::local(local))? else {
             continue;
         };
         if matches!(

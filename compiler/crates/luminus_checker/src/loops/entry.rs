@@ -476,7 +476,7 @@ pub(super) fn with_cells<'s>(
                 luminus_checker_tokens::search::address::access_address(check.checker(), type_)?
                 && check
                     .asking()
-                    .converts_where_it_stands(address, Value::Local(at))?
+                    .converts_where_it_stands(address, Value::local(at))?
             {
                 found = Some(index);
                 break;

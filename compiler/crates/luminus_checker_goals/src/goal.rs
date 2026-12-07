@@ -160,7 +160,7 @@ fn named(
                 value,
                 names: Some(named),
             });
-            Ok(Value::Local(named))
+            Ok(Value::local(named))
         }
         other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => Err(other),
     }
@@ -349,9 +349,9 @@ impl Goal<'_> {
             luminus_checker_asking::unify::give_fitted(
                 &mut check.asking(),
                 &mut telescope,
-                Value::Local(local),
+                Value::local(local),
             )?;
-            within.hypotheses.push((Value::Local(local), binder));
+            within.hypotheses.push((Value::local(local), binder));
             let mark = signs.get(position).and_then(|sign| sign.mark);
             binders.push((local, ProofPart::Value(binder), mark));
         }
@@ -499,7 +499,7 @@ impl Goal<'_> {
         let mut found = self.scope(check)?;
         found.extend(
             self.parameters()
-                .map(|&(local, type_, _)| (Value::Local(local), type_)),
+                .map(|&(local, type_, _)| (Value::local(local), type_)),
         );
         Ok(found)
     }
@@ -542,7 +542,7 @@ impl Goal<'_> {
         }
         for &(local, type_, _) in self.parameters().rev() {
             if luminus_checker_asking::unify::head_of(&mut check.asking(), type_)? == Some(head) {
-                found.push((Value::Local(local), type_));
+                found.push((Value::local(local), type_));
             }
         }
         for fact in

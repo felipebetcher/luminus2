@@ -198,7 +198,7 @@ pub enum Blocking {
     OnAVariable(StuckOn),
     /// An unknown alone, not solved where it was read.
     OnAnUnknown,
-    /// A value not forced yet (`Value::suspended`).
+    /// A value not forced yet (`ValueForm::Suspended`).
     Suspended,
 }
 

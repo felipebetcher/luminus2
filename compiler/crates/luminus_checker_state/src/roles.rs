@@ -37,6 +37,7 @@
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::TypingReads;
+use luminus_rules::ValueForm;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -579,15 +580,18 @@ pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
 // tidy(decides shape): a call of a role's member read through its bindings, before a definition
 // unfolds
 // tidy(decides roles_called): the one finder of a call of the member that plays a role
+// tidy(as_it_stands): unlisted before `Value` was closed
 pub fn played_call(
     check: &mut Checker<'_>,
     value: Value,
     roles: &[Role],
 ) -> Result<Option<Vec<Value>>, luminus_rules::Wrong> {
-    let (block, member, arguments) = match (value, check.typing().shape(value)?.0.member_applied())
-    {
+    let (block, member, arguments) = match (
+        value.as_it_stands(),
+        check.typing().shape(value)?.0.member_applied(),
+    ) {
         (_, Some((mentioned, Some(arguments)))) => (mentioned.block, mentioned.member, arguments),
-        (Value::Neutral(neutral), _) => match crate::roles::called(&check.rules, neutral) {
+        (ValueForm::Neutral(neutral), _) => match crate::roles::called(&check.rules, neutral) {
             Some(call) => call,
             None => match called_with_no_body(check, neutral)? {
                 Some(call) => call,

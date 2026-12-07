@@ -354,7 +354,7 @@ fn split_found(
                 if check.typing().constructors_split(own)?.is_some() {
                     continue;
                 }
-                (Value::Local(variable), None)
+                (Value::local(variable), None)
             }
         };
         let mut seen = false;
@@ -438,7 +438,7 @@ fn by_bounds(
                 value,
                 names: Some(named),
             });
-            more.push((Value::Local(named), fact));
+            more.push((Value::local(named), fact));
         }
     }
     if more.is_empty() {
@@ -469,7 +469,7 @@ fn bounds(check: &mut Searching<'_, '_>, atom: Value) -> Stopping<Option<Bounds>
     let mut least: Option<(Vec<u32>, Value)> = None;
     let mut greatest: Option<(Vec<u32>, Value)> = None;
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
-        let asked = (type_, Value::Local(variable), number, environment);
+        let asked = (type_, Value::local(variable), number, environment);
         let Some(words) = luminus_rules::Typing::probing(check, asked, |check, _| {
             match check.checker.rules.converting().weak_head(atom) {
                 Ok(value) => check
@@ -586,7 +586,7 @@ pub fn waited(check: &mut Searching<'_, '_>, roots: &[Value]) -> Stopping<Vec<Wa
                         (Some(of), _) => {
                             let (root, through) = through(&read);
                             found.push(Waited::Value {
-                                value: Value::Neutral(of),
+                                value: Value::neutral(of),
                                 root,
                                 through,
                             });
@@ -639,7 +639,7 @@ pub fn waited(check: &mut Searching<'_, '_>, roots: &[Value]) -> Stopping<Vec<Wa
                     _ => {}
                 }
                 if let Some(of) = shape.of {
-                    next.push(Value::Neutral(of));
+                    next.push(Value::neutral(of));
                 }
             }
             Shape::Rigid(_, Some(arguments)) | Shape::Tuple(arguments) => {
@@ -726,7 +726,7 @@ fn split_variable(
         if !spent(check, goal)? {
             return Ok(Answer::Fails(Failure::Stopped(Budget::Splits)));
         }
-        let asked = (type_, Value::Local(variable), number, environment);
+        let asked = (type_, Value::local(variable), number, environment);
         let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
             let Some(bound) = case_bound(&mut check.asking(), probe)? else {
                 return Ok(None);
@@ -734,12 +734,12 @@ fn split_variable(
             let mut hypotheses = base.hypotheses.clone();
             let mut made = base.made.clone();
             for &field in &bound.fields {
-                hypotheses.push((Value::Local(field), check.checker.rules.local_type(field)));
+                hypotheses.push((Value::local(field), check.checker.rules.local_type(field)));
                 made.push((field, below.clone()));
             }
             for &hypothesis in &bound.hypotheses {
                 hypotheses.push((
-                    Value::Local(hypothesis),
+                    Value::local(hypothesis),
                     check.checker.rules.local_type(hypothesis),
                 ));
             }
@@ -766,7 +766,7 @@ fn split_variable(
                         .checker
                         .rules
                         .converting()
-                        .weak_head(Value::Local(variable))?;
+                        .weak_head(Value::local(variable))?;
                     Some(luminus_checker_report::printer::printed(
                         check.checker,
                         refined,
@@ -792,7 +792,7 @@ fn split_variable(
             }),
             Answer::Fails(Failure::Refuted(refutation)) => {
                 let name =
-                    luminus_checker_report::printer::printed(check.checker, Value::Local(variable));
+                    luminus_checker_report::printer::printed(check.checker, Value::local(variable));
                 let asked = luminus_checker_report::printer::printed(check.checker, motive);
                 return Ok(in_case(check.checker, refutation, (name, case), asked));
             }
@@ -890,7 +890,7 @@ fn split_decision(
         if !spent(check, goal)? {
             return Ok(Some(Answer::Fails(Failure::Stopped(Budget::Splits))));
         }
-        let asked = (decision_type, Value::Local(variable), number, environment);
+        let asked = (decision_type, Value::local(variable), number, environment);
         let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
             let bound = match case_bound(&mut check.asking(), probe)? {
                 Some(bound) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
@@ -898,7 +898,7 @@ fn split_decision(
             };
             let field = bound.fields[0];
             let mut hypotheses = base.hypotheses.clone();
-            hypotheses.push((Value::Local(field), check.checker.rules.local_type(field)));
+            hypotheses.push((Value::local(field), check.checker.rules.local_type(field)));
             let mut decided = base.decided.clone();
             decided.push(proposition);
             let within = Within {
@@ -1032,7 +1032,7 @@ fn generalized(
     let equation_type = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Member(equal),
-        &[type_, scrutinee, Value::Local(variable)],
+        &[type_, scrutinee, Value::local(variable)],
     )?
     .0;
     let equation = check.checker.rules.writing().proof_binder(equation_type);
@@ -1067,7 +1067,7 @@ fn generalized(
                 let binder = check.checker.rules.writing().proof_binder(over);
                 binders.push((binder, ProofPart::Value(over), None));
                 arguments.push(ProofPart::Value(proof));
-                inside.push((Value::Local(binder), over));
+                inside.push((Value::local(binder), over));
             }
             // A hypothesis that cannot be written over the variable is
             // not taken over.
@@ -1086,7 +1086,7 @@ fn generalized(
     if binders.is_empty() && motive == goal.type_() {
         return Ok(None);
     }
-    inside.push((Value::Local(equation), equation_type));
+    inside.push((Value::local(equation), equation_type));
     let mut taken = base.taken;
     taken.push(scrutinee);
     let within = Within {

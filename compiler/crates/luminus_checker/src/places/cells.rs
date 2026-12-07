@@ -110,7 +110,7 @@ pub(crate) fn bind<'s>(
         check,
         item,
         Some(written),
-        (Some(Value::Local(initial)), held),
+        (Some(Value::local(initial)), held),
         false,
     )
     .map(|_| ())
@@ -441,7 +441,7 @@ pub(crate) fn read(
         let Some(held) = luminus_checker_tokens::search::address::held_at(
             &mut check.tokens(),
             node,
-            Value::Local(at),
+            Value::local(at),
         )?
         else {
             return Err(check.checker.error_found_by(

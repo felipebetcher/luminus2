@@ -159,7 +159,7 @@ pub(crate) fn fact_found(
         &[],
         (held, target),
     )?;
-    Ok(Found::Fact(Value::Local(local)))
+    Ok(Found::Fact(Value::local(local)))
 }
 
 /// Answers a `_` of a fact that no call gives last, the unknown of

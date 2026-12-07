@@ -190,7 +190,7 @@ pub(crate) fn ends(
         let zero = natural(check, 0)?;
         fitted(check, measured, every_type, zero)?;
         for call in &measured.calls {
-            solve_call(check, call, Value::Local(binder))?;
+            solve_call(check, call, Value::local(binder))?;
         }
         check.tokens.fuel_maker(join, every);
         return Ok((order, waits));

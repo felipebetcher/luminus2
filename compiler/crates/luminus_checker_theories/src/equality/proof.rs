@@ -542,7 +542,7 @@ fn congruence_of_field(
                 kind: luminus_rules::terms::Kind::Erased,
                 binders: vec![(variable, Part::Value(record), None)],
                 body: Box::new(Part::Field(
-                    Box::new(Part::Value(Value::Local(variable))),
+                    Box::new(Part::Value(Value::local(variable))),
                     field,
                 )),
             },
@@ -572,7 +572,7 @@ pub(super) fn head_alone(
         .neutral()
         && let Some(of) = check.checker.rules.neutral(neutral).of
     {
-        return Ok(Value::Neutral(of));
+        return Ok(Value::neutral(of));
     }
     Ok(luminus_checker_asking::unify::applied(
         &mut check.asking(),
@@ -624,29 +624,29 @@ pub(super) fn congruence_of_call(
     for (position, &argument) in arguments.iter().enumerate() {
         let type_ = check.checker.rules.converting().parameter(&telescope)?;
         let variable = check.checker.rules.writing().proof_binder(type_);
-        luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::Local(variable))?;
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::local(variable))?;
         match differing.iter().position(|&at| at == position) {
             Some(field) => {
                 apart.push((variable, Part::Value(type_), None));
                 call.push(match whole {
                     Some(whole) => {
-                        Part::Field(Box::new(Part::Value(Value::Local(whole))), field as u32)
+                        Part::Field(Box::new(Part::Value(Value::local(whole))), field as u32)
                     }
-                    None => Part::Value(Value::Local(variable)),
+                    None => Part::Value(Value::local(variable)),
                 });
             }
             None => {
                 fields.push(ProofStep {
                     type_: Part::Value(type_),
                     value: Part::Field(
-                        Box::new(Part::Value(Value::Local(held))),
+                        Box::new(Part::Value(Value::local(held))),
                         kept.len() as u32,
                     ),
                     names: Some(variable),
                 });
                 kept.push((variable, Part::Value(type_), None));
                 kept_values.push(Part::Value(argument));
-                call.push(Part::Value(Value::Local(variable)));
+                call.push(Part::Value(Value::local(variable)));
             }
         }
     }

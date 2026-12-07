@@ -169,7 +169,7 @@ fn linked_roots(check: &mut Asking<'_, '_>, root: Value) -> Stopping<Vec<Value>>
     let mut roots = vec![root];
     for linked in class(check, local)? {
         if linked != local {
-            roots.push(Value::Local(linked));
+            roots.push(Value::local(linked));
         }
     }
     Ok(roots)

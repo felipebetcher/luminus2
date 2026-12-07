@@ -96,7 +96,7 @@ pub(super) fn transport<'s>(
     )?;
     if named
         .iter()
-        .any(|&(_, local)| local != variable && Value::Local(local) != scrutinee_value)
+        .any(|&(_, local)| local != variable && Value::local(local) != scrutinee_value)
     {
         return Ok(None);
     }
@@ -114,7 +114,7 @@ pub(super) fn transport<'s>(
     {
         return Ok(None);
     }
-    let variable = Value::Local(variable);
+    let variable = Value::local(variable);
     let cast = cast_over(
         check,
         of,

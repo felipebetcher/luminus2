@@ -538,7 +538,7 @@ fn right_side<'s>(
                 let condition = check.checker.rules.converting().parameter(&telescope)?;
                 let variable = check.checker.rules.writing().proof_binder(condition);
                 conditions.push(variable);
-                Value::Local(variable)
+                Value::local(variable)
             }
         };
         // A value of another type than its binder's: the rule does not

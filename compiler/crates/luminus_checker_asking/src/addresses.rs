@@ -81,6 +81,7 @@
 //! is O(the links of its locals), each a lookup.
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::ValueForm;
 use luminus_rules::{AddressStep, Local, Value};
 
 use crate::view::Asking;
@@ -356,6 +357,8 @@ pub(crate) struct Link {
 
 /// The link an equation of two addresses makes, where one side is a
 /// local and the other starts from a local; none otherwise.
+// tidy(as_it_stands): the two sides of an equation of addresses, read as it stands as the equation
+// is (`unify.rs`, `address_link`)
 pub(crate) fn link(
     check: &mut Asking<'_, '_>,
     left: Value,
@@ -367,8 +370,8 @@ pub(crate) fn link(
     );
     let order =
         |check: &Asking<'_, '_>, local: Local| check.checker.scope.locals().get(&local).copied();
-    Ok(match (left, right) {
-        (Value::Local(one), Value::Local(other)) if one != other => {
+    Ok(match (left.as_it_stands(), right.as_it_stands()) {
+        (ValueForm::Local(one), ValueForm::Local(other)) if one != other => {
             // Of two locals, the one bound later is defined.
             let (defined, root) = if order(check, one) > order(check, other) {
                 (one, other)

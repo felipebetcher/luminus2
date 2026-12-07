@@ -596,7 +596,7 @@ fn held(check: &mut Searching<'_, '_>, token: &Held) -> Stopping<Option<Value>> 
     {
         return Ok(None);
     }
-    let mut value = Value::Local(token.local);
+    let mut value = Value::local(token.local);
     for &field in &token.path {
         value = check.checker.rules.field_of(value, field)?;
     }

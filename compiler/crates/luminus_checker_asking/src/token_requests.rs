@@ -112,8 +112,8 @@ pub fn headed(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Heade
     let (function, arguments, mut below) = match shape.elimination {
         Some(EliminationShape::Apply(arguments)) => {
             let function = match (shape.of, shape.head) {
-                (Some(of), _) => Value::Neutral(of),
-                (None, HeadShape::Local(local)) => Value::Local(local),
+                (Some(of), _) => Value::neutral(of),
+                (None, HeadShape::Local(local)) => Value::local(local),
                 (None, HeadShape::Member(member)) => member,
                 _ => return Ok(None),
             };
@@ -135,8 +135,8 @@ pub fn headed(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Heade
                     return Ok(Some(called));
                 }
                 let scrutinee = match (step.of, root) {
-                    (Some(of), _) => Some(Value::Neutral(of)),
-                    (None, Rooted::Local(local)) => Some(Value::Local(local)),
+                    (Some(of), _) => Some(Value::neutral(of)),
+                    (None, Rooted::Local(local)) => Some(Value::local(local)),
                     (None, Rooted::Member(_)) => None,
                 };
                 if let Some(scrutinee) = scrutinee

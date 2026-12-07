@@ -997,7 +997,7 @@ fn value_of(
             };
             // A value, read where no use is counted: the part stands in
             // types.
-            let field = check.typing().field_of(Value::Local(binder), field)?;
+            let field = check.typing().field_of(Value::local(binder), field)?;
             return Ok(Some(field));
         }
         Choice::Fixed => return Err(luminus_rules::Wrong::malformed().into()),

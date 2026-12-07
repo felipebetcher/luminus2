@@ -171,7 +171,7 @@ fn cases(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<Option<Vec<Cas
             luminus_checker_asking::unify::give_record_field(
                 &mut check.asking(),
                 &mut record,
-                Value::Local(local),
+                Value::local(local),
             )?;
             fields.push((local, field));
         }
@@ -210,7 +210,7 @@ fn fields_proved(
                 let given: Vec<Value> = case
                     .fields
                     .iter()
-                    .map(|&(local, _)| Value::Local(local))
+                    .map(|&(local, _)| Value::local(local))
                     .collect();
                 let Some(value) = luminus_checker_asking::unify::constructor_fields(
                     &mut check.asking(),
@@ -329,7 +329,7 @@ impl Chain<'_, '_> {
         let environment = check.checker.rules.writer().environment_now();
         let type_ = self.type_;
         let yes = DecisionForm::Yes.number();
-        let asked = (decision_type, Value::Local(variable), yes, environment);
+        let asked = (decision_type, Value::local(variable), yes, environment);
         let probed = luminus_rules::Typing::probing(check, asked, |check, probe| {
             let Some(bound) = single_field(&mut check.asking(), probe)? else {
                 return Ok(None);
@@ -339,7 +339,7 @@ impl Chain<'_, '_> {
                 &mut check.asking(),
                 type_,
                 case.number,
-                &[Value::Local(bound.fields[0])],
+                &[Value::local(bound.fields[0])],
             )
             .map(|at| {
                 at.and_then(|at| at.value)
@@ -385,7 +385,7 @@ impl Chain<'_, '_> {
         });
         Ok(Some((
             decision_type,
-            Value::Local(variable),
+            Value::local(variable),
             DecisionForm::No.number(),
             environment,
         )))
@@ -442,7 +442,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'_, 's>> for Chain<'_, '_> {
         };
         let field = bound.fields[0];
         self.more
-            .push((Value::Local(field), check.checker.rules.local_type(field)));
+            .push((Value::local(field), check.checker.rules.local_type(field)));
         if let Some(level) = self.levels.last_mut() {
             level.no = Some(bound);
         }

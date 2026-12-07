@@ -112,6 +112,7 @@ use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
+use luminus_rules::ValueForm;
 use luminus_rules::terms::{ConstructorNumber, Inferable};
 use luminus_rules::{Expected, Fresh, Shape, Subject, Typed, Value, Wrong};
 use luminus_structures::Map;
@@ -526,14 +527,16 @@ impl Rows {
 
     /// The term of a place, for a statement that binds a name to it: the
     /// scrutinee, or the local a split bound.
+    // tidy(as_it_stands): the value of a place of the rows, as made: the scrutinee, the local a
+    // binder bound or a field of one; whether it is a local of the scope is a question of its form
     pub(super) fn placed(&mut self, check: &mut Walking<'_>, place: usize) -> Stopping<Typed> {
         let Place { at, value, .. } = self.places[place];
-        match (at, value) {
+        match (at, value.as_it_stands()) {
             (Stands::Root, _) if let Some((address, _)) = self.address => {
                 Ok(check.checker.rules.writing().written_typed(address)?)
             }
             (Stands::Root, _) => Ok(self.root(check)?.into()),
-            (Stands::Level(_), Value::Local(local)) => {
+            (Stands::Level(_), ValueForm::Local(local)) => {
                 Ok(check.typing().variable(Fresh::NEW, local)?)
             }
             (Stands::Level(_), _) => Err(Wrong::malformed().into()),

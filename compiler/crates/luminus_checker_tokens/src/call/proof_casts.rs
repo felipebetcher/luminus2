@@ -692,7 +692,7 @@ pub(crate) fn planned_where_equal(
             return Ok(None);
         }
         let next = check.typing().replaced(current, &path, to_side)?;
-        let place = Value::Local(check.checker.rules.writing().proof_binder(of));
+        let place = Value::local(check.checker.rules.writing().proof_binder(of));
         let family = (check.typing().replaced(current, &path, place)?, place);
         planned.push((of, (from_side, to_side), family, proof, current));
         current = next;
@@ -747,7 +747,7 @@ pub(crate) fn named_proofs(
             proved(check, given, equation)
         })?;
         match named {
-            crate::in_front::InFront::Written(local) => *proof = Value::Local(local),
+            crate::in_front::InFront::Written(local) => *proof = Value::local(local),
             crate::in_front::InFront::NoneStands(_) => {}
         }
     }
@@ -780,7 +780,7 @@ pub(crate) fn planned_along(
     for step in steps {
         let from_side = check.typing().at_path(current, &step.path)?;
         let next = check.typing().replaced(current, &step.path, step.to)?;
-        let place = Value::Local(check.rules.writing().proof_binder(step.of));
+        let place = Value::local(check.rules.writing().proof_binder(step.of));
         let family = (check.typing().replaced(current, &step.path, place)?, place);
         planned.push((step.of, (from_side, step.to), family, step.proof, current));
         current = next;

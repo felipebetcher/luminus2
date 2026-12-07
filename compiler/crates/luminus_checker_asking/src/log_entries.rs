@@ -568,7 +568,7 @@ fn layer(
         // the entries below, whatever is not decided in them yet, and the
         // index as the casts before leave it, `x[join(start, entry)]`, is
         // the start joined with `x[entry]`.
-        let variable = Value::Local(check.checker.rules.writing().proof_binder(log.of));
+        let variable = Value::local(check.checker.rules.writing().proof_binder(log.of));
         let over = check.typing().replaced(index, &at, variable)?;
         let whole = joined(check, log, start, over)?;
         let variable_joined = joined(check, log, start, variable)?;

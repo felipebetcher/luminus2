@@ -45,6 +45,7 @@ use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
+use luminus_rules::ValueForm;
 use luminus_rules::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_rules::{
     BinderPart, CutPart, CutThroughPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
@@ -815,6 +816,7 @@ fn record_in_cell(
 
 /// The record of the fields given, in a cell of type `of` that is not
 /// packed.
+// tidy(as_it_stands): unlisted before `Value` was closed
 fn record_of_cell(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -996,26 +998,32 @@ fn record_of_cell(
             luminus_checker_asking::unify::converted(&mut check.asking(), value, shell)?;
         }
     }
-    let built = match check.checker.rules.converting().weak_head(record)? {
-        Value::TupleType(_) => {
+    let built = match check
+        .checker
+        .rules
+        .converting()
+        .weak_head(record)?
+        .as_it_stands()
+    {
+        ValueForm::TupleType(_) => {
             luminus_checker_asking::unify::tuple_at(&mut check.asking(), record, &values)?
         }
-        weak @ (Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Local(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_)) => {
+        weak @ (ValueForm::Sort(..)
+        | ValueForm::FunctionType(_)
+        | ValueForm::Function(_)
+        | ValueForm::Rigid(_)
+        | ValueForm::Tuple(_)
+        | ValueForm::Constructed(_)
+        | ValueForm::Local(_)
+        | ValueForm::Unknown(_)
+        | ValueForm::Neutral(_)
+        | ValueForm::Suspended(_)
+        | ValueForm::Over(_)
+        | ValueForm::Literal(_)) => {
             let Some((mentioned, arguments)) = luminus_checker_asking::shapes::called(
                 &mut check.asking(),
                 luminus_checker_asking::shapes::Stands::WhereTheStepStands,
-                weak,
+                Value::from(weak),
             )?
             else {
                 return Ok(None);

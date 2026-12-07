@@ -659,7 +659,7 @@ fn opened<'g>(
                 luminus_checker_asking::unify::give_fitted(
                     &mut check.asking(),
                     &mut telescope,
-                    Value::Local(local),
+                    Value::local(local),
                 )?;
                 let mark = signs.get(position).and_then(|sign| sign.mark);
                 binders.push((local, type_, mark));

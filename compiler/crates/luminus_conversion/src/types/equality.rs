@@ -60,7 +60,7 @@
 //! **Two types of one shape.** The equality of the type of a binder is
 //! under the binders before it: a type that is those binders of the
 //! first type, then the `Equal` of the two types, the second read with
-//! the binders cast (`RowNode::Over`, `Value::over`). No term writes
+//! the binders cast (`RowNode::Over`, `ValueForm::Over`). No term writes
 //! that type, so it is a value of its own, which the telescope reads as
 //! a function type. This is how CIC^obs compares two dependent products
 //! (Pujet and Tabareau, POPL 2022, figure 4) and two applications of

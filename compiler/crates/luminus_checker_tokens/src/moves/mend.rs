@@ -306,7 +306,7 @@ pub(crate) fn mended_at(
             // gave, where their values are still in scope (`luminus_checker`, `starts.rs`).
             for &(field, local) in &given {
                 if !changed.iter().any(|(at, _)| *at == field) {
-                    changed.push((field, Value::Local(local)));
+                    changed.push((field, Value::local(local)));
                 }
             }
             // The record is the constructor the shell was cut at applied
@@ -500,7 +500,7 @@ fn no_record(check: &mut Checker<'_>, node: Node) -> Stop {
 
 /// The value of a token in hand: its local, read through its fields.
 pub(crate) fn held_value(check: &mut Asking<'_, '_>, held: &Held) -> Stopping<Value> {
-    let mut value = Value::Local(held.local);
+    let mut value = Value::local(held.local);
     for &step in &held.path {
         value = check.typing().field_of(value, step)?;
     }
@@ -662,7 +662,7 @@ fn rebuilt(
         Ok(
             match check
                 .asking()
-                .converts_where_it_stands(holds, Value::Local(named))?
+                .converts_where_it_stands(holds, Value::local(named))?
             {
                 true => Tried::Kept(held),
                 false => Tried::GivenUp(()),

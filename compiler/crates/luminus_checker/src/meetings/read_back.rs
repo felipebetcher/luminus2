@@ -64,7 +64,7 @@ pub(super) fn constructor_here(
     let Some((constructor, _)) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
-        Value::Local(variable),
+        Value::local(variable),
     )?
     else {
         return Ok(None);
@@ -143,7 +143,7 @@ pub(super) fn read_back(
     let environment = check.checker.rules.writer().environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
-        let asked = (of, Value::Local(variable), number, environment);
+        let asked = (of, Value::local(variable), number, environment);
         let Some(bound) = luminus_rules::Typing::probing(check, asked, |check, probe| {
             luminus_checker_goals::case_readers::case_bound(&mut check.asking(), probe)
         })?

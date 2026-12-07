@@ -74,7 +74,7 @@ pub fn inverse(
     let environment = check.checker.rules.writer().environment_now();
     let mut heads: Vec<ConstructorHead> = Vec::with_capacity(count);
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
-        let asked = (type_, Value::Local(variable), number, environment);
+        let asked = (type_, Value::local(variable), number, environment);
         let Some(head) = luminus_rules::Typing::probing(check, asked, |check, _| {
             constructor_head(&mut check.asking(), call)
         })?

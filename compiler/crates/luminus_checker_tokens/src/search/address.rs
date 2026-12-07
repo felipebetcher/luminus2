@@ -842,7 +842,7 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
         &mut check.asking(),
         content,
         luminus_rules::enumerations::ContentForm::Initialized.number(),
-        &[of, Value::Local(value)],
+        &[of, Value::local(value)],
     )?;
     let content_type =
         luminus_checker_asking::library::applied(&mut check.asking(), content, &[of])?;
@@ -856,7 +856,7 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
         path,
         of: content_type,
         to: initialized,
-        proof: Value::Local(same),
+        proof: Value::local(same),
     };
     let has = held.type_;
     let local = cast_in_front(

@@ -516,7 +516,7 @@ fn decided_asked(
             if luminus_checker_asking::unify::give_fitted(
                 &mut check.asking(),
                 &mut telescope,
-                Value::Local(local),
+                Value::local(local),
             )
             .refused_as_none()?
             .is_none()

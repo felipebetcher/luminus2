@@ -37,10 +37,16 @@
 //! - A rule that reads the head of a type asks it of `Settled`
 //!   (`luminus_conversion`, `weak_head.rs`), which only the opening that
 //!   passes the wait up makes, so a "no" there is a "no" under every
-//!   solution. Reading the value as it stands (`luminus_values`,
-//!   `AsItStands`) says "no" of an unknown not solved yet: each reader that
-//!   does says why the value as it is now is the answer (`as_it_stands`),
-//!   and a module whose work is a value as it stands says so at its top.
+//!   solution. The form of a value is private to `luminus_values`
+//!   (`Value`), so above that crate rustc refuses every read of it but
+//!   `Settled` and one door, `Value::as_it_stands`, which settles nothing
+//!   and says "no" of an unknown not solved yet. Every reader through the
+//!   door, in every crate above values, conversion among them, says why
+//!   the value as it is now is the answer (`as_it_stands`), and a module
+//!   whose work is a value as it stands says so at its top. A reader whose
+//!   reason is not known yet is marked "unlisted before `Value` was
+//!   closed", and `scratchpad/specification/failing.md` lists it, until
+//!   it reads `Settled` or its reason is found.
 //!
 //! Time: O(the bytes of the sources) for each pattern, and O(the items of
 //! a file) for each match.
@@ -353,7 +359,7 @@ pub(crate) const QUESTIONS: &[Question] = &[
     Question { rule: "forces_wait", name: "paths_meet", texts: &["Boundary::paths_meet("], scope: &[Group::Checker] },
     Question { rule: "forces_wait", name: "decided_for_the_block", texts: &["decided_for_the_block("], scope: &[Group::Checker] },
     Question { rule: "forces_wait", name: "claim_read", texts: &["Boundary::claim_read("], scope: &[Group::Checker] },
-    Question { rule: "as_it_stands", name: "", texts: &[".as_it_stands()"], scope: &[Group::Rules, Group::Checker] },
+    Question { rule: "as_it_stands", name: "", texts: &[".as_it_stands()"], scope: &[Group::Rules, Group::Solvers, Group::Checker, Group::Run] },
 ];
 
 /// Each place a question is asked that no mark excuses.
