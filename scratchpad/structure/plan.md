@@ -170,6 +170,12 @@ moves become rows of the table below before any is started.
 | Waits 4: the statement's door holds no wait | sized by the count Waits 3 leaves | `blame_ended` has no arm for a wait |
 | Design: the order (`designs/order.md`), after the waits | reads the 17 fixes, the 12 places that answer now with no later check and the 4 readers with no reason (`designs/waits.md`, The 17 O rows), the 7 callers of `pressed`, the two programs that fail under `Woken`; decides the 6 places the text does not settle (rows 7, 13, 26, 61, 62, 64) by what other checkers do | it counts the places an answer can follow the order of the work, and the moves say what each waits on |
 
+How a move of this step is checked: the tidy and the quick run before
+each push; once, when the move is whole, `scratchpad/structure/pairs.sh`
+on the folders it reaches, which compares with the failures of `main`
+held in `scratchpad/structure/pairs/`. No run of `main` is made to
+compare with, and none is repeated after a rebase.
+
 What is not in this step, and waits in `failing.md`: the 68 older
 failures of the meetings, the 4 programs that fail under a tuning, and
 the costs.
