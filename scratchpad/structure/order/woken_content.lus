@@ -1,0 +1,23 @@
+// r1 inside steps taken up: a value where its `Content` may be expected.
+external make: ghost function (T: Type = _) -> T;
+external same: ghost function (T: Type = _, a: T, b: T) -> Unit;
+value_first = ghost function (v: u64, content: Content(u64)) -> Unit {
+    y1 = make();
+    y2 = make();
+    c1 = match y1 { .Zero { v } .Successor(_) { v } };
+    c2 = match y2 { .Zero { content } .Successor(_) { content } };
+    s = same(a = c1, b = c2);
+    q = (first = y1, second = y2);
+    r: (first: Natural, second: Natural) = q;
+    .()
+};
+content_first = ghost function (v: u64, content: Content(u64)) -> Unit {
+    y1 = make();
+    y2 = make();
+    c1 = match y1 { .Zero { content } .Successor(_) { content } };
+    c2 = match y2 { .Zero { v } .Successor(_) { v } };
+    s = same(a = c1, b = c2);
+    q = (first = y1, second = y2);
+    r: (first: Natural, second: Natural) = q;
+    .()
+};

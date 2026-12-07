@@ -1,0 +1,25 @@
+// Rows 8 inside steps taken up: two `match`es wait on two scrutinees,
+// whose types one comparison fixes; their results are one type.
+external make: ghost function (T: Type = _) -> T;
+external word: function () -> u64;
+external same: ghost function (T: Type = _, a: T, b: T) -> Unit;
+two_wakes = ghost function (n: Natural) -> Unit {
+    y1 = make();
+    y2 = make();
+    c1 = match y1 { .Zero { word() } .Successor(_) { word() } };
+    c2 = match y2 { .Zero { n } .Successor(_) { n } };
+    s = same(a = c1, b = c2);
+    q = (first = y1, second = y2);
+    r: (first: Natural, second: Natural) = q;
+    .()
+};
+number_first = ghost function (n: Natural) -> Unit {
+    y1 = make();
+    y2 = make();
+    c1 = match y1 { .Zero { n } .Successor(_) { n } };
+    c2 = match y2 { .Zero { word() } .Successor(_) { word() } };
+    s = same(a = c1, b = c2);
+    q = (first = y1, second = y2);
+    r: (first: Natural, second: Natural) = q;
+    .()
+};

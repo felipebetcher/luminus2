@@ -1,0 +1,57 @@
+# The quick run (as written, LastFirst): place, order, where the walk stands
+  11 ORDER7 r1 LastFirst chosen
+  16 ORDER7 r1 LastFirst woken_tokens
+  19 ORDER7 r1 LastFirst woken_walk
+3173 ORDER7 r1 LastFirst written
+  65 ORDER7 row12 LastFirst written
+   2 ORDER7 row3 LastFirst written
+   1 ORDER7 row8 LastFirst woken_walk
+ 978 ORDER7 row8 LastFirst written
+   1 ORDER7 row9 LastFirst woken_walk
+ 978 ORDER7 row9 LastFirst written
+programs: 876 programs, 0 failed, 0 owed
+
+# library/ and examples/ under tunings=all
+  16 ORDER7 r1 AtStatementEnd woken_tokens
+1865 ORDER7 r1 AtStatementEnd written
+  16 ORDER7 r1 FirstFirst woken_tokens
+1865 ORDER7 r1 FirstFirst written
+  96 ORDER7 r1 LastFirst woken_tokens
+10801 ORDER7 r1 LastFirst written
+   1 ORDER7 row12 AtStatementEnd written
+   1 ORDER7 row12 FirstFirst written
+   6 ORDER7 row12 LastFirst written
+   1 ORDER7 row3 AtStatementEnd written
+   1 ORDER7 row3 FirstFirst written
+   6 ORDER7 row3 LastFirst written
+ 671 ORDER7 row8 AtStatementEnd written
+ 671 ORDER7 row8 FirstFirst written
+3925 ORDER7 row8 LastFirst written
+ 671 ORDER7 row9 AtStatementEnd written
+ 671 ORDER7 row9 FirstFirst written
+3925 ORDER7 row9 LastFirst written
+programs: 49 programs, 2 failed, 0 owed
+
+# The statements where a step taken up reached a place, the quick run
+  16 ORDER7 r1 LastFirst woken_tokens | main = function (effects: Effects(.Nil)) -> Exited {
+   6 ORDER7 r1 LastFirst woken_walk | through_a_tuple: Equal(1, 1) = {
+   5 ORDER7 r1 LastFirst chosen | in_a_lambda = tracked function (t: Token, c: Choice) -> (t: Token) {
+   3 ORDER7 r1 LastFirst woken_walk | spelled: Equal(three, List.Prepend(1, List.Prepend(2, List.Prepend(3, List.Nil)))) = .Refl
+   2 ORDER7 r1 LastFirst woken_walk | through_a_loop: Equal(1, 1) = { m: Equal(1, 1) = loop l { l.break(.Reflexivity) }; m };
+   2 ORDER7 r1 LastFirst woken_walk | in_a_value: Equal(1, 1) = { m: Equal(1, 1) = { .Reflexivity }; m };
+   2 ORDER7 r1 LastFirst woken_walk | in_a_block: Equal(1, 1) = { m: Equal(1, 1) = .Reflexivity; m };
+   2 ORDER7 r1 LastFirst woken_walk | by_constructors = ghost function () -> Natural {
+   2 ORDER7 r1 LastFirst chosen | branched = tracked function (t: Token, c: Choice) -> (t: Token) {
+   1 ORDER7 row9 LastFirst woken_walk | by_constructors = ghost function () -> Natural {
+   1 ORDER7 row8 LastFirst woken_walk | by_constructors = ghost function () -> Natural {
+   1 ORDER7 r1 LastFirst woken_walk | ranged = function (at: Pointer(Array(u64, 4)), held: Access(at, [.Uninitialized; 4]))
+   1 ORDER7 r1 LastFirst woken_walk | many: Equal(length([0; 100000]), 100000) = .Reflexivity;
+   1 ORDER7 r1 LastFirst chosen | twice = function (t: Token) -> Token {
+   1 ORDER7 r1 LastFirst chosen | split = function (t: Token, o: Other) -> (t: Token, o: Other) {
+   1 ORDER7 r1 LastFirst chosen | named = function (t: Token, o: Other) -> (t: Token, o: Other) {
+   1 ORDER7 r1 LastFirst chosen | kept_token = function (t: Token) -> Token {
+
+# The same, library/ and examples/
+  96 ORDER7 r1 LastFirst woken_tokens | main = function (effects: Effects(.Nil)) -> Exited {
+  16 ORDER7 r1 FirstFirst woken_tokens | main = function (effects: Effects(.Nil)) -> Exited {
+  16 ORDER7 r1 AtStatementEnd woken_tokens | main = function (effects: Effects(.Nil)) -> Exited {

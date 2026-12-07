@@ -581,9 +581,13 @@ and what the sources do.
   fault) finds one reader for row 3, one for row 12, one for r1, and four
   for rows 8 and 9. Each reads, where it stands, the type of a part kept
   with its type open.
-- **None of the five is a dependence on the order of the work.** Each is
-  read once, where the walk reaches it in the order written, and no wake
-  takes it up. Each is a dependence on the order written: rows 8 and 9
+- **Three of the five depend on the order of the work too (Order 7).**
+  Rows 8, 9 and r1 are also reached inside a step taken up on a wake,
+  and there the answer follows the order between two wakes, which is the
+  run's: `woken_two.lus` and `woken_content.lus` swap their verdicts
+  between `LastFirst` and the other two orders. Rows 3 and 12 are
+  reached only where the walk stands in the order written. Where the
+  walk stands so, each place follows the order written: rows 8 and 9
   are shown by a program written two ways, the others are argued. That
   is the rule the sources keep. Lean, GHC and rustc read a part against
   its expected type as that type stands. The first part read fixes an
@@ -645,11 +649,59 @@ and LUS2001 (`elaboration/messages.lus`).
 ## 11. Whether each is a dependence
 
 A dependence on the order of the work (an order of `Woken`) needs the
-place to be read from a step taken up on a wake. None of the five is:
-each is reached where the walk stands, in the order the text is
-written (rows 8 and 9 979 and 5,267 times, r1 3,219 and 14,659, §2). The
-whole run checks every program under `FirstFirst` and `AtStatementEnd`,
-and it failed under them only at 806 (§4), which Order 1 closed.
+place to be read inside a step taken up on a wake. Order 7 counted it,
+by a patch not landed (`scratchpad/structure/order/order7_count.patch`,
+the counts in `order7_count.txt`). A stack in `Unknowns` holds what the
+walk stands inside: a step a drain takes up (`drain_since`, by its
+`TakenUpBy`), or a walk taken up by its choice at an end
+(`take_up_chosen`). Each place prints, where it meets an unknown, the
+order of `Woken` and the top of that stack.
+
+| Row | Quick run (`LastFirst`): written / inside a step taken up / chosen | `library/` and `examples/`, `LastFirst` | `FirstFirst` | `AtStatementEnd` |
+|---|---|---|---|---|
+| 3 | 2 / 0 / 0 | 6 / 0 | 1 / 0 | 1 / 0 |
+| 8 | 978 / 1 (walk) / 0 | 3,925 / 0 | 671 / 0 | 671 / 0 |
+| 9 | 978 / 1 (walk) / 0 | 3,925 / 0 | 671 / 0 | 671 / 0 |
+| 12 | 65 / 0 / 0 | 6 / 0 | 1 / 0 | 1 / 0 |
+| r1 | 3,173 / 35 (walk 19, stages 16) / 11 | 10,801 / 96 (stages) | 1,865 / 16 (stages) | 1,865 / 16 (stages) |
+
+The library run checks each file once as written and once under each
+tuning, so `LastFirst` counts several checks. Rows 8 and 9 inside a
+step: `matching/scrutinee_fixed_later.lus`, `by_constructors`, the
+branches of a `match` that waited on its scrutinee. r1: in `main` of
+examples, in `literals/lists.lus`, `elaboration/numbers_that_wait.lus`
+and the lambdas of `tokens/lambda_environment.lus`.
+
+**The finding: rows 8 and r1 depend on the order of the work.**
+`scratchpad/structure/order/woken_two.lus`: two `match`es wait on `y1`
+and `y2`, their results are one type (`same(a = c1, b = c2)`), and one
+comparison, `r: (first: Natural, second: Natural) = q`, fixes both
+scrutinees, so both steps wake in one drain. The first taken up fixes
+the result type by its own branch, and the second meets it.
+
+- `two_wakes` (c1 gives a word, c2 a `Natural`): accepted under
+  `LastFirst`, where c2 is taken first and c1's word is read as a
+  number; LUS2001 under `FirstFirst` and `AtStatementEnd`, where c1
+  fixes `u64` and c2's `Natural` is no `u64`.
+- `number_first` (the two branches swapped): the reverse.
+- `woken_content.lus` is the same for r1, with a `u64` and a
+  `Content(u64)`: `.Initialized` is made or not by which `match` is
+  taken up first.
+
+The order written reads c1 first, so it gives what `FirstFirst` gives.
+The cause is one, and is Order 1's: the steps one solution wakes are
+taken in the order they waited, but the order between two wakes stays
+the run's. Lean takes all its pending problems in the order they were
+made. A move that takes the steps of one drain in the order they waited,
+across wakes, under every order, makes these programs follow the order
+written (`failing.md`).
+
+**What else the count shows.** A step whose reader waits does not show
+it: `woken_branch.lus`, `one_statement`, gives one answer under every
+order, since the entry `b = c` waits for the type of `c`. Its other two
+functions show the order written: `type_first`, which fixes the result
+type before the scrutinee, is LUS2001 at `f: u64 = c`, and
+`scrutinee_first` is accepted.
 
 A dependence on the order written exists, and is shown:
 

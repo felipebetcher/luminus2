@@ -1996,6 +1996,18 @@ answer read off a written form, a reader of the rules that says "no" of
 an unknown (106 marks of `as_it_stands`), or a walk that reads in
 another sequence than the text.
 
+The steps one solution wakes are taken in the order they waited, but the
+order between two wakes is the run's (`unknowns.rs`, `next_ready`). A
+part read inside a step taken up meets its expected type as the steps
+taken before it left it, so the reading of a word as a number, the pack
+into a some-type (`dispatch/forms.rs`, `check_inferred`) and the
+`.Initialized` of a value (`roles.rs`, `played_call`) follow that order:
+`scratchpad/structure/order/woken_two.lus` and `woken_content.lus` swap
+their verdicts between `LastFirst` and the other two orders of `Woken`
+(the order's design, §11). The order written gives what `FirstFirst`
+gives. No program of `tests/` or of the library shows it: the whole run
+passes under every order.
+
 A `_` whose class waits is read as a hole where it is walked
 (`calls/entries.rs`, `hole`; the order's row 3), where a later solution
 could make it a request. Kept as a step, the `_` that ends a branch of a

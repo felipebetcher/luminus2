@@ -1,0 +1,170 @@
+diff --git a/compiler/crates/luminus_checker/src/calls/entries.rs b/compiler/crates/luminus_checker/src/calls/entries.rs
+index a1cb79dcb..552e36119 100644
+--- a/compiler/crates/luminus_checker/src/calls/entries.rs
++++ b/compiler/crates/luminus_checker/src/calls/entries.rs
+@@ -458,7 +458,8 @@ pub(crate) fn hole(
+     };
+     // A class that waits on an unknown asks a value: a hole, which waits
+     // as any other where its statement ends.
+-    let role = match held.decided().answered_now()? {
++    let probe_at = luminus_checker_state::unknowns::probe_where(check.checker);
++    let role = match held.decided().probe_now("row3", probe_at)? {
+         Some(Ok(Held::Tracked)) => Purpose::Token {
+             name: None,
+             later: luminus_checker_state::path_index::later(check.checker),
+diff --git a/compiler/crates/luminus_checker/src/dispatch/forms.rs b/compiler/crates/luminus_checker/src/dispatch/forms.rs
+index a377d5012..21f6edbb9 100644
+--- a/compiler/crates/luminus_checker/src/dispatch/forms.rs
++++ b/compiler/crates/luminus_checker/src/dispatch/forms.rs
+@@ -604,14 +604,14 @@ fn computed(
+ /// fixes it (`checked`). O(the head of the type).
+ // tidy(waits answered_now): a solution of the type expected to a number: the form is read as no
+ // number, and its own type then fixes the unknown
+-fn number_expected(rules: &mut luminus_rules::Check<'_>, wanted: Value) -> Stopping<bool> {
++fn number_expected(rules: &mut luminus_rules::Check<'_>, wanted: Value, probe_at: &(luminus_rules::Woken, &'static str, String)) -> Stopping<bool> {
+     use luminus_checker_state::waited::Waited;
+     Ok(matches!(
+         rules
+             .converting()
+             .numeric(wanted)
+             .refused_as_none()
+-            .answered_now()?,
++            .probe_now("row8", probe_at.clone())?,
+         Some(Some(
+             luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer
+         ))
+@@ -630,12 +630,13 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
+     let wanted = expected.type_();
+     // A type expected not known yet is no some-type: the form's own type
+     // fits it, and fixes it (`checked`).
+-    let read = match Waited::answered_now(luminus_checker_tokens::moves::mend::pieces::fields(
++    let probe_at = luminus_checker_state::unknowns::probe_where(check.checker());
++    let read = match Waited::probe_now(luminus_checker_tokens::moves::mend::pieces::fields(
+         check.checker(),
+         wanted,
+-    ))? {
++    ), "row9", probe_at.clone())? {
+         Some(Some(_)) => true,
+-        Some(None) | None => number_expected(&mut check.checker.rules, wanted)?,
++        Some(None) | None => number_expected(&mut check.checker.rules, wanted, &probe_at)?,
+     };
+     let typed = if read {
+         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
+diff --git a/compiler/crates/luminus_checker/src/meetings/decided_early.rs b/compiler/crates/luminus_checker/src/meetings/decided_early.rs
+index 607c61015..567c84bf0 100644
+--- a/compiler/crates/luminus_checker/src/meetings/decided_early.rs
++++ b/compiler/crates/luminus_checker/src/meetings/decided_early.rs
+@@ -53,13 +53,14 @@ pub(crate) fn decided_unless_carried(
+ ) -> Stopping<()> {
+     // A join point whose class waits is read as one that carries nothing
+     // used once: what a call of it gives is read where it stands.
++    let probe_at = luminus_checker_state::unknowns::probe_where(&mut check.checker);
+     match check
+         .checker
+         .rules
+         .converting()
+         .takes_or_gives_used_once(join)
+         .refused_as_none()
+-        .answered_now()?
++        .probe_now("row12", probe_at)?
+     {
+         Some(Some(true)) => Ok(()),
+         Some(Some(false) | None) | None => decided_first(check, node, meeting),
+diff --git a/compiler/crates/luminus_checker/src/walk/steps.rs b/compiler/crates/luminus_checker/src/walk/steps.rs
+index 108250cb6..0b72ba688 100644
+--- a/compiler/crates/luminus_checker/src/walk/steps.rs
++++ b/compiler/crates/luminus_checker/src/walk/steps.rs
+@@ -297,8 +297,10 @@ pub(crate) enum Choice {
+ /// wakes (`drain`).
+ pub(crate) fn take_up_chosen(check: &mut Walking<'_>, chosen: Chosen) -> Stopping<()> {
+     let at = luminus_checker_state::checker::step(&check.checker, chosen.kept).place;
+-    take_up_alone(check, chosen.kept, Some(chosen.choice))
+-        .map_err(|stop| wait_said(&mut check.checker, stop, at))?;
++    luminus_checker_state::checker::unknowns(&mut check.checker).probe_inside.push("chosen");
++    let result = take_up_alone(check, chosen.kept, Some(chosen.choice));
++    luminus_checker_state::checker::unknowns(&mut check.checker).probe_inside.pop();
++    result.map_err(|stop| wait_said(&mut check.checker, stop, at))?;
+     Ok(drain(check)?)
+ }
+ 
+diff --git a/compiler/crates/luminus_checker_state/src/roles.rs b/compiler/crates/luminus_checker_state/src/roles.rs
+index ca015ed51..36e32c7ea 100644
+--- a/compiler/crates/luminus_checker_state/src/roles.rs
++++ b/compiler/crates/luminus_checker_state/src/roles.rs
+@@ -599,7 +599,13 @@ pub fn played_call(
+                 None => return Ok(None),
+             },
+         },
+-        _ => return Ok(None),
++        (form, _) => {
++            if matches!(form, ValueForm::Unknown(_)) {
++                let at = crate::unknowns::probe_where(check);
++                eprintln!("ORDER7 r1 {:?} {} | {}", at.0, at.1, at.2);
++            }
++            return Ok(None);
++        }
+     };
+     if !roles
+         .iter()
+diff --git a/compiler/crates/luminus_checker_state/src/unknowns.rs b/compiler/crates/luminus_checker_state/src/unknowns.rs
+index 7be3ecccf..0f931a654 100644
+--- a/compiler/crates/luminus_checker_state/src/unknowns.rs
++++ b/compiler/crates/luminus_checker_state/src/unknowns.rs
+@@ -304,6 +304,21 @@ pub struct Unknowns {
+     /// holds it to the end (`Woken::AtStatementEnd`). Set by
+     /// `StatementEnding` alone.
+     ending: bool,
++    pub probe_inside: Vec<&'static str>,
++}
++
++/// ORDER7 probe: where the walk stands.
++pub fn probe_where(check: &mut Checker<'_>) -> (luminus_rules::Woken, &'static str, String) {
++    let woken = check.rules.limits().tuning.woken;
++    let inside = crate::checker::unknowns(check).probe_inside.last().copied().unwrap_or("written");
++    let text = if inside == "written" {
++        String::new()
++    } else {
++        let statement = check.here.statement();
++        let text = statement.origin().node_text(statement.root());
++        text.lines().next().unwrap_or("").chars().take(90).collect()
++    };
++    (woken, inside, text)
+ }
+ 
+ impl Unknowns {
+@@ -904,7 +919,15 @@ pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>, E>(
+     let mut taken = false;
+     let mut mark = mark;
+     while let Some(kept) = next_ready(holder.checker(), mark, woken, by) {
+-        match take_up(holder, kept)? {
++        let name = match by {
++            TakenUpBy::Asking => "woken_asking",
++            TakenUpBy::Tokens => "woken_tokens",
++            TakenUpBy::Walk => "woken_walk",
++        };
++        crate::checker::unknowns(holder.checker()).probe_inside.push(name);
++        let result = take_up(holder, kept);
++        crate::checker::unknowns(holder.checker()).probe_inside.pop();
++        match result? {
+             TakenUp::Step => taken = true,
+             TakenUp::Walk => {
+                 taken = true;
+diff --git a/compiler/crates/luminus_checker_state/src/waited.rs b/compiler/crates/luminus_checker_state/src/waited.rs
+index c14ff97a7..fa8051b51 100644
+--- a/compiler/crates/luminus_checker_state/src/waited.rs
++++ b/compiler/crates/luminus_checker_state/src/waited.rs
+@@ -189,6 +189,14 @@ pub trait Waited: Sized {
+     fn answered_now(self) -> Result<Option<Self::Answer>, Self::Otherwise> {
+         none_where_waits(self.keeping())
+     }
++
++    fn probe_now(self, row: &'static str, at: (luminus_rules::Woken, &'static str, String)) -> Result<Option<Self::Answer>, Self::Otherwise> {
++        let kept = self.keeping();
++        if matches!(kept, Ok(AnswerOrWait::Waits(_))) {
++            eprintln!("ORDER7 {row} {:?} {} | {}", at.0, at.1, at.2);
++        }
++        none_where_waits(kept)
++    }
+ }
+ 
+ fn none_where_waits<A, O>(kept: Result<AnswerOrWait<A>, O>) -> Result<Option<A>, O> {

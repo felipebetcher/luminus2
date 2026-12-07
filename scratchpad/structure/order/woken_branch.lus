@@ -1,0 +1,28 @@
+// Row 8 inside a step taken up: a `match` waits on its scrutinee's type,
+// and one statement fixes it and the type of the `match` too.
+external make: ghost function (T: Type = _) -> T;
+external word: function () -> u64;
+external both: ghost function (a: Natural, b: Natural) -> Unit;
+one_statement = ghost function () -> Unit {
+    y = make();
+    c = match y { .Zero { word() } .Successor(_) { word() } };
+    g = both(a = y, b = c);
+    f: u64 = c;
+    .()
+};
+scrutinee_first = ghost function () -> Unit {
+    y = make();
+    c = match y { .Zero { word() } .Successor(_) { word() } };
+    z: Natural = y;
+    d: Natural = c;
+    f: u64 = c;
+    .()
+};
+type_first = ghost function () -> Unit {
+    y = make();
+    c = match y { .Zero { word() } .Successor(_) { word() } };
+    d: Natural = c;
+    z: Natural = y;
+    f: u64 = c;
+    .()
+};
