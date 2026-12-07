@@ -91,14 +91,75 @@ enum.
 What step 5 left is in `failing.md`: the five readers of a value as it
 stands with no reason yet, for the step on the waits.
 
-### 6. The rules and the language, in organised code. Not started.
+### 6. Three defects of structure: the waits, the order, the second account of the count. Under way.
 
-The waits, the order of a statement's end, the repair of records, the
-303 failures of the combinations and the 4 of the tunings that the
-closing run shows (`failing.md`, Where the certificate parts, in every
-meeting: 235 are one fault the certificate reports since it runs in
-every check, 68 are older), the six questions of the index the replay
-does not check, and the costs recorded in `failing.md`.
+The owner asked for these three on 7 December, each researched before it
+is designed and designed before it is built. They are the kinds of
+defect the fixes of 29 November to 5 December kept repeating
+(`history.md`) and that steps 0 to 5 did not reach.
+
+| Kind | What it is | Fixes of that kind | Stands at |
+|---|---|---|---|
+| The waits | a step that meets an unknown not solved yet keeps its work and is taken up later | 26: 17 answered where they should wait, 8 passed a wait up where no place keeps it (LUS9003), 1 the reverse | 69 places of the checker name `Stop::Waits`, 5 `Refusal::Stuck`, 6 `Escape::Waits` (the tidy's `waits`): some ten keep the work, the others read the wait as an answer and say why. One place says a wait nothing kept, as a fault of the compiler, where the statement ends |
+| The order | an answer that follows the order the work was done in | 17 | `pressed` has 7 callers; `library/array_list.lus` and `examples/lend.lus` answer otherwise under two orders of waking (`Woken`); no count of the places yet |
+| The second account of the count | the search reads what a path spent from an index of the log (`luminus_rules_use_count`, `paths/index.rs`, 1,355 lines) and the count judges the finished statement by its replay (`replay.rs`, 1,775 lines); they share the fold of `skeleton.rs` and no more | 15: 8 of the index, 7 of a token held twice or dropped by the lists of live tokens the loops and the meetings keep | 235 checks of the closing run where the two part (LUS9003), in 19 programs; 6 questions of the index no replay checks |
+
+What other checkers do, read in `reference/repos` on 7 December:
+
+- **One door keeps a wait.** Lean 4 catches `Exception.postpone` in one
+  function, `elabUsingElabFnsAux` (`Elab/Term/TermElabM.lean`), which
+  takes back the state and leaves a hole with the saved context on one
+  list. Agda has `catchConstraint` and `postponeTypeCheckingProblem`;
+  Idris 2 has `delayElab` and `delayOnFailure` (`TTImp/Elab/Delayed.idr`).
+  None lets each caller decide what a wait means.
+- **Where a step may not wait is said, and what stays open is the
+  program's error.** Lean's context says it (`mayPostpone`,
+  `withoutPostponing`), Agda's `noConstraints` runs an action as a
+  problem and refuses what it left open, rustc's
+  `structurally_resolve_type` says E0282 where a type "must be known at
+  this point". Each names the place; none is a fault of the compiler.
+- **A blocked term is read past by a named way.** Agda's `ifBlocked` and
+  `abortIfBlocked` (`TypeChecking/Reduce.hs`).
+- **One loop takes up what waited, in stages.** Lean's
+  `synthesizeSyntheticMVars` goes around while a step made progress,
+  then with postponing off, then the defaults, then the tactics, and
+  only then reports what is stuck (`Elab/SyntheticMVars.lean`). Idris's
+  `retryDelayed` is the same loop. A default is given by that loop and
+  by nothing else.
+- **A step that rests on earlier work waits on that work by name.**
+  Agda's `newProblem` gives the constraints an action makes one number,
+  and `guardConstraint` keeps a check until that problem is solved
+  (`TypeChecking/Constraints.hs`).
+- **The solver's state does not keep the order it was filled in.** GHC
+  solves from a work list into an inert set and kicks out what a new
+  equality can rewrite (`GHC/Tc/Solver/InertSet.hs`, The KickOut
+  Criteria; KK3 is there for completeness). rustc holds each obligation
+  with the variables it is stalled on (`traits/fulfill.rs`, `stalled_on`)
+  and each kind of late check on a list of its own
+  (`rustc_hir_typeck`, `typeck_root_ctxt.rs`, seven `deferred_*`).
+- **Lean takes a postponed term up from the start**, with the state
+  restored. Here a step is kept where it stopped (`CLAUDE.md`, Wait in
+  place of doing again): what Lean does is no model for that part.
+- **Derived data.** The index already says what it is valid for by the
+  stamps of the log, as Lean checks a cache. What no source has is two
+  readings of one log: the question is whether one fold can answer the
+  search inside a statement and judge it when it ends.
+
+Each kind is a design first, then the moves the design sizes. A design
+is one session's: it reads the code and the sources, counts, and writes
+`scratchpad/structure/designs/<name>.md` with its moves, each with a
+number before and after and a size. No code changes in a design. Its
+moves become rows of the table below before any is started.
+
+| Task | Size | Ends when |
+|---|---|---|
+| Design: the second account (`designs/one-account.md`) | reads `paths/index.rs`, `replay.rs`, `skeleton.rs`, 3,319 lines, and the 19 programs that fault | it says why the two part in the 235, with the smallest program of each cause; for each of the 7 questions of the index, what of the replay answers the same; and the moves to one reading |
+| Design: the waits (`designs/waits.md`) | reads the 80 places that name a wait and the 26 fixes | each place is of one kind (keeps the work, answers for a reason that later knowledge cannot change, answers and owes a check, a default at a boundary); the moves make a wait named in one module and a wait no place keeps refused where it is passed up |
+| Design: the order (`designs/order.md`), after the waits | reads the 17 fixes, the 7 callers of `pressed`, the two programs that fail under `Woken` | it counts the places an answer can follow the order of the work, and the moves say what each waits on |
+
+What is not in this step, and waits in `failing.md`: the 68 older
+failures of the meetings, the 4 programs that fail under a tuning, and
+the costs.
 
 ## The tasks left, each with its size
 
