@@ -65,7 +65,7 @@
 //! nested run of the machine, one level of the growing stack for each
 //! level of the term (`argument`).
 //!
-//! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
+//! tidy(tests_variant ValueForm): the crate of values, whose machine reads each kind of value it
 //! computes
 
 use crate::evaluate::state::State;

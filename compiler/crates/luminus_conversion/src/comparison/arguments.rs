@@ -22,6 +22,7 @@ use crate::rules_only::KindsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::value::{Arguments, Closure, Environment, Value};
 use luminus_terms::{Kinded, Term};
+use luminus_values::value::ValueForm;
 use luminus_work::run::Wrong;
 
 /// What is done once the arguments of two runs are compared.
@@ -437,24 +438,26 @@ impl<'s> Converting<'_, 's> {
 
     /// The binders of a type that is read as a function type: a function
     /// type, or a row type.
+    // tidy(as_it_stands): a step of a comparison: the binders of a type read as a function type,
+    // past the comparison of values that wait (`machine.rs`, `waiting`)
     pub(super) fn binders_of(
         &mut self,
         type_: Value,
     ) -> Answer<Option<crate::types::telescope::Telescope>> {
-        Ok(match type_ {
-            Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
-            Value::Over(over) => Some(self.over_telescope(over)?),
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Literal(_) => None,
+        Ok(match type_.as_it_stands() {
+            ValueForm::FunctionType(closure) => Some(self.telescope_of(closure)?),
+            ValueForm::Over(over) => Some(self.over_telescope(over)?),
+            ValueForm::Sort(..)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Literal(_) => None,
         })
     }
 

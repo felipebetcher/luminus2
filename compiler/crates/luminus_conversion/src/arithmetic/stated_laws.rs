@@ -58,7 +58,7 @@ impl<'s> Converting<'_, 's> {
         global: Global,
         natural: Global,
     ) -> Result<bool, Wrong> {
-        let of_type = Value::Rigid(self.machine.bare(natural)?);
+        let of_type = Value::rigid(self.machine.bare(natural)?);
         let type_ = self.machine.type_by_rule(self.writer, global)?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(false);
@@ -144,7 +144,7 @@ impl<'s> Converting<'_, 's> {
             return Ok(None);
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
-        let of_type = Value::Rigid(self.machine.bare(former)?);
+        let of_type = Value::rigid(self.machine.bare(former)?);
         let type_ = self.machine.type_by_rule(self.writer, global)?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(None);
@@ -473,7 +473,7 @@ impl<'s> Converting<'_, 's> {
             else {
                 return Ok(false);
             };
-            let inner_type = Value::Rigid(self.machine.bare(inner_former)?);
+            let inner_type = Value::rigid(self.machine.bare(inner_former)?);
             let [argument] = operands[..] else {
                 return Ok(false);
             };
@@ -625,7 +625,7 @@ impl<'s> StatedLawsForRules<'s> for Converting<'_, 's> {
                     (_, true) => (integer, IntegerForm::Negative.number(), true),
                 };
                 let arguments = if field {
-                    let variable = Value::from(self.machine.values().local(Value::Rigid(natural)));
+                    let variable = Value::from(self.machine.values().local(Value::rigid(natural)));
                     self.machine.run_of(&[variable])
                 } else {
                     self.machine.run_of(&[])
@@ -696,7 +696,7 @@ impl<'s> StatedLawsForRules<'s> for Converting<'_, 's> {
             return Ok(false);
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
-        let of_type = Value::Rigid(self.machine.bare(former)?);
+        let of_type = Value::rigid(self.machine.bare(former)?);
         let type_ = self.machine.type_by_rule(self.writer, global)?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(false);

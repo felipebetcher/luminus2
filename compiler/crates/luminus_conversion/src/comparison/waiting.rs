@@ -40,6 +40,7 @@ use crate::rules_only::HeldForRules;
 use crate::rules_only::OpenedForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::value::{Arguments, Closure, Value};
+use luminus_values::value::ValueForm;
 use luminus_work::run::Wrong;
 
 /// A side of two values that wait, opened for their comparison
@@ -191,11 +192,11 @@ impl<'s> Converting<'_, 's> {
                 keeps: true,
             });
         }
-        let fields = match other {
-            Value::Function(function) => {
+        let fields = match other.as_it_stands() {
+            ValueForm::Function(function) => {
                 return self.compare_with_function(waiting, function, mode);
             }
-            Value::Tuple(tuple) => {
+            ValueForm::Tuple(tuple) => {
                 let fields = self.machine.region()[tuple].fields();
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Step::Answer(self.different()));
@@ -205,7 +206,7 @@ impl<'s> Converting<'_, 's> {
                 }
                 fields
             }
-            Value::Rigid(rigid) => {
+            ValueForm::Rigid(rigid) => {
                 let rigid = self.machine.region()[rigid];
                 // An equality against a type that waits: what it stands
                 // for, where that is a type of its own.
@@ -231,7 +232,7 @@ impl<'s> Converting<'_, 's> {
                 // A member applied that is no constructor is no record.
                 return Ok(Step::Answer(self.different()));
             }
-            Value::Constructed(constructed) => {
+            ValueForm::Constructed(constructed) => {
                 let node = self.machine.region()[constructed];
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Step::Answer(self.different()));
@@ -245,15 +246,15 @@ impl<'s> Converting<'_, 's> {
                 }
                 node.fields()
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::TupleType(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(Step::Answer(self.different())),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return Ok(Step::Answer(self.different())),
         };
         // Each field against that field of the value that waits; the last
         // pair is the next pair of the turn.

@@ -86,7 +86,7 @@
 //! Reading a literal as a constructor is O(n) for the number before it
 //! and O(1) for a list. Space: the result.
 //!
-//! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
+//! tidy(tests_variant ValueForm): the crate of values, whose machine reads each kind of value it
 //! computes
 
 use crate::enumerations::{IntegerForm, ListForm, NaturalForm};

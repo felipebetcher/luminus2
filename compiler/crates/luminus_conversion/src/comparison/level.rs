@@ -418,7 +418,10 @@ impl<'s> LevelForRules<'s> for Converting<'_, 's> {
             Some(site) => self.machine.sort_level(self.writer, root, site)?,
             None => Found::LOWEST,
         };
-        Ok(Value::Sort(None, self.machine.values().raised(found, 1)?))
+        Ok(Value::sort_at(
+            None,
+            self.machine.values().raised(found, 1)?,
+        ))
     }
 
     fn fields_at_most(&mut self, fields: &[Found], sort: Found) -> Result<(), Refusal> {

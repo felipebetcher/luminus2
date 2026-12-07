@@ -14,7 +14,7 @@
 //! marked where it is declared, `// tidy(asked_whole): <the question>`,
 //! read from the declaration, so a variant added is tested for as the
 //! others are; a module reads those by `tests_variant <enum>`. An alias
-//! of such an enum, `type Value = ValueForm<..>;`, is read whole under its
+//! of such an enum, `type SettledHead = ValueForm<..>;`, is read whole under its
 //! own name, and a module reads its variants by `tests_variant <alias>`. Of the
 //! `Head` of values, `Shape`, `HeadShape` and `LiteralShape` only some
 //! variants are listed, and a test for another of their variants passes.

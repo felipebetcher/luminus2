@@ -36,6 +36,7 @@ use luminus_terms::Read;
 use luminus_terms::Stating;
 use luminus_terms::Target;
 use luminus_terms::Term;
+use luminus_values::value::ValueForm;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -572,6 +573,8 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
 
     // tidy(decides judgment_one_value): a match that names every judgment: which an instance states
     // premises for
+    // tidy(as_it_stands): a stated mention evaluated, of a block that stood: a member or a call of
+    // one, never an unknown of the check
     fn instance_premises(&mut self, judgment: Judgment, node: RigidNode) -> Rule<Option<Premises>> {
         let former = node.global();
         let Some(block) = self.machine.block_of(former) else {
@@ -583,26 +586,26 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
             return Ok(None);
         };
         // Its type at the reading the block states it read it under.
-        let mention = match instance {
-            Value::Rigid(rigid) => self.machine.region()[rigid].mention(),
-            Value::Neutral(neutral) => {
+        let mention = match instance.as_it_stands() {
+            ValueForm::Rigid(rigid) => self.machine.region()[rigid].mention(),
+            ValueForm::Neutral(neutral) => {
                 let head = self.machine.region()[neutral].head();
                 match self.machine.region().member_called(head) {
                     Some(mention) => mention,
                     None => return Err(Wrong::malformed().into()),
                 }
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::malformed().into()),
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return Err(Wrong::malformed().into()),
         };
         let type_ = self.machine.declared_type(self.writer, mention)?;
         let arguments = node.given();
@@ -643,7 +646,7 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
         ) else {
             return Ok(None);
         };
-        Ok(Some((TokenHead::Spine(Value::Neutral(of)), arguments)))
+        Ok(Some((TokenHead::Spine(Value::neutral(of)), arguments)))
     }
 
     // tidy(decides type_of_waiting): the type of a projection, for its part, and of the field that
@@ -696,7 +699,7 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
 
     fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong> {
         let mention = self.machine.unsited(global, at)?;
-        Ok(Value::Rigid(self.machine.rigid_member(mention)))
+        Ok(Value::rigid(self.machine.rigid_member(mention)))
     }
 
     // tidy(as_it_stands): a stated mention evaluated, of a block that stood: a member or a
@@ -715,8 +718,8 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
         // member or a definition, read as it stands.
         let found = match value.as_it_stands().application(self.machine.region()) {
             Some(node) => node.global(),
-            None => match value {
-                Value::Neutral(neutral) => {
+            None => match value.as_it_stands() {
+                ValueForm::Neutral(neutral) => {
                     let node = self.machine.region()[neutral];
                     match (node.head(), node.elimination(), node.of()) {
                         (Head::Member(rigid), None, _) => self.machine.region()[rigid].global(),
@@ -725,18 +728,18 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
                     }
                 }
                 // A member applied is read above.
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Err(Wrong::NoRule),
+                ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => return Err(Wrong::NoRule),
             },
         };
         let names = match stating {

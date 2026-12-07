@@ -120,6 +120,7 @@ use crate::rules_only::LevelForRules;
 use crate::rules_only::ReadingsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::value::{Blocking, Head, Value};
+use luminus_values::value::ValueForm;
 use luminus_work::run::Wrong;
 
 /// What the comparisons in work stand inside of, which a checkpoint
@@ -1346,8 +1347,8 @@ impl<'s> Converting<'_, 's> {
         }
         // Two values of two kinds differ: each kind of the left reads the
         // right as its own kind or answers that.
-        let answer = match left {
-            Value::Sort(left, left_level) => {
+        let answer = match left.as_it_stands() {
+            ValueForm::Sort(left, left_level) => {
                 let Some((right, right_level)) = right.as_it_stands().sort_parts() else {
                     return Ok(Step::Answer(self.different()));
                 };
@@ -1358,25 +1359,25 @@ impl<'s> Converting<'_, 's> {
                 };
                 self.equal_if(left == right && levels)
             }
-            Value::FunctionType(left) => {
+            ValueForm::FunctionType(left) => {
                 let Some(right) = right.as_it_stands().function_type() else {
                     return Ok(Step::Answer(self.different()));
                 };
                 return self.binders_begin(rests, left, right, mode, fit);
             }
-            Value::TupleType(left) => {
+            ValueForm::TupleType(left) => {
                 let Some(right) = right.as_it_stands().tuple_type() else {
                     return Ok(Step::Answer(self.different()));
                 };
                 return self.binders_begin(rests, left, right, mode, false);
             }
-            Value::Function(left) => {
+            ValueForm::Function(left) => {
                 let Some(right) = right.as_it_stands().function() else {
                     return Ok(Step::Answer(self.different()));
                 };
                 return self.compare_functions(left, right, mode);
             }
-            Value::Tuple(left) => {
+            ValueForm::Tuple(left) => {
                 let Some(right) = right.as_it_stands().tuple() else {
                     return Ok(Step::Answer(self.different()));
                 };
@@ -1388,14 +1389,14 @@ impl<'s> Converting<'_, 's> {
             }
             // Read before: a member applied, a value that waits, a number
             // or a list.
-            Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => self.different(),
+            ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => self.different(),
         };
         Ok(Step::Answer(answer))
     }

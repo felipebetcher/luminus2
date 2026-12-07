@@ -27,6 +27,7 @@ use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Class;
 use luminus_terms::{ConstructorNumber, Declaration};
+use luminus_values::value::ValueForm;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -348,6 +349,7 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
         Ok(meet)
     }
 
+    // tidy(as_it_stands): unlisted before `Value` was closed
     fn fields_of(
         &mut self,
         former: RigidNode,
@@ -359,8 +361,8 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
             return Err(Wrong::FieldCount);
         }
         let declared = self.machine.declared_type(self.writer, constructor)?;
-        let telescope = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
+        let telescope = match self.weak_head(declared)?.as_it_stands() {
+            ValueForm::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..parameters {
                     let value = self.machine.region().argument(given, position);
@@ -370,18 +372,18 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
                 Some(telescope)
             }
             _ if parameters == 0 => None,
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::FieldCount),
+            ValueForm::Sort(..)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return Err(Wrong::FieldCount),
         };
         Ok((telescope, declared))
     }

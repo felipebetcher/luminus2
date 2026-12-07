@@ -91,6 +91,7 @@ use crate::rules_only::HeldForRules;
 use crate::rules_only::TelescopeForRules;
 use luminus_structures::{Map, Rational};
 use luminus_terms::Member;
+use luminus_values::value::ValueForm;
 
 use crate::layer::Converting;
 use crate::value::{Elimination, Head, Local, Neutral, Value};
@@ -322,21 +323,21 @@ impl<'s> Converting<'_, 's> {
         if self.is_arithmetic(value) {
             return self.linear_key(keys, value);
         }
-        let part = match value {
-            Value::Local(local) => KeyPart::Local(local),
+        let part = match value.as_it_stands() {
+            ValueForm::Local(local) => KeyPart::Local(local),
             // What a member with no body gives at its arguments is
             // compared with the members at their arguments.
-            Value::Rigid(rigid) => return self.rigid_key(keys, rigid),
-            Value::Literal(_) | Value::Constructed(_) => KeyPart::Constructed,
-            Value::Neutral(neutral) => return self.spine_key(keys, neutral),
-            Value::Unknown(_) => return Ok(None),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Suspended(_)
-            | Value::Over(_) => KeyPart::Other,
+            ValueForm::Rigid(rigid) => return self.rigid_key(keys, rigid),
+            ValueForm::Literal(_) | ValueForm::Constructed(_) => KeyPart::Constructed,
+            ValueForm::Neutral(neutral) => return self.spine_key(keys, neutral),
+            ValueForm::Unknown(_) => return Ok(None),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_) => KeyPart::Other,
         };
         Ok(Some(keys.number(part)))
     }
@@ -556,23 +557,23 @@ impl<'s> Converting<'_, 's> {
             Err(Refusal::Stuck(_)) => return Ok(Position::Unread),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         }
-        Ok(match self.weak_head(type_)? {
-            weak @ Value::Rigid(_) => match self.record_read(weak.as_it_stands())? {
+        Ok(match self.weak_head(type_)?.as_it_stands() {
+            weak @ ValueForm::Rigid(_) => match self.record_read(weak)? {
                 Some(_) => Position::Unread,
                 None => Position::Read,
             },
-            Value::Sort(..) => Position::Read,
-            Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Position::Unread,
+            ValueForm::Sort(..) => Position::Read,
+            ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Position::Unread,
         })
     }
 }

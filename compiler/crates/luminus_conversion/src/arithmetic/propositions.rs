@@ -41,6 +41,7 @@ use luminus_structures::Integer;
 use luminus_terms::arithmetic::{Form, Guarded};
 use luminus_terms::{Known, Operation};
 use luminus_values::numbers::Computed;
+use luminus_values::value::ValueForm;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -204,8 +205,8 @@ impl<'s> Converting<'_, 's> {
         reader: &mut Reader,
         value: Value,
     ) -> Result<Option<Result<Said, Unread>>, Wrong> {
-        match value {
-            Value::Neutral(neutral) => {
+        match value.as_it_stands() {
+            ValueForm::Neutral(neutral) => {
                 if let Some(said) = self.fraction_order(reader, neutral)? {
                     return Ok(Some(said));
                 }
@@ -245,7 +246,7 @@ impl<'s> Converting<'_, 's> {
                     return Ok(Some(Ok(Said::Facts(vec![reader.form(high)]))));
                 }
             }
-            Value::Rigid(rigid) => {
+            ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
                 match self.known_name(node.global()) {
                     Some(Known::Empty) => return Ok(Some(Ok(Said::Empty))),
@@ -254,17 +255,19 @@ impl<'s> Converting<'_, 's> {
                     _ => {}
                 }
             }
-            Value::FunctionType(closure) => return self.guarded_fact(reader, closure).map(Some),
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => {}
+            ValueForm::FunctionType(closure) => {
+                return self.guarded_fact(reader, closure).map(Some);
+            }
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => {}
         }
         if !(value.as_it_stands().tuple_type().is_some()
             || value

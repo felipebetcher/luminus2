@@ -54,6 +54,7 @@ use crate::rules_only::ConstructorsForRules;
 use crate::rules_only::QuestionsForRules;
 use crate::rules_only::TelescopeForRules;
 use luminus_terms::{ConstructorNumber, Declaration};
+use luminus_values::value::ValueForm;
 
 use crate::layer::Converting;
 use crate::reduction::spine::{Spine, Stepped};
@@ -156,9 +157,9 @@ impl<'s> Converting<'_, 's> {
         if from == to {
             return Ok(Some(node.value()));
         }
-        let by_heads = match (from, to) {
-            (Value::Sort(..), Value::Sort(..)) => Some(node.value()),
-            (Value::TupleType(left), Value::TupleType(right)) => {
+        let by_heads = match (from.as_it_stands(), to.as_it_stands()) {
+            (ValueForm::Sort(..), ValueForm::Sort(..)) => Some(node.value()),
+            (ValueForm::TupleType(left), ValueForm::TupleType(right)) => {
                 self.cast_fields(left, right, node.value())?
             }
             _ => {

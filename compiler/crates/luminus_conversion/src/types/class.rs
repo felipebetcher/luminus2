@@ -94,6 +94,7 @@ use crate::rules_only::QuestionsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::rules_only::WalkForRules;
 use luminus_terms::{Class, Declaration, Kind, Known};
+use luminus_values::value::ValueForm;
 
 use crate::layer::{Aside, Converting, Gives};
 use crate::types::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
@@ -430,24 +431,26 @@ impl<'s> Converting<'_, 's> {
     /// of a function type: a `type` answers by the class it states alone,
     /// so that the class of a function type never reads the fields of a
     /// `type` that may not be whole yet.
+    // tidy(as_it_stands): a type after weak head: a `type` answers by the class it states, and
+    // every other head by `class_of`, the rule, which waits on an unknown
     fn known_proposition(&mut self, type_: Value) -> Rule<bool> {
-        match self.weak_head(type_)? {
-            Value::Rigid(rigid) => {
+        match self.weak_head(type_)?.as_it_stands() {
+            ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
                 Ok(self.stated_class(node)? == Some(Class::Proposition))
             }
-            other @ (Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => Ok(self.class_of(other)?.proposition),
+            other @ (ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_)) => Ok(self.class_of(Value::from(other))?.proposition),
         }
     }
 

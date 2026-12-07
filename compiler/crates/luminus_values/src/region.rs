@@ -33,7 +33,7 @@
 //! handle; a rollback, the cells written and the answers kept since its
 //! mark; a clear, what the region held.
 //!
-//! tidy(tests_variant Value): the region of the crate of values, which reads the kind of each
+//! tidy(tests_variant ValueForm): the region of the crate of values, which reads the kind of each
 //! value it holds
 //! tidy(tests_variant Elimination): the region, which makes and reads the neutrals it holds
 

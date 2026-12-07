@@ -60,7 +60,7 @@
 //! **Two types of one shape.** The equality of the type of a binder is
 //! under the binders before it: a type that is those binders of the
 //! first type, then the `Equal` of the two types, the second read with
-//! the binders cast (`RowNode::Over`, `Value::Over`). No term writes
+//! the binders cast (`RowNode::Over`, `Value::over`). No term writes
 //! that type, so it is a value of its own, which the telescope reads as
 //! a function type. This is how CIC^obs compares two dependent products
 //! (Pujet and Tabareau, POPL 2022, figure 4) and two applications of
@@ -101,6 +101,7 @@ use crate::rules_only::NumberLayersForRules;
 use crate::rules_only::QuestionsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::rules_only::ValuesOfForRules;
+use luminus_values::value::ValueForm;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_terms::{
@@ -334,8 +335,8 @@ impl<'s> Converting<'_, 's> {
         if self.is_proposition(of)? {
             return Ok(Some(Row::Type(known(self, unit)?)));
         }
-        match of {
-            Value::FunctionType(over) => {
+        match of.as_it_stands() {
+            ValueForm::FunctionType(over) => {
                 let telescope = self.telescope_of(over)?;
                 let row = RowNode::Pointwise {
                     former: equality.former,
@@ -346,7 +347,7 @@ impl<'s> Converting<'_, 's> {
                     self.telescope_with_row(telescope, row),
                 )))
             }
-            Value::Sort(..) => {
+            ValueForm::Sort(..) => {
                 if self.is_proposition(equality.left)? && self.is_proposition(equality.right)? {
                     return Ok(Some(Row::Type(
                         self.both_ways(equality.left, equality.right)?,
@@ -370,7 +371,7 @@ impl<'s> Converting<'_, 's> {
                     _ => Ok(None),
                 }
             }
-            Value::TupleType(fields) => {
+            ValueForm::TupleType(fields) => {
                 let count = self.telescope_of(fields)?.count();
                 let sides = [equality.left, equality.right].map(Side::Fields);
                 let telescopes = |check: &mut Self| check.telescope_of(fields);
@@ -378,7 +379,7 @@ impl<'s> Converting<'_, 's> {
                 self.fields_row(tuple, equality.former, telescopes, 0, count, sides)
                     .map(Some)
             }
-            Value::Rigid(rigid) => {
+            ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
                 // Two closed numbers, and two integers of a fixed type
                 // written out, are equal or not at once: nothing is
@@ -392,24 +393,24 @@ impl<'s> Converting<'_, 's> {
                     }
                     Some(Known::FixedInteger { .. }) => {
                         let word = |check: &mut Self, side| -> Answer<_> {
-                            Ok(match check.weak_head(side)? {
-                                Value::Literal(literal) => check.machine.region()[literal]
+                            Ok(match check.weak_head(side)?.as_it_stands() {
+                                ValueForm::Literal(literal) => check.machine.region()[literal]
                                     .word()
                                     .map(|(_, negative, magnitude)| {
                                         (negative, check.machine.region().words(magnitude).to_vec())
                                     }),
-                                Value::Sort(..)
-                                | Value::FunctionType(_)
-                                | Value::Function(_)
-                                | Value::Rigid(_)
-                                | Value::Constructed(_)
-                                | Value::TupleType(_)
-                                | Value::Tuple(_)
-                                | Value::Local(_)
-                                | Value::Unknown(_)
-                                | Value::Neutral(_)
-                                | Value::Suspended(_)
-                                | Value::Over(_) => None,
+                                ValueForm::Sort(..)
+                                | ValueForm::FunctionType(_)
+                                | ValueForm::Function(_)
+                                | ValueForm::Rigid(_)
+                                | ValueForm::Constructed(_)
+                                | ValueForm::TupleType(_)
+                                | ValueForm::Tuple(_)
+                                | ValueForm::Local(_)
+                                | ValueForm::Unknown(_)
+                                | ValueForm::Neutral(_)
+                                | ValueForm::Suspended(_)
+                                | ValueForm::Over(_) => None,
                             })
                         };
                         match (word(self, equality.left)?, word(self, equality.right)?) {
@@ -435,15 +436,15 @@ impl<'s> Converting<'_, 's> {
                     },
                 }
             }
-            Value::Function(_)
-            | Value::Constructed(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(None),
+            ValueForm::Function(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Ok(None),
         }
     }
 
@@ -451,9 +452,12 @@ impl<'s> Converting<'_, 's> {
     /// apart by the marks of their binders (`Check::marks_apart`); none
     /// where a class is not known, and no for any other two types.
     fn binders_apart(&mut self, left: Value, right: Value) -> Answer<Option<bool>> {
-        let (mut left, mut right) = match (self.weak_head(left)?, self.weak_head(right)?) {
-            (Value::FunctionType(left), Value::FunctionType(right))
-            | (Value::TupleType(left), Value::TupleType(right)) => {
+        let (mut left, mut right) = match (
+            self.weak_head(left)?.as_it_stands(),
+            self.weak_head(right)?.as_it_stands(),
+        ) {
+            (ValueForm::FunctionType(left), ValueForm::FunctionType(right))
+            | (ValueForm::TupleType(left), ValueForm::TupleType(right)) => {
                 (self.telescope_of(left)?, self.telescope_of(right)?)
             }
             _ => return Ok(Some(false)),
@@ -491,8 +495,8 @@ impl<'s> Converting<'_, 's> {
             self.weak_head(equality.left)?,
             self.weak_head(equality.right)?,
         );
-        let parts: Vec<Part> = match (left, right) {
-            (Value::FunctionType(closure), Value::FunctionType(_)) => {
+        let parts: Vec<Part> = match (left.as_it_stands(), right.as_it_stands()) {
+            (ValueForm::FunctionType(closure), ValueForm::FunctionType(_)) => {
                 let count = self.telescope_of(closure)?.count();
                 (0..=count)
                     .map(|upto| Part::Binder {
@@ -501,7 +505,7 @@ impl<'s> Converting<'_, 's> {
                     })
                     .collect()
             }
-            (Value::TupleType(closure), Value::TupleType(_)) => {
+            (ValueForm::TupleType(closure), ValueForm::TupleType(_)) => {
                 let count = self.telescope_of(closure)?.count();
                 (0..count)
                     .map(|upto| Part::Binder {
@@ -612,7 +616,7 @@ impl<'s> Converting<'_, 's> {
                 let given = self.given(&telescope);
                 self.part_past_its_binders(node, Some(given))
             }
-            Some(_) => Ok(Value::Over(self.machine.values().row(node))),
+            Some(_) => Ok(Value::over(self.machine.values().row(node))),
             None => self.part_past_its_binders(node, None),
         }
     }
@@ -697,11 +701,11 @@ impl<'s> Converting<'_, 's> {
         type_: Value,
         constructor: Option<ConstructorNumber>,
     ) -> Answer<Option<Telescope>> {
-        match (self.weak_head(type_)?, constructor) {
-            (Value::FunctionType(closure) | Value::TupleType(closure), None) => {
+        match (self.weak_head(type_)?.as_it_stands(), constructor) {
+            (ValueForm::FunctionType(closure) | ValueForm::TupleType(closure), None) => {
                 Ok(Some(self.telescope_of(closure)?))
             }
-            (Value::Rigid(rigid), Some(number)) => {
+            (ValueForm::Rigid(rigid), Some(number)) => {
                 let node = self.machine.region()[rigid];
                 let constructor = self
                     .machine
@@ -1091,8 +1095,8 @@ impl<'s> Converting<'_, 's> {
         if self.is_proposition(type_)? {
             return Ok(None);
         }
-        Ok(match type_ {
-            Value::FunctionType(closure) => {
+        Ok(match type_.as_it_stands() {
+            ValueForm::FunctionType(closure) => {
                 let node = self.machine.region()[closure];
                 let (_, count, _) = self.machine.shape(self.writer, node)?;
                 // Where the kind is not found yet the equality stays as
@@ -1103,11 +1107,11 @@ impl<'s> Converting<'_, 's> {
                     Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
                 }
             }
-            Value::TupleType(closure) => {
+            ValueForm::TupleType(closure) => {
                 let node = self.machine.region()[closure];
                 Some(TypeHead::Tuple(self.machine.shape(self.writer, node)?.1))
             }
-            Value::Rigid(rigid) => {
+            ValueForm::Rigid(rigid) => {
                 let global = self.machine.region()[rigid].global();
                 let block = self
                     .machine
@@ -1115,16 +1119,16 @@ impl<'s> Converting<'_, 's> {
                     .map_or(0, |block| Arc::as_ptr(block) as usize);
                 Some(TypeHead::Former(block, global.member()))
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::Function(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => None,
         })
     }
 
@@ -1227,26 +1231,26 @@ impl<'s> Converting<'_, 's> {
         let given = node.given();
         // The instance at the arguments of the former, and its type,
         // `View(T, N)`.
-        let mention = match instance {
-            Value::Rigid(rigid) => self.machine.region()[rigid].mention(),
-            Value::Neutral(neutral) => {
+        let mention = match instance.as_it_stands() {
+            ValueForm::Rigid(rigid) => self.machine.region()[rigid].mention(),
+            ValueForm::Neutral(neutral) => {
                 let head = self.machine.region()[neutral].head();
                 match self.machine.region().member_called(head) {
                     Some(mention) => mention,
                     None => return Err(Wrong::malformed()),
                 }
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::malformed()),
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return Err(Wrong::malformed()),
         };
         let mut type_ = self.machine.declared_type(self.writer, mention)?;
         let view = if given.count() > 0 {
@@ -1376,20 +1380,20 @@ impl<'s> Converting<'_, 's> {
 
     /// A function type or a tuple type as the row it would be.
     pub(crate) fn row_of_binders(&mut self, type_: Value) -> Answer<Option<Row>> {
-        Ok(match self.weak_head(type_)? {
-            Value::FunctionType(closure) => Some(Row::Pointwise(self.telescope_of(closure)?)),
-            Value::TupleType(closure) => Some(Row::Fields(self.telescope_of(closure)?, 0)),
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+        Ok(match self.weak_head(type_)?.as_it_stands() {
+            ValueForm::FunctionType(closure) => Some(Row::Pointwise(self.telescope_of(closure)?)),
+            ValueForm::TupleType(closure) => Some(Row::Fields(self.telescope_of(closure)?, 0)),
+            ValueForm::Sort(..)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => None,
         })
     }
 

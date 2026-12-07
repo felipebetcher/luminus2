@@ -12,7 +12,7 @@
 //! function's body asks; a constructor at its arguments, O(the
 //! arguments).
 //!
-//! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
+//! tidy(tests_variant ValueForm): the crate of values, whose machine reads each kind of value it
 //! computes
 
 use crate::evaluate::machine::Control;

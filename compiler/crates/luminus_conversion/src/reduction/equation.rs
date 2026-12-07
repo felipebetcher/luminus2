@@ -134,6 +134,7 @@ use crate::rules_only::QuestionsForRules;
 use crate::rules_only::ReadingsForRules;
 use crate::rules_only::TelescopeForRules;
 use luminus_terms::{ConstructorNumber, Declaration, Known, NumberOf, Operation};
+use luminus_values::value::ValueForm;
 
 use crate::arithmetic::numbers::Numeric;
 use crate::layer::Converting;
@@ -273,8 +274,8 @@ impl<'s> Converting<'_, 's> {
             // The call: the member at its arguments, or the node that
             // applies it last.
             let call = match below {
-                0 => Value::Rigid(rigid),
-                _ => Value::Neutral(spine.nodes()[below - 1]),
+                0 => Value::rigid(rigid),
+                _ => Value::neutral(spine.nodes()[below - 1]),
             };
             if let Some(computed) = self.called_value(member, &runs, call)? {
                 // A call with a field its equation leaves to it computes
@@ -697,12 +698,12 @@ impl<'s> Converting<'_, 's> {
         side: Value,
     ) -> Result<bool, Wrong> {
         let side = self.machine.force(self.writer, side)?;
-        let (rigid, arguments) = match side {
-            Value::Rigid(rigid) => match self.machine.region()[rigid].arguments() {
+        let (rigid, arguments) = match side.as_it_stands() {
+            ValueForm::Rigid(rigid) => match self.machine.region()[rigid].arguments() {
                 Some(arguments) => (rigid, arguments),
                 None => return Ok(false),
             },
-            Value::Neutral(neutral) => {
+            ValueForm::Neutral(neutral) => {
                 let node = self.machine.region()[neutral];
                 match (node.of(), node.head(), node.elimination()) {
                     (None, Head::Member(rigid), Some(Elimination::Apply(arguments)))
@@ -713,17 +714,17 @@ impl<'s> Converting<'_, 's> {
                     _ => return Ok(false),
                 }
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(false),
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return Ok(false),
         };
         let called = self.machine.region()[rigid].global();
         if !self.machine.same_global(called, lane.global())
@@ -1239,8 +1240,8 @@ impl<'s> Converting<'_, 's> {
                 _ => false,
             })
         };
-        match self.weak_head(proposition)? {
-            Value::Rigid(rigid) => {
+        match self.weak_head(proposition)?.as_it_stands() {
+            ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
                 if matches!(self.known_name(node.global()), Some(Known::Unit)) {
                     return Ok(true);
@@ -1253,7 +1254,7 @@ impl<'s> Converting<'_, 's> {
                     }
                 }
             }
-            Value::TupleType(closure) => {
+            ValueForm::TupleType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 let unproved = self.over_binders(&mut telescope, |check, _, field| {
                     Ok::<_, Wrong>(match check.proved_closed(field)? {
@@ -1264,7 +1265,7 @@ impl<'s> Converting<'_, 's> {
                 return Ok(unproved.is_none());
             }
             // `Not(P)`: a function of one binder to `Empty`.
-            Value::FunctionType(closure) => {
+            ValueForm::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 if telescope.count() == 1 {
                     let negated = self.parameter(&telescope)?;
@@ -1283,16 +1284,16 @@ impl<'s> Converting<'_, 's> {
                     }
                 }
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => {}
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::Function(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => {}
         }
         let Some(reading) = self.read_hole(&[], proposition)? else {
             return Ok(false);
@@ -1310,8 +1311,8 @@ impl<'s> Converting<'_, 's> {
     }
 
     fn refuted_closed_here(&mut self, proposition: Value) -> Result<bool, Wrong> {
-        match self.weak_head(proposition)? {
-            Value::Rigid(rigid) => {
+        match self.weak_head(proposition)?.as_it_stands() {
+            ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
                 if matches!(self.known_name(node.global()), Some(Known::Empty)) {
                     return Ok(true);
@@ -1328,7 +1329,7 @@ impl<'s> Converting<'_, 's> {
                     return Ok(true);
                 }
             }
-            Value::TupleType(closure) => {
+            ValueForm::TupleType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 let stopped = self.over_binders(&mut telescope, |check, _, field| {
                     Ok::<_, Wrong>(match check.refuted_closed(field)? {
@@ -1341,7 +1342,7 @@ impl<'s> Converting<'_, 's> {
                 }
                 return Ok(false);
             }
-            Value::FunctionType(closure) => {
+            ValueForm::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 if telescope.count() == 1 {
                     let negated = self.parameter(&telescope)?;
@@ -1357,16 +1358,16 @@ impl<'s> Converting<'_, 's> {
                     }
                 }
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => {}
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::Function(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => {}
         }
         let Some(reading) = self.read_hole(&[], proposition)? else {
             return Ok(false);

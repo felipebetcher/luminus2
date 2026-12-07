@@ -102,8 +102,8 @@ impl<'s> Converting<'_, 's> {
                         (Head::Member(one), Head::Member(other)) if one != other => {
                             rests.push(rest(SpineAt::Heads));
                             Ok(Step::Ask {
-                                left: Value::Rigid(one),
-                                right: Value::Rigid(other),
+                                left: Value::rigid(one),
+                                right: Value::rigid(other),
                                 mode,
                                 fit: false,
                             })

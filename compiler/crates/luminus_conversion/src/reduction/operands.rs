@@ -14,6 +14,7 @@ use crate::layer::Converting;
 use crate::reduction::spine::{Spine, Stepped};
 use crate::rules_only::KnownForRules;
 use crate::value::{Elimination, Value};
+use luminus_values::value::ValueForm;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'_, 's> {
@@ -88,25 +89,29 @@ impl<'s> Converting<'_, 's> {
                 crate::evaluate::Copies::Open { count, replicate }
             }
         };
-        match self.machine.array_at(self.writer, closure, copies)? {
-            Value::Neutral(neutral)
+        match self
+            .machine
+            .array_at(self.writer, closure, copies)?
+            .as_it_stands()
+        {
+            ValueForm::Neutral(neutral)
                 if self.machine.region()[neutral].head().unopened().is_some() =>
             {
                 Ok(None)
             }
-            value @ (Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => Ok(Some(Stepped::kept(spine, 0, value))),
+            value @ (ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_)) => Ok(Some(Stepped::kept(spine, 0, Value::from(value)))),
         }
     }
 }

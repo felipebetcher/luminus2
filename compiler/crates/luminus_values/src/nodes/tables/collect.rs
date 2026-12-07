@@ -65,7 +65,7 @@
 //! runs. Instances, levels and the rows of an `Equal` are not collected:
 //! the first two are interned paths, and no run makes the third.
 //!
-//! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
+//! tidy(tests_variant ValueForm): the crate of values, whose machine reads each kind of value it
 //! computes
 
 use crate::value::ValueForm;

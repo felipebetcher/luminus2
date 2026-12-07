@@ -16,6 +16,7 @@ use crate::rules_only::TelescopeForRules;
 use crate::value::Elimination;
 use crate::value::Value;
 use luminus_terms::Declaration;
+use luminus_values::value::ValueForm;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
@@ -212,9 +213,9 @@ impl<'s> CheckedForRules<'s> for Converting<'_, 's> {
     // binder is entered or the replay reads a finished statement: a type not known yet is not
     // chosen (a finding: the rule of a binder could wait)
     fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
-        match self.weak_head(type_)? {
-            Value::Sort(..) => Ok(true),
-            Value::FunctionType(_) => {
+        match self.weak_head(type_)?.as_it_stands() {
+            ValueForm::Sort(..) => Ok(true),
+            ValueForm::FunctionType(_) => {
                 let mut telescope = match self.telescope(type_) {
                     Ok(telescope) => telescope,
                     Err(Refusal::Stuck(_)) => return Ok(false),
@@ -228,17 +229,17 @@ impl<'s> CheckedForRules<'s> for Converting<'_, 's> {
                     .sort_parts()
                     .is_some())
             }
-            Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(false),
+            ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Ok(false),
         }
     }
 

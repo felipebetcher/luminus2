@@ -86,6 +86,7 @@ use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{Known, Operation};
 use luminus_values::shape::Shapes;
+use luminus_values::value::ValueForm;
 use luminus_work::certificate::Read;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
@@ -804,22 +805,22 @@ impl<'s> Converting<'_, 's> {
     /// linearly: a number, a constructor of a number, or a call of an
     /// operation conversion reads (`linear_one`). O(1).
     pub(crate) fn is_arithmetic(&mut self, value: Value) -> bool {
-        match value {
-            Value::Literal(_) => self.is_natural_literal(value),
-            Value::Rigid(_) | Value::Constructed(_) => {
+        match value.as_it_stands() {
+            ValueForm::Literal(_) => self.is_natural_literal(value),
+            ValueForm::Rigid(_) | ValueForm::Constructed(_) => {
                 self.machine.layer(self.writer, value).of().is_some()
                     || self.integer_constructor(value).is_some()
             }
-            Value::Neutral(neutral) => matches!(self.linear_operation(neutral), Ok(Some(_))),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_) => false,
+            ValueForm::Neutral(neutral) => matches!(self.linear_operation(neutral), Ok(Some(_))),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_) => false,
         }
     }
 
@@ -827,19 +828,19 @@ impl<'s> Converting<'_, 's> {
     /// its head is none the reading reads linearly.
     fn linear_sort(&mut self, reader: &mut Reader, value: Value) -> Result<Option<Sort>, Wrong> {
         let value = self.machine.force(self.writer, value)?;
-        Ok(match value {
-            Value::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
-            Value::Rigid(_) | Value::Constructed(_)
+        Ok(match value.as_it_stands() {
+            ValueForm::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
+            ValueForm::Rigid(_) | ValueForm::Constructed(_)
                 if self.machine.layer(self.writer, value).of().is_some() =>
             {
                 Some(Sort::Natural)
             }
-            Value::Rigid(_) | Value::Constructed(_)
+            ValueForm::Rigid(_) | ValueForm::Constructed(_)
                 if self.integer_constructor(value).is_some() =>
             {
                 Some(Sort::Integer)
             }
-            Value::Neutral(neutral) => match self.linear_operation(neutral)? {
+            ValueForm::Neutral(neutral) => match self.linear_operation(neutral)? {
                 Some((Operation::SignedDifference { .. }, _)) => Some(Sort::Integer),
                 Some((_, of)) => match self.known_name(of) {
                     Some(Known::Natural) => Some(Sort::Natural),
@@ -852,18 +853,18 @@ impl<'s> Converting<'_, 's> {
                 },
                 None => None,
             },
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => None,
         })
     }
 

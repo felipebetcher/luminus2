@@ -31,6 +31,7 @@ use crate::layer::Aside;
 use crate::layer::Converting;
 use crate::value::{Arguments, Value};
 use luminus_terms::Unknown;
+use luminus_values::value::ValueForm;
 use luminus_work::run::Wrong;
 
 /// How two values compare as they stand, solving nothing
@@ -318,24 +319,25 @@ impl<'s> QuestionsForRules<'s> for Converting<'_, 's> {
         self.levels_aside(|check| check.converts_as_it_stands(left, right))
     }
 
+    // tidy(as_it_stands): unlisted before `Value` was closed
     fn occurs_as(&mut self, value: Value, of: Value) -> Result<bool, Wrong> {
         let forced = self.force(value)?;
-        let waits = match forced {
-            Value::Neutral(_) | Value::Local(_) => true,
-            Value::Rigid(rigid) => {
+        let waits = match forced.as_it_stands() {
+            ValueForm::Neutral(_) | ValueForm::Local(_) => true,
+            ValueForm::Rigid(rigid) => {
                 let global = self.machine.region()[rigid].global();
                 self.machine.has_no_body(self.writer, global)
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => false,
         };
         if !waits || !self.converts_as_it_stands(forced, of)? {
             return Ok(false);

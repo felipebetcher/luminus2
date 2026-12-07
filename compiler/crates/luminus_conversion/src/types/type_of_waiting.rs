@@ -17,6 +17,7 @@ use crate::rules_only::ReadingsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::value::{Elimination, Environment, Head, Local, Value};
 use luminus_terms::Known;
+use luminus_values::value::ValueForm;
 use luminus_work::run::{Refusal, Wrong};
 
 impl<'s> Converting<'_, 's> {
@@ -149,11 +150,11 @@ impl<'s> Converting<'_, 's> {
     // tidy(ends): the neutrals a neutral eliminates, each made before it
     pub fn type_of_waiting(&mut self, waiting: Value) -> Answer<Option<Value>> {
         let waiting = self.machine.force(self.writer, waiting)?;
-        let neutral = match waiting {
-            Value::Local(local) => return Ok(Some(self.machine.region()[local].type_())),
-            Value::Neutral(neutral) => neutral,
+        let neutral = match waiting.as_it_stands() {
+            ValueForm::Local(local) => return Ok(Some(self.machine.region()[local].type_())),
+            ValueForm::Neutral(neutral) => neutral,
             // What a declared member gives, with no elimination after it.
-            Value::Rigid(rigid)
+            ValueForm::Rigid(rigid)
                 if {
                     let global = self.machine.region()[rigid].global();
                     self.machine.has_no_body(self.writer, global)
@@ -161,17 +162,17 @@ impl<'s> Converting<'_, 's> {
             {
                 return self.member_gives(rigid);
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(None),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return Ok(None),
         };
         // The eliminations from the neutral in to its head, or to one
         // whose type is kept. The type of each rests on what was read
@@ -193,22 +194,22 @@ impl<'s> Converting<'_, 's> {
         while let Some(neutral) = pending.pop() {
             let node = self.machine.region()[neutral];
             let (before, eliminated) = match (type_, node.of()) {
-                (Some(type_), Some(of)) => (type_, Value::Neutral(of)),
+                (Some(type_), Some(of)) => (type_, Value::neutral(of)),
                 _ => match node.head() {
                     Head::Local(local) => {
-                        (self.machine.region()[local].type_(), Value::Local(local))
+                        (self.machine.region()[local].type_(), Value::local(local))
                     }
                     Head::Definition(mention) => (
                         self.machine.declared_type(self.writer, mention)?,
-                        Value::Neutral(neutral),
+                        Value::neutral(neutral),
                     ),
-                    Head::Cast(cast) => (self.machine.region()[cast].to(), Value::Neutral(neutral)),
+                    Head::Cast(cast) => (self.machine.region()[cast].to(), Value::neutral(neutral)),
                     // What a declared member gives at its arguments.
                     Head::Member(rigid) => {
                         let Some(gives) = self.member_gives(rigid)? else {
                             return Ok(None);
                         };
-                        (gives, Value::Rigid(rigid))
+                        (gives, Value::rigid(rigid))
                     }
                     Head::Join(sequence, cursor) => {
                         let node = self.machine.region()[sequence];
@@ -222,7 +223,7 @@ impl<'s> Converting<'_, 's> {
                             type_,
                             node.environment(),
                         )?;
-                        (type_, Value::Neutral(neutral))
+                        (type_, Value::neutral(neutral))
                     }
                     // A decided hole is of its goal.
                     Head::Decided(closure) => {
@@ -240,7 +241,7 @@ impl<'s> Converting<'_, 's> {
                             goal,
                             node.environment(),
                         )?;
-                        (type_, Value::Neutral(neutral))
+                        (type_, Value::neutral(neutral))
                     }
                     // A move, and an array that repeats an item a count
                     // that is no closed number, is of the type its term
@@ -286,7 +287,7 @@ impl<'s> Converting<'_, 's> {
                             stated,
                             node.environment(),
                         )?;
-                        (type_, Value::Neutral(neutral))
+                        (type_, Value::neutral(neutral))
                     }
                     // An unknown read where it was made is of the type it
                     // was made at, whatever it comes to: so is each
@@ -300,7 +301,7 @@ impl<'s> Converting<'_, 's> {
                                 if self.entries.environment(unknown)
                                     == Some(node.environment()) =>
                             {
-                                (type_, Value::Unknown(flexible))
+                                (type_, Value::unknown(flexible))
                             }
                             _ => return Ok(None),
                         }

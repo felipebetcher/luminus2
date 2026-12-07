@@ -36,6 +36,7 @@ use luminus_terms::ConstructorNumber;
 use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
+use luminus_values::value::ValueForm;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
@@ -532,26 +533,26 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
 
     // tidy(as_it_stands): the type the row of an equality stands for, read as the equality was
     fn record_read(&mut self, head: impl Into<AsItStands>) -> Result<Option<Record>, Wrong> {
-        let former = match head.into().value() {
-            Value::TupleType(closure) => {
+        let former = match head.into().value().as_it_stands() {
+            ValueForm::TupleType(closure) => {
                 return Ok(Some(Record {
                     telescope: Some(self.telescope_of(closure)?),
                     parameters: 0,
                     constructor: None,
                 }));
             }
-            Value::Rigid(rigid) => self.machine.region()[rigid],
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(None),
+            ValueForm::Rigid(rigid) => self.machine.region()[rigid],
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return Ok(None),
         };
         // Eta reads a value as its constructor at its fields: only where
         // values are one by their constructors. A class of a quotient is

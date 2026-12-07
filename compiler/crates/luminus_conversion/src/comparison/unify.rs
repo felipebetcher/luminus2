@@ -68,6 +68,7 @@ use crate::rules_only::UndecidedForRules;
 use crate::rules_only::ValuesOfForRules;
 use crate::types::mentions::{Mentions, Met, Walk};
 use crate::types::telescope::Telescope;
+use luminus_values::value::ValueForm;
 use luminus_work::run::{Refusal, Wrong};
 
 use crate::comparison::values_of::ByConstructors;
@@ -229,10 +230,10 @@ impl<'s> Converting<'_, 's> {
         // A list is the constructor it stands for.
         let left = self.machine.constructor_form(self.writer, left)?;
         let right = self.machine.constructor_form(self.writer, right)?;
-        match left {
+        match left.as_it_stands() {
             // Two constructors: injectivity and conflict. Anything else,
             // as a call of a member with no body, waits.
-            Value::Rigid(_) | Value::Constructed(_) => {
+            ValueForm::Rigid(_) | ValueForm::Constructed(_) => {
                 let region = self.machine.region();
                 // The match read `left`'s head; `right` not written with a
                 // constructor waits (`Step::Waits`).
@@ -270,7 +271,7 @@ impl<'s> Converting<'_, 's> {
                     other,
                 )?))
             }
-            Value::Tuple(one) => {
+            ValueForm::Tuple(one) => {
                 let Some(other) = right.as_it_stands().tuple() else {
                     return Ok(Step::Waits);
                 };
@@ -291,16 +292,16 @@ impl<'s> Converting<'_, 's> {
                     other,
                 )?))
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(Step::Waits),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Ok(Step::Waits),
         }
     }
 

@@ -39,6 +39,7 @@ use crate::rules_only::ReadingsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::types::walk::Shape;
 use crate::value::{Global, Head, Value};
+use luminus_values::value::ValueForm;
 use luminus_work::run::{Refusal, Wrong};
 
 impl<'s> Converting<'_, 's> {
@@ -52,9 +53,9 @@ impl<'s> Converting<'_, 's> {
         if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             return Ok(self.machine.gives_proof(self.writer, node.global()));
         }
-        let head = match value {
-            Value::Local(local) => Head::Local(local),
-            Value::Neutral(neutral) => {
+        let head = match value.as_it_stands() {
+            ValueForm::Local(local) => Head::Local(local),
+            ValueForm::Neutral(neutral) => {
                 let node = self.machine.region()[neutral];
                 if !node.plain() {
                     return Ok(false);
@@ -62,17 +63,17 @@ impl<'s> Converting<'_, 's> {
                 node.head()
             }
             // A member applied is read above.
-            Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(false),
+            ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return Ok(false),
         };
         match head {
             Head::Local(local) => {
@@ -222,7 +223,7 @@ impl<'s> Converting<'_, 's> {
             let argument = self.machine.region().argument(given, position);
             self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
         }
-        match self.call_result(Value::Rigid(rigid), &telescope) {
+        match self.call_result(Value::rigid(rigid), &telescope) {
             Ok(result) => Ok(Some(result)),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
             Err(Refusal::Stuck(_)) => Ok(None),

@@ -197,7 +197,7 @@ impl<'s> Converting<'_, 's> {
         let Some((former, ..)) = self.fraction_parts(of)? else {
             return Ok(None);
         };
-        let type_ = Value::Rigid(self.machine.bare(former)?);
+        let type_ = Value::rigid(self.machine.bare(former)?);
         let Some(sort) = self.fraction_sort(reader, type_)? else {
             return Ok(None);
         };
@@ -227,7 +227,7 @@ impl<'s> Converting<'_, 's> {
         };
         // What its definition says of the cross products, which the
         // statement of the order shows to say the same.
-        let crossed = match self.opened_value(Value::Neutral(neutral))? {
+        let crossed = match self.opened_value(Value::neutral(neutral))? {
             Some(next) => {
                 let next = self.machine.force(self.writer, next)?;
                 self.nested(|check| check.proposition(reader, next))?

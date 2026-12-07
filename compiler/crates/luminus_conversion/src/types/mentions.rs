@@ -29,6 +29,7 @@ use crate::rules_only::ValuesOfForRules;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Form, Inside, Term};
+use luminus_values::value::ValueForm;
 
 use crate::layer::Converting;
 use crate::value::Mention;
@@ -445,34 +446,35 @@ impl<'s> MentionsForRules<'s> for Converting<'_, 's> {
                     .mentions_arguments(walk, before_fields, false)?
                     .and(check.mentions_arguments(walk, fields, under_constructors)?));
             }
-            match value {
+            match value.as_it_stands() {
                 // A member applied is read above.
-                Value::Rigid(_) | Value::Constructed(_) | Value::Sort(..) | Value::Suspended(_) => {
-                    Ok(Mentions::No)
-                }
-                Value::Local(local) => check.mentions_local(walk, local, under_constructors),
-                Value::Unknown(flexible) => {
+                ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::Sort(..)
+                | ValueForm::Suspended(_) => Ok(Mentions::No),
+                ValueForm::Local(local) => check.mentions_local(walk, local, under_constructors),
+                ValueForm::Unknown(flexible) => {
                     let unknown = check.machine.region()[flexible].unknown();
                     (walk.sought)(Met::Unknown(unknown));
                     Ok(Mentions::Waits(unknown))
                 }
-                Value::Tuple(tuple) => {
+                ValueForm::Tuple(tuple) => {
                     let fields = check.machine.region()[tuple].fields();
                     check.mentions_arguments(walk, fields, under_constructors)
                 }
                 // A literal mentions its type, and what it holds stands
                 // under the constructors it is read as.
-                Value::Literal(literal) => match check.machine.region()[literal] {
+                ValueForm::Literal(literal) => match check.machine.region()[literal] {
                     LiteralNode::Natural { of, .. } => {
-                        check.mentions(walk, Value::Rigid(of), false)
+                        check.mentions(walk, Value::rigid(of), false)
                     }
                     LiteralNode::Word { of, .. } => check.mentions(walk, of, false),
                     LiteralNode::Offset { of, rest, .. } => {
-                        let type_ = check.mentions(walk, Value::Rigid(of), false)?;
+                        let type_ = check.mentions(walk, Value::rigid(of), false)?;
                         Ok(type_.and(check.mentions(walk, rest, under_constructors)?))
                     }
                     LiteralNode::List { of, items } => {
-                        let type_ = check.mentions(walk, Value::Rigid(of), false)?;
+                        let type_ = check.mentions(walk, Value::rigid(of), false)?;
                         let items = match items {
                             ListItems::Each(items) => {
                                 check.mentions_arguments(walk, items, under_constructors)?
@@ -485,7 +487,7 @@ impl<'s> MentionsForRules<'s> for Converting<'_, 's> {
                     }
                 },
                 // A row type mentions what its two types mention.
-                Value::Over(over) => {
+                ValueForm::Over(over) => {
                     let Some((_, _, left, right, _)) = check.machine.region()[over].over() else {
                         return Err(Wrong::malformed());
                     };
@@ -500,16 +502,16 @@ impl<'s> MentionsForRules<'s> for Converting<'_, 's> {
                     }
                     Ok(mentions)
                 }
-                Value::FunctionType(closure)
-                | Value::Function(closure)
-                | Value::TupleType(closure) => {
+                ValueForm::FunctionType(closure)
+                | ValueForm::Function(closure)
+                | ValueForm::TupleType(closure) => {
                     let node = check.machine.region()[closure];
                     check.mentions_term(walk, node)
                 }
-                Value::Neutral(neutral) => {
+                ValueForm::Neutral(neutral) => {
                     let node = check.machine.region()[neutral];
                     let mut mentions = match node.of() {
-                        Some(of) => check.mentions(walk, Value::Neutral(of), false)?,
+                        Some(of) => check.mentions(walk, Value::neutral(of), false)?,
                         None => match node.head() {
                             Head::Local(local) => check.mentions_local(walk, local, false)?,
                             Head::Unknown(flexible) => {
@@ -547,7 +549,7 @@ impl<'s> MentionsForRules<'s> for Converting<'_, 's> {
                                 mentions
                             }
                             Head::Member(rigid) => {
-                                match check.mentions(walk, Value::Rigid(rigid), false)? {
+                                match check.mentions(walk, Value::rigid(rigid), false)? {
                                     Mentions::UnderConstructors => Mentions::Somewhere,
                                     other @ (Mentions::No
                                     | Mentions::Somewhere

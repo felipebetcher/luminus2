@@ -42,6 +42,8 @@ impl<'s> Converting<'_, 's> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
+    // tidy(as_it_stands): the opening itself: it opens the head further where a rule does, and
+    // gives every other value back as it is, an unknown among them
     pub fn weak_head(&mut self, value: Value) -> Result<Value, Wrong> {
         let mut from = value;
         loop {
@@ -66,11 +68,11 @@ impl<'s> Converting<'_, 's> {
             // A cast at the head, a `match` on a proof and a call of a
             // declared function whose result names its value are opened
             // by rules that compare (`Check::compared_step`).
-            let neutral = match value {
-                Value::Neutral(neutral) => neutral,
+            let neutral = match value.as_it_stands() {
+                ValueForm::Neutral(neutral) => neutral,
                 // A call of a declared function used whole is a rigid
                 // value, opened by the same rule.
-                Value::Rigid(rigid) => match self.nested(|check| {
+                ValueForm::Rigid(rigid) => match self.nested(|check| {
                     let member = check.machine.region()[rigid];
                     check.declared_value(value, member)
                 })? {
@@ -80,17 +82,17 @@ impl<'s> Converting<'_, 's> {
                     }
                     None => return Ok(value),
                 },
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(value),
+                ValueForm::Sort(..)
+                | ValueForm::Constructed(_)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => return Ok(value),
             };
             // A neutral found to open by nothing is told so again while
             // nothing it read changed (`KeptAnswers::stuck`).
@@ -108,7 +110,7 @@ impl<'s> Converting<'_, 's> {
                     if asked || !self.rules_on_head(neutral) {
                         self.waits_whole(neutral, start);
                     }
-                    value = Value::Neutral(neutral);
+                    value = Value::neutral(neutral);
                     return Ok(value);
                 }
             }
@@ -221,8 +223,9 @@ pub type SettledHead = ValueForm<Never, Never>;
 /// its head is what it is, so the two readings agree.
 impl<O> From<Settled<O>> for AsItStands {
     #[inline]
+    // tidy(as_it_stands): a settled value's head is what it is, so as it stands and settled agree
     fn from(settled: Settled<O>) -> Self {
-        settled.value()
+        settled.value().as_it_stands()
     }
 }
 

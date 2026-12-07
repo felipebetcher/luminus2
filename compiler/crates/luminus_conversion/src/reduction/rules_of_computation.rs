@@ -69,6 +69,7 @@ use crate::rules_only::KnownForRules;
 use crate::rules_only::NumberLayersForRules;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
+use luminus_values::value::ValueForm;
 use std::sync::Arc;
 
 use luminus_terms::Stating;
@@ -200,22 +201,22 @@ impl<'s> Converting<'_, 's> {
     /// Whether a value that does not open is a call that waits: a local,
     /// a neutral, or what a member with no body gives.
     pub(super) fn is_stuck(&mut self, value: Value) -> bool {
-        match value {
-            Value::Local(_) | Value::Neutral(_) => true,
-            Value::Rigid(rigid) => {
+        match value.as_it_stands() {
+            ValueForm::Local(_) | ValueForm::Neutral(_) => true,
+            ValueForm::Rigid(rigid) => {
                 let global = self.machine.region()[rigid].global();
                 self.machine.has_no_body(self.writer, global)
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => false,
         }
     }
 
@@ -239,21 +240,21 @@ impl<'s> Converting<'_, 's> {
         if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             return rigid_call(self, value, node, Vec::new());
         }
-        let mut neutral = match value {
-            Value::Neutral(neutral) => neutral,
+        let mut neutral = match value.as_it_stands() {
+            ValueForm::Neutral(neutral) => neutral,
             // A member applied is read above.
-            Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return None,
+            ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return None,
         };
         let head = self.machine.region()[neutral].head();
         let called = self.machine.region().member_called(head)?;
@@ -273,7 +274,7 @@ impl<'s> Converting<'_, 's> {
                         return Some((
                             Call {
                                 arguments,
-                                call: Value::Neutral(neutral),
+                                call: Value::neutral(neutral),
                                 eliminations,
                             },
                             tree,
@@ -282,7 +283,7 @@ impl<'s> Converting<'_, 's> {
                     eliminations.push(elimination);
                     eliminations.reverse();
                     let member = self.machine.region()[rigid];
-                    return rigid_call(self, Value::Rigid(rigid), member, eliminations);
+                    return rigid_call(self, Value::rigid(rigid), member, eliminations);
                 }
                 (Some(of), Some(elimination), Head::Definition(_)) => {
                     let below = self.machine.region()[of];
@@ -293,7 +294,7 @@ impl<'s> Converting<'_, 's> {
                         return Some((
                             Call {
                                 arguments,
-                                call: Value::Neutral(neutral),
+                                call: Value::neutral(neutral),
                                 eliminations,
                             },
                             tree,
@@ -326,8 +327,8 @@ impl<'s> Converting<'_, 's> {
         if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             return Written::Applied(self.symbol(node.global()), node.given());
         }
-        match value {
-            Value::Neutral(neutral) => {
+        match value.as_it_stands() {
+            ValueForm::Neutral(neutral) => {
                 let node = self.machine.region()[neutral];
                 let (Some(of), Some(arguments), Some(mention)) = (
                     node.of(),
@@ -345,18 +346,18 @@ impl<'s> Converting<'_, 's> {
                 }
             }
             // A member applied is read above.
-            Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Written::Other,
+            ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Written::Other,
         }
     }
 
@@ -657,26 +658,26 @@ impl<'s> Converting<'_, 's> {
             }
             return Ok(answer);
         }
-        match left {
-            Value::Neutral(_) => {
+        match left.as_it_stands() {
+            ValueForm::Neutral(_) => {
                 if right.as_it_stands().neutral().is_none() {
                     return Ok(different(self));
                 }
                 self.written_compared(left, right)
             }
             // A member applied is read above.
-            Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(different(self)),
+            ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Ok(different(self)),
         }
     }
 
@@ -757,8 +758,8 @@ impl<'s> Converting<'_, 's> {
             if Some(at) == to {
                 return Ok(OnTheWay::Reached);
             }
-            let next = match at {
-                Value::Neutral(neutral) => {
+            let next = match at.as_it_stands() {
+                ValueForm::Neutral(neutral) => {
                     let node = self.machine.region()[neutral];
                     let writer = &*self.writer;
                     let through = self
@@ -772,7 +773,7 @@ impl<'s> Converting<'_, 's> {
                             else {
                                 return Err(Wrong::malformed());
                             };
-                            let inside = Value::Neutral(of);
+                            let inside = Value::neutral(of);
                             match self.nested(|check| check.read_until(inside, None, true))? {
                                 OnTheWay::Read(read) => {
                                     let read = self.machine.eliminate_value(
@@ -796,18 +797,18 @@ impl<'s> Converting<'_, 's> {
                 }
                 // A value a refinement gave is read as one: what is found
                 // through it rests on the refinements in force.
-                Value::Local(local) => self.machine.opened_local(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
+                ValueForm::Local(local) => self.machine.opened_local(local),
+                ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => None,
             };
             match next {
                 Some(next) => at = next,
@@ -826,24 +827,24 @@ impl<'s> Converting<'_, 's> {
     ///
     /// At the bound of the check.
     pub fn rule_read(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        match self.machine.force(self.writer, value)? {
-            Value::Neutral(neutral) => self.rule_step_where_stuck(neutral),
-            rigid @ (Value::Rigid(_) | Value::Constructed(_)) => {
-                Ok(match self.rule_step(rigid)? {
+        match self.machine.force(self.writer, value)?.as_it_stands() {
+            ValueForm::Neutral(neutral) => self.rule_step_where_stuck(neutral),
+            rigid @ (ValueForm::Rigid(_) | ValueForm::Constructed(_)) => {
+                Ok(match self.rule_step(Value::from(rigid))? {
                     Reading::Read(read) => Some(read),
                     Reading::None | Reading::Waits(_) => None,
                 })
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(None),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Ok(None),
         }
     }
 
@@ -856,7 +857,7 @@ impl<'s> Converting<'_, 's> {
         if !self.rules_on_head(neutral) {
             return Ok(None);
         }
-        let value = Value::Neutral(neutral);
+        let value = Value::neutral(neutral);
         let weak =
             self.nested(|check| Ok::<_, Wrong>(check.machine.weak_head(check.writer, value)?))?;
         if !self.is_stuck(weak) {

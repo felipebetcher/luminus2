@@ -383,7 +383,7 @@ impl<'s> Converting<'_, 's> {
         let Some((call, field)) = self.machine.field_of_call(at) else {
             return Ok(None);
         };
-        let Some(node) = Value::Rigid(call.member())
+        let Some(node) = Value::rigid(call.member())
             .as_it_stands()
             .member_applied(self.machine.region())
         else {

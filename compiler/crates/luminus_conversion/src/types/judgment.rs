@@ -161,6 +161,7 @@ use crate::rules_only::QuestionsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::rules_only::WalkForRules;
 use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
+use luminus_values::value::ValueForm;
 
 use crate::enumerations::{Bool, BoundForm};
 use crate::types::class::Answer;
@@ -314,16 +315,18 @@ impl<'s> Converting<'_, 's> {
     /// # Errors
     ///
     /// `Malformed` for a call of no argument.
+    // tidy(as_it_stands): a head the reading of a goal met (`goal_head`), which answered an unknown
+    // as a wait before it
     pub fn judgment_at(&mut self, head: Value) -> Result<Option<Asked>, Wrong> {
-        match head {
-            Value::Rigid(rigid) => {
+        match head.as_it_stands() {
+            ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
                 match self.known_name(node.global()).and_then(Judgment::of) {
                     Some(judgment) => self.judgment_of(judgment, node.arguments()),
                     None => Ok(None),
                 }
             }
-            Value::Neutral(neutral) => {
+            ValueForm::Neutral(neutral) => {
                 let node = self.machine.region()[neutral];
                 if let (Some(mention), Some(of), Some(arguments)) = (
                     node.head().definition(),
@@ -336,17 +339,17 @@ impl<'s> Converting<'_, 's> {
                 }
                 Ok(None)
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(None),
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Ok(None),
         }
     }
 
@@ -595,7 +598,7 @@ impl<'s> Converting<'_, 's> {
                 };
                 let type_ = self.machine.region()[local].type_();
                 let mut work: Vec<(Value, Value, Vec<Global>)> =
-                    vec![(Value::Local(local), type_, Vec::new())];
+                    vec![(Value::local(local), type_, Vec::new())];
                 while let Some((value, type_, mut inside)) = work.pop() {
                     if self.judgment_goal(type_)?.is_some()
                         || matches!(self.class_of(type_), Ok(class) if class.proposition)

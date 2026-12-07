@@ -113,6 +113,7 @@ use crate::rules_only::RefiningForRules;
 use crate::rules_only::TelescopeForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Class, ConstructorNumber, Declaration, Polarities, Polarity};
+use luminus_values::value::ValueForm;
 
 use crate::layer::Converting;
 use crate::types::class::TypeClass;
@@ -480,17 +481,19 @@ impl<'s> Converting<'_, 's> {
     /// # Errors
     ///
     /// `NotAType` for what is no type.
+    // tidy(as_it_stands): a type after weak head, whose unknown is its own shape (`Shape::Unknown`)
+    // before its head is read
     pub(crate) fn shape_of(&mut self, type_: Value) -> Rule<Shaped> {
         let type_ = self.weak_head(type_)?;
         if let Some(unknown) = self.machine.flexible(type_) {
             return Ok((type_, Shape::Unknown(unknown)));
         }
-        let shape = match type_ {
-            Value::Sort(..) => Shape::Sort,
-            Value::FunctionType(closure) => Shape::Function(closure),
-            Value::Over(_) => Shape::Row,
-            Value::TupleType(closure) => Shape::Tuple(closure),
-            Value::Rigid(rigid) => {
+        let shape = match type_.as_it_stands() {
+            ValueForm::Sort(..) => Shape::Sort,
+            ValueForm::FunctionType(closure) => Shape::Function(closure),
+            ValueForm::Over(_) => Shape::Row,
+            ValueForm::TupleType(closure) => Shape::Tuple(closure),
+            ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
                 match self.machine.declaration(self.writer, node.global()) {
                     Some(Declaration::Former { .. }) => Shape::Former(node),
@@ -502,8 +505,8 @@ impl<'s> Converting<'_, 's> {
                     Some(_) => return Err(Wrong::NotAType.into()),
                 }
             }
-            Value::Constructed(_) => return Err(Wrong::NotAType.into()),
-            Value::Neutral(neutral)
+            ValueForm::Constructed(_) => return Err(Wrong::NotAType.into()),
+            ValueForm::Neutral(neutral)
                 if self.machine.region()[neutral]
                     .elimination()
                     .and_then(Elimination::case)
@@ -511,13 +514,13 @@ impl<'s> Converting<'_, 's> {
             {
                 Shape::Branches(neutral)
             }
-            Value::Local(_) | Value::Neutral(_) => Shape::Waiting,
+            ValueForm::Local(_) | ValueForm::Neutral(_) => Shape::Waiting,
             // An unknown at the head is a shape of its own, read above.
-            Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Literal(_) => return Err(Wrong::NotAType.into()),
+            ValueForm::Function(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Literal(_) => return Err(Wrong::NotAType.into()),
         };
         Ok((type_, shape))
     }
@@ -898,7 +901,7 @@ impl<'s> Converting<'_, 's> {
             let value = if new {
                 let variable = self.machine.values().local(type_);
                 self.kept.walking_mut().any.push(variable);
-                Value::Local(variable)
+                Value::local(variable)
             } else {
                 below
             };

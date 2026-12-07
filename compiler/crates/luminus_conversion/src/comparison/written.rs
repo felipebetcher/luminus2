@@ -22,6 +22,7 @@ use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
 use crate::value::{Head, Value};
 use luminus_terms::{Declaration, OneKind};
+use luminus_values::value::ValueForm;
 
 impl<'s> Converting<'_, 's> {
     /// Two values that wait on one head, compared as written: what
@@ -36,8 +37,8 @@ impl<'s> Converting<'_, 's> {
         mode: Mode,
     ) -> Answer<Step<A>> {
         rests.push(Rest::Written { left, right });
-        match (left, right) {
-            (Value::Neutral(left), Value::Neutral(right)) => {
+        match (left.as_it_stands(), right.as_it_stands()) {
+            (ValueForm::Neutral(left), ValueForm::Neutral(right)) => {
                 self.spines_begin(rests, left, right, mode)
             }
             _ => Ok(Step::Answer(self.equal_if(left == right))),
