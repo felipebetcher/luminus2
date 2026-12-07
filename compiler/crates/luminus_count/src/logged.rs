@@ -6,7 +6,7 @@
 //!
 //! The log grows at its end, and a checkpoint taken back cuts it
 //! (`Check::rollback`). Each event has a stamp, given once and never
-//! taken back (`Count::stamps`), so a reader that kept the stamp of the
+//! taken back (`CountKept::stamps`), so a reader that kept the stamp of the
 //! last event it read finds the part of what it read that still stands
 //! (`kept_through`) and reads on from there: nobody has to tell it that
 //! a checkpoint was taken back.
@@ -24,8 +24,8 @@ use crate::layer::Counting;
 use crate::log::{Event, NONE, SubjectKind};
 use crate::value::{Local, Origin, Value};
 use luminus_terms::Class;
-use luminus_work::layer::HoldsWork;
 
+use crate::log::CountKept;
 use luminus_work::run::Spot;
 
 /// What a reader outside the rules read of an event.
@@ -92,38 +92,7 @@ pub(crate) enum LoggedEvent {
     Other,
 }
 
-impl<'s> Counting<'s> {
-    /// How many events the log holds.
-    #[must_use]
-    pub(crate) fn log_length(&self) -> u32 {
-        self.count.events.len() as u32
-    }
-
-    /// The stamp of the event at `at`.
-    #[must_use]
-    pub(crate) fn log_stamp(&self, at: u32) -> u32 {
-        self.count.stamps[at as usize]
-    }
-
-    /// How many events, from the start, are those a reader read up to
-    /// the event of stamp `stamp`: the stamps grow along the log, and a
-    /// cut and what was logged since have none at most `stamp`. O(log of
-    /// the events).
-    #[must_use]
-    pub(crate) fn log_kept_through(&self, stamp: u32) -> u32 {
-        self.count.stamps.partition_point(|&kept| kept <= stamp) as u32
-    }
-
-    /// Whether the event of stamp `stamp` is still on the log: a
-    /// checkpoint taken back cuts the log, and no stamp is given twice.
-    /// O(log of the events).
-    #[must_use]
-    pub(crate) fn log_stands(&self, stamp: u32) -> bool {
-        self.log_kept_through(stamp)
-            .checked_sub(1)
-            .is_some_and(|at| self.log_stamp(at) == stamp)
-    }
-
+impl<'s> Counting<'_, 's> {
     /// The event at `at`.
     #[must_use]
     // tidy(decides origin_constant): a match that names every origin, asking which a field was
@@ -132,7 +101,7 @@ impl<'s> Counting<'s> {
         match self.count.events[at as usize] {
             Event::Use { local, place } => LoggedEvent::Use { local, place },
             Event::Bind { local, field, .. } => {
-                let of = match self.state().region()[local].origin() {
+                let of = match self.machine.region()[local].origin() {
                     Origin::Field {
                         from: Value::Local(of),
                         ..
@@ -192,11 +161,44 @@ impl<'s> Counting<'s> {
             Event::Part { record, erased } => LoggedEvent::Placed { record, erased },
         }
     }
+}
+
+impl CountKept {
+    /// How many events the log holds.
+    #[must_use]
+    pub(crate) fn log_length(&self) -> u32 {
+        self.events.len() as u32
+    }
+
+    /// The stamp of the event at `at`.
+    #[must_use]
+    pub(crate) fn log_stamp(&self, at: u32) -> u32 {
+        self.stamps[at as usize]
+    }
+
+    /// How many events, from the start, are those a reader read up to
+    /// the event of stamp `stamp`: the stamps grow along the log, and a
+    /// cut and what was logged since have none at most `stamp`. O(log of
+    /// the events).
+    #[must_use]
+    pub(crate) fn log_kept_through(&self, stamp: u32) -> u32 {
+        self.stamps.partition_point(|&kept| kept <= stamp) as u32
+    }
+
+    /// Whether the event of stamp `stamp` is still on the log: a
+    /// checkpoint taken back cuts the log, and no stamp is given twice.
+    /// O(log of the events).
+    #[must_use]
+    pub(crate) fn log_stands(&self, stamp: u32) -> bool {
+        self.log_kept_through(stamp)
+            .checked_sub(1)
+            .is_some_and(|at| self.log_stamp(at) == stamp)
+    }
 
     /// The event after `at` in its record, none for its last.
     #[must_use]
     pub(crate) fn logged_after(&self, at: u32) -> Option<u32> {
-        let after = self.count.next[at as usize];
+        let after = self.next[at as usize];
         (after != NONE).then_some(after)
     }
 
@@ -204,58 +206,55 @@ impl<'s> Counting<'s> {
     /// where its path gets at its end is not said yet.
     #[must_use]
     pub(crate) fn record_open(&self, record: u32) -> bool {
-        self.count.records[record as usize].open
+        self.records[record as usize].open
     }
 
     /// The record the event at `at` is in.
     #[must_use]
     pub(crate) fn logged_in(&self, at: u32) -> u32 {
-        self.count.owner[at as usize]
+        self.owner[at as usize]
     }
 
     /// The `Part` event that places a record, none where it is not
     /// placed yet or placed nowhere.
     #[must_use]
     pub fn record_placed(&self, record: u32) -> Option<u32> {
-        self.count.placed_at(record)
+        self.placed_at(record)
     }
 
     /// Whether what a record holds is counted on a path: it is neither
     /// placed nowhere nor placed where nothing is counted.
     #[must_use]
     pub(crate) fn record_counted(&self, record: u32) -> bool {
-        match self.count.placed_at(record) {
-            Some(part) => !matches!(
-                self.count.events[part as usize],
-                Event::Part { erased: true, .. }
-            ),
-            None => !self.count.said(record),
+        match self.placed_at(record) {
+            Some(part) => !matches!(self.events[part as usize], Event::Part { erased: true, .. }),
+            None => !self.said(record),
         }
     }
 
     /// The record a record was opened inside, none for the member's.
     #[must_use]
     pub(crate) fn record_within(&self, record: u32) -> Option<u32> {
-        (record != 0).then(|| self.count.records[record as usize].within)
+        (record != 0).then(|| self.records[record as usize].within)
     }
 
     /// The record being written, the member's where none is.
     #[must_use]
     pub fn record_writing(&self) -> u32 {
-        self.count.writing.last().copied().unwrap_or(0)
+        self.writing.last().copied().unwrap_or(0)
     }
 
     /// The first event of a record, none where it holds none yet.
     #[must_use]
     pub(crate) fn record_first(&self, record: u32) -> Option<u32> {
-        let first = self.count.records[record as usize].first;
+        let first = self.records[record as usize].first;
         (first != NONE).then_some(first)
     }
 
     /// The last event of a record, none where it holds none yet.
     #[must_use]
     pub fn record_last(&self, record: u32) -> Option<u32> {
-        let last = self.count.records[record as usize].last;
+        let last = self.records[record as usize].last;
         (last != NONE).then_some(last)
     }
 }

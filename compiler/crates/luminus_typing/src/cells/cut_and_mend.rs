@@ -27,7 +27,9 @@ use luminus_conversion::rules_only::AddressesForRules;
 use luminus_conversion::rules_only::KnownForRules;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Known, Operation, WrittenPrimitive};
 use luminus_values::value::FieldAt;
@@ -369,8 +371,8 @@ impl<'s> Typing<'s> {
     /// text (`Way`), whose parts differ by type.
     pub fn cut<W: Way>(&mut self, node: Fresh) -> PartStep<Cut<W>> {
         // What it moves stands where it begins, not where its parts end.
-        let place = self.count_place();
-        self.enter_type();
+        let place = self.count_kept().count_place();
+        self.count_kept_mut().enter_type();
         PartStep::asks(
             self,
             Box::new(Cut::Pieces {
@@ -479,13 +481,15 @@ impl<'s> Typing<'s> {
     /// type of the class it is held at. The position is left where the
     /// token is taken.
     pub(crate) fn token_begins(&mut self, holder: Value) -> Rule<()> {
-        Ok(self.enter_held(holder, None, luminus_count::log::Given::binder())?)
+        Ok(self
+            .counting()
+            .enter_held(holder, None, luminus_count::log::Given::binder())?)
     }
 
     /// A move gives a new value, and emits no code: it moves tokens, as a
     /// tracked function does. `place` is where it began.
     pub(super) fn moved(&mut self, place: Spot) {
-        self.called(
+        self.count_kept_mut().called(
             place,
             luminus_terms::Kind::Tracked,
             luminus_work::entries::Verdict::NoTerm,
@@ -516,8 +520,8 @@ impl<'s> Typing<'s> {
     /// differ by type.
     pub fn mend<W: Way>(&mut self, node: Fresh, count: usize) -> PartStep<Mend<W>> {
         // What it moves stands where it begins, not where its parts end.
-        let place = self.count_place();
-        self.enter_type();
+        let place = self.count_kept().count_place();
+        self.count_kept_mut().enter_type();
         PartStep::asks(
             self,
             Box::new(Mend::Type {
@@ -896,7 +900,7 @@ impl Way for Through {
         pieces: Typed,
         stated: Value,
     ) -> Rule<PartStep<Cut<Self>>> {
-        check.enter_type();
+        check.count_kept_mut().enter_type();
         let next = Cut::Instance {
             node,
             place,
@@ -914,7 +918,7 @@ impl Way for Through {
         part: Typed,
     ) -> Rule<PartStep<Cut<Self>>> {
         check.take(&part)?;
-        check.leave();
+        check.count_kept_mut().leave();
         let through = match check.shelled(part.type_())? {
             Some(shelled) => CutThrough::Shelled(shelled),
             None => CutThrough::Divided(check.divided(part.type_())?),
@@ -958,7 +962,7 @@ impl Way for Through {
     }
 
     fn type_taken(check: &mut Typing<'_>, _access: Value) -> Rule<()> {
-        check.enter_type();
+        check.count_kept_mut().enter_type();
         Ok(())
     }
 
@@ -1047,7 +1051,7 @@ impl<W: Way> Parts for Cut<W> {
             Self::Pieces { node, place, .. } => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let stated = check.value(&part)?;
                 W::pieces_taken(check, (node, place), part, stated)
             }
@@ -1066,7 +1070,7 @@ impl<W: Way> Parts for Cut<W> {
                 instance,
             } => {
                 check.take(&part)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 check.moved(place);
                 let access = check.here_inferred(&part)?;
                 let pieces = check.here(&pieces);
@@ -1194,7 +1198,7 @@ impl<W: Way> Parts for Mend<W> {
             } => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let access = check.value(&part)?;
                 W::type_taken(check, access)?;
                 let next = Self::Shell {
@@ -1216,7 +1220,7 @@ impl<W: Way> Parts for Mend<W> {
                 ..
             } => {
                 check.take(&part)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let mending = read.ok_or(Wrong::malformed())?;
                 let next = Self::Pieces {
                     node,
@@ -1239,7 +1243,7 @@ impl<W: Way> Parts for Mend<W> {
                 mut pieces,
             } => {
                 check.take(&part)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 pieces.push(part);
                 let next = Self::Pieces {
                     node,

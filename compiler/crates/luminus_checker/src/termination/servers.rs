@@ -70,6 +70,7 @@ use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Typed, Value};
 
 /// What a call of a loop is to a server loop.
@@ -151,7 +152,7 @@ pub(crate) fn given(
     turn: &Progressed,
     token: Typed,
 ) -> Stopping<Typed> {
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let function = luminus_checker_asking::library::library(
         check,
         node,

@@ -11,6 +11,7 @@ use luminus_checker_tokens::called::{fill_and_call, operand_answer};
 use luminus_checker_tokens::checked::{checked, stand_at};
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 
 /// The rule of a call over operands the checker gives, each filling the
@@ -143,7 +144,7 @@ pub(crate) fn given_back(
             has,
         )? != luminus_checker_asking::shapes::Kind::TupleType
     {
-        check.began_unused(began)?;
+        check.counting().began_unused(began)?;
         return checked(check, node, called, result);
     }
     let asked_names: Vec<Option<String>> = {

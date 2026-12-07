@@ -70,6 +70,7 @@
 //! tidy(scope valid_roles): the deciders of `Valid`, `Kept` and `Bounded`
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Nesting;
 use luminus_rules::enumerations::{ContentForm, KeptForm, ListForm};
 use luminus_rules::terms::{ConstructorNumber, Target};
@@ -645,7 +646,12 @@ fn held_bounded(
     value: Value,
     asked: Value,
 ) -> Stopping<Option<Value>> {
-    if check.in_hand_value(value, type_).refused_as_none()? != Some(true) {
+    if check
+        .counting()
+        .in_hand_value(value, type_)
+        .refused_as_none()?
+        != Some(true)
+    {
         return Ok(None);
     }
     let Some((proof, bounded)) = contents::lemma(check, Role::HeldBounded, &[type_, value])? else {
@@ -678,7 +684,7 @@ fn in_hand_read(
         match value.blocking() {
             luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Local(local)) => {
                 if !found.iter().any(|(other, _)| *other == local)
-                    && check.in_hand(local).refused_as_none()? == Some(true)
+                    && check.counting().in_hand(local).refused_as_none()? == Some(true)
                 {
                     let type_ = check.local_type(local);
                     found.push((local, type_));

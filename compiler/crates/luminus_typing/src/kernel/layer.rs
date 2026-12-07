@@ -39,8 +39,8 @@
 //! marks of each attempt open.
 
 use crate::kernel::steps::brackets::Driver;
-use luminus_count::for_rules::CountingForRules;
 use luminus_count::log::Opened;
+use luminus_count::rules_only::LogForRules;
 use luminus_structures::Map;
 use luminus_structures::Part;
 use luminus_terms::Term;
@@ -52,14 +52,14 @@ use crate::kernel::memos::{TypingMemos, TypingMemosMark};
 use crate::kernel::steps::owed::{Owing, OwingMark};
 use crate::kernel::termination::recursion::{Recursion, RecursionMark};
 use luminus_conversion::level::Found;
-use luminus_count::layer::{Counting, CountingMark};
+use luminus_count::layer::{CountLayer, CountingMark, HoldsCounting};
 use luminus_work::layer::Layer;
 use luminus_work::run::{Refusal, Wrong};
 
 /// The check at the layer of typing.
 // tidy(layer): the fourth layer of the rules, which reaches `Counting`
 pub struct Typing<'s> {
-    below: Counting<'s>,
+    below: CountLayer<'s>,
     /// What the rules of typing keep beside the values (`memos.rs`).
     pub(crate) typing_memos: TypingMemos,
     /// The bodies in work and the mentions, in them, of definitions whose
@@ -113,7 +113,7 @@ pub struct Stood<'s> {
 }
 
 impl<'s> Typing<'s> {
-    pub(crate) fn new(below: Counting<'s>) -> Self {
+    pub(crate) fn new(below: CountLayer<'s>) -> Self {
         Self {
             below,
             typing_memos: TypingMemos::new(),
@@ -280,15 +280,15 @@ impl<'s> Typing<'s> {
 }
 
 impl<'s> std::ops::Deref for Typing<'s> {
-    type Target = Counting<'s>;
+    type Target = CountLayer<'s>;
 
-    fn deref(&self) -> &Counting<'s> {
+    fn deref(&self) -> &CountLayer<'s> {
         &self.below
     }
 }
 
 impl<'s> std::ops::DerefMut for Typing<'s> {
-    fn deref_mut(&mut self) -> &mut Counting<'s> {
+    fn deref_mut(&mut self) -> &mut CountLayer<'s> {
         &mut self.below
     }
 }
@@ -310,11 +310,32 @@ impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Typing<'s> {
     }
 }
 
+impl<'s> luminus_count::layer::HoldsCounting<'s> for Typing<'s> {
+    #[inline]
+    fn counting(&mut self) -> luminus_count::layer::Counting<'_, 's> {
+        self.below.counting()
+    }
+}
+
+impl luminus_count::layer::ReadsCountKept for Typing<'_> {
+    #[inline]
+    fn count_kept(&self) -> &luminus_count::log::CountKept {
+        self.below.count_kept()
+    }
+}
+
+impl luminus_count::layer::HoldsCountKept for Typing<'_> {
+    #[inline]
+    fn count_kept_mut(&mut self) -> &mut luminus_count::log::CountKept {
+        self.below.count_kept_mut()
+    }
+}
+
 impl<'s> luminus_work::layer::Ends<'s> for Typing<'s> {
-    type Beneath = Counting<'s>;
+    type Beneath = CountLayer<'s>;
 
     /// Ends the check and gives back the layer of the count.
-    fn into_beneath(self) -> Counting<'s> {
+    fn into_beneath(self) -> CountLayer<'s> {
         self.below
     }
 }
@@ -357,7 +378,7 @@ impl<'s, M> Open<'s, M> {
     fn opens<D: Driver<'s, Mark = M>>(driver: &mut D, kind: Kind) -> Self {
         driver.before_attempt();
         let check = driver.check();
-        let opened = check.bracket_opens();
+        let opened = check.counting().bracket_opens();
         let rules = check.mark_whole();
         if kind == Kind::Part {
             check.working().innermost_attempt_is_a_part();
@@ -387,7 +408,7 @@ impl<'s, M> Open<'s, M> {
                 driver.after_given_up();
             }
         }
-        driver.check().bracket_closes(opened);
+        driver.check().counting().bracket_closes(opened);
     }
 }
 

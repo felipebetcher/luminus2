@@ -12,6 +12,7 @@ use luminus_checker_tokens::motives::equal_of;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Equation, Fresh, Typed};
 
 /// The proof a `match` on a class of a quotient owes, that its branch
@@ -78,7 +79,7 @@ pub(super) fn respected(
         if check.converting().equal_sides(result)?.is_some()
             && check.converts_where_it_stands(result, goal)?
         {
-            let subject = check.subject();
+            let subject = check.counting().subject();
             let function = check.variable(Fresh::NEW, local)?;
             return luminus_checker_tokens::checked::called(
                 check,

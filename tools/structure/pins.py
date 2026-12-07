@@ -144,7 +144,7 @@ PINS = [
      "private to it, and it holds the state of the modules that read it through the view"),
     ("modules_in_cycles", "luminus_count", 21,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. The search's "
-     "index is held in the count beside the log it reads (`Count::paths`), and `paths` is the "
+     "index is held in the count beside the log it reads (`CountKept::paths`), and `paths` is the "
      "reading the replay and the index share, so both stand in the cycle of the log and its layer"),
     ("modules_in_cycles", "luminus_names", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
@@ -183,8 +183,9 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_conversion", 10,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and "
      "two fields the field_setting! macro writes"),
-    ("pub_items_only_own_crate", "luminus_count", 1,
-     "the field the field_setting! macro of luminus_structures writes for `CountPlace`"),
+    ("pub_items_only_own_crate", "luminus_count", 2,
+     "the field the field_setting! macro of luminus_structures writes for `CountPlace`, and "
+     "what rustc asks to be public: the mark of the public part `CountKept` (`Part::Mark`)"),
     ("pub_items_only_own_crate", "luminus_levels", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_structures", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_syntax", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
@@ -197,7 +198,7 @@ PINS = [
      "method the enumeration! macro writes"),
     ("pub_items_only_own_crate", "luminus_work", 1,
      "what rustc asks to be public: `WorkKeptMark`, the mark of the public trait `Part` for `WorkKept`"),
-    ("reexports_no_source_names", "luminus_rules", 6,
+    ("reexports_no_source_names", "luminus_rules", 5,
      "re-exports only tests name: the tunings the runner sets, `Certified` among them"),
 ]
 

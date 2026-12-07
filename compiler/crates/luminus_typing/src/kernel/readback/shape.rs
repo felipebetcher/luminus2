@@ -25,7 +25,7 @@ use luminus_conversion::rules_only::HeldForRules;
 use luminus_conversion::rules_only::OpenedForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::weak_head::SettledHead;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::HoldsCountKept;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
 use luminus_work::layer::HoldsWork;
@@ -1027,9 +1027,9 @@ impl<'s> Typing<'s> {
     pub fn declared_type_of(&mut self, target: Target) -> luminus_work::run::Rule<Value> {
         if self.conversion_kept().keeps_facts() {
             let site = self.member_site(target)?;
-            self.enter_erased();
+            self.count_kept_mut().enter_erased();
             let type_ = self.mention_type(target, site);
-            self.leave();
+            self.count_kept_mut().leave();
             return type_;
         }
         let root = self.state().root();

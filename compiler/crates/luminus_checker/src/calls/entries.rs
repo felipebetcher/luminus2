@@ -53,6 +53,8 @@ use luminus_checker_tokens::called::{left_out, one_token};
 use luminus_checker_tokens::checked::Answer;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_reduced::{Name, Node, Statement};
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, Expected, Held, Parameter, Sign, Standing, Typed};
 use luminus_structures::Map;
@@ -366,7 +368,7 @@ pub(crate) fn argument(
             Ok(Answer::Last(entry))
         }
         Some(entry) => {
-            let began = check.began();
+            let began = check.counting().began();
             let typed = check_against(check, entry, parameter.expected)?;
             // An argument that gives a new value is bound in front of the
             // statement, and its name is given.
@@ -419,11 +421,11 @@ pub(crate) fn hole(
     // value (`language/syntax.md`, Application, `_` at a call, Holes).
     // Where the type is found from the value, nothing but a written value
     // fixes it, and what the checker computes is closed: no request.
-    let standing = check.position_here().standing();
+    let standing = check.count_kept().position_here().standing();
     let held = match standing {
         None | Some(Standing::Untyped | Standing::Constant { .. }) => Ok(Held::Ghost),
         Some(Standing::Held { .. } | Standing::Result { .. }) => {
-            check.value_held_here(expected.type_())
+            check.counting().value_held_here(expected.type_())
         }
     };
     // A class that waits on an unknown asks a value: a hole, which waits

@@ -68,12 +68,10 @@ pub enum RuleInForce {
 }
 
 /// A refinement in force, with where the trail stood when it came into
-/// force and how many times a refinement had come into force then, this
-/// one with them (`Region::enterings`).
+/// force.
 pub(crate) struct InForce {
     pub(crate) refinement: Refinement,
     trail: usize,
-    pub(crate) entered: u32,
 }
 
 /// What a read that rests on a refinement rested on
@@ -615,11 +613,9 @@ impl Region {
                 }
             }
         }
-        self.enterings = self.enterings.saturating_add(1);
         self.in_force.push(InForce {
             refinement,
             trail: self.trail.len(),
-            entered: self.enterings,
         });
         self.through.enter();
         self.stuck.enter();

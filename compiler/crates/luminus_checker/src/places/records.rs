@@ -27,6 +27,7 @@ use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node}
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Fresh, Local, Nesting, Typed, Value};
 
 /// A field of a local written since it was bound: the local, the field
@@ -364,7 +365,7 @@ pub(crate) fn whole<'s>(
         luminus_checker_asking::unify::give_fitted(check, was, as_it_was)?;
         parts.push(Operand::Walked { node, part });
     }
-    let began = check.began();
+    let began = check.counting().began();
     let built = crate::construction::constructors::record_of(check, node, type_, parts)?;
     let Some(bound) = crate::front::bound_in_front::bound_named(check, node, began, built, name)?
     else {

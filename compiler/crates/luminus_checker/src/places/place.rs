@@ -80,6 +80,8 @@ use luminus_names::role_table::Role;
 pub(crate) use luminus_reduced::Step;
 use luminus_reduced::{FunctionWritten, Name, Node, PartWithEnds};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 /// Where a place starts.
@@ -203,13 +205,13 @@ pub(crate) fn read_from_value(
     if !holds_address(check, value.type_())? {
         return Err(no_pointer(check, node));
     }
-    let erased = check.position_here().erased();
+    let erased = check.count_kept().position_here().erased();
     if erased {
         return Err(through_address(check, node));
     }
     let mut steps = Vec::new();
     for step in rest {
-        steps.push((step, check.subject()));
+        steps.push((step, check.counting().subject()));
     }
     let at = At::Cell(value);
     match walked_from(
@@ -319,7 +321,7 @@ fn reach(
     used: Use,
     named: bool,
 ) -> Stopping<Reached> {
-    let erased = check.position_here().erased();
+    let erased = check.count_kept().position_here().erased();
     let mut steps = place.steps.into_iter().peekable();
     let at = match place.root {
         Root::Value(value) => At::Value(value),
@@ -349,7 +351,7 @@ fn reach(
                                 let whole = check.variable(Fresh::NEW, local)?;
                                 let whole =
                                     luminus_checker_tokens::checked::inferred_here(check, whole)?;
-                                let subject = check.subject();
+                                let subject = check.counting().subject();
                                 check.projection(Fresh::NEW, whole, &subject, number)?
                             }
                         },
@@ -505,7 +507,7 @@ fn taken(
                     value,
                 )?;
                 if in_front {
-                    subject = check.subject();
+                    subject = check.counting().subject();
                 }
                 if holds_address(check, value.type_())? {
                     // A step at an address goes through it. Where nothing
@@ -634,7 +636,7 @@ fn element(
     data: Data,
     used: Use,
 ) -> Stopping<At> {
-    let erased = check.position_here().erased();
+    let erased = check.count_kept().position_here().erased();
     if used == Use::Read && !erased {
         let held = element_type(check, node, &array)?;
         if copied(check, held)? {
@@ -702,13 +704,13 @@ pub(super) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopp
         Some(held) => luminus_checker_tokens::pieces::fields(check, held)?,
         None => None,
     };
-    let began = check.began();
+    let began = check.counting().began();
     let value = check.value(&at)?;
     let at = luminus_checker_tokens::moves::value_operand(check, node, value)?;
     let mut typed = crate::places::cells::read_at(check, node, began, at)?;
     if let Some(count) = some {
         let whole = luminus_checker_tokens::checked::inferred_here(check, typed)?;
-        let through = check.subject();
+        let through = check.counting().subject();
         typed = check.projection(Fresh::NEW, whole, &through, count as u32 - 1)?;
     }
     Ok(typed)
@@ -724,7 +726,7 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
     } else {
         Role::MoveOutAt
     };
-    let began = check.began();
+    let began = check.counting().began();
     let depth = check.state.scope().len();
     let made = luminus_checker_state::checker::unknowns(check).made();
     let call = element_call(check, node, name, array, Operand::Node(index))?;
@@ -788,9 +790,9 @@ fn element_address(
     index: Node,
     data: Data,
 ) -> Stopping<Typed> {
-    let erased = check.position_here().erased();
+    let erased = check.count_kept().position_here().erased();
     if !erased && data == Data::Written {
-        let began = check.began();
+        let began = check.counting().began();
         let call = element_call(check, node, Role::IndexOf, array, Operand::Node(index))?;
         return in_front(check, node, began, call, 2);
     }
@@ -810,7 +812,7 @@ fn element_address(
         return at_cell(check, node, array, index);
     }
     if !closed(check, &index)? {
-        let began = check.began();
+        let began = check.counting().began();
         let call = element_call(check, node, Role::IndexOf, array, index)?;
         return in_front(check, node, began, call, 2);
     }
@@ -819,7 +821,7 @@ fn element_address(
     if !runs {
         return at_cell(check, node, array, index);
     }
-    let began = check.began();
+    let began = check.counting().began();
     let typed = luminus_rules::Typing::computed(check, |check| at_cell(check, node, array, index))?;
     Ok(
         match crate::front::bound_in_front::constant(check, node, began, typed)? {
@@ -1159,7 +1161,7 @@ fn cell_read(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool
         }
     };
     // A binder where nothing runs, or a constant, has no cell.
-    if !check.bound_where_counted(local) || check.is_constant(local) {
+    if !check.counting().bound_where_counted(local) || check.counting().is_constant(local) {
         return Ok(false);
     }
     let type_ = check.local_type(local);

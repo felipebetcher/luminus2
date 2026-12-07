@@ -54,6 +54,7 @@
 
 use luminus_decide::closure::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Callee, Value};
 use luminus_structures::Set;
 
@@ -554,7 +555,7 @@ fn held(check: &mut Searching<'_>, token: &Held) -> Stopping<Option<Value>> {
     for &field in &token.path {
         value = check.field_of(value, field)?;
     }
-    Ok((check.looked_in_hand(value).refused_as_none()? == Some(true)).then_some(value))
+    Ok((check.counting().looked_in_hand(value).refused_as_none()? == Some(true)).then_some(value))
 }
 
 /// Whether two tokens are in hand together, as the rules' look asks

@@ -15,6 +15,7 @@ use luminus_checker_state::checker::{CheckAsked, Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// A call of a loop: its written variables and what it carries at their
@@ -116,7 +117,7 @@ fn join_called<'s>(
             ));
         }
     }
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let function = check.variable(Fresh::NEW, join)?;
     let written = entries.map(|entries| (entries, crate::calls::entries::Callee::Counted));
     let called = call_with(check, node, function, subject, operands, written)?;

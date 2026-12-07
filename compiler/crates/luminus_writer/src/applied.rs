@@ -45,7 +45,7 @@ use luminus_conversion::rules_only::CallsForRules;
 use luminus_conversion::rules_only::ConstructorsForRules;
 use luminus_conversion::rules_only::EqualityForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting};
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Target as Import;
 use luminus_typing::for_rules::TypingForRules;
@@ -176,7 +176,7 @@ impl<'s> Writing<'s> {
             }
             Callee::Field(record, field) => {
                 let record_type = self.type_of_value(record)?.ok_or(Wrong::malformed())?;
-                let (_, type_) = self.field_type(record_type, record, field)?;
+                let (_, type_) = self.counting().field_type(record_type, record, field)?;
                 (self.field_of(record, field)?, type_)
             }
         };
@@ -507,9 +507,9 @@ impl<'s> Writing<'s> {
     fn written_fitted(&mut self, value: Value, binder: Value) -> Result<(), Refusal> {
         let term = self.stated_value(value, binder, &[])?;
         let environment = self.work().environment_now();
-        self.enter_erased();
+        self.count_kept_mut().enter_erased();
         let checked = TypingForRules::check_term(&mut **self, term, environment, binder);
-        self.leave();
+        self.count_kept_mut().leave();
         match checked {
             Ok(part) => {
                 self.given_up(part);
@@ -533,9 +533,9 @@ impl<'s> Writing<'s> {
         let site = self.member_site(target)?;
         let root = self.state().root();
         let member = self.evaluating(|machine, work| machine.mention(work, root, target, site))?;
-        self.enter_erased();
+        self.count_kept_mut().enter_erased();
         let type_ = self.mention_type(target, site);
-        self.leave();
+        self.count_kept_mut().leave();
         Ok((member, type_?))
     }
 }

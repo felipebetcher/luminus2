@@ -68,7 +68,6 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_terms::{ConstructorNumber, Instruction, Known};
 use luminus_values::enumerations::{InvariantKind, ListForm};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
@@ -148,7 +147,7 @@ impl Region {
 impl<'s> Analysis<'s> for Region {
     fn bound(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -157,7 +156,7 @@ impl<'s> Analysis<'s> for Region {
         if binder.held == Held::Ghost {
             return Ok(());
         }
-        let type_ = check.state().region()[binder.local].type_();
+        let type_ = check.machine.region()[binder.local].type_();
         let Some((Known::Opened, arguments)) = check.converting().known_applied(type_)? else {
             return Ok(());
         };
@@ -182,7 +181,7 @@ impl<'s> Analysis<'s> for Region {
 
     fn used(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         using: &Using,
@@ -207,7 +206,9 @@ impl<'s> Analysis<'s> for Region {
             match events[entered.event as usize] {
                 Event::EnterHeld { to, .. } if to.is_argument() => {
                     check.count.place = using.place;
-                    check.fault(FaultKind::StepWhereOpened, Some(using.local), Some(given));
+                    check
+                        .count
+                        .fault(FaultKind::StepWhereOpened, Some(using.local), Some(given));
                     break;
                 }
                 Event::EnterHeld { to, .. } if to.builds() => {}
@@ -254,7 +255,7 @@ impl<'s> Analysis<'s> for Region {
 
     fn called(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -272,7 +273,9 @@ impl<'s> Analysis<'s> for Region {
             check.count.place = place;
             let given = self.given_at(paths);
             if given.is_none() || self.state.spent.is_none() || self.state.observed {
-                check.fault(FaultKind::ObservationOutsideStep, None, given);
+                check
+                    .count
+                    .fault(FaultKind::ObservationOutsideStep, None, given);
             }
             self.state.observed = true;
             return Ok(());
@@ -290,14 +293,18 @@ impl<'s> Analysis<'s> for Region {
                 | Instructed::Named(Instruction::Observation | Instruction::Resolution, _),
             ) => return Ok(()),
             None => {
-                check.fault(FaultKind::StepWhereOpened, None, Some(given));
+                check
+                    .count
+                    .fault(FaultKind::StepWhereOpened, None, Some(given));
                 return Ok(());
             }
             Some(Instructed::Named(Instruction::Atomic, _)) => None,
             Some(Instructed::Named(Instruction::Sequential { .. }, at)) => Some(at),
         };
         if self.state.spent.is_some() {
-            check.fault(FaultKind::StepWhereOpened, None, Some(given));
+            check
+                .count
+                .fault(FaultKind::StepWhereOpened, None, Some(given));
             return Ok(());
         }
         self.state.spent = Some(place);
@@ -313,7 +320,9 @@ impl<'s> Analysis<'s> for Region {
             };
             if !admitted {
                 let given = paths.binders[open.binder as usize].place;
-                check.fault(FaultKind::InstructionNotAdmitted, None, Some(given));
+                check
+                    .count
+                    .fault(FaultKind::InstructionNotAdmitted, None, Some(given));
                 break;
             }
         }
@@ -335,7 +344,7 @@ impl<'s> Analysis<'s> for Region {
 
     fn function_ends(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _place: Spot,
     ) -> Rule<()> {
@@ -358,7 +367,12 @@ impl<'s> Analysis<'s> for Region {
         }
     }
 
-    fn branch_ends(&mut self, _check: &mut Counting<'s>, paths: &Paths, _place: Spot) -> Rule<()> {
+    fn branch_ends(
+        &mut self,
+        _check: &mut Counting<'_, 's>,
+        paths: &Paths,
+        _place: Spot,
+    ) -> Rule<()> {
         if paths.never_returns() {
             return Ok(());
         }
@@ -380,20 +394,19 @@ impl<'s> Analysis<'s> for Region {
     }
 }
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
     /// The number of the constructor a value is at its weak head, and its
     /// fields; none where it is no constructor applied.
     fn applied_constructor(&mut self, value: Value) -> Rule<Option<Applied>> {
         let head = self.converting().weak_head(value)?;
-        let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, head))?
-        else {
+        let Some(node) = self.machine.constructor_of(self.writer, head)? else {
             return Ok(None);
         };
         let (number, given) = (node.number(), node.fields());
         let mut fields = Vec::new();
         for position in 0..given.count() {
             fields.push(
-                self.state()
+                self.machine
                     .region()
                     .argument(given, position)
                     .ok_or(Wrong::malformed())?,

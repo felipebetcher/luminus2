@@ -17,7 +17,8 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::ClassForRules;
 use luminus_conversion::rules_only::LevelForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting};
+use luminus_count::rules_only::LogForRules;
 use luminus_terms::{Class, Declaration, Member, Read, Target, Term};
 use luminus_work::layer::HoldsWork;
 
@@ -38,7 +39,7 @@ impl<'s> Typing<'s> {
     /// is entered, and the driver walks the type there and keeps it
     /// (`DeclaringType::answer`).
     pub fn declared_type(&mut self) -> InAttempt<DeclaringType> {
-        self.enter_erased();
+        self.count_kept_mut().enter_erased();
         InAttempt::made(self, DeclaringType { entered: () })
     }
 
@@ -84,7 +85,8 @@ impl<'s> Typing<'s> {
         mark: Option<Class>,
     ) -> Result<Declared, Refusal> {
         if let Some(mark) = mark {
-            self.oblige(luminus_count::log::Obligation::Fits { mark, type_ })?;
+            self.counting()
+                .oblige(luminus_count::log::Obligation::Fits { mark, type_ })?;
         }
         let mut result = self.converting().settled_head(type_)?;
         let mut kind = None;
@@ -111,7 +113,7 @@ impl<'s> Typing<'s> {
                     .is_some();
                 binders.push((name, sort));
                 if runs && !binder.constant {
-                    self.oblige(Obligation::NoOpened {
+                    self.counting().oblige(Obligation::NoOpened {
                         mark: binder.mark,
                         type_: parameter,
                     })?;
@@ -120,7 +122,7 @@ impl<'s> Typing<'s> {
             }
             let under = self.converting().result(&telescope)?;
             if runs {
-                self.oblige(Obligation::NoOpened {
+                self.counting().oblige(Obligation::NoOpened {
                     mark: None,
                     type_: under,
                 })?;
@@ -301,7 +303,7 @@ impl<'s> Typing<'s> {
             _ => return Err(Wrong::Undeclared.into()),
         };
         let expected = self.evaluate(type_, Environment::EMPTY)?;
-        let begun = self.definition_begins(expected);
+        let begun = self.counting().definition_begins(expected);
         let expected = self.expected(expected);
         Ok(InAttempt::made(
             self,
@@ -377,7 +379,7 @@ impl<'s> Typing<'s> {
     /// only defers a question, so whoever drives may say it early; the
     /// end of the statement says it no more (`ends.rs`).
     pub fn declares_types(&mut self) {
-        self.declares(true);
+        self.count_kept_mut().declares(true);
     }
 
     /// The rule of a former of a block being written, of a type a rule
@@ -418,7 +420,7 @@ impl<'s> Typing<'s> {
         };
         self.write_former(member, type_, parameters, tag);
         self.former(type_.term, parameters)?;
-        self.declares(true);
+        self.count_kept_mut().declares(true);
         let waiting = match declared {
             Some(declared) => {
                 let type_ = self.evaluate(type_.term, Environment::EMPTY)?;
@@ -756,7 +758,7 @@ impl InAttempt<Forming> {
         let former = self.taken(check)?.former;
         check.state_mut().forming(None);
         check.judging = Some(former);
-        check.kinds_owed()?;
+        check.counting().kinds_owed()?;
         Ok(InAttempt::made(check, Formed { former }))
     }
 }
@@ -823,7 +825,7 @@ impl InAttempt<DeclaringType> {
     pub fn answer<'s>(self, check: &mut Typing<'s>, type_: Typed) -> Result<Typed, Refusal> {
         let DeclaringType { entered: () } = self.taken(check)?;
         check.take(&type_)?;
-        check.leave();
+        check.count_kept_mut().leave();
         check.is_sort(type_.type_())?;
         Ok(type_)
     }

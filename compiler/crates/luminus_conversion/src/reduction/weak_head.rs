@@ -99,7 +99,7 @@ impl<'s> Converting<'_, 's> {
                 | Value::Literal(_) => return Ok(value),
             };
             // A neutral found to open by nothing is told so again while
-            // nothing it read changed (`State::waits`).
+            // nothing it read changed (`Region::stuck`).
             if self.machine.waits_on_its_head(self.writer, neutral)
                 || self.machine.waits(self.writer, neutral, true)
             {

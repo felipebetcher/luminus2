@@ -72,6 +72,8 @@ use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
 use luminus_structures::Map;
 
@@ -234,7 +236,7 @@ pub(crate) fn read_after<'s>(
     // A constant written is handed out whether read or not: where the
     // paths meet the checker computes it, which a branch it cannot decide
     // stops (`language/values.md`, Constants that change).
-    let constant = |check: &Walking<'s>, name: &str| matches!(local_of(check, name), Some((local, _)) if check.is_constant(local));
+    let constant = |check: &mut Walking<'s>, name: &str| matches!(local_of(check, name), Some((local, _)) if check.counting().is_constant(local));
     let read: Vec<bool> = names
         .iter()
         .map(|name| follows(name) || handed_on(name))
@@ -252,7 +254,7 @@ pub(crate) fn read_after<'s>(
         let Some(type_) = type_of(check, names[at]).refused_as_none()? else {
             continue;
         };
-        let Some(named) = check.locals_named(type_).refused_as_none()? else {
+        let Some(named) = check.counting().locals_named(type_).refused_as_none()? else {
             continue;
         };
         for (other, name) in names.iter().enumerate() {
@@ -696,7 +698,7 @@ pub(crate) fn exit<'s>(
         for handed in &carried {
             operands.push(carried_operand(check, node, *handed)?);
         }
-        let subject = check.subject();
+        let subject = check.counting().subject();
         let function = check.variable(Fresh::NEW, label)?;
         let called = call_with(check, node, function, subject, operands, None)?;
         return luminus_checker_tokens::checked::checked(check, node, called, expected);
@@ -809,7 +811,7 @@ pub(crate) fn opened<'s>(
                 statement,
                 (),
                 |check, ()| {
-                    let subject = check.subject();
+                    let subject = check.counting().subject();
                     let result = check.variable(Fresh::NEW, local)?;
                     let result = luminus_checker_tokens::checked::inferred_here(check, result)?;
                     bindings =
@@ -880,11 +882,11 @@ pub(crate) fn writing_part<'s, B>(
     let written = read_after(check, node, &written)?;
     // Where nothing runs nothing is counted, and no token is spent on a
     // path: the ends meet only where code runs or is tracked.
-    let meets = meets.filter(|_| !check.position_here().erased());
+    let meets = meets.filter(|_| !check.count_kept().position_here().erased());
     if written.is_empty() && meets.is_none() {
         return Ok(None);
     }
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let value = match expected {
         Some(expected) => expected,
         None => {
@@ -932,7 +934,7 @@ pub(crate) fn writing_part<'s, B>(
         .iter()
         .copied()
         .filter(
-            |name| matches!(local_of(check, name), Some((local, _)) if check.is_constant(local)),
+            |name| matches!(local_of(check, name), Some((local, _)) if check.counting().is_constant(local)),
         )
         .collect();
     // The part is bound in front of the statement, as the value of a
@@ -962,7 +964,7 @@ pub(crate) fn writing_part<'s, B>(
         let Some((local, _)) = local_of(check, name) else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let began = check.began();
+        let began = check.counting().began();
         let part = luminus_rules::Typing::met(check, |check| check.variable(Fresh::NEW, local))?;
         bound_in_front::bound_constant(check, (node, name), began, part)?;
     }
@@ -986,7 +988,7 @@ pub(crate) fn write<'s>(
     // counted changes nothing after it, whatever it writes of the local:
     // the local whole, a field, or a cell through it.
     if let Some((local, _)) = local_of(check, text)
-        && let Err(luminus_rules::Wrong::ErasedWriteToOuter) = check.may_write(local)
+        && let Err(luminus_rules::Wrong::ErasedWriteToOuter) = check.counting().may_write(local)
     {
         return Err(check.state.error(
             Code::ErasedWriteToOuterLocal,
@@ -1017,7 +1019,7 @@ pub(crate) fn write<'s>(
         // outermost is asked first, so that each holds those inside it,
         // and the first step, the innermost, takes the last asked.
         let steps: Vec<Postfix<'s>> = steps.into_iter().skip(taken).collect();
-        let mut subjects: Vec<Subject> = steps.iter().map(|_| check.subject()).collect();
+        let mut subjects: Vec<Subject> = steps.iter().map(|_| check.counting().subject()).collect();
         for step in steps {
             let step = step.step().ok_or(luminus_rules::Wrong::malformed())?;
             let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
@@ -1036,7 +1038,7 @@ pub(crate) fn write<'s>(
     // Constants that change).
     let type_ = check.local_type(local);
     let type_ = telescoped(check, type_)?;
-    let constant = check.is_constant(local);
+    let constant = check.counting().is_constant(local);
     let origin = check.state.origin_of(local);
     let written = crate::blocks::binding::bind_written(check, name, (type_, constant), value)?;
     // The new local stands for what the local it writes stood for, so a
@@ -1054,7 +1056,7 @@ pub(crate) fn write<'s>(
 /// result are (`Rebinding`). O(the locals the type names).
 pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Value> {
     let mut naming = Vec::new();
-    for local in check.locals_named(type_)? {
+    for local in check.counting().locals_named(type_)? {
         let run = &check.below.state;
         let Some((name, level)) = run.bound_as(local) else {
             continue;

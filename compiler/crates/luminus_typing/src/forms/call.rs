@@ -172,7 +172,11 @@ use luminus_conversion::rules_only::EqualityForRules;
 use luminus_conversion::rules_only::KnownForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::weak_head::SettledHead;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::ActionForRules;
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
+use luminus_count::rules_only::LooksForRules;
 use luminus_terms::{Class, Declaration, Inferable, Kind, Known, Term};
 use luminus_work::layer::HoldsWork;
 
@@ -572,12 +576,14 @@ impl<'s> Asking {
             call.held.push(holding);
         }
         if let Some(entry) = computed {
-            check.constant_ends(entry, value, expected);
+            check.count_kept_mut().constant_ends(entry, value, expected);
         }
         check.argument_ends(raised)?;
         call.given_to(check, position, parameter.mark, expected, value)?;
         if parameter.mark == Some(Class::Linear) {
-            check.oblige(Obligation::InProgram { type_: expected })?;
+            check
+                .counting()
+                .oblige(Obligation::InProgram { type_: expected })?;
         }
         check.converting().give(&mut call.telescope, value)?;
         call.arguments.push((Some(part), value));
@@ -802,13 +808,13 @@ impl<'s> Call {
                 continue;
             };
             let expected = check.expected(binder);
-            let raised = check.raised();
+            let raised = check.counting().raised();
             if erased {
-                check.enter_erased();
+                check.count_kept_mut().enter_erased();
             } else {
-                check.enter_held(binder, again.mark, self.to)?;
+                check.counting().enter_held(binder, again.mark, self.to)?;
             }
-            check.given_starts(self.to.builds());
+            check.count_kept_mut().given_starts(self.to.builds());
             let parameter = Parameter {
                 expected,
                 last: true,
@@ -857,7 +863,7 @@ impl<'s> Call {
             Ok(_) | Err(Refusal::Stuck(_)) => {}
             Err(wrong) => return Err(wrong),
         }
-        if !check.holds_code(type_)? {
+        if !check.counting().holds_code(type_)? {
             return Ok(());
         }
         let through = function.called_through.contains(&(position as u32));
@@ -866,12 +872,14 @@ impl<'s> Call {
         if through {
             let forced = check.evaluating(|machine, work| machine.force(work, value))?;
             if check.state().flexible(forced).is_some() {
-                check.oblige(Obligation::CalledThrough { value })?;
+                check
+                    .counting()
+                    .oblige(Obligation::CalledThrough { value })?;
                 return Ok(());
             }
         }
         let before = function.members.len();
-        let known = check.known(value, &mut function.members)?;
+        let known = check.counting().known(value, &mut function.members)?;
         if through {
             // A binder the type calls through is given a function that
             // may stand in a type.
@@ -879,10 +887,10 @@ impl<'s> Call {
                 Verdict::Term => {}
                 Verdict::Undecided => {
                     for member in function.members.split_off(before) {
-                        check.lean_here(member);
+                        check.count_kept_mut().lean_here(member);
                     }
                 }
-                Verdict::NoTerm => check.called_through_not_known(),
+                Verdict::NoTerm => check.count_kept_mut().called_through_not_known(),
             }
             return Ok(());
         }
@@ -971,7 +979,7 @@ impl<'s> Function {
         }
         let instruction = check.instruction(callee, telescope)?;
         let runs = kind == Kind::Runs && !check.jumps_to(callee);
-        check.called(
+        check.count_kept_mut().called(
             place,
             kind,
             verdict,
@@ -986,15 +994,17 @@ impl<'s> Function {
                 .map(|position| check.state().region().argument(given, position))
                 .collect::<Option<_>>()
                 .ok_or(Wrong::malformed())?;
-            match check.looks(function_type, &arguments)? {
+            match check.counting().looks(function_type, &arguments)? {
                 Some(positions) => {
                     let tokens = positions
                         .iter()
                         .map(|&position| arguments[position])
                         .collect();
-                    check.look(tokens, false);
+                    check.count_kept_mut().look(tokens, false);
                 }
-                None => check.fault(FaultKind::NoTermWhereNothingRuns, None, None),
+                None => check
+                    .count_kept_mut()
+                    .fault(FaultKind::NoTermWhereNothingRuns, None, None),
             }
         }
         let result = check.converting().call_result(function, telescope)?;
@@ -1009,31 +1019,33 @@ impl<'s> Function {
         // content is judged there (`brackets.rs`, `definition_ends`), and
         // is refused anywhere else (`static_mentioned`).
         if kind == Kind::Checked
-            && check.leaves_the_checker()
+            && check.count_kept().leaves_the_checker()
             && !check.converting().is_the_static_cell(function)?
         {
             let given = check.converting().given(telescope);
             let value = check.evaluating(|machine, work| machine.applied(work, function, given))?;
-            let entry = check.enter_constant(result, Computes::Always);
-            check.constant_ends(entry, value, result);
-            check.leave();
+            let entry = check.counting().enter_constant(result, Computes::Always);
+            check.count_kept_mut().constant_ends(entry, value, result);
+            check.count_kept_mut().leave();
         }
         // A call compiled here of a function with instance binders may
         // demand a copy, which the replay reads once its arguments are
         // known.
         if kind == Kind::Runs
-            && check.compiled_here()
+            && check.count_kept().compiled_here()
             && check
                 .converting()
                 .chooses_at_compile_time(telescope.closure())?
         {
             let arguments = check.converting().given(telescope);
             let member = check.member_in_work().map(|(member, _)| member);
-            check.copy_called(function, arguments, member);
+            check
+                .count_kept_mut()
+                .copy_called(function, arguments, member);
         }
         if let Some(mention) = in_cycle {
             let arguments = check.converting().given(telescope);
-            let instances = match kind == Kind::Runs && check.compiled_here() {
+            let instances = match kind == Kind::Runs && check.count_kept().compiled_here() {
                 true => check.instance_arguments(function_type, arguments)?,
                 false => Box::default(),
             };
@@ -1047,7 +1059,7 @@ impl<'s> Function {
             if let Some(local) = callee.local()
                 && let crate::value::Origin::Join { .. } = check.state().region()[local].origin()
             {
-                check.join_point_called(local);
+                check.count_kept_mut().join_point_called(local);
             }
         }
         Ok(result)
@@ -1213,7 +1225,7 @@ impl<'s> Typing<'s> {
         count: usize,
     ) -> Rule<CallStep> {
         // The call stands where it begins, not where its arguments end.
-        let place = self.count_place();
+        let place = self.count_kept().count_place();
         let holding = self.take_passing(&function)?;
         let function_type = function.type_();
         let called = self.value(&function)?;
@@ -1245,7 +1257,7 @@ impl<'s> Typing<'s> {
                 let mut members = Vec::new();
                 // A tracked call where nothing runs is a look, or no term:
                 // which, its arguments say (`Function::ends`).
-                let looks = kind == Kind::Tracked && self.position_here().erased();
+                let looks = kind == Kind::Tracked && self.count_kept().position_here().erased();
                 let (verdict, runs_action) = self.callee_verdict(
                     (called, callee),
                     function_type,
@@ -1353,8 +1365,8 @@ impl<'s> Typing<'s> {
         let kind = self.converting().telescope_kind(&telescope)?;
         let callee = self.callee_of(function, kind)?;
         let in_cycle = self.callee_in_cycle(callee)?;
-        self.names_its_value(subject)?;
-        self.take_subject(
+        self.counting().names_its_value(subject)?;
+        self.count_kept_mut().take_subject(
             subject,
             SubjectKind::Callee {
                 type_: function_type,
@@ -1488,7 +1500,7 @@ impl<'s> Typing<'s> {
             .region()
             .argument(given, 0)
             .ok_or(Wrong::malformed())?;
-        let in_hand = matches!(self.in_hand_value(value, held), Ok(true));
+        let in_hand = matches!(self.counting().in_hand_value(value, held), Ok(true));
         if in_hand {
             Ok(())
         } else {
@@ -1572,8 +1584,8 @@ impl<'s> Typing<'s> {
         let mut asked = Vec::new();
         // Where the call may be compiled, as `argument_begins` reads it: a
         // kind not known yet may be one that runs.
-        let compiled =
-            !matches!(walk.kind(), Some(Kind::Erased | Kind::Tracked)) && self.compiled_here();
+        let compiled = !matches!(walk.kind(), Some(Kind::Erased | Kind::Tracked))
+            && self.count_kept().compiled_here();
         let mut computed = Vec::new();
         let mut waits_on = Vec::new();
         let mut waits = Vec::new();
@@ -1649,7 +1661,7 @@ impl<'s> Typing<'s> {
         // A key of a call that is compiled, and a binder chosen at
         // compile time, is given a value the checker computes
         // (`constant.rs`).
-        let compiled = !erased && to.is_argument() && self.compiled_here();
+        let compiled = !erased && to.is_argument() && self.count_kept().compiled_here();
         let mut computed = None;
         let computes = match compiled {
             true => self
@@ -1658,18 +1670,21 @@ impl<'s> Typing<'s> {
             false => ComputedArgument::Held,
         };
         match (erased, computes) {
-            (true, _) => self.enter_erased(),
+            (true, _) => self.count_kept_mut().enter_erased(),
             (false, ComputedArgument::Closed) => {
-                computed = Some(self.enter_constant(expected, Computes::Always));
+                computed = Some(self.counting().enter_constant(expected, Computes::Always));
             }
             // A type, computed up to the variables of the program it
             // mentions, which are erased in it.
             (false, ComputedArgument::UpToVariables) => {
-                computed = Some(self.enter_constant(expected, Computes::UpToVariables));
+                computed = Some(
+                    self.counting()
+                        .enter_constant(expected, Computes::UpToVariables),
+                );
             }
-            (false, ComputedArgument::Held) => self.enter_held(expected, mark, to)?,
+            (false, ComputedArgument::Held) => self.counting().enter_held(expected, mark, to)?,
         }
-        self.given_starts(to.builds());
+        self.count_kept_mut().given_starts(to.builds());
         let parameter = Parameter {
             position,
             expected: self.expected(expected),
@@ -1678,7 +1693,7 @@ impl<'s> Typing<'s> {
             default,
             last: false,
         };
-        Ok((parameter, self.raised(), computed))
+        Ok((parameter, self.counting().raised(), computed))
     }
 
     /// The end of an argument. What a call that is no term gives has a
@@ -1686,9 +1701,10 @@ impl<'s> Typing<'s> {
     /// call may stand, it is refused as one where nothing runs, and this
     /// rests on that (rule 6 of `language/theory.md`, Rules).
     pub(crate) fn argument_ends(&mut self, raised: Raised) -> Result<(), Wrong> {
-        self.given_starts(false);
-        self.leave();
-        if self.verdict_since(raised) == Verdict::NoTerm && self.position_here().new_value_stands()
+        self.count_kept_mut().given_starts(false);
+        self.count_kept_mut().leave();
+        if self.count_kept().verdict_since(raised) == Verdict::NoTerm
+            && self.count_kept().position_here().new_value_stands()
         {
             return Err(Wrong::NewValueInsideExpression);
         }

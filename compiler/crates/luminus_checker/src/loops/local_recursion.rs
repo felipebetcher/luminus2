@@ -14,6 +14,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// The body of a function or a lambda written in a body, in work: a call
@@ -98,7 +99,7 @@ pub(crate) fn local_recursion<'s>(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let join = joined?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let function = check.variable(Fresh::NEW, join)?;
     let mut operands = Vec::with_capacity(parameters.len());
     for parameter in parameters {

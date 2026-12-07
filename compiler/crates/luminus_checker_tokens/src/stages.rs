@@ -30,6 +30,7 @@ use luminus_checker_state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Held, Value, Wrong};
@@ -401,7 +402,9 @@ fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged
                         .ok_or_else(|| crate::called::no_value(check, node))
                 })?;
             // A value built of constructors calls nothing.
-            check.given_nowhere(gave, luminus_rules::Nowhere::Term)?;
+            check
+                .counting()
+                .given_nowhere(gave, luminus_rules::Nowhere::Term)?;
             let fitted = check.fill_unknown(unknown, built?)?;
             luminus_checker_asking::unify::fitted_at(check, fitted, at)?;
             return Ok(Staged::Solved);
@@ -520,7 +523,8 @@ fn used_at_binder(
         return Ok(Staged::Solved);
     };
     let (used, gave) = luminus_rules::Typing::resumed(check, later.clone(), (), |check, ()| {
-        let subjects: Vec<luminus_rules::Subject> = path.iter().map(|_| check.subject()).collect();
+        let subjects: Vec<luminus_rules::Subject> =
+            path.iter().map(|_| check.counting().subject()).collect();
         let mut part = check.variable(luminus_rules::Fresh::NEW, local)?;
         for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
             let whole = crate::checked::inferred_here(check, part)?;
@@ -529,7 +533,9 @@ fn used_at_binder(
         Ok::<_, luminus_checker_state::checker::Stop>(part)
     })?;
     // A token or a fact read along fields calls nothing.
-    check.given_nowhere(gave, luminus_rules::Nowhere::Term)?;
+    check
+        .counting()
+        .given_nowhere(gave, luminus_rules::Nowhere::Term)?;
     drop(used?);
     Ok(Staged::Solved)
 }

@@ -26,8 +26,10 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::RefiningForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::weak_head::SettledHead;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
 use luminus_count::log::{Given, Obligation, Raised, Subject, SubjectKind};
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Class, Name};
 use luminus_work::builder::Fresh;
@@ -108,11 +110,13 @@ impl Binding {
     /// The position of the name, left.
     fn left<'s>(&self, check: &mut Typing<'s>, type_: Value) {
         match &self.untyped {
-            None => check.leave(),
+            None => check.count_kept_mut().leave(),
             Some((subject, counted)) => {
-                check.leave_untyped(*counted);
+                check.count_kept_mut().leave_untyped(*counted);
                 let mark = self.mark;
-                check.take_subject(subject, SubjectKind::Held { type_, mark });
+                check
+                    .count_kept_mut()
+                    .take_subject(subject, SubjectKind::Held { type_, mark });
             }
         }
     }
@@ -154,7 +158,7 @@ impl InAttempt<DeclaringBinding> {
             Some(written) => check.take(written),
             None => Ok(()),
         };
-        check.leave();
+        check.count_kept_mut().leave();
         taken?;
         let declared = match &written {
             Some(written) => {
@@ -163,12 +167,14 @@ impl InAttempt<DeclaringBinding> {
             }
             None => None,
         };
-        let raised = check.raised();
-        let entry = check.entry();
+        let raised = check.counting().raised();
+        let entry = check.count_kept().entry();
         let untyped = match (constant, declared) {
             (true, type_) => {
                 let type_ = type_.unwrap_or(Value::sort(None));
-                let entry = check.enter_constant(type_, luminus_count::log::Computes::Always);
+                let entry = check
+                    .counting()
+                    .enter_constant(type_, luminus_count::log::Computes::Always);
                 let binding = Binding {
                     mark,
                     constant,
@@ -181,13 +187,13 @@ impl InAttempt<DeclaringBinding> {
                 return Ok(InAttempt::made(check, binding));
             }
             (false, Some(type_)) => {
-                check.enter_held(type_, mark, Given::name())?;
+                check.counting().enter_held(type_, mark, Given::name())?;
                 None
             }
             (false, None) => {
                 // The value stands where its type says, once it is found.
-                let subject = check.subject();
-                Some((subject, check.enter_untyped()))
+                let subject = check.counting().subject();
+                Some((subject, check.count_kept_mut().enter_untyped()))
             }
         };
         let binding = Binding {
@@ -240,17 +246,19 @@ impl InAttempt<Valued> {
         if binding.constant
             && let Ok((_, computed)) = taken
         {
-            check.constant_ends(binding.entry, computed, type_);
+            check
+                .count_kept_mut()
+                .constant_ends(binding.entry, computed, type_);
         }
         binding.left(check, type_);
         let (holding, bound) = taken?;
         if let Some(mark) = mark {
-            check.oblige(Obligation::Fits { mark, type_ })?;
+            check.counting().oblige(Obligation::Fits { mark, type_ })?;
         }
         // The calls of the value stay those of the block around: what
         // holds a new value gives one.
-        let verdict = check.verdict_since(binding.raised);
-        let members = check.undecided_since(binding.raised).to_vec();
+        let verdict = check.count_kept().verdict_since(binding.raised);
+        let members = check.count_kept().undecided_since(binding.raised).to_vec();
         let named = check.name_value(
             &mut sequence.names,
             (mark, binding.constant, binding.entry),
@@ -326,7 +334,7 @@ impl InAttempt<ReadingType> {
     pub fn answer<'s>(self, check: &mut Typing<'s>, typed: Typed) -> Rule<Value> {
         let ReadingType { entered: () } = self.taken(check)?;
         let taken = check.take(&typed);
-        check.leave();
+        check.count_kept_mut().leave();
         taken?;
         check.is_sort(typed.type_())?;
         Ok(check.value(&typed)?)
@@ -437,7 +445,7 @@ impl<'s> Typing<'s> {
     /// Its first step: the position is entered, and the driver walks the
     /// type there and answers it (`ReadingType::answer`).
     pub fn read_type(&mut self) -> InAttempt<ReadingType> {
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         InAttempt::made(self, ReadingType { entered: () })
     }
 
@@ -465,7 +473,7 @@ impl<'s> Typing<'s> {
         constant: bool,
     ) -> InAttempt<DeclaringBinding> {
         let inside = self.work().environment(node);
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         let declaring = DeclaringBinding {
             inside,
             mark,
@@ -498,9 +506,9 @@ impl<'s> Typing<'s> {
             self.typing_memos.lean(name, members);
         }
         if constant {
-            self.bound_constant(name);
+            self.counting().bound_constant(name);
         } else {
-            self.bound_to(name, mark, entry);
+            self.counting().bound_to(name, mark, entry);
         }
         Ok(name)
     }
@@ -540,8 +548,10 @@ impl<'s> Typing<'s> {
         if record.fields() as usize != count {
             return Err(Wrong::FieldCount.into());
         }
-        self.names_its_value(subject)?;
-        let taken = self.take_subject(subject, SubjectKind::Opened { type_: value_type });
+        self.counting().names_its_value(subject)?;
+        let taken = self
+            .count_kept_mut()
+            .take_subject(subject, SubjectKind::Opened { type_: value_type });
         // A proof with a field that is no proposition is taken apart
         // only where a proof is expected (rule 4 of Rules): the type
         // expected of the sequence is then a proposition.
@@ -624,8 +634,11 @@ impl<'s> Typing<'s> {
             named.push(self.named_in(sequence, name));
             match variable {
                 // A name opened out of a variable is a piece of it.
-                Some(_) => self.bound_out_of(binding, mark, (taken, field as u32), whole),
-                None => self.bound(binding, mark, taken, field as u32),
+                Some(_) => {
+                    self.counting()
+                        .bound_out_of(binding, mark, (taken, field as u32), whole)
+                }
+                None => self.counting().bound(binding, mark, taken, field as u32),
             }
         }
         if let Some(value) = written {
@@ -690,8 +703,8 @@ impl<'s> Typing<'s> {
                     ),
                 }
             }
-            self.gives(&holds);
-            self.sequence_holds(false);
+            self.count_kept_mut().gives(&holds);
+            self.count_kept_mut().sequence_holds(false);
         }
         let ends = SequenceEnds {
             node,

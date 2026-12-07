@@ -5,6 +5,7 @@
 
 use crate::checker::{Checker, Stopping};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Value;
 use luminus_structures::Map;
 
@@ -139,7 +140,7 @@ fn asked(
         if check.converting().unknown_left(value)?.is_some() {
             let names = match named {
                 Named::OrMayCome => check.converting().names_local(value, local)?,
-                Named::AsItStands => check.locals_named(value)?.contains(&local),
+                Named::AsItStands => check.counting().locals_named(value)?.contains(&local),
             };
             if names {
                 found.push((dependent.position as usize, dependent.local));
@@ -201,7 +202,7 @@ fn entered(
     dependent: Dependent,
     value: Value,
 ) -> Stopping<()> {
-    for named in check.locals_named(value)? {
+    for named in check.counting().locals_named(value)? {
         index(check, read)
             .of
             .entry(named)

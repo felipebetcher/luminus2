@@ -13,7 +13,7 @@
 //! **A copy demanded.** A call compiled where it stands, of a function
 //! with instance binders, whose instance arguments are value forms once
 //! the replay knows them, demands that copy: it is kept, with the place
-//! of the call, for the end of the block (`Count::demanded`). One whose
+//! of the call, for the end of the block (`CountKept::demanded`). One whose
 //! arguments wait on constants of the definition is demanded by each
 //! copy of the definition instead.
 //!
@@ -36,6 +36,8 @@
 //! the functions beside a standing in work owe.
 
 use super::{Analysis, Entered, Paths, Rule};
+use crate::action::ActionForRules;
+use crate::constant::ConstantForRules;
 use crate::layer::Counting;
 use crate::log::Event;
 use crate::value::Head;
@@ -51,7 +53,6 @@ use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Term;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Refusal;
 use luminus_work::run::Spot;
@@ -87,7 +88,7 @@ impl Compiled {
 
     /// Asks what is owed: a layout of a binder's type, or a copy kept for
     /// the end of the block.
-    fn owe<'s>(&mut self, check: &mut Counting<'s>, owed: Owed) -> Rule<()> {
+    fn owe<'s>(&mut self, check: &mut Counting<'_, 's>, owed: Owed) -> Rule<()> {
         match owed {
             Owed::Layout {
                 type_,
@@ -99,7 +100,7 @@ impl Compiled {
                 };
                 if !check.has_layout(layout, type_)? {
                     check.count.place = place;
-                    check.fault(FaultKind::NoLayout, local, None);
+                    check.count.fault(FaultKind::NoLayout, local, None);
                 }
             }
             Owed::Copy(demanded) => check.count.demanded.push(demanded),
@@ -107,7 +108,7 @@ impl Compiled {
         Ok(())
     }
 
-    fn layout<'s>(&mut self, check: &mut Counting<'s>) -> Result<Option<RigidNode>, Wrong> {
+    fn layout<'s>(&mut self, check: &mut Counting<'_, 's>) -> Result<Option<RigidNode>, Wrong> {
         if let Some(layout) = self.layout {
             return Ok(layout);
         }
@@ -121,7 +122,7 @@ impl<'s> Analysis<'s> for Compiled {
     // tidy(decides origin_constant): a key has no cell in the frame, so no layout is asked of it
     fn bound(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -133,11 +134,11 @@ impl<'s> Analysis<'s> for Compiled {
             return Ok(());
         }
         let local = binder.local;
-        if matches!(check.state().region()[local].origin(), Origin::Constant) {
+        if matches!(check.machine.region()[local].origin(), Origin::Constant) {
             return Ok(());
         }
         let owed = Owed::Layout {
-            type_: check.state().region()[local].type_(),
+            type_: check.machine.region()[local].type_(),
             local: Some(local),
             place: binder.place,
         };
@@ -152,7 +153,7 @@ impl<'s> Analysis<'s> for Compiled {
 
     fn result_entered(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         type_: Value,
         place: luminus_work::run::Spot,
@@ -176,7 +177,7 @@ impl<'s> Analysis<'s> for Compiled {
 
     fn left(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         entered: Entered,
@@ -238,7 +239,7 @@ impl<'s> Analysis<'s> for Compiled {
 
     fn event(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -258,7 +259,7 @@ impl<'s> Analysis<'s> for Compiled {
         let mut values: Vec<Value> = Vec::with_capacity(arguments.count() as usize);
         for position in 0..arguments.count() {
             let value = check
-                .state()
+                .machine
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;
@@ -275,7 +276,73 @@ impl<'s> Analysis<'s> for Compiled {
     }
 }
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
+    /// Whether a value that is not known waits on a constant of the
+    /// definition in work, which each copy gives a value: it is one, or
+    /// its head is one (a call through a key, a `match` on one), or it is
+    /// a call that does not unfold, a former or a tuple type, and names
+    /// one. O(the value).
+    // tidy(decides spine_step): whether the head of a value a copy computes is a constant
+    fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
+        Ok(match self.converting().weak_head(value)? {
+            Value::Local(local) => self.is_constant(local),
+            Value::Neutral(neutral) => {
+                let mut at = neutral;
+                while let Some(of) = self.machine.region()[at].of() {
+                    at = of;
+                }
+                match self.machine.region()[at].head() {
+                    Head::Local(local) => self.is_constant(local),
+                    Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
+                    Head::Unknown(_)
+                    | Head::Cast(_)
+                    | Head::Ap(_)
+                    | Head::Decided(_)
+                    | Head::Unopened(_)
+                    | Head::Join(..) => false,
+                }
+            }
+            // A former at arguments that are not known, as a fixed
+            // integer of a sign that is a key, and a tuple type whose
+            // fields are.
+            Value::Rigid(_) | Value::Constructed(_) | Value::TupleType(_) => {
+                self.names_a_constant(value)?
+            }
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
+        })
+    }
+
+    /// Whether a value names a constant of the definition in work, which
+    /// only a copy of it gives a value.
+    fn names_a_constant(&mut self, value: Value) -> Result<bool, Wrong> {
+        let named = self.locals_named(value)?;
+        Ok(named.into_iter().any(|local| self.is_constant(local)))
+    }
+}
+
+/// A copy a call demanded: the copy, the member whose body holds the
+/// call, and the place of the call.
+pub(crate) type Demanded = (Copy, Option<luminus_terms::Member>, Spot);
+
+/// A copy: a definition that runs, and the value of each of its instance
+/// binders, by position; none for a binder that is not one.
+#[derive(Clone, Debug)]
+pub struct Copy {
+    pub mention: Mention,
+    pub values: Vec<Option<Value>>,
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait CompiledForRules<'s> {
     /// The copy a call demands: its callee a definition whose function
     /// runs and has instance binders, and each argument of an instance
     /// binder a value form. None for any other call.
@@ -283,42 +350,58 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
+    fn demanded(&mut self, function: Value, arguments: &[Value]) -> Result<Option<Copy>, Wrong>;
+
+    /// The definition a function value names, with no argument given.
+    fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong>;
+
+    /// The body of a definition whose value is a function that runs.
+    fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong>;
+
+    /// Whether a type that a binder in the program holds has a layout:
+    /// laid out, or stuck only at constants of the definition in work,
+    /// which each copy gives values (`language/compilation.md`, Layout).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong>;
+}
+
+impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
     // tidy(as_it_stands): a declared type, read where the replay reads a finished statement
-    pub(crate) fn demanded(
-        &mut self,
-        function: Value,
-        arguments: &[Value],
-    ) -> Result<Option<Copy>, Wrong> {
+    fn demanded(&mut self, function: Value, arguments: &[Value]) -> Result<Option<Copy>, Wrong> {
         let mention = match self.definition_named(function)? {
             Some(mention) => mention,
             // A declared function crosses at the values it is given.
             None => match self
-                .evaluating(|machine, work| machine.force(work, function))?
+                .machine
+                .force(self.writer, function)?
                 .as_it_stands()
                 .rigid()
             {
                 Some(rigid)
-                    if self.state().region()[rigid].arguments().is_none()
+                    if self.machine.region()[rigid].arguments().is_none()
                         && self
-                            .state()
-                            .declaration(self.work(), self.state().region()[rigid].global())
+                            .machine
+                            .declaration(self.writer, self.machine.region()[rigid].global())
                             .and_then(Declaration::external)
                             .is_some() =>
                 {
-                    self.state().region()[rigid].mention()
+                    self.machine.region()[rigid].mention()
                 }
                 Some(_) | None => return Ok(None),
             },
         };
         let external = self
-            .state()
-            .declaration(self.work(), mention.global())
+            .machine
+            .declaration(self.writer, mention.global())
             .and_then(Declaration::external)
             .is_some();
         if !external && self.runs(mention)?.is_none() {
             return Ok(None);
         }
-        let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
+        let type_ = self.machine.declared_type(self.writer, mention)?;
         // A declared type, read where the replay reads a finished
         // statement.
         let Some(closure) = self
@@ -372,18 +455,18 @@ impl<'s> Counting<'s> {
         Ok(any.then_some(Copy { mention, values }))
     }
 
-    /// The definition a function value names, with no argument given.
     // tidy(as_it_stands): the callee as written, read where the replay reads a finished statement
-    pub(crate) fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
+    fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
         // As written: its head opened would be the function it is.
         Ok(
             match self
-                .evaluating(|machine, work| machine.force(work, function))?
+                .machine
+                .force(self.writer, function)?
                 .as_it_stands()
                 .neutral()
             {
                 Some(neutral) => {
-                    let node = self.state().region()[neutral];
+                    let node = self.machine.region()[neutral];
                     match (node.head(), node.elimination()) {
                         (Head::Definition(mention), None) => Some(mention),
                         _ => None,
@@ -394,32 +477,24 @@ impl<'s> Counting<'s> {
         )
     }
 
-    /// The body of a definition whose value is a function that runs.
-    pub(crate) fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
+    fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
         let Some((_, body)) = self
-            .state()
-            .declaration(self.work(), mention.global())
+            .machine
+            .declaration(self.writer, mention.global())
             .and_then(Declaration::definition)
         else {
             return Ok(None);
         };
         Ok(matches!(
-            self.state()
-                .form(self.work(), mention.reading(), body)
+            self.machine
+                .form(self.writer, mention.reading(), body)
                 .function(),
             Some((Kinded::Is(Kind::Runs), _, _))
         )
         .then_some(body))
     }
 
-    /// Whether a type that a binder in the program holds has a layout:
-    /// laid out, or stuck only at constants of the definition in work,
-    /// which each copy gives values (`language/compilation.md`, Layout).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub(crate) fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
+    fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
         let Some(words) = self.converting().layout_words(layout)? else {
             return Ok(true);
         };
@@ -440,65 +515,4 @@ impl<'s> Counting<'s> {
         }
         Ok(true)
     }
-
-    /// Whether a value that is not known waits on a constant of the
-    /// definition in work, which each copy gives a value: it is one, or
-    /// its head is one (a call through a key, a `match` on one), or it is
-    /// a call that does not unfold, a former or a tuple type, and names
-    /// one. O(the value).
-    // tidy(decides spine_step): whether the head of a value a copy computes is a constant
-    fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
-        Ok(match self.converting().weak_head(value)? {
-            Value::Local(local) => self.is_constant(local),
-            Value::Neutral(neutral) => {
-                let mut at = neutral;
-                while let Some(of) = self.state().region()[at].of() {
-                    at = of;
-                }
-                match self.state().region()[at].head() {
-                    Head::Local(local) => self.is_constant(local),
-                    Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
-                    Head::Unknown(_)
-                    | Head::Cast(_)
-                    | Head::Ap(_)
-                    | Head::Decided(_)
-                    | Head::Unopened(_)
-                    | Head::Join(..) => false,
-                }
-            }
-            // A former at arguments that are not known, as a fixed
-            // integer of a sign that is a key, and a tuple type whose
-            // fields are.
-            Value::Rigid(_) | Value::Constructed(_) | Value::TupleType(_) => {
-                self.names_a_constant(value)?
-            }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
-        })
-    }
-
-    /// Whether a value names a constant of the definition in work, which
-    /// only a copy of it gives a value.
-    fn names_a_constant(&mut self, value: Value) -> Result<bool, Wrong> {
-        let named = self.locals_named(value)?;
-        Ok(named.into_iter().any(|local| self.is_constant(local)))
-    }
-}
-
-/// A copy a call demanded: the copy, the member whose body holds the
-/// call, and the place of the call.
-pub(crate) type Demanded = (Copy, Option<luminus_terms::Member>, Spot);
-
-/// A copy: a definition that runs, and the value of each of its instance
-/// binders, by position; none for a binder that is not one.
-#[derive(Clone, Debug)]
-pub struct Copy {
-    pub mention: Mention,
-    pub values: Vec<Option<Value>>,
 }

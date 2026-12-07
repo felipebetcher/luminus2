@@ -55,7 +55,9 @@ use luminus_conversion::rules_only::KnownForRules;
 use luminus_conversion::rules_only::MemosForRules;
 use luminus_conversion::rules_only::ReadingsForRules;
 use luminus_conversion::rules_only::RefiningForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{
     Binder, Class, Default, Form, Inferable, Known, Primitive, Read, SequenceStatement,
@@ -210,8 +212,8 @@ impl<'s> Typing<'s> {
         // What no lambda captures).
         // A signature's rule is walked, since it binds the parameters.
         if signature.is_none()
-            && self.position_here().erased()
-            && (closed || !self.may_capture_here())
+            && self.count_kept().position_here().erased()
+            && (closed || !self.count_kept().may_capture_here())
             && self.limits().tuning.shortcuts.types
             && let Some(kept) = self.converting().type_kept(key)
         {
@@ -220,7 +222,7 @@ impl<'s> Typing<'s> {
             return Ok(self.found(term, environment, type_, None));
         }
         let start = self.converting().reading_starts();
-        let logged = self.logged_so_far();
+        let logged = self.count_kept().logged_so_far();
         let typed = match signature {
             Some(signature) => self.nested(|check| {
                 check
@@ -233,7 +235,7 @@ impl<'s> Typing<'s> {
         // which a type found elsewhere would not; and a walk that logged
         // something, a capture of a lambda inside it or the tokens of a
         // tracked function's body, logs it again wherever it stands.
-        if typed.holding().is_none() && self.logged_so_far() == logged {
+        if typed.holding().is_none() && self.count_kept().logged_so_far() == logged {
             let reads = self.converting().reads_since(start);
             self.conversion_kept_mut()
                 .keep_type(key, typed.type_(), reads);
@@ -343,11 +345,11 @@ impl<'s> Typing<'s> {
             | Form::Ap { .. }
             | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
         };
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         let sort = self
             .infer_written(stated, environment)
             .map(|typed| typed.type_());
-        self.leave();
+        self.count_kept_mut().leave();
         self.is_sort(sort?)?;
         let type_ = self.evaluate(stated, environment)?;
         let root = self.state().root();
@@ -479,7 +481,7 @@ impl<'s> Typing<'s> {
                 | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
             };
         let mut stated = [type_, cells].map(|_| Value::sort(None));
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         let walked = (|| {
             for (place, written) in [type_, cells].into_iter().enumerate() {
                 let sort = self.infer_written(written, environment)?.type_();
@@ -488,7 +490,7 @@ impl<'s> Typing<'s> {
             }
             Ok::<_, Refusal>(())
         })();
-        self.leave();
+        self.count_kept_mut().leave();
         walked?;
         let expected = self.expected(stated[0]);
         let node = Self::read_node(term, environment);
@@ -609,7 +611,7 @@ impl<'s> Typing<'s> {
         let Form::Projection { value, field } = self.work().form(term) else {
             return Err(Wrong::malformed().into());
         };
-        let subject = self.subject();
+        let subject = self.counting().subject();
         let value = self.infer(value, environment)?;
         self.projection(Self::read_node(term, environment), value, &subject, field)
     }
@@ -829,7 +831,7 @@ impl<'s> Typing<'s> {
             return Err(Wrong::malformed().into());
         };
         let arguments: Vec<Term> = arguments.iter().collect();
-        let subject = self.subject();
+        let subject = self.counting().subject();
         let function = self.infer(function, environment)?;
         let node = Self::read_node(term, environment);
         let step = self.call(node, function, &subject, arguments.len())?;
@@ -957,7 +959,7 @@ impl<'s> Typing<'s> {
         // A `match` stands at the cursor of zero (`Form::case_at`).
         let cursor = StatementCursor::MATCH;
         let case = self.case_read(term, cursor)?;
-        let subject = self.subject();
+        let subject = self.counting().subject();
         let scrutinee = self.infer(case.scrutinee, environment)?;
         let mut read = Asked::new(usize::from(case.respects));
         let node = Self::read_node(term, environment);
@@ -1250,7 +1252,7 @@ impl<'s> Typing<'s> {
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
         // A finished term states its kind; one the writer wrote back may
         // hold a kind not found yet, which the reading waits on.
-        let kind = self.kind_value(kind)?;
+        let kind = self.counting().kind_value(kind)?;
         let node = Self::read_node(term, environment);
         let step = self.function_type(node, binders.len(), Some(kind), builds, signature)?;
         let asking = self.binders_walked(step, &binders)?;
@@ -1396,14 +1398,14 @@ impl<'s> Typing<'s> {
                 }
                 Statement::Open { value, count } => {
                     let inside = sequence.inside();
-                    let subject = self.subject();
+                    let subject = self.counting().subject();
                     let value = self.infer(value, inside)?;
                     self.open_statement(&mut sequence, value, &subject, &vec![None; count])?;
                 }
                 Statement::Case { constructor, count } => {
                     let case = self.case_read(term, cursor)?;
                     let inside = sequence.inside();
-                    let subject = self.subject();
+                    let subject = self.counting().subject();
                     let value = self.infer(case.scrutinee, inside)?;
                     // A statement that failed left its branches open: the
                     // member is refused whole.
@@ -1579,7 +1581,7 @@ impl<'s> Typing<'s> {
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
         // As a function type's (`infer_function_type_levels`).
-        let kind = self.kind_value(kind)?;
+        let kind = self.counting().kind_value(kind)?;
         let expected = self.expected(expected);
         let node = Self::read_node(term, environment);
         let mut step = self.function(node, expected, (Some(kind), binders.len()), awaited)?;

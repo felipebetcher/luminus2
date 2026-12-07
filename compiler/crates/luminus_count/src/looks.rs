@@ -40,11 +40,11 @@
 //! comparison of types for each token given back, and the fields read
 //! for each token's place. Space: the binders.
 
+use crate::frames::FramesForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::{Class, Kind};
-use luminus_work::layer::HoldsWork;
 
 use crate::layer::Counting;
 use crate::value::{Elimination, Head, Holding, Local, Origin, Value};
@@ -57,7 +57,99 @@ use luminus_work::run::Rule;
 /// its type and the mark of its binder, the first read first.
 type Place = (Local, Vec<(u32, Value, Option<Class>)>);
 
-impl Counting<'_> {
+impl Counting<'_, '_> {
+    /// Whether a part of a tracked function, a binder or a part of its
+    /// result, is counted: held as the field of a value held `tracked`.
+    fn counted_in_tracked(&mut self, mark: Option<Class>, type_: Value) -> Rule<bool> {
+        match self.converting().held(mark, type_, Held::Tracked) {
+            Ok(held) => Ok(held.once()),
+            Err(Refusal::Stuck(_)) => Ok(false),
+            Err(other) => Err(other),
+        }
+    }
+
+    /// Whether a token is one a look may take: a variable bound where
+    /// uses are counted and held so, or a field of one held so, that holds
+    /// no mark of a cell in the frame. The replay
+    /// of the count judges it again where the look stands
+    /// (`replay/uses.rs`, `looked`); a proposer asks it before it writes
+    /// a look. O(the fields).
+    ///
+    /// # Errors
+    ///
+    /// What reading the class of a type refuses.
+    pub fn looked_in_hand(&mut self, token: Value) -> Rule<bool> {
+        let Some((local, parts)) = self.looked_place(token)? else {
+            return Ok(false);
+        };
+        let node = self.machine.region()[local];
+        let (Origin::Bound(Holding::Held { mark, tracked })
+        | Origin::Field {
+            holding: Holding::Held { mark, tracked },
+            ..
+        }) = node.origin()
+        else {
+            return Ok(false);
+        };
+        let inside = if tracked { Held::Tracked } else { Held::Linear };
+        let mut held = self.converting().held(mark, node.type_(), inside)?;
+        let mut type_ = node.type_();
+        for (_, part, mark) in parts {
+            held = self.converting().held(mark, part, held)?;
+            type_ = part;
+        }
+        // A value that holds the mark of a cell in the frame is taken only
+        // where the cell ends (`Check::take`), so no look is given it.
+        Ok(held.once() && !self.holds_frame(type_)?)
+    }
+
+    /// The place of a token a look takes: a variable, or a field at any
+    /// depth of one. None for any other value. O(the fields).
+    pub(crate) fn looked_place(&mut self, value: Value) -> Rule<Option<Place>> {
+        let mut read = Vec::new();
+        let mut at = self.machine.force(self.writer, value)?;
+        let local = loop {
+            match at.blocking() {
+                luminus_values::value::Blocking::OnAVariable(
+                    luminus_values::value::StuckOn::Local(local),
+                ) => break local,
+                luminus_values::value::Blocking::OnAVariable(
+                    luminus_values::value::StuckOn::Neutral(neutral),
+                ) => {
+                    let node = self.machine.region()[neutral];
+                    let Some(field) = node.elimination().and_then(Elimination::projection) else {
+                        return Ok(None);
+                    };
+                    read.push((at, field));
+                    at = match (node.of(), node.head()) {
+                        (Some(of), _) => Value::Neutral(of),
+                        (None, Head::Local(local)) => Value::Local(local),
+                        _ => return Ok(None),
+                    };
+                }
+                luminus_values::value::Blocking::Whole
+                | luminus_values::value::Blocking::OnAnUnknown
+                | luminus_values::value::Blocking::Suspended => return Ok(None),
+            }
+        };
+        read.reverse();
+        let mut whole = Value::Local(local);
+        let mut whole_type = self.machine.region()[local].type_();
+        let mut parts = Vec::with_capacity(read.len());
+        for (value, field) in read {
+            let (mark, type_) = self.field_type(whole_type, whole, field)?;
+            parts.push((field, type_, mark));
+            whole = value;
+            whole_type = type_;
+        }
+        Ok(Some((local, parts)))
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait LooksForRules<'s> {
     /// The positions of the binders at which a call of a function type
     /// on `arguments` takes its tokens, where it is a look: tracked, and
     /// each part of its result that is counted is of the type of one
@@ -65,11 +157,11 @@ impl Counting<'_> {
     /// other. The binders are read at the arguments, so that a binder of
     /// a type that a parameter makes counted or not is read as the call
     /// makes it.
-    pub(crate) fn looks(
-        &mut self,
-        function_type: Value,
-        arguments: &[Value],
-    ) -> Rule<Option<Vec<usize>>> {
+    fn looks(&mut self, function_type: Value, arguments: &[Value]) -> Rule<Option<Vec<usize>>>;
+}
+
+impl<'s> LooksForRules<'s> for Counting<'_, 's> {
+    fn looks(&mut self, function_type: Value, arguments: &[Value]) -> Rule<Option<Vec<usize>>> {
         let mut telescope = self.converting().telescope(function_type)?;
         if self.converting().telescope_kind(&telescope)? != Kind::Tracked
             || arguments.len() != (telescope.count() - telescope.given()) as usize
@@ -122,92 +214,5 @@ impl Counting<'_> {
             taken.swap_remove(at);
         }
         Ok(Some(positions))
-    }
-
-    /// Whether a part of a tracked function, a binder or a part of its
-    /// result, is counted: held as the field of a value held `tracked`.
-    fn counted_in_tracked(&mut self, mark: Option<Class>, type_: Value) -> Rule<bool> {
-        match self.converting().held(mark, type_, Held::Tracked) {
-            Ok(held) => Ok(held.once()),
-            Err(Refusal::Stuck(_)) => Ok(false),
-            Err(other) => Err(other),
-        }
-    }
-
-    /// Whether a token is one a look may take: a variable bound where
-    /// uses are counted and held so, or a field of one held so, that holds
-    /// no mark of a cell in the frame. The replay
-    /// of the count judges it again where the look stands
-    /// (`replay/uses.rs`, `looked`); a proposer asks it before it writes
-    /// a look. O(the fields).
-    ///
-    /// # Errors
-    ///
-    /// What reading the class of a type refuses.
-    pub fn looked_in_hand(&mut self, token: Value) -> Rule<bool> {
-        let Some((local, parts)) = self.looked_place(token)? else {
-            return Ok(false);
-        };
-        let node = self.state().region()[local];
-        let (Origin::Bound(Holding::Held { mark, tracked })
-        | Origin::Field {
-            holding: Holding::Held { mark, tracked },
-            ..
-        }) = node.origin()
-        else {
-            return Ok(false);
-        };
-        let inside = if tracked { Held::Tracked } else { Held::Linear };
-        let mut held = self.converting().held(mark, node.type_(), inside)?;
-        let mut type_ = node.type_();
-        for (_, part, mark) in parts {
-            held = self.converting().held(mark, part, held)?;
-            type_ = part;
-        }
-        // A value that holds the mark of a cell in the frame is taken only
-        // where the cell ends (`Check::take`), so no look is given it.
-        Ok(held.once() && !self.holds_frame(type_)?)
-    }
-
-    /// The place of a token a look takes: a variable, or a field at any
-    /// depth of one. None for any other value. O(the fields).
-    pub(crate) fn looked_place(&mut self, value: Value) -> Rule<Option<Place>> {
-        let mut read = Vec::new();
-        let mut at = self.evaluating(|machine, work| machine.force(work, value))?;
-        let local = loop {
-            match at.blocking() {
-                luminus_values::value::Blocking::OnAVariable(
-                    luminus_values::value::StuckOn::Local(local),
-                ) => break local,
-                luminus_values::value::Blocking::OnAVariable(
-                    luminus_values::value::StuckOn::Neutral(neutral),
-                ) => {
-                    let node = self.state().region()[neutral];
-                    let Some(field) = node.elimination().and_then(Elimination::projection) else {
-                        return Ok(None);
-                    };
-                    read.push((at, field));
-                    at = match (node.of(), node.head()) {
-                        (Some(of), _) => Value::Neutral(of),
-                        (None, Head::Local(local)) => Value::Local(local),
-                        _ => return Ok(None),
-                    };
-                }
-                luminus_values::value::Blocking::Whole
-                | luminus_values::value::Blocking::OnAnUnknown
-                | luminus_values::value::Blocking::Suspended => return Ok(None),
-            }
-        };
-        read.reverse();
-        let mut whole = Value::Local(local);
-        let mut whole_type = self.state().region()[local].type_();
-        let mut parts = Vec::with_capacity(read.len());
-        for (value, field) in read {
-            let (mark, type_) = self.field_type(whole_type, whole, field)?;
-            parts.push((field, type_, mark));
-            whole = value;
-            whole_type = type_;
-        }
-        Ok(Some((local, parts)))
     }
 }

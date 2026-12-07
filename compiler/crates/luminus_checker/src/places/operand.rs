@@ -25,6 +25,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Stands;
 use luminus_reduced::{Children, Name, Naming, Node, Postfix};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::Read;
 use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 
@@ -85,7 +86,10 @@ pub(crate) fn operand<'s>(
     }
     // What stands before each postfix is the subject of its rule: the
     // outermost is announced first, so that each holds those inside it.
-    let mut subjects: Vec<Subject> = postfixes.iter().map(|_| check.subject()).collect();
+    let mut subjects: Vec<Subject> = postfixes
+        .iter()
+        .map(|_| check.counting().subject())
+        .collect();
     let mut postfixes = postfixes.into_iter().peekable();
     // A call of the function of an operation on its operands alone is
     // the operation (`called.rs`, `operation_called`).
@@ -215,7 +219,7 @@ pub(crate) fn operand<'s>(
         {
             let written = statement.text(name);
             match luminus_checker_asking::heads::local_of(check, written) {
-                Some((local, _)) if check.is_constant(local) => {
+                Some((local, _)) if check.counting().is_constant(local) => {
                     Some(check.variable(Fresh::NEW, local)?)
                 }
                 Some(_) => None,
@@ -277,7 +281,7 @@ pub(crate) fn operand<'s>(
                 _ if crate::definitions::local::find(check, written)
                     .is_some_and(|local| local.former) =>
                 {
-                    let subject = check.subject();
+                    let subject = check.counting().subject();
                     crate::definitions::local::called(check, node, written, None, subject)?
                 }
                 _ => return Err(crate::definitions::local::not_called(check, name)),
@@ -464,7 +468,7 @@ pub(crate) fn project<'s>(
             if let Some(count) = luminus_checker_tokens::pieces::fields(check, value.type_())? {
                 let whole = with_its_type(check, value, subject.began())?;
                 value = check.projection(Fresh::NEW, whole, &subject, count as u32 - 1)?;
-                subject = check.subject();
+                subject = check.counting().subject();
                 continue;
             }
             return Err(check.state.error_found_by(

@@ -14,7 +14,8 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::ConstructorsForRules;
 use luminus_conversion::rules_only::RefiningForRules;
 use luminus_conversion::unify::Equation;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::HoldsCounting;
+use luminus_count::rules_only::LogForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_work::layer::HoldsWork;
 use luminus_work::run::{Refusal, Wrong};
@@ -120,10 +121,10 @@ impl<'s> Typing<'s> {
         let Some(probe) = check.probe(type_, value, number, environment)? else {
             return Ok(None);
         };
-        let opened = check.bracket_opens();
+        let opened = check.counting().bracket_opens();
         let answer = inside(driver, &probe);
         let check = driver.check();
-        check.bracket_closes(opened);
+        check.counting().bracket_closes(opened);
         check.unprobe(probe);
         Ok(Some(answer))
     }
@@ -193,7 +194,7 @@ impl<'s> Typing<'s> {
             let check = driver.check();
             match check.probe(type_, value, number, environment) {
                 Ok(Some(probe)) => {
-                    let opened = check.bracket_opens();
+                    let opened = check.counting().bracket_opens();
                     open.push((probe, opened));
                     let (probe, _) = &open[open.len() - 1];
                     match probes.under(driver, probe) {
@@ -210,7 +211,7 @@ impl<'s> Typing<'s> {
                 outcome = probes.closing(driver, &probe);
             }
             let check = driver.check();
-            check.bracket_closes(opened);
+            check.counting().bracket_closes(opened);
             check.unprobe(probe);
         }
         outcome

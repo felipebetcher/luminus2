@@ -470,19 +470,9 @@ impl<'s> State<'s> {
 
     /// Whether a neutral is kept as waiting, while what was read when it
     /// was found to still holds: by evaluation, or, where `compared`, by
-    /// every rule that compares too. One found by a reading whose answer
-    /// lasts the check, which read no refinement, no unknown and no member
-    /// of the block in work, keeps it itself (`Region::waits_kept`), as
-    /// its cell keeps what it opens to; any other is an answer of
-    /// `Region::stuck`, the shortcut. What it rested on is read again. A
-    /// neutral whose head is an unknown hangs on it.
+    /// every rule that compares too (`Region::stuck`). What it rested on
+    /// is read again. A neutral whose head is an unknown hangs on it.
     pub fn waits(&mut self, work: &TermBuilder<'s>, neutral: Neutral, compared: bool) -> bool {
-        if let Some(passed) = self.region.waits_kept(neutral, compared) {
-            if passed {
-                self.region.passed_a_variable();
-            }
-            return true;
-        }
         if !self.takes(Shortcut::Stuck) {
             return false;
         }
@@ -502,8 +492,7 @@ impl<'s> State<'s> {
     /// Keeps that a neutral waits, with what was read since `start`, and
     /// the unknown at its head where one is: by evaluation, or, where
     /// `compared`, by every rule that compares too. One kept as waiting by
-    /// every rule stays so. Where its answer lasts the check, the neutral
-    /// keeps it itself (`waits`).
+    /// every rule stays so.
     pub fn keep_waiting(
         &mut self,
         work: &TermBuilder<'s>,
@@ -513,12 +502,11 @@ impl<'s> State<'s> {
     ) {
         let unsolved = |unknown| work.solution(unknown).is_none();
         if !compared
-            && (self.region.waits_kept(neutral, true).is_some()
-                || self
-                    .region
-                    .stuck
-                    .get(neutral, unsolved)
-                    .is_some_and(|kept| kept.answer))
+            && self
+                .region
+                .stuck
+                .get(neutral, unsolved)
+                .is_some_and(|kept| kept.answer)
         {
             return;
         }
@@ -527,10 +515,6 @@ impl<'s> State<'s> {
             (&mut reads, self.region.neutrals[neutral.0].head.unknown())
         {
             reads.wait_on(self.region.flexibles[flexible.0].unknown);
-        }
-        if let Some(reads) = reads.as_ref().filter(|reads| reads.lasts_the_check()) {
-            self.region.keep_waits(neutral, compared, reads.passed());
-            return;
         }
         self.region.stuck.keep(neutral, compared, reads);
     }

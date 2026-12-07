@@ -33,6 +33,7 @@ use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_no
 use luminus_checker_tokens::fuel::{Candidate, Made, type_argument};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{BinderPart, DefaultPart, DefaultShape, Typed, Value};
 
 /// Whether the library gives a fuel: a run with no prelude gives none,
@@ -61,7 +62,7 @@ pub(crate) fn binder<'s>(
     let accessible = check
         .state
         .needed(Role::Accessible, at_node(node), MEASURE)?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let function = luminus_checker_asking::library::mentioned(check, accessible)?;
     let type_ = luminus_checker_tokens::checked::called(
         check,

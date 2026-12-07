@@ -108,15 +108,12 @@ pub struct Region {
     /// each collection, which moves it; no answer, so forgetting changes
     /// nothing but the work.
     pub(crate) suspended: Memo<(Instance, Term, Environment), Suspended>,
-    /// The neutrals found to open no further by a reading that read a
-    /// refinement, an unknown or a member of the block in work, so that a
-    /// spine that waits is told to wait in O(1) while nothing it read
-    /// changed; one whose answer lasts the check is the neutral's own
-    /// (`waits_kept`). The answer says that
-    /// no rule that compares opens it either, a cast, a `match` on a
-    /// proof or a rule of computation (`luminus_conversion`,
-    /// `opened.rs`); a neutral kept with no says only that evaluation
-    /// does not open it (`opening.rs`, `towards_weak_head`).
+    /// The neutrals found to open no further, so that a spine that waits
+    /// is told to wait in O(1) while nothing it read changed. The answer
+    /// says that no rule that compares opens it either, a cast, a `match`
+    /// on a proof or a rule of computation (`luminus_conversion`, `opened.rs`); a
+    /// neutral kept with no says only that evaluation does not open it
+    /// (`opening.rs`, `towards_weak_head`).
     pub(crate) stuck: Answers<Neutral, bool, Waiting>,
     /// How many times values were dropped, by a rollback or a clear: a
     /// value kept outside the region since an earlier count may name a
@@ -198,9 +195,6 @@ pub struct Region {
     pub(crate) refinements: Table<RefinementNode>,
     /// Those in force, outermost first.
     pub(crate) in_force: Vec<InForce>,
-    /// How many times a refinement came into force in this check
-    /// (`InForce::entered`).
-    pub(crate) enterings: u32,
 }
 
 macro_rules! read_by_handle {
@@ -615,7 +609,6 @@ impl Region {
             latest_reading: 0,
             refinements: Table::new(),
             in_force: Vec::new(),
-            enterings: 0,
         }
     }
 
@@ -625,7 +618,6 @@ impl Region {
         self.release(&[0; 21]);
         self.through.clear();
         self.stuck.clear();
-        self.enterings = 0;
         self.maxes.clear();
         self.atoms.clear();
         self.reads.clear();
@@ -760,7 +752,6 @@ impl Region {
             latest_reading: _,
             refinements,
             in_force: _,
-            enterings: _,
         } = self;
         RegionMark {
             lengths,
@@ -792,9 +783,6 @@ impl Region {
                         node.whole = false;
                         node.passed = false;
                         node.while_refined = false;
-                        node.waits_since = 0;
-                        node.waits_by_every_rule = false;
-                        node.waits_passed = false;
                     }
                 }
                 Cell::Forced(suspended) => {
@@ -940,50 +928,11 @@ impl Region {
     }
 
     fn write_cell(&mut self, neutral: Neutral, value: Value, whole: bool) {
-        let node = &mut self.neutrals[neutral.0];
-        node.unfolded = Some(value);
-        node.whole = whole;
-        node.passed = false;
-        node.while_refined = false;
-        node.waits_since = 0;
-        node.waits_by_every_rule = false;
-        node.waits_passed = false;
+        self.neutrals[neutral.0].unfolded = Some(value);
+        self.neutrals[neutral.0].whole = whole;
+        self.neutrals[neutral.0].passed = false;
+        self.neutrals[neutral.0].while_refined = false;
         self.wrote(Cell::Unfolded(neutral), neutral.0.index());
-    }
-
-    /// Keeps on a neutral that nothing opens it, by evaluation or, where
-    /// `by_every_rule`, by every rule that compares too, found by a
-    /// reading whose answer lasts the check (`Reads::lasts_the_check`),
-    /// and whether that reading went past a variable with no value. It
-    /// holds while no refinement entered since is in force: one may give
-    /// a variable it waits on a value, and no read of a variable with no
-    /// value is noted (`answers.rs`). A rollback takes it back with the
-    /// cell, by the trail. O(1).
-    pub(crate) fn keep_waits(&mut self, neutral: Neutral, by_every_rule: bool, passed: bool) {
-        let Some(since) = self.enterings.checked_add(1) else {
-            return;
-        };
-        let by_every_rule = by_every_rule || self.waits_kept(neutral, true).is_some();
-        let node = &mut self.neutrals[neutral.0];
-        node.waits_since = since;
-        node.waits_by_every_rule = by_every_rule;
-        node.waits_passed = passed;
-        self.wrote(Cell::Unfolded(neutral), neutral.0.index());
-    }
-
-    /// Whether a neutral is kept as opening by nothing (`keep_waits`), by
-    /// every rule that compares where `by_every_rule`, and that holds
-    /// here: where it does, whether its reading went past a variable with
-    /// no value. O(1).
-    pub(crate) fn waits_kept(&self, neutral: Neutral, by_every_rule: bool) -> Option<bool> {
-        let node = &self.neutrals[neutral.0];
-        let holds = node.waits_since != 0
-            && (node.waits_by_every_rule || !by_every_rule)
-            && self
-                .in_force
-                .last()
-                .is_none_or(|in_force| in_force.entered < node.waits_since);
-        holds.then_some(node.waits_passed)
     }
 
     /// Keeps the value of a suspension, found since `since`, where
@@ -1451,9 +1400,6 @@ impl Region {
             plain,
             passed: false,
             while_refined: false,
-            waits_since: 0,
-            waits_by_every_rule: false,
-            waits_passed: false,
         })))
     }
 }

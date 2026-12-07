@@ -14,7 +14,6 @@
 pub mod action;
 mod constant;
 mod entries;
-pub mod for_rules;
 mod frames;
 pub mod here;
 pub mod layer;
@@ -28,3 +27,22 @@ pub mod records;
 pub mod replay;
 
 pub(crate) use luminus_values::{evaluate, value};
+
+/// What of the count the layers of the rules above it run, and whoever
+/// drives the rules cannot: a trait for each module, its methods written
+/// once in that module. `luminus_rules` re-exports none of them.
+pub mod rules_only {
+    pub use crate::action::ActionForRules;
+    pub use crate::constant::ConstantForRules;
+    pub use crate::entries::EntriesForRules;
+    pub use crate::frames::FramesForRules;
+    pub use crate::layer::HoldsCountKept;
+    pub use crate::log::BeganForRules;
+    pub use crate::log::LogForRules;
+    pub use crate::log::LogReadsForRules;
+    pub use crate::log::SubjectForRules;
+    pub use crate::log::WalkGaveForRules;
+    pub use crate::looks::LooksForRules;
+    pub use crate::replay::ReplayForRules;
+    pub use crate::replay::compiled::CompiledForRules;
+}

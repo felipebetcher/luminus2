@@ -24,6 +24,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Branch, Head, Node, Pattern, Statement};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{
     Arm, BranchPart, Expected, Fresh, MatchEnds, Nesting, Offer, Refusal, SplitKind, SplitStep,
@@ -556,7 +557,7 @@ impl Rows {
             operands.push(Operand::Walked { node: body, part });
         }
         stand_at(check, at_node(body));
-        let subject = check.subject();
+        let subject = check.counting().subject();
         let function = check.variable(Fresh::NEW, local)?;
         // The facts of the path, which the call leaves out, are proved
         // here, where the hypotheses of the path are in scope.

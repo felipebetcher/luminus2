@@ -45,7 +45,11 @@ use luminus_conversion::layer::HoldsConversionKept;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::EquationForRules;
 use luminus_conversion::rules_only::JudgmentForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::EntriesForRules;
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
+use luminus_count::rules_only::ReplayForRules;
 use luminus_typing::for_rules::TypingForRules;
 use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
@@ -389,7 +393,7 @@ impl<'s> Check<'s> {
         self.ends_outside_brackets()?;
         // What a sequence holds is given where it ends: one that holds a
         // call and did not end leaves it nowhere.
-        let (holding, new_values) = self.holding_and_new();
+        let (holding, new_values) = self.count_kept().holding_and_new();
         if holding {
             return Err(Wrong::LeftOpen);
         }
@@ -402,7 +406,7 @@ impl<'s> Check<'s> {
         // is owed where the statement stands: the end of the block
         // refuses it where that member is an action.
         let spot = self.work_kept().driver_spot();
-        self.statement_leans(spot);
+        self.count_kept_mut().statement_leans(spot);
         // A `type` it declared ends whole and judged.
         if !self.state().former_whole_all() || self.judging().is_some() {
             return Err(Wrong::malformed());
@@ -422,7 +426,7 @@ impl<'s> Check<'s> {
         for defined in bodies {
             self.write_defined(defined.member(), defined.body());
         }
-        let faults = self.settle();
+        let faults = self.counting().settle();
         // What the count refuses is the block's to refuse, whatever its
         // driver says of it.
         let counted = match &faults {
@@ -433,7 +437,7 @@ impl<'s> Check<'s> {
             Err(wrong) => Some(*wrong),
         };
         self.ended.counted = self.ended.counted.or(counted);
-        self.discard_count();
+        self.count_kept_mut().discard_count();
         // A body written again stands for its definition alone.
         let ended = &mut self.ended;
         ended.reasons.retain(|(of, _)| !rewritten.contains(of));
@@ -442,6 +446,7 @@ impl<'s> Check<'s> {
             .mentions
             .retain(|mention| !rewritten.contains(&mention.caller));
         let reasons: Vec<(Member, Reason)> = self
+            .count_kept_mut()
             .take_reasons()
             .into_iter()
             .filter_map(|(of, reason)| Some((of.or(typing)?, reason)))
@@ -524,7 +529,7 @@ impl<'s> Check<'s> {
                 ..owed
             }));
         }
-        if !self.all_found() {
+        if !self.counting().all_found() {
             let builder = &self.work().builder;
             if owed.reads.is_some_and(|entry| builder.is_unsolved(entry)) {
                 return Ok(MemberEnd::Owed(owed));
@@ -569,9 +574,9 @@ impl<'s> Check<'s> {
         // A `type` it left lacking constructors stays so.
         self.state_mut().forming(None);
         self.judging_ended();
-        let logged = self.take_logged();
-        self.discard_count();
-        self.take_reasons();
+        let logged = self.count_kept_mut().take_logged();
+        self.count_kept_mut().discard_count();
+        self.count_kept_mut().take_reasons();
         self.take_not_ending();
         self.take_asked();
         let _ = self.take_mentions();
@@ -608,7 +613,7 @@ impl<'s> Check<'s> {
     ///
     /// `LeftOpen`.
     fn ends_outside_brackets(&self) -> Result<(), Wrong> {
-        match self.bracket_open() {
+        match self.count_kept().bracket_open() {
             true => Err(Wrong::LeftOpen),
             false => Ok(()),
         }
@@ -643,7 +648,7 @@ impl<'s> Check<'s> {
         }
         self.ended.members_before += members.len();
         self.take_first_body();
-        self.declares(false);
+        self.count_kept_mut().declares(false);
     }
 
     /// Ends the check: runs every judgment the block in work owes where
@@ -653,7 +658,7 @@ impl<'s> Check<'s> {
     pub fn block_ends(mut self) -> Judged<'s> {
         let comparisons = self.owed_at_end();
         let walk_not_given = self.walk_not_given();
-        let owed = self.settle_owed();
+        let owed = self.counting().settle_owed();
         let mut formers = Vec::new();
         for former in self.take_formers_owed() {
             let asked = self
@@ -682,7 +687,7 @@ impl<'s> Check<'s> {
         let grows = instances_grow(&ended.mentions);
         let copies = match grows {
             true => {
-                self.take_demanded();
+                self.count_kept_mut().take_demanded();
                 Ok(CopiesWalked {
                     stopped: Vec::new(),
                     crossed: Vec::new(),
@@ -755,7 +760,7 @@ impl<'s> Judged<'s> {
         // A check left inside a bracket, or put in the place of another
         // inside one, did not end its statements. A note of another
         // check is no word of this one.
-        let refused = match check.bracket_open() {
+        let refused = match check.count_kept().bracket_open() {
             true => refused(Wrong::LeftOpen),
             false if said.check != check.work_kept().identity() => refused(Wrong::Misplaced),
             false if said.errors > 0 => refused(Wrong::Failed),
@@ -944,11 +949,11 @@ impl Check<'_> {
     /// here. O(the leans, and what each reaches through statements
     /// reserved).
     fn leaned_actions(&mut self) -> Vec<Spot> {
-        let leans = self.take_leans();
+        let leans = self.count_kept_mut().take_leans();
         leans
             .into_iter()
             .filter(|&(leaned, _)| {
-                self.leaned_decided(leaned, |member| {
+                self.entries().leaned_decided(leaned, |member| {
                     self.work().acts(member).map(luminus_terms::Acts::is_action)
                 }) == Some(true)
             })
@@ -1078,11 +1083,11 @@ macro_rules! reads_of {
         }
         fn standing_spot(&self) -> Spot {
             let $check = self;
-            luminus_count::layer::Counting::standing_spot($shared)
+            luminus_count::layer::ReadsCountKept::count_kept($shared).standing_spot()
         }
         fn logged_an_error(&self) -> bool {
             let $check = self;
-            luminus_count::layer::Counting::logged_an_error($shared)
+            luminus_count::layer::ReadsCountKept::count_kept($shared).logged_an_error()
         }
         fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
             let $check = self;
@@ -1119,7 +1124,7 @@ macro_rules! reads_of {
             field: u32,
         ) -> Result<(Option<Class>, Value), Refusal> {
             let $check = self;
-            luminus_count::layer::Counting::field_type($unique, value_type, whole, field)
+            luminus_count::layer::HoldsCounting::counting($unique).field_type(value_type, whole, field)
         }
         fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
             let $check = self;

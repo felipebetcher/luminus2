@@ -19,6 +19,7 @@ use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// The rule of a `match` over the branches of the source. The motive is
@@ -69,7 +70,7 @@ pub(crate) fn scrutinee_walked<'s>(
     first: Option<Node>,
 ) -> Stopping<Settled<Scrutinee>> {
     let path = refined_path(check, scrutinee)?;
-    let began = check.began();
+    let began = check.counting().began();
     let walked = crate::statement_end::ends::settled(check, |check| {
         luminus_rules::Typing::part_apart(check, |check| match (path, first) {
             (Some(field), _) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),

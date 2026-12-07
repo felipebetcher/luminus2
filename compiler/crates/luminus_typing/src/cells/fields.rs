@@ -22,7 +22,7 @@ use crate::kernel::typed::Typed;
 use crate::value::Value;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::HoldsCountKept;
 use luminus_terms::{Class, Known, Memory, WrittenPrimitive};
 pub use luminus_values::value::FieldAt;
 use luminus_work::builder::Fresh;
@@ -194,7 +194,7 @@ impl<'s> Typing<'s> {
         let Some(of) = self.pointed(at.type_())? else {
             return Err(Wrong::Mismatch.into());
         };
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         let rule = FieldAddress {
             node,
             at,
@@ -254,7 +254,7 @@ impl Parts for FieldAddress {
             node, at, field, ..
         } = *self;
         check.take(&type_)?;
-        check.leave();
+        check.count_kept_mut().leave();
         let at = check.here_inferred(&at)?;
         let type_ = check.here(&type_);
         Ok(PartStep::Typed(check.typed(

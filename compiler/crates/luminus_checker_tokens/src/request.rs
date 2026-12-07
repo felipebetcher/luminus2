@@ -23,6 +23,7 @@ use super::*;
 use crate::layer::Tokens;
 use luminus_checker_asking::token_requests::{computed, headed, is_open, matching};
 use luminus_rules::HoldsConverting;
+use luminus_rules::ReadsCountKept;
 
 /// The tokens of a head in scope, innermost first: those no use on the
 /// path to here spent, and those spent with where. `function`, the value
@@ -120,7 +121,7 @@ pub(crate) fn sorted(
         // A lambda uses no token of the scope around it: it would capture
         // it (`language/syntax.md`, Lambdas). Its environment reads one
         // (`luminus_checker`, `environment.rs`).
-        if check.made_outside_lambda(token.local)
+        if check.count_kept().made_outside_lambda(token.local)
             && !crate::in_front::offers(check, token.local, &token.path)
         {
             continue;

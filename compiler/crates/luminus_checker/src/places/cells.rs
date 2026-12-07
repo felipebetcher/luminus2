@@ -63,6 +63,8 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Name, Node, TypeSource};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
 
 /// The cell of a local with an address, kept beside its address.
@@ -158,7 +160,7 @@ pub(super) fn is_frame_array(
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> bool {
-    !check.position_here().erased()
+    !check.count_kept().position_here().erased()
         && luminus_checker_state::roles::plays(check, Some(block), member, Role::Alloca)
 }
 
@@ -229,7 +231,7 @@ pub(crate) fn frame_array_call<'s>(
         let callee = luminus_checker_state::resolve::member(check, block, member)?;
         let subject = match subject.take() {
             Some(subject) => subject,
-            None => check.subject(),
+            None => check.counting().subject(),
         };
         crate::calls::call::call(check, node, callee, subject, (entries, None))
     }
@@ -260,7 +262,7 @@ fn made_by<'s>(
 ) -> Stopping<(Local, Local)> {
     let made = match place {
         Made::InFront { .. } => {
-            let began = check.began();
+            let began = check.counting().began();
             let call = walk(check)?;
             in_front(check, node, began, call, 3)?
         }
@@ -362,7 +364,7 @@ fn made<'s>(
     match (initial, of_statement) {
         (None, _) => {}
         (Some(initial), true) => {
-            let began = check.began();
+            let began = check.counting().began();
             let call = write_call(check, at, initial)?;
             in_front(check, node, began, call, 1)?;
         }
@@ -408,7 +410,7 @@ pub(crate) fn read(
     at: Local,
     cell: Cell,
 ) -> Stopping<luminus_rules::Typed> {
-    if check.position_here().erased() {
+    if check.count_kept().position_here().erased() {
         let Some(held) = luminus_checker_tokens::address::held_at(check, node, Value::Local(at))?
         else {
             return Err(check.state.error_found_by(
@@ -446,7 +448,7 @@ pub(crate) fn written<'s>(
     value: Node,
 ) -> Stopping<()> {
     let address = check.variable(Fresh::NEW, at)?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     crate::places::place::write(
         check,
         item,
@@ -704,11 +706,11 @@ pub(super) fn content_field(
             Message::new("the cell holds no value here: write it first"),
         ));
     };
-    let (mark, type_) = check.field_type(record, value, position)?;
+    let (mark, type_) = check.counting().field_type(record, value, position)?;
     let class = check.converting().class_of(type_)?;
     // Where nothing runs a `tracked` field is read off the content too:
     // nothing is moved there.
-    let erased = check.position_here().erased();
+    let erased = check.count_kept().position_here().erased();
     let token = !erased
         && mark != Some(luminus_rules::terms::Class::Ghost)
         && class.used_once == luminus_rules::Answer::Yes;

@@ -146,6 +146,8 @@ use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{PlaceOfMoves, Waiting, Waits};
 use luminus_names::names::At;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Typed};
 
@@ -426,12 +428,12 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
         // field, and the rest is what the block leaves beside it. A term
         // that is a name already, as a token its moves gave, is that
         // field as it is, apart where the tuple takes it.
-        let began = check.tokens().began();
+        let began = check.tokens().counting().began();
         let term = walk(check)?;
         let check = check.tokens();
         let a_name = check.value(&term)?.as_it_stands().local().is_some();
         let named = if a_name || apart {
-            check.began_unused(began)?;
+            check.counting().began_unused(began)?;
             First::Named(term)
         } else {
             let stands = node.map(at_node);
@@ -846,7 +848,7 @@ impl TokensStep {
             // The subject of the field is told before the binder is
             // walked, so the use is of that field alone.
             Self::Kept { binder, field, .. } => {
-                let subject = check.subject();
+                let subject = check.counting().subject();
                 let whole = check.variable(luminus_rules::Fresh::NEW, binder)?;
                 let whole = crate::checked::inferred_here(check, whole)?;
                 Ok(check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?)
@@ -940,7 +942,7 @@ pub fn postponed<S>(
     type_: Option<Expected>,
     at: At,
 ) -> Stopping<(Typed, Postponed<S>)> {
-    let began = check.began();
+    let began = check.counting().began();
     let later = luminus_checker_state::path_index::later(check);
     let asked = match type_ {
         Some(type_) => type_,
@@ -962,7 +964,7 @@ pub fn postponed<S>(
             (name, placeholder, Some(place))
         }
         None => {
-            check.began_unused(began)?;
+            check.counting().began_unused(began)?;
             let (placeholder, typed) = crate::checked::placeholder_at(check, asked, at)?;
             (typed, placeholder, None)
         }
@@ -1070,7 +1072,7 @@ fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, a
 /// since a part where nothing runs binds nothing in front (`luminus_checker`,
 /// `bound_in_front.rs`, `named`), and a sequence stands to take it.
 fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
-    if check.position_here().erased() {
+    if check.count_kept().position_here().erased() {
         return None;
     }
     crate::in_front::statement_began(check)
@@ -1081,7 +1083,9 @@ fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
 /// it as it stands (`address.rs`, `cast_in_front`), a sequence standing to
 /// take it and no type around, whose binders stand nowhere in front.
 fn reservable_for_moves(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
-    if check.position_here().in_type() && !crate::in_front::erased_statement_here(check) {
+    if check.count_kept().position_here().in_type()
+        && !crate::in_front::erased_statement_here(check)
+    {
         return None;
     }
     crate::in_front::statement_began(check)
@@ -1114,7 +1118,7 @@ fn keep_moves(
     // The moves stand in front of the statement, as the moves the search
     // writes at once do: their part is marked there.
     let (began, later) = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.began();
+        let began = check.counting().began();
         (began, luminus_checker_state::path_index::later(check))
     });
     let mark = later.stands_at();

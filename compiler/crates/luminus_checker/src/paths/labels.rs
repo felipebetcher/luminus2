@@ -30,6 +30,7 @@ use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, standing};
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_reduced::Node;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
 /// The rule of a statement that binds a label, from its type to its name
@@ -165,7 +166,7 @@ pub(crate) fn label<'s>(
             let own = unknown_type(check, at_node(node))?;
             let own = check.as_expected(&own)?;
             let statement = writing.statement.clone();
-            let kind = check.position_here().kind();
+            let kind = check.count_kept().position_here().kind();
             let names: Vec<Option<&'s str>> = written
                 .iter()
                 .map(|name| Some(*name))

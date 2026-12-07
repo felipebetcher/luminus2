@@ -22,6 +22,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Stands;
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::Member;
 use luminus_rules::{Expected, Fresh, Refusal, Typed};
 
@@ -185,7 +186,7 @@ pub(crate) fn unapplied<'s>(
                 .map(|entry| entry.local)
                 .collect();
             luminus_checker_tokens::in_front::body(check, (result, None), |check| {
-                let began = check.began();
+                let began = check.counting().began();
                 let function = luminus_checker_state::resolve::member(check, block, member)?;
                 // A binder is the entry of the callee's binder of its
                 // name; a written one whose name the callee has not
@@ -241,7 +242,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
         crate::definitions::root_module::named_inside(check, member, at_name(name));
         if check.statement_walk.self_value_closed().is_some() {
             let (member, closed) = self_with_closed(check)?;
-            let subject = check.subject();
+            let subject = check.counting().subject();
             return crate::definitions::local::member_at(
                 check,
                 node,
@@ -254,7 +255,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
     }
     // The label of a `type` being written names it, as `Self` does.
     if let Some(label) = crate::definitions::local::label(check, written) {
-        let subject = check.subject();
+        let subject = check.counting().subject();
         let closed = label.closed.unwrap_or_default();
         return crate::definitions::local::member_at(
             check,
@@ -266,7 +267,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
     }
     match crate::definitions::local::find(check, written).map(|local| local.former) {
         Some(true) => {
-            let subject = check.subject();
+            let subject = check.counting().subject();
             return crate::definitions::local::called(check, node, written, None, subject);
         }
         Some(false) => return Err(crate::definitions::local::not_called(check, name)),

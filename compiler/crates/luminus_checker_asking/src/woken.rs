@@ -12,6 +12,7 @@ use crate::unify::{at_an_end, compare, owed_compared};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{CheckAsked, Stopping};
 use luminus_checker_state::unknowns::{TakenUpBy, Waits};
+use luminus_rules::HoldsCounting;
 use luminus_rules::Value;
 
 /// Asks that a type found fit the type expected at a place: refused where
@@ -47,7 +48,7 @@ pub fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
         Waits::Kind(ref question) => {
             let (question, place) = (question.clone(), waiting.place);
             luminus_checker_state::checker::unknowns(check).mark_answered(kept);
-            let asked = check.kind_asked(question);
+            let asked = check.counting().kind_asked(question);
             asked.map_err(|refusal| blame(check, refusal.into(), place))
         }
         Waits::Walk(_) | Waits::Tokens(_) | Waits::Stages { .. } => {

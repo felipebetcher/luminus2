@@ -1087,17 +1087,6 @@ pub struct NeutralNode {
     /// in force where it wrote it, reading one of them: the cell goes
     /// where the innermost of them ends (`Region::lift`).
     pub(crate) while_refined: bool,
-    /// That nothing opens it, found by a reading whose answer lasts the
-    /// check (`Reads::lasts_the_check`): one more than the refinements
-    /// entered before it was found, or 0 where nothing is kept
-    /// (`Region::waits_kept`).
-    pub(crate) waits_since: u32,
-    /// Whether what `waits_since` keeps holds of every rule that
-    /// compares, and not of evaluation alone.
-    pub(crate) waits_by_every_rule: bool,
-    /// Whether the reading `waits_since` keeps went past a variable with
-    /// no value, which a reading that reads it again goes past too.
-    pub(crate) waits_passed: bool,
 }
 
 impl NeutralNode {

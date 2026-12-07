@@ -20,8 +20,11 @@ use crate::kernel::layer::Typing;
 use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::typed::{Expected, Typed};
 use crate::value::{Environment, Frame, Local, Value};
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
 use luminus_count::log::Raised;
+use luminus_count::rules_only::EntriesForRules;
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Bound, Name, Term};
 use luminus_work::builder::Fresh;
@@ -82,7 +85,7 @@ pub struct Sequence {
     /// What it gives where it ends (`SequenceHeld`); none where it holds no call
     /// that is no term, leans on no member not decided yet and has no
     /// statement reserved, as most sequences. One that holds some is
-    /// counted by the check until it ends (`Count::sequences_holding`).
+    /// counted by the check until it ends (`CountKept::sequences_holding`).
     pub(crate) held: Option<Box<SequenceHeld>>,
     /// How many calls were typed and members leaned on, not bound, where
     /// it was opened: a driver's mark moves into it only those since
@@ -182,7 +185,7 @@ impl Sequence {
     /// something, and counted by the check from then on. O(1).
     fn held(&mut self, check: &mut Typing<'_>) -> &mut SequenceHeld {
         if self.held.is_none() {
-            check.sequence_holds(true);
+            check.count_kept_mut().sequence_holds(true);
         }
         self.held.get_or_insert_with(Box::default)
     }
@@ -379,7 +382,7 @@ impl<'s> Typing<'s> {
             depth: self.work().depth(),
             held: None,
             opened_at: {
-                let raised = self.raised();
+                let raised = self.counting().raised();
                 raised.counts()
             },
         };
@@ -451,7 +454,8 @@ impl<'s> Typing<'s> {
         };
         if let Some(unknown) = unknown {
             self.give_part(unknown, type_, environment);
-            self.made_as(unknown, luminus_work::entries::MadeAs::Raised);
+            self.counting()
+                .made_as(unknown, luminus_work::entries::MadeAs::Raised);
         }
         Ok(term)
     }
@@ -545,10 +549,10 @@ impl<'s> Typing<'s> {
         if marked_new < new || marked_undecided < undecided {
             return Err(Wrong::Misplaced);
         }
-        let verdict = self.verdict_since(mark);
-        let members = self.undecided_since(mark).to_vec();
+        let verdict = self.count_kept().verdict_since(mark);
+        let members = self.count_kept().undecided_since(mark).to_vec();
         sequence.hold(self, verdict, &members);
-        self.bound_since(mark);
+        self.count_kept_mut().bound_since(mark);
         Ok(())
     }
 }

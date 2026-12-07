@@ -36,7 +36,7 @@ use crate::value::Value;
 use luminus_conversion::level::Found;
 use luminus_conversion::telescope::Telescope;
 use luminus_count::action::Reason;
-use luminus_count::layer::Counting;
+use luminus_count::layer::CountLayer;
 use luminus_terms::Holds;
 use luminus_terms::Member;
 use luminus_terms::Target;
@@ -277,7 +277,7 @@ pub trait TypingForRules<'s> {
     }
 
     // layer.rs
-    fn new(below: Counting<'s>) -> Self
+    fn new(below: CountLayer<'s>) -> Self
     where
         Self: Sized;
     fn judging(&self) -> Option<luminus_terms::Member> {
@@ -441,7 +441,7 @@ impl<'s> TypingForRules<'s> for Typing<'s> {
     fn typing_for_rules_mut(&mut self) -> &mut Typing<'s> {
         self
     }
-    fn new(below: Counting<'s>) -> Self {
+    fn new(below: CountLayer<'s>) -> Self {
         Typing::new(below)
     }
 }

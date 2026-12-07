@@ -24,6 +24,7 @@ use luminus_checker_state::operations::Spelling;
 use luminus_names::operations::{Operation, Relation};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Typed, Value};
 
@@ -76,7 +77,7 @@ pub(super) fn an_operand_waits(
 /// written in, where it is not known yet (`Check::code_runs_here`).
 /// O(1).
 pub(super) fn code_waits(check: &mut Walking<'_>) -> Stopping<Option<Unknown>> {
-    match check.position_here().beside() {
+    match check.count_kept().position_here().beside() {
         Some(type_) => Ok(check.converting().waits_on(type_)?),
         None => Ok(None),
     }

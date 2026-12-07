@@ -79,7 +79,9 @@
 use crate::kernel::layer::{End, Kind, Levels, attempt, probe};
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::UndecidedForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{BinderLevel, Depth, Inferable, Read as _, Term};
 use luminus_work::layer::HoldsWork;
@@ -119,7 +121,7 @@ pub(crate) trait ReadsBack {
     /// `AwaitedBody`), and a function type in it is no signature unless
     /// it is the term, read as one. It is no position of the program: a
     /// call there of a member not decided yet leans on nothing
-    /// (`Count::read_back`). The term stands in the block where it is
+    /// (`Here::read_back`). The term stands in the block where it is
     /// written, so it is taken where it is read: nothing of it is
     /// counted, and what its walk owes is judged there. O(the term).
     ///
@@ -230,7 +232,8 @@ impl<'s> Typing<'s> {
     /// a member is an action where `acts` holds at its number, as the end
     /// of the block found them (`leaned_decided`).
     pub fn leaned_decided_as(&self, leaned: Leaned, acts: &[bool]) -> bool {
-        self.leaned_decided(leaned, |member| Some(acts[member.index()]))
+        self.entries()
+            .leaned_decided(leaned, |member| Some(acts[member.index()]))
             .unwrap_or(false)
     }
 
@@ -461,7 +464,7 @@ impl<'s> Typing<'s> {
         type_: Value,
         (environment, refined): (Environment, Option<Refinement>),
     ) -> Result<(), Refusal> {
-        let Some(stood) = self.entry_stood(unknown) else {
+        let Some(stood) = self.count_kept().entry_stood(unknown) else {
             return Ok(());
         };
         // An entry whose value is a type stands where a type is, as the
@@ -475,16 +478,17 @@ impl<'s> Typing<'s> {
         {
             return Ok(());
         }
-        let noted = self.captures_noted();
+        let noted = self.count_kept().captures_noted();
         let (read, captures) = probe(self, |check| {
-            let resumed = check.count_resumes(&stood);
+            let resumed = check.count_kept_mut().count_resumes(&stood);
             let read = check.refined_as(refined, |check| {
                 check.read_at(value, environment, ReadAs::Checked(type_), false)
             });
-            check.count_resumed(resumed);
-            (read, check.captures_since(noted))
+            check.counting().count_resumed(resumed);
+            (read, check.count_kept().captures_since(noted))
         });
-        self.captures_kept(captures, &stood, (environment, refined));
+        self.count_kept_mut()
+            .captures_kept(captures, &stood, (environment, refined));
         match read {
             Ok(_) => Ok(()),
             Err(Refusal::Stuck(_)) => Err(Wrong::malformed().into()),
@@ -528,12 +532,12 @@ impl<'s> Typing<'s> {
         type_: Value,
     ) -> Result<Option<Unknown>, Refusal> {
         let read = attempt(self, Kind::Trial, |check| {
-            let owing = check.owing_now();
+            let owing = check.count_kept().owing_now();
             // A value given is checked here, and a comparison that waits
             // says what it waits on: none is handed back.
             let read = check
                 .read_at(value, environment, ReadAs::Checked(type_), false)
-                .and_then(|_| check.owed_since(owing));
+                .and_then(|_| check.counting().owed_since(owing));
             // A term that stands is a term of the block: the facts about
             // levels its reading asked are the block's.
             let levels = match read {

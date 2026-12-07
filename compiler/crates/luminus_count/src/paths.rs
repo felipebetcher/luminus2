@@ -40,16 +40,16 @@ pub mod index;
 pub(crate) mod skeleton;
 
 use crate::layer::Counting;
+use crate::log::CountKept;
 use crate::log::Event;
 use crate::value::{Local, Origin, Value};
 use luminus_conversion::built::Built;
 use luminus_conversion::class::{Answered, Held};
 use luminus_conversion::layer::Aside;
 use luminus_terms::Class;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::{Refusal, Rule};
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
     /// Whether the binding of `local` ends its path (rule 5), under the
     /// refinement in force.
     ///
@@ -58,7 +58,7 @@ impl<'s> Counting<'s> {
     /// The unknown the type of the local waits on, and what `built`
     /// refuses.
     pub fn binding_ends(&mut self, local: Local) -> Rule<bool> {
-        let type_ = self.state().region()[local].type_();
+        let type_ = self.machine.region()[local].type_();
         Ok(self.converting().built(type_)? == Built::Never)
     }
 
@@ -75,8 +75,8 @@ impl<'s> Counting<'s> {
         let Event::Bind { local, refined, .. } = self.count.events[at as usize] else {
             return Some(false);
         };
-        let in_force = self.state().region().refined();
-        let met = self.state().region().met_mark();
+        let in_force = self.machine.region().refined();
+        let met = self.machine.region().met_mark();
         let ends = self.answered(|check| {
             if in_force == refined {
                 check.binding_ends(local)
@@ -87,7 +87,7 @@ impl<'s> Counting<'s> {
                 ends
             }
         });
-        self.state_mut().values().unmet(met);
+        self.machine.values().unmet(met);
         match ends {
             Answered::NotFinal(_) | Answered::Final(Err(Refusal::Stuck(_))) => None,
             Answered::Final(ends) => Some(matches!(ends, Ok(true))),
@@ -119,21 +119,12 @@ impl<'s> Counting<'s> {
     /// a ghost. `computed` is logged with its binding (`Event::Bind`).
     // tidy(decides origin_constant): a mention of a key is made again, and counts no use
     pub(crate) fn held_bound(&self, local: Local, held: Held, computed: bool) -> Held {
-        match (self.state().region()[local].origin(), held) {
+        match (self.machine.region()[local].origin(), held) {
             (_, Held::Ghost) => Held::Ghost,
             (Origin::Constant, _) => Held::Free,
             _ if computed => Held::Free,
             (_, held) => held,
         }
-    }
-
-    /// Whether the binding logged at `at` stands where the checker
-    /// computes, false for an event that binds nothing.
-    fn bound_where_computed(&self, at: u32) -> bool {
-        matches!(
-            self.count.events.get(at as usize),
-            Some(Event::Bind { computed: true, .. })
-        )
     }
 
     /// Whether opening a record of type `type_` into names uses it whole:
@@ -175,4 +166,15 @@ fn spends(
         return Ok(false);
     }
     Ok(fills(held(read)?))
+}
+
+impl CountKept {
+    /// Whether the binding logged at `at` stands where the checker
+    /// computes, false for an event that binds nothing.
+    fn bound_where_computed(&self, at: u32) -> bool {
+        matches!(
+            self.events.get(at as usize),
+            Some(Event::Bind { computed: true, .. })
+        )
+    }
 }

@@ -38,6 +38,7 @@
 
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_rules::{
     BinderPart, CutPart, CutThroughPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
@@ -465,7 +466,7 @@ fn cut_of<'s>(
     let count = pieces.len() + 1;
     let token = token_walked(check, held)?;
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
-        let began = check.began();
+        let began = check.counting().began();
         let mut token = Some(token);
         let cut = match &instance {
             None => {
@@ -552,7 +553,7 @@ pub(crate) fn mend<'s, L: crate::layer::ReachesTokens<'s>>(
         statement,
         (shell, walked),
         |check, (shell, mut walked)| {
-            let began = check.tokens().began();
+            let began = check.tokens().counting().began();
             let mut shell = Some(shell);
             let step = check
                 .tokens()

@@ -46,6 +46,7 @@ use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_reduced::{FunctionWritten, Name, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::Value;
 use luminus_rules::terms::{Member, Read};
 
@@ -101,7 +102,7 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
 pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
     let run = &check.below.state;
     let written = run.statement().text(name);
-    if !run.is_main_of_build(written) || check.position_here().erased() {
+    if !run.is_main_of_build(written) || check.count_kept().position_here().erased() {
         return;
     }
     let of_file = match luminus_checker_state::resolve::resolve(run, written, false) {
@@ -135,7 +136,7 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
         .is_some_and(|main| main.value().is_some());
     if !defines_main
         || check.statement_walk.defining != Some(member)
-        || check.position_here().erased()
+        || check.count_kept().position_here().erased()
     {
         return;
     }

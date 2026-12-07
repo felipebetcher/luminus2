@@ -25,7 +25,9 @@ use luminus_conversion::rules_only::SitesForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::undecided::Blocked;
 use luminus_conversion::undecided::Comparison;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::EntriesForRules;
+use luminus_count::rules_only::LogForRules;
 use luminus_terms::Target as Import;
 use luminus_terms::Term;
 use luminus_terms::Unknown;
@@ -45,7 +47,8 @@ impl<'s> Typing<'s> {
         let (unknown, term) = self.work_mut().builder.unknown();
         let refined = self.converting().refinement();
         self.entry_made(unknown, type_, (environment, refined))?;
-        self.made_as(unknown, luminus_work::entries::MadeAs::Here);
+        self.counting()
+            .made_as(unknown, luminus_work::entries::MadeAs::Here);
         Ok((unknown, term.term()))
     }
 
@@ -251,7 +254,7 @@ impl<'s> Typing<'s> {
         let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
         let refined = self.entries().refinement(other).flatten();
         self.entry_made(unknown, type_, (environment, refined))?;
-        self.made_as(
+        self.counting().made_as(
             unknown,
             luminus_work::entries::MadeAs::Beside {
                 scope: other,
@@ -302,7 +305,7 @@ impl<'s> Typing<'s> {
         let (unknown, term) = self.unknown_here(type_)?;
         // Under a lambda, its solution is read here for what it captures
         // (`Check::give_checked`).
-        self.entry_made_here(unknown);
+        self.count_kept_mut().entry_made_here(unknown);
         Ok((unknown, self.written_here(term, type_)))
     }
 
@@ -323,7 +326,8 @@ impl<'s> Typing<'s> {
         found: luminus_count::log::FoundFor,
     ) -> Result<(Unknown, Typed), Refusal> {
         let (unknown, typed) = self.hole(expected)?;
-        self.found_here(unknown, expected.type_(), found)?;
+        self.counting()
+            .found_here(unknown, expected.type_(), found)?;
         Ok((unknown, typed))
     }
 
@@ -399,7 +403,7 @@ impl<'s> Typing<'s> {
         // there, and logs what it mentions of the block in work; so does
         // this, as no rule walked it. Where code runs, the value is one a
         // rule walked where it stood.
-        if self.own_written() != mentions && self.position_here().erased() {
+        if self.own_written() != mentions && self.count_kept().position_here().erased() {
             let environment = self.work().environment_now();
             self.written_read(term, environment)?;
         }

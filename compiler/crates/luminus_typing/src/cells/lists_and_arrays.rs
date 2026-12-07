@@ -14,8 +14,9 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::KnownForRules;
 use luminus_conversion::rules_only::NumberLayersForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting};
 use luminus_count::log::{Given, Obligation};
+use luminus_count::rules_only::LogForRules;
 use luminus_terms::{Class, Form, Known, Primitive, Read, Term, WrittenPrimitive};
 use luminus_work::builder::Fresh;
 use luminus_work::layer::HoldsWork;
@@ -122,9 +123,10 @@ impl<'s> Typing<'s> {
         cells: Value,
     ) -> Rule<PartStep<RepeatedItem>> {
         let (head, held) = self.array_head(expected, cells, None)?;
-        self.enter_held(held, Some(Class::Free), Given::built())?;
-        self.given_starts(true);
-        let raised = self.raised();
+        self.counting()
+            .enter_held(held, Some(Class::Free), Given::built())?;
+        self.count_kept_mut().given_starts(true);
+        let raised = self.counting().raised();
         let asked = self.expected(held);
         let rule = RepeatedItem {
             node,
@@ -178,7 +180,7 @@ impl<'s> Typing<'s> {
     /// where nothing is counted (`Sized`). The value is the list's. O(1)
     /// beside the parts.
     pub fn sized(&mut self, node: Fresh) -> PartStep<Sized> {
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         PartStep::asks(self, Box::new(Sized::Type { node }), PartAt::Any)
     }
 }
@@ -364,7 +366,9 @@ impl Parts for Items {
         let raised = self.raised.take().ok_or(Wrong::malformed())?;
         check.argument_ends(raised)?;
         if matches!(self.ends, ItemsEnd::List { .. }) && self.mark == Some(Class::Linear) {
-            check.oblige(Obligation::InProgram { type_: self.item })?;
+            check
+                .counting()
+                .oblige(Obligation::InProgram { type_: self.item })?;
         }
         self.items.push(part);
         self.next_item(check)
@@ -376,9 +380,11 @@ impl<'s> Items {
     /// once each is taken.
     fn next_item(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<PartStep<Self>> {
         if self.items.len() < self.count {
-            check.enter_held(self.item, self.mark, Given::built())?;
-            check.given_starts(true);
-            self.raised = Some(check.raised());
+            check
+                .counting()
+                .enter_held(self.item, self.mark, Given::built())?;
+            check.count_kept_mut().given_starts(true);
+            self.raised = Some(check.counting().raised());
             let asked = check.expected(self.item);
             return Ok(PartStep::asks(check, self, PartAt::Type(asked)));
         }
@@ -487,7 +493,7 @@ impl Parts for Sized {
             }
             Self::Statement { node, type_ } => {
                 check.take(&part)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let array = check.value(&type_)?;
                 let Some((
                     Known::Former {
@@ -538,7 +544,7 @@ impl Parts for Sized {
                     check.converting().give(&mut telescope, given)?;
                 }
                 let proved = check.converting().result(&telescope)?;
-                check.enter_erased();
+                check.count_kept_mut().enter_erased();
                 let asked = check.expected(proved);
                 let next = Self::Length {
                     node,
@@ -550,7 +556,7 @@ impl Parts for Sized {
             Self::Length { node, parts, array } => {
                 // Taken where it was asked, where nothing is counted.
                 check.take(&part)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let [type_, cells, statement] = parts;
                 let type_ = check.here(&type_);
                 let cells = check.here_inferred(&cells)?;

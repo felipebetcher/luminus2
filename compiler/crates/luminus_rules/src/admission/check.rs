@@ -128,6 +128,27 @@ impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Check<'s> {
     }
 }
 
+impl<'s> luminus_count::layer::HoldsCounting<'s> for Check<'s> {
+    #[inline]
+    fn counting(&mut self) -> luminus_count::layer::Counting<'_, 's> {
+        self.below.counting()
+    }
+}
+
+impl luminus_count::layer::ReadsCountKept for Check<'_> {
+    #[inline]
+    fn count_kept(&self) -> &luminus_count::log::CountKept {
+        self.below.count_kept()
+    }
+}
+
+impl luminus_count::layer::HoldsCountKept for Check<'_> {
+    #[inline]
+    fn count_kept_mut(&mut self) -> &mut luminus_count::log::CountKept {
+        self.below.count_kept_mut()
+    }
+}
+
 impl<'s> luminus_typing::brackets::Driver<'s> for Check<'s> {
     type Mark = ();
 

@@ -34,6 +34,8 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::operations::{Operation, Relation};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Node, OperationForm, Operator};
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Nesting, Numeric, Typed};
 
 /// An operator of arithmetic in a proposition, before it is written:
@@ -345,7 +347,7 @@ pub(super) fn compared<'s>(
         .iter()
         .all(|operand| matches!(operand, Operand::Node(_)))
         && sums.iter().all(Option::is_none)
-        && check.position_here().erased();
+        && check.count_kept().position_here().erased();
     // Two parts are compared as parts, and two floats as floats; neither
     // meets another number. A leaf of an operator of arithmetic says so
     // too.
@@ -383,7 +385,7 @@ pub(super) fn compared<'s>(
     // comparison is a proposition or its operation is erased. Where code
     // runs, a decision at a type that is no number is a call the operator
     // would hide (below).
-    let code_runs = check.code_runs_here()?;
+    let code_runs = check.counting().code_runs_here()?;
     let former = match domain {
         Some(domain) => check.state.offered(domain.former()).map(Played::key),
         None if proposition || !code_runs => match type_of_operands(&operands) {

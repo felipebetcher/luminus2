@@ -31,6 +31,8 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{At, Constructor, Place};
 use luminus_reduced::{InductiveType, Name, Naming, Node, Statement};
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::{Kind, Member, TagWidth};
 use luminus_rules::{Fresh, Typed, Value, Wrong};
 use luminus_structures::TrailedMap;
@@ -195,7 +197,7 @@ fn type_labelled<'s>(
     };
     // What its declared type owes of its class is asked where it is
     // written, and the walk stands where it stood after.
-    let standing = check.rules.standing_spot();
+    let standing = check.rules.count_kept().standing_spot();
     let at = declared_at.map_or(name, |(_, at)| at);
     if declared_at.is_some() {
         luminus_checker_tokens::checked::stand_at(check, at);
@@ -207,7 +209,7 @@ fn type_labelled<'s>(
         Err(refusal) => Err(refusal.into()),
     };
     if declared_at.is_some() {
-        check.rules.at(standing);
+        check.rules.counting().at(standing);
     }
     let forming = forming.map_err(|stop| blame(check, stop, at))?;
     finish(check, first)?;
@@ -477,7 +479,7 @@ fn at_parameters(
     if count == 0 {
         return Ok(head);
     }
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let applied = luminus_checker_tokens::checked::called(
         check,
         head,

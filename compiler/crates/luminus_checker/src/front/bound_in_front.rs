@@ -55,6 +55,8 @@ use luminus_checker_tokens::in_front::{
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Began, Fresh, Typed, Verdict};
 
 /// Walks a part with no front around it: one whose walk is taken up
@@ -89,7 +91,7 @@ pub(crate) fn named_in_front(
 ) -> Stopping<(Typed, bool)> {
     match named_or_kept(check, node, began, typed)? {
         (typed, Some(began)) => {
-            check.began_unused(began)?;
+            check.counting().began_unused(began)?;
             Ok((typed, false))
         }
         (name, None) => Ok((name, true)),
@@ -108,7 +110,7 @@ pub(crate) fn named_with_its_type(
 ) -> Stopping<Typed<luminus_rules::terms::Inferable>> {
     let (typed, began) = match named_or_kept(check, node, began, typed)? {
         (typed, Some(began)) => (typed, began),
-        (name, None) => (name, check.began()),
+        (name, None) => (name, check.counting().began()),
     };
     luminus_checker_tokens::checked::with_its_type(check, typed, began)
 }
@@ -124,7 +126,7 @@ fn named_or_kept(
     // The rules say whether the part needs a statement in front: where
     // no call that is no term may stand, they refuse it where it stands
     // (rule 6 of `language/theory.md`, Rules), and it is left in place.
-    let verdict = check.front_needed(&began);
+    let verdict = check.count_kept().front_needed(&began);
     if verdict == Verdict::Term {
         return Ok((typed, Some(began)));
     }
@@ -144,7 +146,7 @@ fn named_or_kept(
             // It stands where it is: refused where a member it leans on
             // is an action.
             let spot = check.state.place(at_node(node)).spot();
-            check.stands_leaning(&began, spot)?;
+            check.counting().stands_leaning(&began, spot)?;
             return Ok((typed, Some(began)));
         }
         InFront::NoneStands(_) => {
@@ -184,7 +186,7 @@ pub(crate) fn no_statement_takes(
     what: &'static str,
     section: &'static str,
 ) -> luminus_checker_state::checker::Stop {
-    if !check.position_here().new_value_stands() {
+    if !check.count_kept().position_here().new_value_stands() {
         return check.state.error_found_by(
             Code::CallIsNoTerm,
             "theory.md#rules",
@@ -216,7 +218,7 @@ pub(crate) fn bound_named<'s>(
     let (depth, bound) = match written {
         InFront::Written(written) => written,
         InFront::NoneStands((began, _)) => {
-            check.began_unused(began)?;
+            check.counting().began_unused(began)?;
             return Ok(None);
         }
     };
@@ -233,7 +235,7 @@ pub(crate) fn bound_named<'s>(
 /// state. Elsewhere it is read in its place, inside what is computed
 /// around it (`language/values.md`, Constants and keys).
 pub(crate) fn constant_in_front(check: &mut Walking<'_>) -> bool {
-    check.position_here().in_code()
+    check.count_kept().position_here().in_code()
         && check
             .token_frames()
             .any::<luminus_checker_tokens::in_front::Front>()
@@ -255,7 +257,7 @@ pub(crate) fn constant(
     let bound = match written {
         InFront::Written(bound) => bound,
         InFront::NoneStands((began, typed)) => {
-            check.began_unused(began)?;
+            check.counting().began_unused(began)?;
             return Ok(Err(typed));
         }
     };
@@ -279,7 +281,7 @@ pub(crate) fn bound_constant<'s>(
     match written {
         InFront::Written(bound) => Ok(Some(bound?)),
         InFront::NoneStands((began, _)) => {
-            check.began_unused(began)?;
+            check.counting().began_unused(began)?;
             Ok(None)
         }
     }

@@ -61,7 +61,9 @@ use luminus_conversion::rules_only::ConstructorsForRules;
 use luminus_conversion::rules_only::LayoutForRules;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting};
+use luminus_count::rules_only::CompiledForRules;
+use luminus_count::rules_only::ConstantForRules;
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 use luminus_work::layer::HoldsWork;
 
@@ -209,7 +211,7 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check.
     pub(crate) fn copies_demanded(&mut self) -> Result<CopiesWalked, Wrong> {
-        let demanded = self.take_demanded();
+        let demanded = self.count_kept_mut().take_demanded();
         if demanded.is_empty() {
             return Ok(CopiesWalked {
                 stopped: Vec::new(),
@@ -346,7 +348,7 @@ impl<'s> Check<'s> {
         {
             return self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed);
         }
-        let Some(body) = self.runs(copy.mention)? else {
+        let Some(body) = self.counting().runs(copy.mention)? else {
             return Ok(None);
         };
         let closure =
@@ -436,7 +438,7 @@ impl<'s> Check<'s> {
         let Some(call) = layout else {
             return Ok(None);
         };
-        Ok(match self.has_layout(call, type_)? {
+        Ok(match self.counting().has_layout(call, type_)? {
             true => None,
             false => Some(CopyFails::NoLayout(type_)),
         })
@@ -681,7 +683,7 @@ impl<'s> Check<'s> {
                 machine.argument(work, instance, argument, environment)
             })?);
         }
-        let named = self.definition_named(head)?;
+        let named = self.counting().definition_named(head)?;
         // As it stands: an unknown at the head is read by its type
         // below, as every head that is no function.
         let weak = self.converting().weak_head(head)?.as_it_stands();
@@ -734,7 +736,7 @@ impl<'s> Check<'s> {
                 let call = self.evaluating(|machine, work| {
                     machine.eliminate_value(work, head, crate::value::Elimination::Apply(arguments))
                 })?;
-                return Ok(self.stuck_at(call, None)?.map(CopyFails::Stuck));
+                return Ok(self.counting().stuck_at(call, None)?.map(CopyFails::Stuck));
             }
             // A call of an erased or a tracked function is no code.
             Some(Kind::Erased | Kind::Tracked) => return Ok(None),
@@ -762,9 +764,9 @@ impl<'s> Check<'s> {
             };
             let stuck = match computes {
                 ComputedArgument::Held => None,
-                ComputedArgument::Closed => Some(self.stuck_at(value, Some(type_))?),
+                ComputedArgument::Closed => Some(self.counting().stuck_at(value, Some(type_))?),
                 ComputedArgument::UpToVariables => {
-                    Some(self.stuck_up_to_variables(value, Some(type_))?)
+                    Some(self.counting().stuck_up_to_variables(value, Some(type_))?)
                 }
             };
             match stuck {
@@ -787,7 +789,7 @@ impl<'s> Check<'s> {
         };
         match self.state().declaration(self.work(), mention.global()) {
             Some(Declaration::Definition { .. }) => {
-                if let Some(copy) = self.demanded(head, &values)? {
+                if let Some(copy) = self.counting().demanded(head, &values)? {
                     work.push(copy);
                 }
                 Ok(None)
@@ -941,7 +943,7 @@ impl<'s> Check<'s> {
                         machine.argument(work, instance, value, inside)
                     })?;
                     if constant {
-                        if let Some(stuck) = self.stuck_at(bound, Some(type_))? {
+                        if let Some(stuck) = self.counting().stuck_at(bound, Some(type_))? {
                             return Ok(Some(CopyFails::Stuck(stuck)));
                         }
                     } else if matches!(

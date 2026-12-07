@@ -59,6 +59,7 @@
 //! tokens chosen, one field each, and their arguments in each case.
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Nesting;
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
 
@@ -508,7 +509,7 @@ fn written_in_front(
     };
     let count = types.len();
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.began();
+        let began = check.counting().began();
         let motive = if count == 1 {
             check.written_typed(types[0])?
         } else {
@@ -570,7 +571,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
     motive: Expected,
     branch: &mut dyn FnMut(&mut L, usize, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let subject = check.tokens().subject();
+    let subject = check.tokens().counting().subject();
     let typed = match scrutinee.value {
         Value::Local(variable) => check.tokens().variable(Fresh::NEW, variable)?,
         value @ (Value::Sort(..)

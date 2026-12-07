@@ -35,9 +35,10 @@ use luminus_conversion::rules_only::UndecidedForRules;
 use luminus_conversion::telescope::Record;
 use luminus_conversion::telescope::Telescope;
 use luminus_conversion::undecided::Conversion;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
 use luminus_count::log::Obligation;
 use luminus_count::records::Told;
+use luminus_count::rules_only::LogForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Inferable, Kind, Read, Site, Target, Term};
@@ -220,7 +221,8 @@ impl<'s> Typing<'s> {
         }
         if let Some(sort) = sort {
             let type_ = value(self)?;
-            self.oblige(Obligation::Belongs { type_, sort })
+            self.counting()
+                .oblige(Obligation::Belongs { type_, sort })
                 .map_err(refusal)?;
         }
         Ok(Compared::Holds)
@@ -250,7 +252,8 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn computes_no_type(&mut self, type_: Value) -> Result<(), Wrong> {
-        self.oblige(luminus_count::log::Obligation::Computed { type_ })
+        self.counting()
+            .oblige(luminus_count::log::Obligation::Computed { type_ })
     }
 
     /// The type of a mention of a member at a site of the block in work.
@@ -264,21 +267,21 @@ impl<'s> Typing<'s> {
             self.evaluating(|machine, work| machine.mention_of(work, root, target, site))?;
         let global = mention.global();
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        if !self.position_here().erased()
+        if !self.count_kept().position_here().erased()
             && let Some(closure) = self.converting().settled_head(type_)?.function_type()
         {
             let node = self.state().region()[closure];
             // A declared type is closed before it is mentioned, so its
             // kind waits on no unknown.
             match self.converting().kind_read(node) {
-                Ok(Kind::Erased) => self.erased_mention(),
+                Ok(Kind::Erased) => self.count_kept_mut().erased_mention(),
                 Ok(_) | Err(Refusal::Stuck(_)) => {}
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
             }
         }
         // A declared value whose name holds it erased is mentioned where
         // nothing runs.
-        if !self.position_here().erased()
+        if !self.count_kept().position_here().erased()
             && let Some((_, Some(mark), _, _, _, _)) = self
                 .state()
                 .declaration(self.work(), global)
@@ -288,12 +291,12 @@ impl<'s> Typing<'s> {
                 Ok(Held::Ghost) | Err(Refusal::Stuck(_))
             )
         {
-            self.erased_mention();
+            self.count_kept_mut().erased_mention();
         }
         // The static cell stands only as the whole value of a definition
         // at the top level, called or not.
         if self.converting().known_name(global) == Some(luminus_terms::Known::StaticCell) {
-            self.static_mentioned();
+            self.count_kept_mut().static_mentioned();
         }
         match self.mention_runs(global) {
             Ok(()) | Err(Refusal::Stuck(_)) => {}

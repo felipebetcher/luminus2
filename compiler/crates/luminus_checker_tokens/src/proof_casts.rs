@@ -53,6 +53,7 @@ use luminus_checker_asking::woken::fits;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_node};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::Kind;
 use luminus_rules::{
@@ -83,7 +84,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
         Ok(check.again(family)?)
     };
     let applied = |check: &mut Tokens<'s>, function: Typed, side: Value| {
-        let subject = check.subject();
+        let subject = check.counting().subject();
         crate::checked::called(check, function, &subject, 1, |check, parameter| {
             Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
                 check,
@@ -122,7 +123,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
                 // The rule infers the proof: one written out that no name
                 // was made for is bound with its type here (`named_proofs`).
                 ApPart::Proof => {
-                    let began = check.tokens().began();
+                    let began = check.tokens().counting().began();
                     let proof = proved(check.tokens(), proof, [of, from_side, to_side])?;
                     Ok(with_its_type(check.tokens(), proof, began)?.into())
                 }
@@ -139,7 +140,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
 /// type `whole` with `leaf` written as that value, typed by the rules of
 /// a function type and of a function, and bound with its type.
 fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> Stopping<Typed> {
-    let began = check.began();
+    let began = check.counting().began();
     let family_type = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         1,

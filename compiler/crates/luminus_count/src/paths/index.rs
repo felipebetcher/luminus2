@@ -128,6 +128,7 @@
 //! outside every other such.
 
 use crate::layer::Counting;
+use crate::log::CountKept;
 use crate::logged::LoggedEvent;
 use crate::paths::skeleton::{Skeleton, Step, Undone};
 use crate::paths::spends;
@@ -314,8 +315,8 @@ impl Index {
     /// Reads the log from where the last reading stopped, after it undid
     /// what it took from events a checkpoint took back, and reads again
     /// where a record placed has ended since its placement was read.
-    fn read_log(&mut self, check: &mut Counting<'_>) {
-        let cut = check.log_kept_through(self.stamp).min(self.read);
+    fn read_log(&mut self, check: &mut Counting<'_, '_>) {
+        let cut = check.count.log_kept_through(self.stamp).min(self.read);
         let mut kept = cut;
         if let Some(unsure) = self.unsure
             && (unsure >= kept || check.binding_ends_logged(unsure).is_some())
@@ -343,7 +344,7 @@ impl Index {
             }
         }
         let start = self.undo.len();
-        let length = check.log_length();
+        let length = check.count.log_length();
         for at in kept..length {
             self.take(check, at);
         }
@@ -365,7 +366,7 @@ impl Index {
         self.read = length;
         self.stamp = length
             .checked_sub(1)
-            .map_or(0, |last| check.log_stamp(last));
+            .map_or(0, |last| check.count.log_stamp(last));
         self.settle(check);
     }
 
@@ -498,13 +499,13 @@ impl Index {
     /// question. O(the events of the records read again).
     // tidy(ends): the records placed, read up the tree of placements: a record is placed
     // once, in the record of the walk that holds its own (`stands`, `count_stood`)
-    fn settle(&mut self, check: &mut Counting<'_>) {
+    fn settle(&mut self, check: &mut Counting<'_, '_>) {
         let mut open = Vec::new();
         while let Some(record) = self.unsettled.pop() {
             let Some(placement) = self.placements.get_mut(&record) else {
                 continue;
             };
-            if check.record_open(record) {
+            if check.count.record_open(record) {
                 open.push(record);
                 continue;
             }
@@ -519,7 +520,7 @@ impl Index {
                 && at < self.read
             {
                 self.reach(check, at);
-                event = check.logged_after(at);
+                event = check.count.logged_after(at);
             }
         }
         self.unsettled = open;
@@ -527,8 +528,8 @@ impl Index {
 
     /// Whether control never got to the end of a record, as where it is
     /// placed reads it: none of a record whose walk is in work.
-    fn ended(&self, check: &Counting<'_>, record: u32) -> bool {
-        !check.record_open(record)
+    fn ended(&self, check: &Counting<'_, '_>, record: u32) -> bool {
+        !check.count.record_open(record)
             && self
                 .reach
                 .get(&record)
@@ -540,8 +541,8 @@ impl Index {
     /// path: a binding (rule 5), a call of a join point whose function
     /// never got to its end and that stands after that end, and a record
     /// placed whose path never got to its end.
-    fn reach(&mut self, check: &mut Counting<'_>, at: u32) {
-        let record = check.logged_in(at);
+    fn reach(&mut self, check: &mut Counting<'_, '_>, at: u32) {
+        let record = check.count.logged_in(at);
         let event = check.logged(at);
         let step = match event {
             LoggedEvent::Unreached => Some(Step::Ended),
@@ -570,7 +571,7 @@ impl Index {
                 erased: false,
             } => {
                 let ended = self.ended(check, placed);
-                let unsettled = check.record_open(placed);
+                let unsettled = check.count.record_open(placed);
                 self.placements.insert(
                     placed,
                     Placement {
@@ -659,11 +660,11 @@ impl Index {
     }
 
     /// Takes in one event.
-    fn take(&mut self, check: &mut Counting<'_>, at: u32) {
+    fn take(&mut self, check: &mut Counting<'_, '_>, at: u32) {
         let event = check.logged(at);
         if reads_reach(event) {
             self.reach(check, at);
-            self.undo.push((at, Undo::Reach(check.logged_in(at))));
+            self.undo.push((at, Undo::Reach(check.count.logged_in(at))));
         }
         self.enter(check, at, event);
         let undo = match event {
@@ -725,8 +726,8 @@ impl Index {
 
     /// Notes the subject an event stands inside in its record, and the
     /// subjects entered and left there. O(1).
-    fn enter(&mut self, check: &Counting<'_>, at: u32, event: LoggedEvent) {
-        let record = check.logged_in(at);
+    fn enter(&mut self, check: &Counting<'_, '_>, at: u32, event: LoggedEvent) {
+        let record = check.count.logged_in(at);
         let inside_one = matches!(
             event,
             LoggedEvent::Use { .. }
@@ -779,12 +780,12 @@ impl Index {
     /// reads the log (`replay.rs`, `flow`): in its record, or else where
     /// the record is placed, outward. None where it stands inside none,
     /// or in a record placed nowhere yet. O(the records around it).
-    fn inside(&self, check: &Counting<'_>, mut at: u32) -> Option<u32> {
+    fn inside(&self, check: &Counting<'_, '_>, mut at: u32) -> Option<u32> {
         loop {
             if let Some(&around) = self.inside.get(&at) {
                 return Some(around);
             }
-            at = check.record_placed(check.logged_in(at))?;
+            at = check.count.record_placed(check.count.logged_in(at))?;
         }
     }
 
@@ -807,7 +808,7 @@ impl Index {
     /// was logged after it, as the moves of a request that waited.
     fn on_the_path(
         &self,
-        check: &Counting<'_>,
+        check: &Counting<'_, '_>,
         (event, stands): (u32, u32),
         standing: Option<u32>,
     ) -> bool {
@@ -834,8 +835,8 @@ impl Index {
     /// The event is read in its record, then where that record is
     /// placed, outward. O(the records around it, each the log of its
     /// ranges).
-    fn in_dead_branch(&self, check: &Counting<'_>, event: u32, until: Option<u32>) -> bool {
-        let mut at = Some((check.logged_in(event), event));
+    fn in_dead_branch(&self, check: &Counting<'_, '_>, event: u32, until: Option<u32>) -> bool {
+        let mut at = Some((check.count.logged_in(event), event));
         while let Some((record, position)) = at {
             if let Some(&(start, end)) = self.reach.get(&record).and_then(|reach| {
                 let dead = &reach.dead;
@@ -851,15 +852,16 @@ impl Index {
                 return !path_inside;
             }
             at = check
+                .count
                 .record_placed(record)
-                .map(|placed| (check.logged_in(placed), placed));
+                .map(|placed| (check.count.logged_in(placed), placed));
         }
         false
     }
 
     fn opened_into_names(
         &self,
-        check: &Counting<'_>,
+        check: &Counting<'_, '_>,
         local: Local,
         path: &[u32],
         standing: Option<u32>,
@@ -918,7 +920,7 @@ impl Index {
     // is a field of, and those locals going out, each bound before
     fn spent(
         &self,
-        check: &mut Counting<'_>,
+        check: &mut Counting<'_, '_>,
         local: Local,
         path: &[u32],
         whole: bool,
@@ -964,7 +966,7 @@ impl Index {
     /// it is bound (`held_local`), then through each field read.
     fn spent_after(
         &self,
-        check: &mut Counting<'_>,
+        check: &mut Counting<'_, '_>,
         local: Local,
         path: &[u32],
         whole: bool,
@@ -1031,7 +1033,7 @@ impl Index {
             let computed = self
                 .bound
                 .get(&local)
-                .is_some_and(|&(_, at)| check.bound_where_computed(at));
+                .is_some_and(|&(_, at)| check.count.bound_where_computed(at));
             if spends(&read, path, |read| {
                 let whole = check.converting().held_local(local)?;
                 let whole = check.held_bound(local, whole, computed);
@@ -1093,29 +1095,32 @@ fn merge_dead(dead: &mut Vec<(u32, u32)>, ended: &BranchesRead) -> (usize, Vec<(
 /// event at `at`, the innermost: a record placed before its first event
 /// is one, placed where it was marked (`Check::later`). None where the
 /// event stands where it was logged. O(the records around it).
-fn stands_for_later(check: &Counting<'_>, at: u32) -> Option<u32> {
-    let mut record = check.logged_in(at);
+fn stands_for_later(check: &Counting<'_, '_>, at: u32) -> Option<u32> {
+    let mut record = check.count.logged_in(at);
     loop {
-        if let Some(part) = check.record_placed(record)
-            && check.record_first(record).is_some_and(|first| part < first)
+        if let Some(part) = check.count.record_placed(record)
+            && check
+                .count
+                .record_first(record)
+                .is_some_and(|first| part < first)
         {
             return Some(part);
         }
-        record = check.record_within(record)?;
+        record = check.count.record_within(record)?;
     }
 }
 
 /// Where an event stands in a record: itself, where it is of that
 /// record, or the event that places the record it is in, outward. None
 /// where it stands in no part of that record. O(the records around it).
-fn position_in(check: &Counting<'_>, event: u32, record: u32) -> Option<u32> {
+fn position_in(check: &Counting<'_, '_>, event: u32, record: u32) -> Option<u32> {
     let mut at = event;
     loop {
-        let inside = check.logged_in(at);
+        let inside = check.count.logged_in(at);
         if inside == record {
             return Some(at);
         }
-        at = check.record_placed(inside)?;
+        at = check.count.record_placed(inside)?;
     }
 }
 
@@ -1123,12 +1128,12 @@ fn position_in(check: &Counting<'_>, event: u32, record: u32) -> Option<u32> {
 /// places the record written, or one it is placed in, outward. None where
 /// the record written is that record, where it is after every event
 /// logged, or stands in no part of it. O(the records around it).
-fn writing_in(check: &Counting<'_>, record: u32) -> Option<u32> {
-    let writing = check.record_writing();
+fn writing_in(check: &Counting<'_, '_>, record: u32) -> Option<u32> {
+    let writing = check.count.record_writing();
     if writing == record {
         return None;
     }
-    position_in(check, check.record_placed(writing)?, record)
+    position_in(check, check.count.record_placed(writing)?, record)
 }
 
 /// Whether the event at `at` is counted on the path to where the search
@@ -1139,28 +1144,30 @@ fn writing_in(check: &Counting<'_>, record: u32) -> Option<u32> {
 /// counts what it holds on a path inside it: a step taken up in it after
 /// it was placed reads its uses as the walk of the part did. O(the
 /// records around the event and around where the search stands).
-fn counted(check: &Counting<'_>, at: u32, standing: Option<u32>) -> bool {
+fn counted(check: &Counting<'_, '_>, at: u32, standing: Option<u32>) -> bool {
     let mut around = Vec::new();
-    let mut record =
-        Some(standing.map_or_else(|| check.record_writing(), |at| check.logged_in(at)));
+    let mut record = Some(standing.map_or_else(
+        || check.count.record_writing(),
+        |at| check.count.logged_in(at),
+    ));
     while let Some(inside) = record {
         around.push(inside);
-        record = check.record_within(inside);
+        record = check.count.record_within(inside);
     }
-    let mut record = Some(check.logged_in(at));
+    let mut record = Some(check.count.logged_in(at));
     while let Some(inside) = record {
         if around.contains(&inside) {
             return true;
         }
-        if !check.record_counted(inside) {
+        if !check.count.record_counted(inside) {
             return false;
         }
-        record = check.record_within(inside);
+        record = check.count.record_within(inside);
     }
     true
 }
 
-impl Counting<'_> {
+impl Counting<'_, '_> {
     /// Reads the log as far as it is, and answers a question of the
     /// index. The index is taken out of the count while it is asked, as
     /// what it reads is the count's.
@@ -1207,13 +1214,13 @@ impl Counting<'_> {
         standing: Option<u32>,
     ) -> Rule<Option<Spot>> {
         let spent = self.path_spent(local, path, standing)?;
-        if let Some(last) = self.log_length().checked_sub(1) {
+        if let Some(last) = self.count.log_length().checked_sub(1) {
             let point =
-                standing.map_or_else(|| Point::Ending(self.record_writing()), Point::Marked);
-            let stamp = self.log_stamp(last);
+                standing.map_or_else(|| Point::Ending(self.count.record_writing()), Point::Marked);
+            let stamp = self.count.log_stamp(last);
             let walked_apart = match point {
                 Point::Marked(_) => None,
-                Point::Ending(writing) => self.walked_apart_holding(last, writing),
+                Point::Ending(writing) => self.count.walked_apart_holding(last, writing),
             };
             let index = &mut self.count.paths;
             index.answers.entry(point).or_default().push(Answer {
@@ -1226,41 +1233,6 @@ impl Counting<'_> {
             index.undo.push((last, Undo::Answer(point)));
         }
         Ok(spent)
-    }
-
-    /// The outermost part walked apart inside `writing`, placed nowhere
-    /// yet, that holds the event at `at`: none where every record around
-    /// the event up to `writing` is placed. O(the records around it).
-    fn walked_apart_holding(&self, at: u32, writing: u32) -> Option<u32> {
-        let mut outermost = None;
-        let mut record = Some(self.logged_in(at));
-        while let Some(inside) = record
-            && inside != writing
-        {
-            if !self.count.said(inside) {
-                outermost = Some(inside);
-            }
-            record = self.record_within(inside);
-        }
-        outermost.filter(|_| record.is_some())
-    }
-
-    /// The answers kept at a point for the replay to check, of those
-    /// that still stand: the index takes back an answer a checkpoint cut
-    /// only when it next reads the log, and an answer stands while the
-    /// event it was given after does. O(the answers × log of the events).
-    pub(crate) fn answers_at(&self, point: Point) -> Vec<Answer> {
-        self.count
-            .paths
-            .answers
-            .get(&point)
-            .map_or_else(Vec::new, |answers| {
-                answers
-                    .iter()
-                    .filter(|answer| self.log_stands(answer.stamp))
-                    .cloned()
-                    .collect()
-            })
     }
 
     /// As `path_spent`, of a use that stands before `before`: tokens a
@@ -1343,5 +1315,41 @@ impl Counting<'_> {
         index.open_at_later.insert(at, index.open.clone());
         index.undo.push((at, Undo::Later(at)));
         self.count.paths = index;
+    }
+}
+
+impl CountKept {
+    /// The outermost part walked apart inside `writing`, placed nowhere
+    /// yet, that holds the event at `at`: none where every record around
+    /// the event up to `writing` is placed. O(the records around it).
+    fn walked_apart_holding(&self, at: u32, writing: u32) -> Option<u32> {
+        let mut outermost = None;
+        let mut record = Some(self.logged_in(at));
+        while let Some(inside) = record
+            && inside != writing
+        {
+            if !self.said(inside) {
+                outermost = Some(inside);
+            }
+            record = self.record_within(inside);
+        }
+        outermost.filter(|_| record.is_some())
+    }
+
+    /// The answers kept at a point for the replay to check, of those
+    /// that still stand: the index takes back an answer a checkpoint cut
+    /// only when it next reads the log, and an answer stands while the
+    /// event it was given after does. O(the answers × log of the events).
+    pub(crate) fn answers_at(&self, point: Point) -> Vec<Answer> {
+        self.paths
+            .answers
+            .get(&point)
+            .map_or_else(Vec::new, |answers| {
+                answers
+                    .iter()
+                    .filter(|answer| self.log_stands(answer.stamp))
+                    .cloned()
+                    .collect()
+            })
     }
 }

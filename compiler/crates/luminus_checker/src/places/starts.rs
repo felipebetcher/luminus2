@@ -43,6 +43,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::HoldsConverting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Typed, Value};
 
@@ -182,7 +183,7 @@ pub(crate) fn binding(
     declared_type: Node,
     value: Node,
 ) -> Stopping<bool> {
-    if check.position_here().erased() {
+    if check.count_kept().position_here().erased() {
         return Ok(false);
     }
     let (mark, constant, type_node) =

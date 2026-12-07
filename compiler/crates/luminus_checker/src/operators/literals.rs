@@ -84,6 +84,8 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Literal, LiteralKind, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
 use luminus_structures::natural;
 
@@ -178,7 +180,7 @@ fn word_type(
     form: &'static str,
 ) -> Stopping<Typed> {
     let former = library(check, node, Role::FixedInteger, form)?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     // The constructors of `Sign` and `Width`, numbered as the rules
     // read them (`luminus_rules`, `enumerations.rs`).
     let built =
@@ -238,7 +240,7 @@ pub(crate) fn number(
         }
         // No integer type is the default: where nothing runs the
         // number is of the numbers the checker reasons with.
-        if !check.position_here().erased() {
+        if !check.count_kept().position_here().erased() {
             return Err(check.state.error_found_by(
                 Code::CannotInfer,
                 "values.md#literals",
@@ -373,7 +375,7 @@ fn float_at(
         }
         _ => return Err(Stop::from(luminus_rules::Wrong::malformed())),
     };
-    let subject = check.subject();
+    let subject = check.counting().subject();
     // At a precision that is a key, one literal for each of its values.
     let Some(double) = double else {
         let (single, double) = (bits(false)?, bits(true)?);
@@ -452,7 +454,7 @@ pub(crate) fn list<'s>(
     let step = check.list(Fresh::NEW, expected, count)?;
     luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
         let asked = luminus_checker_asking::parts::asked(expected)?;
-        let began = check.began();
+        let began = check.counting().began();
         let typed = check_against(check, items[position], asked)?;
         crate::front::bound_in_front::named(check, items[position], began, typed)
     })
@@ -646,7 +648,7 @@ fn no_lanes(check: &mut Walking<'_>, node: Node, count: &[u32]) -> Stop {
 /// address (`luminus_checker_tokens`).
 fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping<Typed> {
     let bytes = check.state.statement().bytes(literal);
-    let name = if check.position_here().erased() {
+    let name = if check.count_kept().position_here().erased() {
         Role::TextOf
     } else {
         Role::TextAddress

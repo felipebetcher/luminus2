@@ -36,6 +36,8 @@ use luminus_checker_tokens::motives::empty;
 use luminus_names::names::Constructor;
 use luminus_reduced::{Head, Name, Node, Pattern};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Arm, BinderPart, DefaultPart, Expected, Fresh, Nesting, Typed, Value, Wrong};
 use luminus_structures::Map;
@@ -196,7 +198,7 @@ impl Rows {
         (names, texts, carried, facts): JoinBinders<'_, 's>,
         (expected, meeting): (Expected, Option<usize>),
     ) -> Stopping<luminus_rules::Local> {
-        let kind = check.position_here().kind();
+        let kind = check.count_kept().position_here().kind();
         let cells: Vec<Name> = names.iter().map(|&(name, _, _)| name).collect();
         let all: Vec<Option<&'s str>> = texts
             .iter()
@@ -567,7 +569,7 @@ impl Rows {
         count: usize,
     ) -> Stopping<()> {
         for field in 0..count as u32 {
-            let (_, field_type) = check.field_type(type_, value, field)?;
+            let (_, field_type) = check.counting().field_type(type_, value, field)?;
             let field_value = check.field_of(value, field)?;
             self.places.push(Place {
                 at: Stands::Level(u32::MAX),

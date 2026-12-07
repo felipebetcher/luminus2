@@ -105,6 +105,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_reduced::TypeSource;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Value;
 use luminus_rules::terms::Read as _;
 
@@ -400,7 +401,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     // refused by the rules whatever fills it; that nothing does rests
     // on it.
     if matches!(entry.role, Purpose::Hole | Purpose::Binder { .. })
-        && let Some(fault) = check.found_refused(entry.unknown)?
+        && let Some(fault) = check.counting().found_refused(entry.unknown)?
     {
         luminus_checker_report::usage::said(check, Ok(vec![fault]), entry.place);
         return Err(luminus_checker_state::checker::Stop::Reported);

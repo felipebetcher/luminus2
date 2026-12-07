@@ -22,6 +22,7 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_checker_asking::addresses::{Address, Step};
+use luminus_rules::HoldsCounting;
 use luminus_rules::ViewedPart;
 
 /// An access to a cell of a some-type taken at the view `view` of its
@@ -165,7 +166,7 @@ fn moved(
     };
     let token = token_walked(check, held)?;
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
-        let began = check.began();
+        let began = check.counting().began();
         let mut token = Some(token);
         let step = check.viewed(Fresh::NEW, into);
         let moved =

@@ -78,6 +78,9 @@ pub trait HoldsConversionKept<'s> {
     fn conversion_kept(&self) -> &ConversionKept<'s>;
     /// What conversion keeps.
     fn conversion_kept_mut(&mut self) -> &mut ConversionKept<'s>;
+    /// The parts of work, lent apart, and what conversion keeps, for a
+    /// view of a layer above that holds them all (`converting_of`).
+    fn conversion_parts(&mut self) -> (Working<'_, 's>, &mut ConversionKept<'s>);
 }
 
 impl<'s> HoldsConversionKept<'s> for ConversionLayer<'s> {
@@ -88,6 +91,33 @@ impl<'s> HoldsConversionKept<'s> for ConversionLayer<'s> {
     #[inline]
     fn conversion_kept_mut(&mut self) -> &mut ConversionKept<'s> {
         &mut self.kept
+    }
+    #[inline]
+    fn conversion_parts(&mut self) -> (Working<'_, 's>, &mut ConversionKept<'s>) {
+        (self.below.working(), &mut self.kept)
+    }
+}
+
+/// The view of conversion over the parts a view of a layer above holds,
+/// lent again. Whoever drives the rules cannot name this crate, nor
+/// reach the parts. O(1).
+#[inline]
+pub fn converting_of<'c, 's>(
+    working: Working<'c, 's>,
+    kept: &'c mut ConversionKept<'s>,
+) -> Converting<'c, 's> {
+    let Working {
+        writer,
+        machine,
+        entries,
+        kept: work,
+    } = working;
+    Converting {
+        writer,
+        machine,
+        entries,
+        work,
+        kept,
     }
 }
 

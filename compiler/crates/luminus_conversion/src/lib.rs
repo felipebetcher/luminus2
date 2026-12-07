@@ -15,7 +15,7 @@
 
 pub mod arithmetic;
 pub mod comparison;
-mod kept;
+pub mod kept;
 pub mod layer;
 pub mod layout;
 pub mod layout_node;

@@ -83,9 +83,10 @@
 //! the positions open, one binder for each local bound, and the
 //! analyses' own.
 
+use crate::entries::EntriesForRules;
+use crate::log::LogForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::RefiningForRules;
-use luminus_work::layer::HoldsWork;
 mod captured;
 mod closed;
 pub mod compiled;
@@ -104,6 +105,7 @@ use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::{Refusal, Wrong};
 
+use crate::log::CountKept;
 use crate::paths::index::{Answer, Point};
 use crate::paths::skeleton::{Skeleton, Step, Undone};
 use closed::Closed;
@@ -428,14 +430,19 @@ type Use<'s> = Using;
 /// at its event; the default is to do nothing.
 trait Analysis<'s> {
     /// A position was entered at the event `index`.
-    fn entered(&mut self, _check: &mut Counting<'s>, _paths: &Paths, _index: usize) -> Rule<()> {
+    fn entered(
+        &mut self,
+        _check: &mut Counting<'_, 's>,
+        _paths: &Paths,
+        _index: usize,
+    ) -> Rule<()> {
         Ok(())
     }
 
     /// A position was left.
     fn left(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _events: &[Event],
         _entered: Entered,
@@ -448,7 +455,7 @@ trait Analysis<'s> {
     /// fills, of the function at `place`.
     fn result_entered(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _type_: Value,
         _place: Spot,
@@ -459,7 +466,7 @@ trait Analysis<'s> {
     /// The last binder of the scope was bound at the event `index`.
     fn bound(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -469,7 +476,7 @@ trait Analysis<'s> {
 
     fn used(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _events: &[Event],
         _using: &Using,
@@ -482,7 +489,7 @@ trait Analysis<'s> {
     /// is the load of a tag where code runs.
     fn looked(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _tokens: &[Option<Using>],
         _runs: bool,
@@ -494,7 +501,7 @@ trait Analysis<'s> {
     /// A call stands at the event `index` (`Event::Call`).
     fn called(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -508,7 +515,7 @@ trait Analysis<'s> {
     /// A function ends, at `place`: the engine still stands in it.
     fn function_ends(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _place: Spot,
     ) -> Rule<()> {
@@ -524,7 +531,12 @@ trait Analysis<'s> {
 
     /// The branch in work ends, at `place`: the engine still stands in it,
     /// and has counted it among those that return where it does.
-    fn branch_ends(&mut self, _check: &mut Counting<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
+    fn branch_ends(
+        &mut self,
+        _check: &mut Counting<'_, 's>,
+        _paths: &Paths,
+        _place: Spot,
+    ) -> Rule<()> {
         Ok(())
     }
 
@@ -535,7 +547,7 @@ trait Analysis<'s> {
     /// An event the engine does not read.
     fn event(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -663,59 +675,12 @@ macro_rules! each_checked {
     }};
 }
 
-impl<'s> Counting<'s> {
-    /// Replays the log of the member in work: what the classes and the
-    /// count of uses refuse of it, in the order of the log. The log is
-    /// empty after.
-    ///
-    /// # Errors
-    ///
-    /// The bound of the check, and a type no typed term has.
-    pub(crate) fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
-        if self.count.part_dropped() {
-            return Err(Wrong::PartDropped);
-        }
-        if self.count.misplaced || self.count.walks_unsaid > 0 {
-            return Err(Wrong::Misplaced);
-        }
-        let front_out_of_place = self.count.front_out_of_place;
-        let captures = std::mem::take(&mut self.count.captures);
-        self.count.restart();
-        let mut engine = self
-            .count
-            .engine
-            .take()
-            .unwrap_or_else(|| Box::new(Engine::new()));
-        self.run_engine(&mut engine, true);
-        let mut outcome = engine.outcome;
-        self.count.clear_log();
-        if outcome.is_ok() {
-            match self.judge_captures(captures) {
-                Ok(()) => {}
-                Err(Refusal::Stuck(_)) => self.fault(FaultKind::Waits, None, None),
-                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => outcome = Err(wrong),
-            }
-        }
-        let faults = std::mem::take(&mut self.count.faults);
-        // What the walk logged is among them.
-        self.count.logged.clear();
-        // A statement in front written from where nothing is counted
-        // stands where its events do not: refused where the member
-        // stands otherwise, and what refused the member is said where it
-        // does not.
-        match outcome {
-            Ok(()) if front_out_of_place && faults.iter().all(|fault| fault.kind.is_warning()) => {
-                Err(Wrong::Misplaced)
-            }
-            outcome => outcome.map(|()| faults),
-        }
-    }
-
+impl<'s> Counting<'_, 's> {
     /// Runs the engine over the statements finished so far, where it can
     /// read them as the replay of the whole member would: where every
     /// entry made so far is given a value, its kind found or given up
     /// (`all_found`), no attempt is open, and each part being walked around was walked
-    /// where its rule asked it (`Count::place_early`). It reads each
+    /// where its rule asked it (`CountKept::place_early`). It reads each
     /// event once, and stops at the end of a record whose walk is in
     /// work or waits to be taken up, and at a subject no rule took yet,
     /// whose rule says where what follows it stands: the rest is read at
@@ -723,7 +688,7 @@ impl<'s> Counting<'s> {
     /// reads is as it was: where the rules blame, and the refinements in
     /// force, which the engine keeps its own of. O(the events read).
     pub fn count_finished(&mut self) {
-        if !self.all_found() || self.work_kept().attempts() > 0 || !self.count.place_early() {
+        if !self.all_found() || self.work.attempts() > 0 || !self.count.place_early() {
             return;
         }
         let mut engine = self
@@ -745,7 +710,7 @@ impl<'s> Counting<'s> {
         }
         let events = std::mem::take(&mut self.count.events);
         let place = self.count.place;
-        let refined = self.state().region().refined();
+        let refined = self.machine.region().refined();
         self.converting().refine_to(engine.refined);
         // The records are read from the member's, each where its `Part`
         // stands: `returns` holds where to go on after each, and whether
@@ -760,11 +725,11 @@ impl<'s> Counting<'s> {
                     break;
                 }
                 if !engine.owed_only {
-                    self.answers_due(engine, None);
+                    self.count.answers_due(engine, None);
                 }
                 engine.read.insert(engine.record);
                 if let Some(answers) = engine.walked_apart.remove(&engine.record) {
-                    self.certify(&engine.replay, answers);
+                    self.count.certify(&engine.replay, answers);
                 }
                 match engine.returns.pop() {
                     Some((record, last, owed)) => {
@@ -778,7 +743,7 @@ impl<'s> Counting<'s> {
                             .drain()
                             .flat_map(|(_, answers)| answers)
                             .collect();
-                        self.certify(&engine.replay, left);
+                        self.count.certify(&engine.replay, left);
                         break;
                     }
                 }
@@ -797,13 +762,14 @@ impl<'s> Counting<'s> {
             if !engine.owed_only {
                 engine.replay.closed.visits(index);
                 if !matches!(events[index], Event::Part { .. }) {
-                    self.answers_due(engine, Some(self.count.stamps[index]));
+                    self.count
+                        .answers_due(engine, Some(self.count.stamps[index]));
                 }
             }
             if let Event::Part { record, erased } = events[index] {
                 if !engine.owed_only {
-                    let answers = self.answers_at(Point::Marked(at));
-                    self.certify(&engine.replay, answers);
+                    let answers = self.count.answers_at(Point::Marked(at));
+                    self.count.certify(&engine.replay, answers);
                 }
                 engine.returns.push((engine.record, at, engine.owed_only));
                 engine.record = record;
@@ -839,7 +805,7 @@ impl<'s> Counting<'s> {
                     }
                 }
                 Err(Refusal::Stuck(_)) => {
-                    self.fault(FaultKind::Waits, None, None);
+                    self.count.fault(FaultKind::Waits, None, None);
                     engine.ended = true;
                     break;
                 }
@@ -851,82 +817,10 @@ impl<'s> Counting<'s> {
             }
         }
         debug_assert!(self.count.events.is_empty(), "the replay logs no event");
-        engine.refined = self.state().region().refined();
+        engine.refined = self.machine.region().refined();
         self.converting().refine_to(refined);
         self.count.place = place;
         self.count.events = events;
-    }
-
-    /// Checks the answers of the record being read whose point has come
-    /// (`Point::Ending`): the record as it stood when each was asked,
-    /// before the first of its own events logged after it, or its end
-    /// where `before` is none. A record's own events are in the order
-    /// logged, and a `Part` logged after the answer places a record the
-    /// walk logged before it, which the path read: it is read through.
-    /// An answer whose last event is in a part walked apart and placed
-    /// after its point waits for that part to be read
-    /// (`Answer::walked_apart`). O(1) where none is due, beside a lookup
-    /// of the record.
-    fn answers_due(&mut self, engine: &mut Engine, before: Option<u32>) {
-        let record = engine.record;
-        let waiting = engine.ending.entry(record).or_insert_with(|| {
-            let mut answers = self.answers_at(Point::Ending(record));
-            answers.sort_by_key(|answer| std::cmp::Reverse(answer.stamp));
-            answers
-        });
-        let mut due = Vec::new();
-        while let Some(answer) = waiting.last()
-            && before.is_none_or(|stamp| answer.stamp < stamp)
-        {
-            due.extend(waiting.pop());
-        }
-        if before.is_none() {
-            engine.ending.remove(&record);
-        }
-        let (now, waiting): (Vec<Answer>, Vec<Answer>) = due.into_iter().partition(|answer| {
-            answer
-                .walked_apart
-                .is_none_or(|part| engine.read.contains(&part))
-        });
-        for answer in waiting {
-            if let Some(part) = answer.walked_apart {
-                engine.walked_apart.entry(part).or_default().push(answer);
-            }
-        }
-        self.certify(&engine.replay, now);
-    }
-
-    /// Checks answers the search's index left for its choice of a token,
-    /// at their point: at a
-    /// `Part` that marks a part walked later, before what it places, or
-    /// where the record being written stood (`Point`). The slot asked is
-    /// read as the count of uses holds it there, of the uses logged when
-    /// the answer was asked. Where the two differ, the search and the
-    /// count parted: a fault of the compiler, said where it begins.
-    /// O(the answers, each as `Uses::spent_by`).
-    fn certify(&mut self, replay: &Replay, answers: Vec<Answer>) {
-        for answer in answers {
-            let stamps = &self.count.stamps;
-            let found = replay
-                .uses
-                .spent_by(&replay.paths, answer.local, &answer.path, |event| {
-                    stamps
-                        .get(event as usize)
-                        .is_none_or(|&stamp| stamp <= answer.stamp)
-                });
-            if found.is_some() != answer.spent.is_some() {
-                self.count.faults.push(crate::log::Fault {
-                    kind: FaultKind::PathsParted,
-                    local: Some(answer.local),
-                    path: answer.path,
-                    place: answer.spent.or(found).unwrap_or(self.count.place),
-                    other: found.or(answer.spent),
-                    stuck: None,
-                    type_: None,
-                    found: None,
-                });
-            }
-        }
     }
 
     /// One event of the log, where the engine stands.
@@ -958,7 +852,7 @@ impl<'s> Counting<'s> {
                     // field of a value held `tracked`: nothing is counted
                     // of a `free` one. A result that is a token flows out
                     // of the program, as into a binder of a token.
-                    let standing = Self::result_standing(paths.positions.in_tracked(), type_);
+                    let standing = CountKept::result_standing(paths.positions.in_tracked(), type_);
                     let held = self.held_at(standing)?;
                     paths.positions.enter(standing);
                     match held {
@@ -1030,7 +924,7 @@ impl<'s> Counting<'s> {
                 let held = if here.erased() {
                     Held::Ghost
                 } else {
-                    let type_ = self.state().region()[local].type_();
+                    let type_ = self.machine.region()[local].type_();
                     let held = self.converting().held(mark, type_, inside)?;
                     self.held_bound(local, held, computed)
                 };
@@ -1207,7 +1101,7 @@ impl<'s> Counting<'s> {
                 each!(replay, branches_begin(events, index));
             }
             Event::Branch => {
-                let refined = self.state().region().refined();
+                let refined = self.machine.region().refined();
                 let paths = &mut replay.paths;
                 let branches = paths.matches.last_mut().ok_or(Wrong::malformed())?;
                 paths.reach.step(Step::Branch);
@@ -1264,7 +1158,7 @@ impl<'s> Counting<'s> {
                 self.count.place = place;
                 match self.judge_whole(obligation)? {
                     Some(None) => {}
-                    Some(Some(kind)) => self.obligation_fault(kind, &obligation),
+                    Some(Some(kind)) => self.count.obligation_fault(kind, &obligation),
                     None => self.count.owed.push((obligation, place)),
                 }
             }
@@ -1320,17 +1214,6 @@ impl<'s> Counting<'s> {
         };
         paths.subjects.insert(event, (own, held));
         Ok(())
-    }
-
-    /// Enters the outermost constant standing at the event `index`, where
-    /// none is in work.
-    fn computing(&self, paths: &mut Paths, index: usize) {
-        if paths.constant.is_none() {
-            paths.constant = Some(Computing {
-                event: index as u32,
-                first: paths.binders.len() as u32,
-            });
-        }
     }
 
     /// Enters the position of a part given to a binder of a type and a
@@ -1418,7 +1301,7 @@ impl<'s> Counting<'s> {
             | Computes::UpToVariables
             | Computes::WhereFree
             | Computes::Content => {
-                self.computing(paths, index);
+                self.count.computing(paths, index);
                 None
             }
         };
@@ -1546,12 +1429,10 @@ impl<'s> Counting<'s> {
         let mut work = vec![local];
         let mut opened = false;
         while let Some(at) = work.pop() {
-            let node = self.state().region()[at];
+            let node = self.machine.region()[at];
             let taken = paths.taken_apart.iter().any(|&(taken, _)| taken == at);
             let constructed = match (taken && node.refined(), node.value()) {
-                (true, Some(value)) => {
-                    self.evaluating(|machine, work| machine.constructor_of(work, value))?
-                }
+                (true, Some(value)) => self.machine.constructor_of(self.writer, value)?,
                 _ => None,
             };
             let Some(constructed) = constructed else {
@@ -1571,7 +1452,7 @@ impl<'s> Counting<'s> {
             let mut inner = Vec::with_capacity(arguments.count() as usize);
             for position in 0..arguments.count() {
                 let argument = self
-                    .state()
+                    .machine
                     .region()
                     .argument(arguments, position)
                     .ok_or(Wrong::malformed())?;
@@ -1623,17 +1504,15 @@ impl<'s> Counting<'s> {
     ) -> Rule<(Local, Vec<(u32, Value, Option<Class>)>)> {
         let mut taken = 0;
         while let Some(&(field, _, _)) = parts.get(taken) {
-            let node = self.state().region()[local];
+            let node = self.machine.region()[local];
             let (true, Some(value)) = (node.refined(), node.value()) else {
                 break;
             };
-            let Some(node) =
-                self.evaluating(|machine, work| machine.constructor_of(work, value))?
-            else {
+            let Some(node) = self.machine.constructor_of(self.writer, value)? else {
                 break;
             };
             let Some(inner) = self
-                .state()
+                .machine
                 .region()
                 .argument(node.fields(), field)
                 .and_then(|inner| inner.as_it_stands().local())
@@ -1646,5 +1525,146 @@ impl<'s> Counting<'s> {
         let mut parts = parts;
         parts.drain(..taken);
         Ok((local, parts))
+    }
+}
+
+impl CountKept {
+    /// Checks the answers of the record being read whose point has come
+    /// (`Point::Ending`): the record as it stood when each was asked,
+    /// before the first of its own events logged after it, or its end
+    /// where `before` is none. A record's own events are in the order
+    /// logged, and a `Part` logged after the answer places a record the
+    /// walk logged before it, which the path read: it is read through.
+    /// An answer whose last event is in a part walked apart and placed
+    /// after its point waits for that part to be read
+    /// (`Answer::walked_apart`). O(1) where none is due, beside a lookup
+    /// of the record.
+    fn answers_due(&mut self, engine: &mut Engine, before: Option<u32>) {
+        let record = engine.record;
+        let waiting = engine.ending.entry(record).or_insert_with(|| {
+            let mut answers = self.answers_at(Point::Ending(record));
+            answers.sort_by_key(|answer| std::cmp::Reverse(answer.stamp));
+            answers
+        });
+        let mut due = Vec::new();
+        while let Some(answer) = waiting.last()
+            && before.is_none_or(|stamp| answer.stamp < stamp)
+        {
+            due.extend(waiting.pop());
+        }
+        if before.is_none() {
+            engine.ending.remove(&record);
+        }
+        let (now, waiting): (Vec<Answer>, Vec<Answer>) = due.into_iter().partition(|answer| {
+            answer
+                .walked_apart
+                .is_none_or(|part| engine.read.contains(&part))
+        });
+        for answer in waiting {
+            if let Some(part) = answer.walked_apart {
+                engine.walked_apart.entry(part).or_default().push(answer);
+            }
+        }
+        self.certify(&engine.replay, now);
+    }
+
+    /// Checks answers the search's index left for its choice of a token,
+    /// at their point: at a
+    /// `Part` that marks a part walked later, before what it places, or
+    /// where the record being written stood (`Point`). The slot asked is
+    /// read as the count of uses holds it there, of the uses logged when
+    /// the answer was asked. Where the two differ, the search and the
+    /// count parted: a fault of the compiler, said where it begins.
+    /// O(the answers, each as `Uses::spent_by`).
+    fn certify(&mut self, replay: &Replay, answers: Vec<Answer>) {
+        for answer in answers {
+            let stamps = &self.stamps;
+            let found = replay
+                .uses
+                .spent_by(&replay.paths, answer.local, &answer.path, |event| {
+                    stamps
+                        .get(event as usize)
+                        .is_none_or(|&stamp| stamp <= answer.stamp)
+                });
+            if found.is_some() != answer.spent.is_some() {
+                self.faults.push(crate::log::Fault {
+                    kind: FaultKind::PathsParted,
+                    local: Some(answer.local),
+                    path: answer.path,
+                    place: answer.spent.or(found).unwrap_or(self.place),
+                    other: found.or(answer.spent),
+                    stuck: None,
+                    type_: None,
+                    found: None,
+                });
+            }
+        }
+    }
+
+    /// Enters the outermost constant standing at the event `index`, where
+    /// none is in work.
+    fn computing(&self, paths: &mut Paths, index: usize) {
+        if paths.constant.is_none() {
+            paths.constant = Some(Computing {
+                event: index as u32,
+                first: paths.binders.len() as u32,
+            });
+        }
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait ReplayForRules<'s> {
+    /// Replays the log of the member in work: what the classes and the
+    /// count of uses refuse of it, in the order of the log. The log is
+    /// empty after.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check, and a type no typed term has.
+    fn settle(&mut self) -> Result<Faults<'s>, Wrong>;
+}
+
+impl<'s> ReplayForRules<'s> for Counting<'_, 's> {
+    fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
+        if self.count.part_dropped() {
+            return Err(Wrong::PartDropped);
+        }
+        if self.count.misplaced || self.count.walks_unsaid > 0 {
+            return Err(Wrong::Misplaced);
+        }
+        let front_out_of_place = self.count.front_out_of_place;
+        let captures = std::mem::take(&mut self.count.captures);
+        self.count.restart();
+        let mut engine = self
+            .count
+            .engine
+            .take()
+            .unwrap_or_else(|| Box::new(Engine::new()));
+        self.run_engine(&mut engine, true);
+        let mut outcome = engine.outcome;
+        self.count.clear_log();
+        if outcome.is_ok() {
+            match self.judge_captures(captures) {
+                Ok(()) => {}
+                Err(Refusal::Stuck(_)) => self.count.fault(FaultKind::Waits, None, None),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => outcome = Err(wrong),
+            }
+        }
+        let faults = std::mem::take(&mut self.count.faults);
+        // What the walk logged is among them.
+        self.count.logged.clear();
+        // A statement in front written from where nothing is counted
+        // stands where its events do not: refused where the member
+        // stands otherwise, and what refused the member is said where it
+        // does not.
+        match outcome {
+            Ok(()) if front_out_of_place && faults.iter().all(|fault| fault.kind.is_warning()) => {
+                Err(Wrong::Misplaced)
+            }
+            outcome => outcome.map(|()| faults),
+        }
     }
 }

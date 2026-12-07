@@ -22,6 +22,7 @@
 
 use super::*;
 use crate::layer::Tokens;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{CutThroughPart, MendThroughPart};
 
 /// The token of a former with an instance of `Divisible`, cut by field
@@ -52,7 +53,7 @@ pub(crate) fn cut_through(
     let count = types.len();
     let token = token_walked(check, held)?;
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
-        let began = check.began();
+        let began = check.counting().began();
         let mut token = Some(token);
         let step = check.cut::<luminus_rules::Through>(Fresh::NEW);
         let cut =
@@ -169,7 +170,7 @@ pub(crate) fn mended_through(
         walked.push(Some(token_walked(check, piece)?));
     }
     let made = crate::in_front::write_in_front(check, statement, walked, |check, mut walked| {
-        let began = check.began();
+        let began = check.counting().began();
         let step = check.mend::<luminus_rules::Through>(Fresh::NEW, count);
         let mend =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {

@@ -93,6 +93,8 @@ use luminus_names::operations::{Held, Operation, Relation};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Node, Operands, OperationForm, Operator, TypeSource};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::Kind;
 use luminus_rules::{Expected, Numeric, Typed, Value};
 
@@ -465,7 +467,7 @@ pub(super) fn arithmetic<'s>(
     // the operator, which then cannot take its own, as a step taken up
     // in its place does (`luminus_checker_tokens`, `waiting.rs`,
     // `place_written`).
-    let mut began = Some(check.began());
+    let mut began = Some(check.counting().began());
     let answer = arithmetic_begun(
         check,
         node,
@@ -476,7 +478,7 @@ pub(super) fn arithmetic<'s>(
     );
     match (answer, began) {
         (Ok(typed), Some(began)) => {
-            check.began_unused(began)?;
+            check.counting().began_unused(began)?;
             Ok(typed)
         }
         (answer, _) => answer,
@@ -555,7 +557,7 @@ fn arithmetic_begun<'s>(
             // hides; wherever nothing runs it is erased, and is the
             // instance's operation (`language/values.md`, Where an
             // operator stands).
-            if check.code_runs_here()? {
+            if check.counting().code_runs_here()? {
                 let (trait_, field) = operation.trait_and_field();
                 return Err(beyond_numbers(
                     check,
@@ -569,7 +571,7 @@ fn arithmetic_begun<'s>(
         }
     }
     if domain.is_none() && other.is_none() {
-        if check.position_here().erased() {
+        if check.count_kept().position_here().erased() {
             // Numbers that nothing gives a type are of the numbers the
             // checker reasons with, where nothing runs.
             let negative = [&left, &right]
@@ -658,7 +660,7 @@ pub(super) fn erased_in_tracked_code<'s>(
     node: Node,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
 ) -> Stopping<(Typed, bool)> {
-    match check.position_here().kind() {
+    match check.count_kept().position_here().kind() {
         Kind::Tracked => match luminus_checker_tokens::in_front::bound_ghost(check, node, walk)? {
             Ok(name) => Ok((name, true)),
             Err(walk) => Ok((walk(check)?, false)),
@@ -700,7 +702,7 @@ fn machine_result(
     // own there: in a type or an erased argument it is the call in
     // place, and its equation is no hypothesis (`language/values.md`,
     // Hoisting).
-    let here = check.position_here();
+    let here = check.count_kept().position_here();
     let in_place = match here.erased() {
         true => !luminus_checker_tokens::in_front::erased_statement_here(check),
         false => !here.in_code(),
@@ -708,7 +710,7 @@ fn machine_result(
         .token_frames()
         .any::<luminus_checker_tokens::in_front::Front>();
     let typed = if in_place {
-        check.began_unused(began)?;
+        check.counting().began_unused(began)?;
         typed
     } else {
         match luminus_checker_tokens::in_front::bound(check, node, began, typed)?.answer() {

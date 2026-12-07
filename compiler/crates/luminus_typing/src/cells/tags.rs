@@ -30,7 +30,7 @@
 //! the layout of `T`.
 
 use luminus_conversion::layer::HoldsConverting;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
 use luminus_terms::WrittenPrimitive;
 use luminus_work::layer::HoldsWork;
 
@@ -47,7 +47,7 @@ impl<'s> Typing<'s> {
     /// The rule of the value in a cell read for its tag: it asks the type
     /// it states, the token it looks at, then the value (`Tag`). O(1).
     pub fn tag(&mut self, node: Fresh) -> PartStep<Tag> {
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         PartStep::asks(
             self,
             Box::new(Tag {
@@ -138,34 +138,34 @@ impl Parts for Tag {
             TagPart::Type => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let stated = check.value(&part)?;
                 self.stated = Some((part, stated));
                 // The token is looked at, and nothing is counted of it
                 // where it is written: the look is one event, below.
-                check.enter_erased();
+                check.count_kept_mut().enter_erased();
                 Ok(PartStep::asks(check, self, PartAt::Any))
             }
             TagPart::Token => {
                 check.take(&part)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 // Where code runs the load reads the cell, so its token is
                 // in hand there (`looks.rs`); where nothing runs the tag
                 // is the value the token's type names, and nothing of the
                 // token is read.
-                if !check.position_here().erased() {
+                if !check.count_kept().position_here().erased() {
                     let token = check.value(&part)?;
-                    check.look(vec![token], true);
+                    check.count_kept_mut().look(vec![token], true);
                 }
                 let stated = self.stated.as_ref().ok_or(Wrong::malformed())?.1;
                 let content = check.tag_content(part.type_(), stated)?;
                 self.token = Some((part, content));
-                check.enter_type();
+                check.count_kept_mut().enter_type();
                 Ok(PartStep::asks(check, self, PartAt::Any))
             }
             TagPart::Value => {
                 check.take(&part)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let (type_, stated) = self.stated.take().ok_or(Wrong::malformed())?;
                 let (token, content) = self.token.take().ok_or(Wrong::malformed())?;
                 check.fits_alone(part.type_(), stated)?;

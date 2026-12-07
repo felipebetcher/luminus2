@@ -8,13 +8,12 @@ use crate::value::Value;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::Class;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
 pub use luminus_conversion::telescope::Told;
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
     /// The mark and the type of a field of a value, under the fields
     /// before it, read off its constructor (`record_by_constructor`). O(the
     /// fields before it).
@@ -41,8 +40,7 @@ impl<'s> Counting<'s> {
             return Err(Wrong::FieldCount.into());
         };
         for before in 0..field {
-            let projected =
-                self.evaluating(|machine, work| machine.project(work, whole, before))?;
+            let projected = self.machine.project(self.writer, whole, before)?;
             self.converting().give(&mut telescope, projected)?;
         }
         let mark = self.converting().next_binder(&telescope)?.mark;

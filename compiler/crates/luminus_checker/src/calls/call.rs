@@ -19,6 +19,8 @@ use luminus_checker_tokens::checked::{Answer, checked, stand_at};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::Kind;
 use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 
@@ -60,7 +62,7 @@ pub(crate) fn call<'s>(
     // found yet waits for it.
     let waits = match check.converting().waits_on(function_type)? {
         Some(on) => Some(on),
-        None => check.verdict_waits(function_type)?,
+        None => check.counting().verdict_waits(function_type)?,
     };
     if let Some(on) = waits {
         let step = Step::Call {
@@ -152,7 +154,7 @@ fn met_in_one_binder(
     left_out: &[bool],
 ) -> Stopping<luminus_structures::Map<usize, Met>> {
     let mut met = luminus_structures::Map::default();
-    if !check.position_here().erased() {
+    if !check.count_kept().position_here().erased() {
         return Ok(met);
     }
     let mut telescope = check.converting().telescope(function_type)?;

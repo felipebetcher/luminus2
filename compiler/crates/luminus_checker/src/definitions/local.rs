@@ -73,6 +73,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::At;
 use luminus_reduced::{Children, FunctionWritten, Name, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
@@ -288,7 +289,7 @@ fn closed_local<'s>(check: &mut Walking<'s>, name: &'s str, local: Local) -> Clo
         name,
         local,
         type_: check.local_type(local),
-        constant: check.is_constant(local),
+        constant: check.counting().is_constant(local),
         level: None,
         of_former: false,
     }
@@ -439,7 +440,7 @@ pub(crate) fn unbound_type(
 ) -> Stopping<Typed> {
     let (member, closed) = former_over_locals(check, (None, at_node(node), class, node))?;
     let function = shaped(check, member)?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     callee_at_locals(check, node, function, &closed, None, subject)
 }
 

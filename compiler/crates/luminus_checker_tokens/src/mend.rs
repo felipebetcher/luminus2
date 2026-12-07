@@ -28,6 +28,7 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 
 /// The token of the former `former` at an address mended from the
 /// pieces of its cut, where its shell is in scope, of a family of that
@@ -602,7 +603,7 @@ fn built_in_front(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<
         return Err(no_room(check, node));
     };
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.began();
+        let began = check.counting().began();
         let asked = check.written_typed(type_)?;
         let asked = check.as_expected(&asked)?;
         let typed = luminus_rules::Typing::part_apart(check, |check| {

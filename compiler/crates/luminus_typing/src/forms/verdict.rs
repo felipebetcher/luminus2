@@ -15,7 +15,8 @@ use crate::value::Value;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_count::action::Ran;
 use luminus_count::action::Reason;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::ActionForRules;
 use luminus_structures::Set;
 use luminus_terms::Acts;
 use luminus_terms::Among;
@@ -37,10 +38,10 @@ impl<'s> Typing<'s> {
     /// the mention may run: a member of the block in work by its name, and
     /// any other where it is an action.
     pub(crate) fn mention_runs(&mut self, global: Global) -> Rule<()> {
-        if self.position_here().nothing_runs() || self.given_whole() {
+        if self.count_kept().position_here().nothing_runs() || self.count_kept().given_whole() {
             return Ok(());
         }
-        let acts = self.acts_of(global)?;
+        let acts = self.counting().acts_of(global)?;
         let defined = match self
             .state()
             .declaration(self.work(), global)
@@ -50,9 +51,10 @@ impl<'s> Typing<'s> {
             Some(Giving::External | Giving::StaticCell | Giving::Data) | None => false,
         };
         if defined && self.state().block_of(global).is_none() {
-            self.reason(Reason::Member(global.member()), acts);
+            self.count_kept_mut()
+                .reason(Reason::Member(global.member()), acts);
         } else if acts == Some(true) {
-            self.reason(Reason::Own, acts);
+            self.count_kept_mut().reason(Reason::Own, acts);
         }
         Ok(())
     }
@@ -62,7 +64,7 @@ impl<'s> Typing<'s> {
     /// written, with what its rule answered.
     pub(super) fn function_ran(&mut self, function: Term, ran: Ran) {
         if ran != Ran::Nothing {
-            self.keep_ran(function, ran);
+            self.count_kept_mut().keep_ran(function, ran);
         }
     }
 
@@ -98,7 +100,7 @@ impl<'s> Typing<'s> {
         if self.converting().takes_or_gives_used_once(function_type)? {
             // A call through a function value of such a type mentions an
             // action, whatever the value.
-            self.reason(Reason::Own, Some(true));
+            self.count_kept_mut().reason(Reason::Own, Some(true));
             return Ok((Verdict::NoTerm, true));
         }
         let callee = match callee {
@@ -107,7 +109,7 @@ impl<'s> Typing<'s> {
             // above.
             Callee::ErasedUnknown => return Ok((Verdict::Term, false)),
         };
-        let verdict = self.known(function, members)?;
+        let verdict = self.counting().known(function, members)?;
         let named = match callee.neutral() {
             Some(neutral) => {
                 let node = self.state().region()[neutral];

@@ -29,6 +29,7 @@ use luminus_checker_tokens::checked::{checked, stand_at, unknown_type};
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{FunctionWritten, Name, Node, Statement};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::{Declaration, Member, Read};
 use luminus_rules::{AwaitedSignature, Expected, Nesting, Typed, Value, Wrong};
 
@@ -338,7 +339,7 @@ fn definition_of<'s>(
                     body: Some(body),
                     signature: Some(signature),
                 };
-                let subject = check.subject();
+                let subject = check.counting().subject();
                 // Its signature gives its type inside the walk, and its body
                 // is code, since it is the whole value.
                 luminus_rules::Typing::found_definition(
@@ -383,7 +384,7 @@ fn definition_of<'s>(
     let expected = check.as_expected(&found)?;
     reading.answer(check, found)?;
     let found = expected;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let walked = luminus_rules::Typing::definition_body(check, reserved, |check, _, awaited| {
         let typed = luminus_rules::Typing::found_definition(
             check,

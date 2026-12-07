@@ -13,7 +13,11 @@ use luminus_conversion::layer::HoldsConversionKept;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::UndecidedForRules;
-use luminus_count::for_rules::{BeganForRules, CountingForRules, WalkGaveForRules};
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::EntriesForRules;
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
+use luminus_count::rules_only::{BeganForRules, WalkGaveForRules};
 use luminus_typing::for_rules::{TypedForRules, TypingForRules};
 use luminus_work::entries::Leaned;
 use luminus_work::layer::HoldsWork;
@@ -741,7 +745,7 @@ impl<'s> Writing<'s> {
     ) -> Result<Typed<Inferable>, Refusal> {
         let part = match self.inferred(part) {
             Ok(inferred) => {
-                self.began_unused(began)?;
+                self.counting().began_unused(began)?;
                 return Ok(inferred);
             }
             Err(part) => part,
@@ -819,10 +823,10 @@ impl<'s> Writing<'s> {
         name: Option<&str>,
         constant: bool,
     ) -> Result<Local, Refusal> {
-        self.began_taken(&began)?;
+        self.counting().began_taken(&began)?;
         let mark = began.raised();
-        let verdict = self.verdict_since(mark);
-        let members = self.undecided_since(mark).to_vec();
+        let verdict = self.count_kept().verdict_since(mark);
+        let members = self.count_kept().undecided_since(mark).to_vec();
         let members = &members[..];
         // The name stands where the part did, once, in its statement:
         // what the part holds, whole, is the name's.
@@ -861,7 +865,7 @@ impl<'s> Writing<'s> {
             });
         }
         sequence.hold(self, verdict, members);
-        self.bound_since(mark);
+        self.count_kept_mut().bound_since(mark);
         Ok(binding)
     }
 
@@ -888,7 +892,7 @@ impl<'s> Writing<'s> {
         began: luminus_count::log::Began,
         name: Option<&str>,
     ) -> Result<(Local, Reserved), Refusal> {
-        self.began_taken(&began)?;
+        self.counting().began_taken(&began)?;
         self.work_kept().alive(part.attempt())?;
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
@@ -896,7 +900,7 @@ impl<'s> Writing<'s> {
         let sequence = self.opened(sequence)?;
         let binding = self.state_mut().values().local(type_);
         self.give_value(sequence.names_mut(), binding)?;
-        self.bound_to(binding, None, began.entry());
+        self.counting().bound_to(binding, None, began.entry());
         let local = binding;
         let at = sequence.next_at();
         let stated = self.statement_written(at, stated, Value::sort(None))?;
@@ -920,7 +924,7 @@ impl<'s> Writing<'s> {
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
         // part gave a new value (`Check::leaned_decided`).
-        self.leans_on(Leaned::Reserved(value));
+        self.count_kept_mut().leans_on(Leaned::Reserved(value));
         Ok((
             binding,
             Reserved {
@@ -947,7 +951,7 @@ impl<'s> Writing<'s> {
         gave: luminus_count::log::WalkGave,
     ) -> Result<luminus_count::log::WalkHeld, Refusal> {
         self.work_kept().alive(gave.attempt())?;
-        self.walk_spent();
+        self.count_kept_mut().walk_spent();
         let held = gave.held();
         let (verdict, members) = (held.verdict(), held.members());
         let local = reserved.local;
@@ -969,7 +973,8 @@ impl<'s> Writing<'s> {
                 let (term, made) = self.work_mut().raise(reserved.part, name.outside());
                 if let Some(made) = made {
                     self.give_part(made, shown, reserved.environment);
-                    self.made_as(made, luminus_work::entries::MadeAs::Raised);
+                    self.counting()
+                        .made_as(made, luminus_work::entries::MadeAs::Raised);
                 }
                 Err(term)
             }

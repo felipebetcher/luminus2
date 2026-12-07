@@ -63,7 +63,6 @@ use luminus_conversion::class::Held;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_structures::Map;
-use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
@@ -373,7 +372,7 @@ impl Uses {
 impl<'s> Analysis<'s> for Uses {
     fn left(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         _events: &[Event],
         entered: Entered,
@@ -389,14 +388,14 @@ impl<'s> Analysis<'s> for Uses {
             && !paths.erased()
             && check.leaves_a_part(whole, field)?
         {
-            check.fault(FaultKind::PartLeft, None, None);
+            check.count.fault(FaultKind::PartLeft, None, None);
         }
         Ok(())
     }
 
     fn bound(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -423,7 +422,7 @@ impl<'s> Analysis<'s> for Uses {
 
     fn used(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         using: &Using,
@@ -442,7 +441,7 @@ impl<'s> Analysis<'s> for Uses {
         };
         let held = check.held_through(whole, &using.parts)?;
         let path: Vec<u32> = using.parts.iter().map(|part| part.0).collect();
-        let fault = |check: &mut Counting<'s>, kind, other| {
+        let fault = |check: &mut Counting<'_, 's>, kind, other| {
             check.count.faults.push(Fault {
                 kind,
                 local: Some(local),
@@ -473,7 +472,7 @@ impl<'s> Analysis<'s> for Uses {
             fault(check, FaultKind::JoinCaptured, None);
             return Ok(());
         }
-        if matches!(check.state().region()[local].origin(), Origin::Join { .. })
+        if matches!(check.machine.region()[local].origin(), Origin::Join { .. })
             && !matches!(base, At::Callee)
         {
             fault(check, FaultKind::JoinNotCalled, None);
@@ -534,14 +533,14 @@ impl<'s> Analysis<'s> for Uses {
     /// slot. O(the tokens squared, and the parts of each).
     fn looked(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         tokens: &[Option<Using>],
         runs: bool,
         place: Spot,
     ) -> Rule<()> {
         let mut nodes: Vec<(Slot, Local, Vec<u32>)> = Vec::with_capacity(tokens.len());
-        let fault = |check: &mut Counting<'s>, kind, local, path: &[u32], other| {
+        let fault = |check: &mut Counting<'_, 's>, kind, local, path: &[u32], other| {
             check.count.faults.push(Fault {
                 kind,
                 local,
@@ -610,7 +609,12 @@ impl<'s> Analysis<'s> for Uses {
         self.functions.push(self.bound.len());
     }
 
-    fn function_ends(&mut self, check: &mut Counting<'s>, paths: &Paths, place: Spot) -> Rule<()> {
+    fn function_ends(
+        &mut self,
+        check: &mut Counting<'_, 's>,
+        paths: &Paths,
+        place: Spot,
+    ) -> Rule<()> {
         let bound = self.functions.pop().ok_or(Wrong::malformed())?;
         self.close(check, paths, bound, place)
     }
@@ -626,7 +630,12 @@ impl<'s> Analysis<'s> for Uses {
         });
     }
 
-    fn branch_ends(&mut self, check: &mut Counting<'s>, paths: &Paths, place: Spot) -> Rule<()> {
+    fn branch_ends(
+        &mut self,
+        check: &mut Counting<'_, 's>,
+        paths: &Paths,
+        place: Spot,
+    ) -> Rule<()> {
         self.given_back_ends(check, paths, place)?;
         self.branch_ended(check, paths, place)
     }
@@ -651,7 +660,7 @@ impl<'s> Analysis<'s> for Uses {
 
     fn event(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         events: &[Event],
         index: usize,
@@ -675,7 +684,7 @@ impl Uses {
     /// branch filled on its own.
     fn given_back_ends<'s>(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         place: Spot,
     ) -> Rule<()> {
@@ -715,7 +724,7 @@ impl Uses {
     /// slots it filled are counted for its `match` and emptied.
     fn branch_ended<'s>(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         place: Spot,
     ) -> Rule<()> {
@@ -805,7 +814,7 @@ impl Uses {
     /// and the fields of each such record).
     fn whole_by_fields<'s>(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         filled: Vec<Slot>,
         binders: usize,
@@ -844,7 +853,7 @@ impl Uses {
         for root in roots {
             let binder = &paths.binders[self.nodes[root].binder as usize];
             let (local, held) = (binder.local, binder.held);
-            let type_ = check.state().region()[local].type_();
+            let type_ = check.machine.region()[local].type_();
             if self
                 .unused(check, root, type_, Value::Local(local), held)?
                 .is_none()
@@ -882,7 +891,7 @@ impl Uses {
     /// once was used, unless control never reaches the end.
     fn close<'s>(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         bound: usize,
         end: Spot,
@@ -901,7 +910,7 @@ impl Uses {
                 continue;
             }
             let node = self.slots[binder as usize];
-            let type_ = check.state().region()[local].type_();
+            let type_ = check.machine.region()[local].type_();
             if let Some(path) = self.unused(check, node, type_, Value::Local(local), held)? {
                 check.count.faults.push(Fault {
                     kind: FaultKind::NeverUsed,
@@ -923,7 +932,7 @@ impl Uses {
     /// value used whole, and the fields of a record used by its fields.
     fn unused<'s>(
         &self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         node: Slot,
         type_: Value,
         value: Value,
@@ -945,8 +954,7 @@ impl Uses {
             };
             let mark = check.converting().next_binder(telescope)?.mark;
             let field_type = check.converting().parameter(telescope)?;
-            let projected =
-                check.evaluating(|machine, work| machine.project(work, value, field))?;
+            let projected = check.machine.project(check.writer, value, field)?;
             check.converting().give(telescope, projected)?;
             let field_held = check.converting().held(mark, field_type, held)?;
             if !field_held.once() {
@@ -966,7 +974,7 @@ impl Uses {
     }
 }
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
     /// Whether a record has a field used once other than one field.
     fn leaves_a_part(&mut self, whole: Value, read: u32) -> Rule<bool> {
         let Some(mut record) = self.converting().record(whole)? else {
@@ -978,7 +986,7 @@ impl<'s> Counting<'s> {
             };
             let mark = self.converting().next_binder(telescope)?.mark;
             let type_ = self.converting().parameter(telescope)?;
-            let variable = self.state_mut().values().local(type_);
+            let variable = self.machine.values().local(type_);
             self.converting().give(telescope, variable)?;
             if field != read && self.converting().held(mark, type_, Held::Linear)?.once() {
                 return Ok(true);

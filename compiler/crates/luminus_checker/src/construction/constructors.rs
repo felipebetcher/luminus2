@@ -19,6 +19,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::marking;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::Class;
 use luminus_rules::{Expected, Fresh, Nesting, Typed, Value};
 
@@ -50,7 +51,7 @@ pub(crate) fn former_applied<'s>(
     };
     let telescope = check.converting().telescope(type_)?;
     let signs = check.converting().signature(&telescope)?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let count = signs.len();
     let applied = luminus_checker_tokens::checked::called(
         check,
@@ -122,7 +123,7 @@ pub(crate) fn construct<'s>(
         Entries::Values,
         One::Field,
     )?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let count_all = signs.len();
     let mut left_out = vec![parameters.is_none(); count.min(count_all)];
     left_out.extend(entries_left_out(check, &fields));
@@ -185,7 +186,7 @@ pub(crate) fn construct_numbered(
     };
     let telescope = check.converting().telescope(head.type_())?;
     let signs = check.converting().signature(&telescope)?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let mut field = Some(field);
     let count_all = signs.len();
     let built = luminus_checker_tokens::checked::called(
@@ -271,7 +272,7 @@ pub(crate) fn record_of(
         operands.push(Operand::Walked { node, part });
     }
     operands.extend(parts);
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let built = call_with(check, node, head, subject, operands, None)?;
     checked(check, node, built, expected)
 }

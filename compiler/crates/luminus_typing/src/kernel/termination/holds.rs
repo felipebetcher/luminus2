@@ -56,7 +56,8 @@
 //! O(1). Space: the places walked.
 
 use luminus_conversion::layer::HoldsConverting;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::{Declaration, Giving, Holds, Member, Read, Target, Unknown};
 pub use luminus_values::holds::{Below, Candidates};
 use luminus_work::layer::HoldsWork;
@@ -261,13 +262,17 @@ impl<'s> Typing<'s> {
     /// step here; `later` keeps a slot of the log for what may not end
     /// here, said once a walk taken up later gives the part.
     fn taken_here(&mut self, later: bool) -> TakenAt {
-        let ends = self.position_here().nothing_runs();
-        let slot = if later { self.holding_slot() } else { None };
+        let ends = self.count_kept().position_here().nothing_runs();
+        let slot = if later {
+            self.count_kept_mut().holding_slot()
+        } else {
+            None
+        };
         TakenAt {
             member: self.member_in_work().map(|(member, _)| member),
-            held: self.held_here(),
+            held: self.count_kept().held_here(),
             ends,
-            place: self.count_place(),
+            place: self.count_kept().count_place(),
             later: later.then_some(slot),
         }
     }
@@ -446,7 +451,8 @@ impl<'s> Typing<'s> {
             // has to end.
             Taking::CalledThrough => {
                 if !holding.places.is_empty() {
-                    self.logged_at(taken.place, |check| check.called_through_may_not_end());
+                    self.count_kept_mut()
+                        .logged_at(taken.place, |check| check.called_through_may_not_end());
                 }
                 Ok(())
             }
@@ -608,7 +614,7 @@ impl<'s> Typing<'s> {
         // replay reads past it.
         for taken in slots {
             if let Some(Some(slot)) = taken.later {
-                self.fill_holding_slot(slot, None);
+                self.count_kept_mut().fill_holding_slot(slot, None);
             }
         }
         Ok(())
@@ -713,7 +719,7 @@ impl<'s> Typing<'s> {
                     continue;
                 }
             }
-            let Ok((_, field_type)) = self.field_type(type_, whole, field) else {
+            let Ok((_, field_type)) = self.counting().field_type(type_, whole, field) else {
                 continue;
             };
             if matches!(
@@ -753,15 +759,16 @@ impl<'s> Typing<'s> {
             ));
         }
         match taken.later {
-            None => self.may_not_end_here(),
+            None => self.count_kept_mut().may_not_end_here(),
             Some(_) if taken.ends => {
-                self.logged_at(taken.place, |check| {
+                self.count_kept_mut().logged_at(taken.place, |check| {
                     check.fault(luminus_work::run::FaultKind::MayNotEndErased, None, None);
                 });
             }
             Some(slot) => {
                 if let Some(slot) = slot {
-                    self.fill_holding_slot(slot, Some(taken.place));
+                    self.count_kept_mut()
+                        .fill_holding_slot(slot, Some(taken.place));
                 }
             }
         }

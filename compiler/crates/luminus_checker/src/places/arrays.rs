@@ -34,12 +34,14 @@ use luminus_checker_tokens::checked::sized;
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_structures::natural;
 
 /// Whether nothing runs where the part in work stands.
 fn erased_here(check: &Walking<'_>) -> bool {
-    check.position_here().erased()
+    check.count_kept().position_here().erased()
 }
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
@@ -104,7 +106,7 @@ pub(crate) fn list(
     let items: Vec<Node> = items.collect();
     let count = natural::from_word(items.len() as u64);
     let walk = move |check: &mut Walking<'_>, position: usize, asked: Expected| {
-        let began = check.began();
+        let began = check.counting().began();
         let typed = check_against(check, items[position], asked)?;
         crate::front::bound_in_front::named(check, items[position], began, typed)
     };
@@ -142,7 +144,7 @@ pub(crate) fn repeated(
         let asked = expected_of(check, at_count)?;
         let cells = cells_type(check, node, array.held)?;
         let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
-            let began = check.began();
+            let began = check.counting().began();
             let typed = check_against(check, item, asked)?;
             crate::front::bound_in_front::named(check, item, began, typed)
         };
@@ -158,7 +160,7 @@ pub(crate) fn repeated(
         return luminus_checker_tokens::checked::checked(check, node, typed, expected).map(Some);
     };
     let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
-        let began = check.began();
+        let began = check.counting().began();
         let typed = check_against(check, item, asked)?;
         crate::front::bound_in_front::named(check, item, began, typed)
     };

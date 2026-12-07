@@ -1,4 +1,4 @@
-# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on 87c971f2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
+# The writes `state.md` scanned (functions/files) beside the exact ones, field by field, with the exact functions that assign, that borrow, and that write only a field inside it, and what the difference comes from. Measured on 35a1074c4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A write is the MIR's: an assignment of the field, or a `&mut` or `&raw mut` borrow of it (a call of a method taking `&mut self` on it included), by the owner of the body; a closure's write is its function's. `within`: functions that write only a field inside it, in place. `state.md` says it was taken at 5720a014a.
 struct	field	package_or_hint	state_md	exact	exact_set	exact_lend	exact_within_only	reading
 Asking	heads	luminus_checker_asking	2/1	7/2	0	7	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Asking	premises	luminus_checker_asking	2/2	4/2	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
@@ -38,17 +38,17 @@ CheckerState	statements	luminus_checker_state	0/0	0/0	0	0	0	same
 CheckerState	surrounding	luminus_checker_state	7/1	12/1	11	1	0	exact higher, in assignments
 CheckerState	surroundings	luminus_checker_state	1/1	1/1	0	1	0	same
 CheckerState	unknowns	luminus_checker_state	1/1	5/1	0	5	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Converting	comparing	luminus_conversion	5/3	5/2	4	1	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Converting	comparisons	luminus_conversion	3/2	3/2	1	2	9	same
-Converting	conversion_memos	luminus_conversion	8/2	6/1	0	6	11	scan higher: it counts writes of a field inside this one (`within` here)
-Converting	keeping	luminus_conversion	1/1	7/1	0	7	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Converting	levels_refused	luminus_conversion	2/2	3/2	2	1	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Converting	walking	luminus_conversion	3/2 (7 writes)	2/1	1	1	16	not a count
-Count	place	luminus_count	28 sets in 7 files	18/8	15	3	0	not a count
-Counting	count	luminus_count	27/3	26/3	0	26	79	scan higher: it counts writes of a field inside this one (`within` here)
-Counting	count_memos	luminus_count	1/1	5/1	0	5	1	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Counting	leans_at	luminus_count	3/1	4/1	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Counting	replaced	luminus_count	2/2	2/2	2	0	0	same
+Converting	comparing	luminus_conversion/src/layer.rs	5/3					0 fields of the workspace match
+Converting	comparisons	luminus_conversion/src/layer.rs	3/2					0 fields of the workspace match
+Converting	conversion_memos	luminus_conversion/src/layer.rs	8/2					0 fields of the workspace match
+Converting	keeping	luminus_conversion/src/layer.rs	1/1					0 fields of the workspace match
+Converting	levels_refused	luminus_conversion/src/layer.rs	2/2					0 fields of the workspace match
+Converting	walking	luminus_conversion/src/layer.rs	3/2 (7 writes)					0 fields of the workspace match
+Count	place		28 sets in 7 files					0 fields of the workspace match
+Counting	count	luminus_count	27/3	1/1	0	1	0	scan higher: 40 other fields named `count`
+Counting	count_memos	luminus_count/src/layer.rs	1/1					0 fields of the workspace match
+Counting	leans_at	luminus_count/src/layer.rs	3/1					0 fields of the workspace match
+Counting	replaced	luminus_count/src/layer.rs	2/2					0 fields of the workspace match
 Searching	closing	luminus_checker_search	2/1	4/2	1	3	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Searching	conditions_asked		3/2					0 fields of the workspace match
 Searching	question_budget	luminus_checker_search	3/2	5/3	1	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
@@ -76,19 +76,19 @@ Typing	typing_memos	luminus_typing	2/2	7/3	0	7	1	exact higher, in borrows: `&mut
 Walking	closed	luminus_checker	3/3	4/2	0	4	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Walking	fields	luminus_checker	1–3 files each	4/2	0	4	0	not a count
 Walking	local_members	luminus_checker	1–3 files each	3/2	0	3	0	not a count
-Walking	meetings	luminus_checker	1–3 files each	13/6	0	13	0	not a count
+Walking	meetings	luminus_checker	1–3 files each	14/6	0	14	0	not a count
 Walking	reading_role	luminus_checker	3/2	4/2	2	3	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Walking	shapes	luminus_checker	1–3 files each	3/2	0	3	0	not a count
 Walking	statement_walk	luminus_checker	2/1	7/4	1	6	34	exact higher, in borrows: `&mut` taken for a method or through `Deref`
 Walking	statements_made	luminus_checker	1/1	1/1	1	0	0	same
-Work	entries	luminus_work	1/1	2/2	0	2	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Work	identity	luminus_work	0/0	0/0	0	0	0	same
-Work	in_force	luminus_work	0/0	0/0	0	0	0	same
-Work	limits	luminus_work	2/1	3/1	2	1	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Work	rows_asked	luminus_work	2/1	2/1	0	2	0	same
-Work	rows_asked	luminus_work	the rules, as they ask	2/1	0	2	0	not a count
-Work	serials	luminus_work	0/0	3/1	0	3	1	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Work	sites_made	luminus_work	1/1	1/1	0	1	0	same
-Work	standing	luminus_work	1/1	1/1	1	0	0	same
-Work	state	luminus_work	3/2	11/2	0	11	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
-Work	work	luminus_work	1/1	2/2	0	2	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+Work	entries	luminus_work	1/1	3/1	0	3	0	exact higher, in borrows: `&mut` taken for a method or through `Deref`
+Work	identity	luminus_work/src/layer.rs	0/0					0 fields of the workspace match
+Work	in_force	luminus_work/src/layer.rs	0/0					0 fields of the workspace match
+Work	limits	luminus_work/src/layer.rs	2/1					0 fields of the workspace match
+Work	rows_asked	luminus_work/src/layer.rs	2/1					0 fields of the workspace match
+Work	rows_asked		the rules, as they ask					0 fields of the workspace match
+Work	serials	luminus_work/src/layer.rs	0/0					0 fields of the workspace match
+Work	sites_made	luminus_work/src/layer.rs	1/1					0 fields of the workspace match
+Work	standing	luminus_work/src/layer.rs	1/1					0 fields of the workspace match
+Work	state	luminus_work/src/layer.rs	3/2					0 fields of the workspace match
+Work	work	luminus_work/src/layer.rs	1/1					0 fields of the workspace match

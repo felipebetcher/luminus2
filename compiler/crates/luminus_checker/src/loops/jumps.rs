@@ -23,6 +23,8 @@ use luminus_checker_state::checker::{CheckAsked, Stop, Stopping, node as at_node
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Node, Postfix};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Typed};
 
 /// What a jump is: a call of a loop in work, `name(...)`, or its
@@ -95,7 +97,7 @@ pub(crate) fn comes_back<'s>(
     name: &str,
     postfixes: &[Postfix<'s>],
 ) -> Stopping<Option<Typed>> {
-    let nothing_runs = check.position_here().nothing_runs();
+    let nothing_runs = check.count_kept().position_here().nothing_runs();
     let ([only], true) = (postfixes, nothing_runs) else {
         return Ok(None);
     };
@@ -105,7 +107,7 @@ pub(crate) fn comes_back<'s>(
     let Some(of) = reached(check, name) else {
         return Ok(None);
     };
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let (written, meeting) = {
         let context = &check.frames;
         let ends = context.get::<Ends>(context.get::<InWork>(of).ends);
@@ -162,7 +164,7 @@ pub(crate) fn misplaced_name<'s>(
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
 pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
-    let message = match !check.position_here().nothing_runs() {
+    let message = match !check.count_kept().position_here().nothing_runs() {
         false => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
@@ -270,7 +272,7 @@ pub(crate) fn jumped<'s>(
         (in_work.join, in_work.head)
     };
     let join_type = check.local_type(join);
-    if let Some(on) = check.verdict_waits(join_type)? {
+    if let Some(on) = check.counting().verdict_waits(join_type)? {
         let step = match head {
             Some(head) => crate::walk::steps::Step::Turn {
                 node,

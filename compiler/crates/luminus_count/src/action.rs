@@ -53,7 +53,6 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::rules_only::WalkForRules;
 use luminus_terms::{Acts, Declaration, Member, Read, Term};
-use luminus_work::layer::HoldsWork;
 
 use crate::layer::Counting;
 use crate::log::Raised;
@@ -81,12 +80,12 @@ pub enum Reason {
 
 /// Where a function began among what its body may run: made by the
 /// count where the function begins, and moved into the one end of it
-/// (`Count::function_ends`).
+/// (`CountKept::function_ends`).
 #[derive(Debug)]
 #[must_use]
 pub struct FunctionMark {
     /// Where the body of `main` stood around the function
-    /// (`Count::main`), given back where it ends.
+    /// (`CountKept::main`), given back where it ends.
     pub(crate) around_main: Option<Option<crate::value::Global>>,
     pub(crate) surely: u32,
     pub(crate) leans: u32,
@@ -108,124 +107,7 @@ pub enum Ran {
     },
 }
 
-impl<'s> Counting<'s> {
-    /// Whether a member is an action; none where it is not decided yet.
-    /// A declared function is one by its type alone, which waits where
-    /// that type waits on an unknown: only an answer of a type known is
-    /// kept. O(1), and O(the binders) the first time for a declared
-    /// function.
-    pub(crate) fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
-        match self.state().declaration(self.work(), global) {
-            Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
-                Ok(match self.state().block_of(global) {
-                    None => self.work().acts(global.member()).map(Acts::is_action),
-                    Some(block) => block.acts(global.member()).map(Acts::is_action),
-                })
-            }
-            Some(Declaration::External { .. }) => {
-                let key = (global.source(), global.member());
-                if self.limits().tuning.shortcuts.kept
-                    && let Some(known) = self.count_memos.by_type.get(&key)
-                {
-                    return Ok(Some(*known));
-                }
-                let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-                // A type that waits on an unknown is not known to be no
-                // function type: the answer waits, and nothing is kept.
-                if let Some(unknown) = self.converting().waits_on(type_)? {
-                    return Err(Refusal::Stuck(unknown));
-                }
-                let acts = match self.converting().settled_head(type_)?.function_type() {
-                    Some(_) => self.converting().takes_or_gives_used_once(type_)?,
-                    None => false,
-                };
-                self.count_memos.by_type.insert(key, acts);
-                Ok(Some(acts))
-            }
-            _ => Ok(Some(false)),
-        }
-    }
-
-    /// Whether a value is closed and holds no action as it computes
-    /// (`language/values.md`, What is closed): each function it holds is
-    /// one written in place whose body runs no action, a definition that
-    /// is no action, or a declared function. A variable of the program is
-    /// not known, and neither is what waits on one. O(the parts of the
-    /// value down to its functions).
-    // tidy(as_it_stands): the verdict of a value, an argument or a part, as it stands: an unknown
-    // there is read `NoTerm`, the verdict that claims the least; the callee of a call comes settled
-    // (`Callee`)
-    pub(crate) fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
-        let mut value = self.evaluating(|machine, work| machine.force(work, value))?;
-        loop {
-            // The callee as written, which the call cannot wait for.
-            if let Some(node) = value.as_it_stands().application(self.state().region()) {
-                let Some(arguments) = node.arguments() else {
-                    return Ok(Verdict::Term);
-                };
-                return self.all_known(arguments, members);
-            }
-            match value {
-                Value::Function(closure) => return Ok(self.ran_by(closure, members)),
-                // A member applied is read above.
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::TupleType(_)
-                | Value::Over(_) => {
-                    return Ok(Verdict::Term);
-                }
-                Value::Tuple(tuple) => {
-                    let fields = self.state().region()[tuple].fields();
-                    return self.all_known(fields, members);
-                }
-                // A number holds no function; a list holds its values.
-                Value::Literal(literal) => match self.state().region()[literal].list() {
-                    Some((_, ListItems::Each(items))) => return self.all_known(items, members),
-                    // One item taken many times is known as the item is.
-                    Some((_, ListItems::Repeated { item, .. })) => {
-                        value = self.evaluating(|machine, work| machine.force(work, item))?;
-                    }
-                    None => return Ok(Verdict::Term),
-                },
-                Value::Local(local) => match self.state_mut().opened_local(local) {
-                    Some(bound) => {
-                        value = self.evaluating(|machine, work| machine.force(work, bound))?;
-                    }
-                    None => return self.variable_known(local),
-                },
-                Value::Neutral(neutral) => {
-                    let node = self.state().region()[neutral];
-                    if let (Some(mention), None) = (node.head().definition(), node.elimination()) {
-                        let global = mention.global();
-                        return Ok(match self.acts_of(global)? {
-                            Some(true) => Verdict::NoTerm,
-                            Some(false) => Verdict::Term,
-                            None => {
-                                members.push(Leaned::Member(global.member()));
-                                Verdict::Undecided
-                            }
-                        });
-                    }
-                    match self.evaluating(|machine, work| machine.unfolded(work, neutral))? {
-                        Some(opened) => {
-                            value = self.evaluating(|machine, work| machine.force(work, opened))?
-                        }
-                        None => {
-                            return Ok(if self.field_held_ghost(neutral)? {
-                                Verdict::Term
-                            } else {
-                                Verdict::NoTerm
-                            });
-                        }
-                    }
-                }
-                Value::Unknown(_) | Value::Suspended(_) => return Ok(Verdict::NoTerm),
-            }
-        }
-    }
-
+impl<'s> Counting<'_, 's> {
     fn all_known(
         &mut self,
         run: crate::value::Arguments,
@@ -233,7 +115,7 @@ impl<'s> Counting<'s> {
     ) -> Rule<Verdict> {
         let mut verdict = Verdict::Term;
         for position in 0..run.count() {
-            let part = self.state().region().argument(run, position);
+            let part = self.machine.region().argument(run, position);
             let part = part.ok_or(Wrong::malformed())?;
             verdict = verdict.max(self.nested(|check| check.known(part, members))?);
             if verdict == Verdict::NoTerm {
@@ -247,16 +129,17 @@ impl<'s> Counting<'s> {
     /// where it is not decided yet: a member as the block in work states
     /// it, a statement reserved in front as what its part gave.
     fn leaned_now(&self, leaned: Leaned) -> Option<bool> {
-        let root = self.work();
-        self.leaned_decided(leaned, |member| root.acts(member).map(Acts::is_action))
+        let root = &*self.writer;
+        self.entries
+            .leaned_decided(leaned, |member| root.acts(member).map(Acts::is_action))
     }
 
     /// What a call through a function written in place runs.
     fn ran_by(&mut self, closure: Closure, members: &mut Vec<Leaned>) -> Verdict {
-        let node = self.state().region()[closure];
+        let node = self.machine.region()[closure];
         // A function of another block is reached only through a
         // definition that is no action, whose body runs none.
-        if node.instance() != self.state().root() {
+        if node.instance() != self.machine.root() {
             return Verdict::Term;
         }
         self.ran_of(node.term(), members)
@@ -264,13 +147,13 @@ impl<'s> Counting<'s> {
 
     /// What a call through a function of the block in work runs.
     fn ran_of(&mut self, term: Term, members: &mut Vec<Leaned>) -> Verdict {
-        match self.count_memos.ran.get(&term) {
+        match self.count.memos.ran.get(&term) {
             None | Some(Ran::Nothing) => Verdict::Term,
             Some(Ran::Action) => Verdict::NoTerm,
             Some(&Ran::Leans { start, end }) => {
                 let mut verdict = Verdict::Term;
                 for at in start..end {
-                    let leaned = self.leaned(at, at + 1)[0];
+                    let leaned = self.count.leaned(at, at + 1)[0];
                     match self.leaned_now(leaned) {
                         Some(true) => return Verdict::NoTerm,
                         Some(false) => {}
@@ -292,8 +175,8 @@ impl<'s> Counting<'s> {
     /// patterns: O(that depth).
     // tidy(decides origin_constant): how a variable is held, for the verdict of a call through it
     fn variable_known(&mut self, local: Local) -> Rule<Verdict> {
-        let node = self.state().region()[local];
-        if self.count_memos.called_through(local) {
+        let node = self.machine.region()[local];
+        if self.count.memos.called_through(local) {
             return Ok(Verdict::Term);
         }
         let holding = match node.origin() {
@@ -359,7 +242,7 @@ impl<'s> Counting<'s> {
         let mut fields = Vec::new();
         let mut at = neutral;
         let local = loop {
-            let node = self.state().region()[at];
+            let node = self.machine.region()[at];
             let Some(field) = node.elimination().and_then(Elimination::projection) else {
                 return Ok(false);
             };
@@ -373,7 +256,7 @@ impl<'s> Counting<'s> {
         if self.nested(|check| check.variable_known(local))? == Verdict::Term {
             return Ok(true);
         }
-        let mut type_ = self.state().region()[local].type_();
+        let mut type_ = self.machine.region()[local].type_();
         let mut value = Value::Local(local);
         while let Some(field) = fields.pop() {
             let Some(record) = self.converting().record(type_)? else {
@@ -384,8 +267,7 @@ impl<'s> Counting<'s> {
                 return Ok(false);
             };
             for before in 0..field {
-                let projected =
-                    self.evaluating(|machine, work| machine.project(work, value, before))?;
+                let projected = self.machine.project(self.writer, value, before)?;
                 self.converting().give(&mut telescope, projected)?;
             }
             let mark = self.converting().next_binder(&telescope)?.mark;
@@ -395,15 +277,143 @@ impl<'s> Counting<'s> {
                 Ok(_) | Err(Refusal::Stuck(_)) => {}
                 Err(wrong) => return Err(wrong),
             }
-            value = self.evaluating(|machine, work| machine.project(work, value, field))?;
+            value = self.machine.project(self.writer, value, field)?;
             type_ = field_type;
         }
         Ok(false)
     }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait ActionForRules<'s> {
+    /// Whether a member is an action; none where it is not decided yet.
+    /// A declared function is one by its type alone, which waits where
+    /// that type waits on an unknown: only an answer of a type known is
+    /// kept. O(1), and O(the binders) the first time for a declared
+    /// function.
+    fn acts_of(&mut self, global: Global) -> Rule<Option<bool>>;
+
+    /// Whether a value is closed and holds no action as it computes
+    /// (`language/values.md`, What is closed): each function it holds is
+    /// one written in place whose body runs no action, a definition that
+    /// is no action, or a declared function. A variable of the program is
+    /// not known, and neither is what waits on one. O(the parts of the
+    /// value down to its functions).
+    fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict>;
 
     /// Whether a value of a type may hold a code address: the property of
     /// the walk of a type (`holds.rs`, `HoldsCode`).
-    pub(crate) fn holds_code(&mut self, type_: Value) -> Rule<bool> {
+    fn holds_code(&mut self, type_: Value) -> Rule<bool>;
+}
+
+impl<'s> ActionForRules<'s> for Counting<'_, 's> {
+    fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
+        match self.machine.declaration(self.writer, global) {
+            Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
+                Ok(match self.machine.block_of(global) {
+                    None => self.writer.acts(global.member()).map(Acts::is_action),
+                    Some(block) => block.acts(global.member()).map(Acts::is_action),
+                })
+            }
+            Some(Declaration::External { .. }) => {
+                let key = (global.source(), global.member());
+                if self.work.limits().tuning.shortcuts.kept
+                    && let Some(known) = self.count.memos.by_type.get(&key)
+                {
+                    return Ok(Some(*known));
+                }
+                let type_ = self.machine.type_by_rule(self.writer, global)?;
+                // A type that waits on an unknown is not known to be no
+                // function type: the answer waits, and nothing is kept.
+                if let Some(unknown) = self.converting().waits_on(type_)? {
+                    return Err(Refusal::Stuck(unknown));
+                }
+                let acts = match self.converting().settled_head(type_)?.function_type() {
+                    Some(_) => self.converting().takes_or_gives_used_once(type_)?,
+                    None => false,
+                };
+                self.count.memos.by_type.insert(key, acts);
+                Ok(Some(acts))
+            }
+            _ => Ok(Some(false)),
+        }
+    }
+
+    // tidy(as_it_stands): the verdict of a value, an argument or a part, as it stands: an unknown
+    // there is read `NoTerm`, the verdict that claims the least; the callee of a call comes settled
+    // (`Callee`)
+    fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
+        let mut value = self.machine.force(self.writer, value)?;
+        loop {
+            // The callee as written, which the call cannot wait for.
+            if let Some(node) = value.as_it_stands().application(self.machine.region()) {
+                let Some(arguments) = node.arguments() else {
+                    return Ok(Verdict::Term);
+                };
+                return self.all_known(arguments, members);
+            }
+            match value {
+                Value::Function(closure) => return Ok(self.ran_by(closure, members)),
+                // A member applied is read above.
+                Value::Rigid(_)
+                | Value::Constructed(_)
+                | Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::TupleType(_)
+                | Value::Over(_) => {
+                    return Ok(Verdict::Term);
+                }
+                Value::Tuple(tuple) => {
+                    let fields = self.machine.region()[tuple].fields();
+                    return self.all_known(fields, members);
+                }
+                // A number holds no function; a list holds its values.
+                Value::Literal(literal) => match self.machine.region()[literal].list() {
+                    Some((_, ListItems::Each(items))) => return self.all_known(items, members),
+                    // One item taken many times is known as the item is.
+                    Some((_, ListItems::Repeated { item, .. })) => {
+                        value = self.machine.force(self.writer, item)?;
+                    }
+                    None => return Ok(Verdict::Term),
+                },
+                Value::Local(local) => match self.machine.opened_local(local) {
+                    Some(bound) => {
+                        value = self.machine.force(self.writer, bound)?;
+                    }
+                    None => return self.variable_known(local),
+                },
+                Value::Neutral(neutral) => {
+                    let node = self.machine.region()[neutral];
+                    if let (Some(mention), None) = (node.head().definition(), node.elimination()) {
+                        let global = mention.global();
+                        return Ok(match self.acts_of(global)? {
+                            Some(true) => Verdict::NoTerm,
+                            Some(false) => Verdict::Term,
+                            None => {
+                                members.push(Leaned::Member(global.member()));
+                                Verdict::Undecided
+                            }
+                        });
+                    }
+                    match self.machine.unfolded(self.writer, neutral)? {
+                        Some(opened) => value = self.machine.force(self.writer, opened)?,
+                        None => {
+                            return Ok(if self.field_held_ghost(neutral)? {
+                                Verdict::Term
+                            } else {
+                                Verdict::NoTerm
+                            });
+                        }
+                    }
+                }
+                Value::Unknown(_) | Value::Suspended(_) => return Ok(Verdict::NoTerm),
+            }
+        }
+    }
+
+    fn holds_code(&mut self, type_: Value) -> Rule<bool> {
         self.converting()
             .walk(&mut luminus_conversion::holds::HoldsCode, type_)
     }

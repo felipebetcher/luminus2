@@ -14,6 +14,7 @@ use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::moves::{Applied, instance_mentioned, instance_of, value_operand};
 use luminus_names::Role;
 use luminus_reduced::Node;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Local, Typed, Value};
 
 /// The call `instance.freeze(at = address)` of the instance of
@@ -62,7 +63,7 @@ pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize)
         })
         .collect();
     for (local, thawed) in thawed {
-        let began = check.began();
+        let began = check.counting().began();
         let call =
             crate::front::refreezing::frozen_again(check, node, thawed.address, thawed.former)?;
         if luminus_checker_tokens::in_front::bound_local(check, node, began, call)?.is_none() {

@@ -105,6 +105,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Branch, Children, Head, Name, Node, Pattern, Statement};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::{ConstructorNumber, Inferable};
 use luminus_rules::{Expected, Fresh, Shape, Subject, Typed, Value, Wrong};
 use luminus_structures::Map;
@@ -455,11 +456,11 @@ impl Rows {
         match at {
             Stands::Root => {
                 self.untaken = false;
-                let subject = check.subject();
+                let subject = check.counting().subject();
                 Ok((self.root(check)?, subject))
             }
             Stands::Level(_) => {
-                let subject = check.subject();
+                let subject = check.counting().subject();
                 let Some(local) = value.as_it_stands().local() else {
                     return Err(Wrong::malformed().into());
                 };
@@ -1023,7 +1024,9 @@ impl Rows {
             if let Some(pattern) = written {
                 let run = &mut check.below.state;
                 let place = run.place(at_node(pattern));
-                check.field_stands_at(position as u32, place.spot());
+                check
+                    .counting()
+                    .field_stands_at(position as u32, place.spot());
             }
         }
         let statement = check.state.statement();

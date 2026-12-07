@@ -37,13 +37,13 @@
 //! part left and each binder.
 
 use super::{Analysis, Entered, Paths, Rule, Using};
+use crate::constant::ConstantForRules;
 use crate::layer::Counting;
 use crate::log::{Computes, Event, Fault, StuckAt, SubjectKind};
 use crate::value::Value;
 use crate::value::{Holding, Origin};
 use luminus_conversion::class::Held;
 use luminus_structures::Map;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
@@ -124,7 +124,7 @@ impl Closed {
 }
 
 impl<'s> Analysis<'s> for Closed {
-    fn entered(&mut self, check: &mut Counting<'s>, paths: &Paths, index: usize) -> Rule<()> {
+    fn entered(&mut self, check: &mut Counting<'_, 's>, paths: &Paths, index: usize) -> Rule<()> {
         if paths
             .constant
             .is_some_and(|computing| computing.event == index as u32)
@@ -140,7 +140,7 @@ impl<'s> Analysis<'s> for Closed {
 
     fn left(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         entered: Entered,
@@ -164,7 +164,7 @@ impl<'s> Analysis<'s> for Closed {
     // tidy(decides origin_constant): a constant is judged once, where its value is computed
     fn bound(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -182,7 +182,7 @@ impl<'s> Analysis<'s> for Closed {
         // Whether it is a variable of the program: a binding is closed
         // where its value is, a field where what it is taken out of is
         // (`language/values.md`, What is closed).
-        let origin = check.state().region()[local].origin();
+        let origin = check.machine.region()[local].origin();
         let part_closed = |event: Option<u32>| event.is_some_and(|event| self.closed(event));
         let closed = binder.held == Held::Ghost
             || match closed_by_origin(origin) {
@@ -205,7 +205,7 @@ impl<'s> Analysis<'s> for Closed {
 
     fn used(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         using: &Using,
@@ -238,14 +238,14 @@ impl<'s> Analysis<'s> for Closed {
                 }
                 _ => FaultKind::NotClosed,
             };
-            check.fault(kind, Some(using.local), None);
+            check.count.fault(kind, Some(using.local), None);
         }
         Ok(())
     }
 
     fn called(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         events: &[Event],
         index: usize,
@@ -268,7 +268,7 @@ impl<'s> Analysis<'s> for Closed {
 
     fn function_ends(
         &mut self,
-        _check: &mut Counting<'s>,
+        _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _place: Spot,
     ) -> Rule<()> {
@@ -277,7 +277,7 @@ impl<'s> Analysis<'s> for Closed {
     }
 }
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
     /// The end of the outermost constant standing: what its part
     /// computes to is a value form, or it is `Stuck` (`constant.rs`).
     fn constant_whole(&mut self, events: &[Event], event: u32) -> Rule<()> {

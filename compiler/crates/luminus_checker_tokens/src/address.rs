@@ -18,6 +18,7 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 
 /// Where a token of the address asked went, for the note of the error
 /// that it is missing: the first spent whose address converts with it.
@@ -730,11 +731,11 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
         return Err(no_room(check, node));
     };
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.began();
+        let began = check.counting().began();
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, gives, |check| {
                 let head = luminus_checker_asking::library::mentioned(check, lemma)?;
-                let subject = check.subject();
+                let subject = check.counting().subject();
                 crate::checked::called(check, head, &subject, 3, |check, parameter| match parameter
                     .position
                 {
@@ -895,7 +896,7 @@ pub(crate) fn cast_in_front<'s, L: crate::layer::ReachesTokens<'s>>(
     casts.extend(equal);
     crate::proof_casts::named_proofs(check.tokens(), node, &mut casts)?;
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.tokens().began();
+        let began = check.tokens().counting().began();
         // Walked apart, as the value of the name, which stands where the
         // statement in front takes it.
         let cast = luminus_rules::Typing::part_apart(check, |check| {

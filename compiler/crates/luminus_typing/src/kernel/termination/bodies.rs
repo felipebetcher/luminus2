@@ -14,7 +14,8 @@ use crate::kernel::termination::recursion::CycleMention;
 use crate::kernel::termination::recursion::Instances;
 use crate::kernel::termination::recursion::LabelCall;
 use crate::value::{Arguments, Global, Local};
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::{Declaration, Giving, Member, Read};
 use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
@@ -384,7 +385,7 @@ impl<'s> Typing<'s> {
                 },
             ));
         }
-        self.may_not_end_here();
+        self.count_kept_mut().may_not_end_here();
     }
 
     /// The innermost body in work of a definition.
@@ -434,7 +435,7 @@ impl<'s> Typing<'s> {
         self.recursion.mentions.push(CycleMention {
             caller,
             callee: global.member(),
-            place: self.count_place(),
+            place: self.count_kept().count_place(),
             call: None,
             handed: Box::default(),
         });

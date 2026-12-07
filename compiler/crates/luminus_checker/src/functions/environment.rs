@@ -52,6 +52,7 @@
 
 use luminus_checker_tokens::in_front::EnvironmentInWork;
 use luminus_rules::HoldsConverting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
 
@@ -98,7 +99,7 @@ pub(super) fn within<'s, T>(
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
     let first = check.environments().len();
-    let lambdas = check.lambdas_open();
+    let lambdas = check.count_kept().lambdas_open();
     let environment = EnvironmentInWork {
         node,
         binder,
@@ -120,7 +121,7 @@ pub(super) fn within<'s, T>(
 /// A name of the scope around the innermost lambda, read where it is
 /// written: through the environment where it is a token.
 pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Typed>> {
-    if in_force(check).is_none() || !check.made_outside_lambda(local) {
+    if in_force(check).is_none() || !check.count_kept().made_outside_lambda(local) {
         return Ok(None);
     }
     let type_ = check.local_type(local);

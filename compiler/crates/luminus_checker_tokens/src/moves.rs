@@ -28,6 +28,7 @@ use super::*;
 use crate::errors::named;
 use crate::layer::Tokens;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 
 /// The instance of a trait of the moves at the former of a token
 /// (`language/tokens.md`, The moves): the member the table holds at the
@@ -735,7 +736,11 @@ pub fn written(check: &mut Tokens<'_>, held: &Held) -> Stopping<Typed> {
     if let Some(part) = crate::in_front::through(check, held.local, &held.path, held.type_)? {
         return Ok(part);
     }
-    let subjects: Vec<luminus_rules::Subject> = held.path.iter().map(|_| check.subject()).collect();
+    let subjects: Vec<luminus_rules::Subject> = held
+        .path
+        .iter()
+        .map(|_| check.counting().subject())
+        .collect();
     let mut part = check.variable(Fresh::NEW, held.local)?;
     for (&field, subject) in held.path.iter().zip(subjects.into_iter().rev()) {
         let whole = crate::checked::inferred_here(check, part)?;
@@ -819,7 +824,7 @@ pub(crate) fn moved_through<'s>(
                 statement.clone(),
                 given,
                 |check, given| {
-                    let began = check.began();
+                    let began = check.counting().began();
                     let at = instance_mentioned(check, instance)?;
                     let applied = crate::called::call_written(
                         check,
@@ -842,14 +847,14 @@ pub(crate) fn moved_through<'s>(
         .map(|(name, operand)| (Some(name), operand))
         .collect();
     let made = crate::in_front::write_in_front(check, statement, operands, |check, operands| {
-        let began = check.began();
+        let began = check.counting().began();
         // The call and its field are announced before the instance is
         // written, as the walk announces a call and a field before it
         // walks the callee: the instance is used as a callee, which a
         // tracked function holds `ghost` and calls all the same.
         crate::checked::stand_at(check, at_node(node));
-        let called = check.subject();
-        let projected = check.subject();
+        let called = check.counting().subject();
+        let projected = check.counting().subject();
         let applied = match bound {
             Some(bound) => check.variable(Fresh::NEW, bound)?,
             None => instance_mentioned(check, instance)?,

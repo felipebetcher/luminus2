@@ -33,7 +33,7 @@
 
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::HoldsCountKept;
 use luminus_terms::arithmetic::Certificate;
 
 use crate::kernel::asked::Asked;
@@ -82,7 +82,7 @@ impl<'s> Typing<'s> {
         locals: u32,
         certificate: Vec<u32>,
     ) -> PartStep<Decided> {
-        self.enter_erased();
+        self.count_kept_mut().enter_erased();
         let rule = Decided {
             node,
             locals,
@@ -192,11 +192,11 @@ impl<'s> Typing<'s> {
     ///
     /// What the rules refuse of the term, and `NotAType` where it is none.
     pub(crate) fn decided_goal(&mut self, term: Term) -> Result<Value, Refusal> {
-        self.enter_erased();
+        self.count_kept_mut().enter_erased();
         let typed = self
             .infer_written(term, Environment::EMPTY)
             .and_then(|goal| self.goal_typed(&goal).map(|()| goal));
-        self.leave();
+        self.count_kept_mut().leave();
         Ok(self.value(&typed?)?)
     }
 
@@ -318,7 +318,7 @@ impl Parts for Decided {
             certificate,
         } = *self;
         check.goal_typed(&goal)?;
-        check.leave();
+        check.count_kept_mut().leave();
         let goal_value = check.value(&goal)?;
         check.decided_reads(goal_value, locals, &certificate)?;
         let goal_term = check.here(&goal);

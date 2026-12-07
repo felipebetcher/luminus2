@@ -10,6 +10,7 @@ use crate::walk::layer::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::checked::checked;
 use luminus_reduced::{Children, Node};
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::{Kind, Member, Target};
 use luminus_rules::{AwaitedBody, AwaitedSignature, Expected, Fresh, Typed, Value};
 
@@ -20,7 +21,7 @@ use luminus_rules::{AwaitedBody, AwaitedSignature, Expected, Fresh, Typed, Value
 /// (`language/theory.md`, rule 6 of Rules): the field holds the name of
 /// the member, which is an action or none by its own body.
 pub(crate) fn lifts(check: &Walking<'_>) -> bool {
-    check.state.scope().is_empty() && check.given_whole()
+    check.state.scope().is_empty() && check.count_kept().given_whole()
 }
 
 /// Writes a function as a member of the block: `walk` answers the type of

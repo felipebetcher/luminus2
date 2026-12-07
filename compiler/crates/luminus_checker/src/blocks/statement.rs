@@ -24,6 +24,7 @@ use luminus_reduced::{
     Binding, Declaring, Expression, FunctionWritten, Name, Node, PartWithEnds, Statement,
     StatementForm,
 };
+use luminus_rules::ReadsCountKept;
 use luminus_rules::Typed;
 
 /// What a value a block binds by name is: a `type`, a function whose
@@ -60,7 +61,7 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
         Some(FunctionWritten::Function { .. }) => true,
         Some(FunctionWritten::Lambda { .. } | FunctionWritten::Type { .. }) | None => false,
     };
-    if !check.position_here().in_code() || !in_front || !function {
+    if !check.count_kept().position_here().in_code() || !in_front || !function {
         return Ok(ByName::Value);
     }
     crate::definitions::local::read(check, value).map(ByName::Function)

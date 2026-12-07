@@ -29,6 +29,8 @@ use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::checked::stand_at;
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Name, Node};
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// The type a statement that binds one name declares.
@@ -56,7 +58,7 @@ pub(crate) fn bind_unnamed(
     value: Node,
     type_: Option<Value>,
 ) -> Stopping<luminus_rules::Local> {
-    let begun = check.statement_depth();
+    let begun = check.counting().statement_depth();
     statement_begins(check, begun, true);
     let declared = type_.map(|type_| Declared::Of(type_, false));
     bind(check, None, declared, value).map(|(_, binding)| binding)
@@ -156,7 +158,7 @@ pub(crate) fn opened_statement<'s>(
         writing.reserve(check, count);
         let mut bindings = Vec::with_capacity(count);
         let opened = (|| {
-            let subject = check.subject();
+            let subject = check.counting().subject();
             let part = check.variable(Fresh::NEW, whole)?;
             let part = luminus_checker_tokens::checked::inferred_here(check, part)?;
             bindings = check.open_statement(&mut writing.sequence, part, &subject, &interned)?;
@@ -211,7 +213,7 @@ pub(crate) fn bind_with<'s>(
         | Marking::Holding { .. } => (constant, None, value),
     };
     // Where nothing runs, `constant` changes nothing.
-    let constant = constant && check.position_here().in_code();
+    let constant = constant && check.count_kept().position_here().in_code();
     // The declared type is filled as at the end of a statement before
     // the value is read against it, as a signature is.
     let binding = ended(check, |check| {

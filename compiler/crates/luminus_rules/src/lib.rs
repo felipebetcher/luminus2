@@ -71,6 +71,7 @@ pub use luminus_conversion::unify::Equation;
 pub use luminus_conversion::values_of::ValuesAt;
 pub use luminus_count::action::Reason;
 pub use luminus_count::here::Standing;
+pub use luminus_count::layer::{HoldsCounting, ReadsCountKept};
 pub use luminus_count::log::{
     Began, Fault, FoundFor, MarkInside, Nowhere, StatementDepth, StuckAt, Subject, WalkGave,
     WalkHeld,

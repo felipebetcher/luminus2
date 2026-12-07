@@ -18,6 +18,8 @@ use luminus_checker_state::checker::{
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::Class;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{
@@ -35,7 +37,7 @@ pub fn body<'s, L: crate::layer::ReachesTokens<'s>>(
 ) -> Stopping<Typed> {
     let run = &mut check.tokens().state;
     let depth = run.scope().len();
-    let begun = check.tokens().statement_depth();
+    let begun = check.tokens().counting().statement_depth();
     let (front, walked) =
         crate::layer::framed(check, Front::Body(expected, begun, ends, false), walk)?;
     let typed = walked?;
@@ -83,7 +85,7 @@ pub fn erased_statement_here(check: &Tokens<'_>) -> bool {
         Some(Front::Body(_, begun, _, _)) => begun,
         Some(Front::Closed) | None => return false,
     };
-    check.erased_in_front_of(depth)
+    check.count_kept().erased_in_front_of(depth)
 }
 
 /// Runs `write` with the sequence in work taken out of its front, to
@@ -169,7 +171,7 @@ pub fn bound_local(
     typed: Typed,
 ) -> Stopping<Option<luminus_rules::Local>> {
     let Some(mut writing) = take(check) else {
-        check.began_unused(began)?;
+        check.counting().began_unused(began)?;
         return Ok(None);
     };
     let bound = bind(check, &mut writing, (node, began, None), typed, false);
@@ -190,7 +192,7 @@ pub(crate) fn bound_as(
     typed: Typed,
 ) -> Stopping<Option<luminus_rules::Local>> {
     let Some(mut writing) = take(check) else {
-        check.began_unused(began)?;
+        check.counting().began_unused(began)?;
         return Ok(None);
     };
     let bound = bind_as(
@@ -281,7 +283,7 @@ pub fn opened_local(
     local: luminus_rules::Local,
     count: usize,
 ) -> Stopping<Option<Vec<luminus_rules::Local>>> {
-    if check.position_here().in_type() && !erased_statement_here(check) {
+    if check.count_kept().position_here().in_type() && !erased_statement_here(check) {
         return Ok(None);
     }
     let Some(mut writing) = take(check) else {
@@ -291,7 +293,7 @@ pub fn opened_local(
     let mut bindings = Vec::with_capacity(count);
     let statement = writing.statement.clone();
     let outcome = write_in_front(check, statement, (), |check, ()| {
-        let subject = check.subject();
+        let subject = check.counting().subject();
         let whole = check.variable(Fresh::NEW, local)?;
         let whole = crate::checked::inferred_here(check, whole)?;
         bindings =
@@ -357,7 +359,7 @@ pub fn taken_apart(
         // It takes the proof apart here, so it reads the indices of its type
         // where it stands (`alone`).
         crate::in_front::alone(check, check.local_type(proof))?;
-        let subject = check.subject();
+        let subject = check.counting().subject();
         let whole = check.variable(Fresh::NEW, proof)?;
         let whole = crate::checked::inferred_here(check, whole)?;
         let sequence = &mut writing.sequence;
@@ -406,7 +408,7 @@ pub fn bound(
     typed: Typed,
 ) -> Stopping<Result<Typed, Typed>> {
     let Some(mut writing) = take(check) else {
-        check.began_unused(began)?;
+        check.counting().began_unused(began)?;
         return Ok(Err(typed));
     };
     let bound = bind(check, &mut writing, (node, began, None), typed, false);
@@ -542,12 +544,12 @@ pub(crate) fn reserved_local(
     began: Began,
     placeholder: &Typed,
 ) -> Stopping<Option<(luminus_rules::Local, Reservation)>> {
-    if check.position_here().in_type() && !erased_statement_here(check) {
-        check.began_unused(began)?;
+    if check.count_kept().position_here().in_type() && !erased_statement_here(check) {
+        check.counting().began_unused(began)?;
         return Ok(None);
     }
     let Some(mut writing) = take(check) else {
-        check.began_unused(began)?;
+        check.counting().began_unused(began)?;
         return Ok(None);
     };
     writing.reserve(check, 1);
@@ -575,7 +577,7 @@ pub(crate) fn reserved_local(
 /// closed.
 pub fn in_force(check: &Tokens<'_>) -> Option<usize> {
     let (at, in_work) = check.frames.innermost::<EnvironmentInWork>()?;
-    (in_work.lambdas == check.lambdas_open() && !in_work.closed).then_some(at)
+    (in_work.lambdas == check.count_kept().lambdas_open() && !in_work.closed).then_some(at)
 }
 
 /// Whether the search offers a token of the scope around the innermost
@@ -612,7 +614,7 @@ pub fn through(
     path: &[u32],
     type_: Value,
 ) -> Stopping<Option<Typed>> {
-    if !check.made_outside_lambda(local) {
+    if !check.count_kept().made_outside_lambda(local) {
         return Ok(None);
     }
     let Some(at) = in_force(check) else {
@@ -736,7 +738,7 @@ impl<'s> Writing<'s> {
         Self {
             sequence: check.sequence(Fresh::NEW, expected, names.max(1)),
             in_statement: Vec::new(),
-            statement: check.statement_depth(),
+            statement: check.counting().statement_depth(),
             serial,
             depth: check.state.scope().len(),
             lent: false,

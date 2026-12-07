@@ -88,7 +88,9 @@
 use luminus_checker_state::checker::Reading;
 use luminus_diagnostics::Code;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Nesting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::{Class, Known, Read as _, Unknown};
 use luminus_rules::{
     Blocked, Conversion, EliminationShape, Environment, Escape, Expected, Fitted, GoalHead, GoesOn,
@@ -1478,7 +1480,7 @@ fn entered_scope(
             hypotheses.indexed[place].waited = waited;
         }
         // Rule 5, as the count states it (`luminus_count`, `paths.rs`).
-        let ends = check.binding_ends(local);
+        let ends = check.counting().binding_ends(local);
         if stuck_on(check, place, ends)? == Some(true) {
             let found = Hypothesis {
                 position: position as u32,
@@ -2447,7 +2449,7 @@ pub fn found_at(
 
 /// Notes what an unknown is for and where it was made.
 fn noted(check: &mut Asking<'_>, unknown: Unknown, at: impl Where, role: Purpose) {
-    let computed = check.position_here().computed();
+    let computed = check.count_kept().position_here().computed();
     let place = at.place(&check.state);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (role, place, computed);

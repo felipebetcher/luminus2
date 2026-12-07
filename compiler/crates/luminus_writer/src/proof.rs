@@ -12,7 +12,7 @@
 
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::HoldsCountKept;
 use luminus_terms::{
     Binder, BinderLevel, Bound, Class, Default, Inferable, Kind, Term, Unknown, Variable,
 };
@@ -346,7 +346,7 @@ impl<'s> Writing<'s> {
             let home = writing
                 .entry_environment(unknown)
                 .ok_or_else(|| Unwritten::Refused(Wrong::malformed().into()))?;
-            writing.enter_erased();
+            writing.count_kept_mut().enter_erased();
             // Checked against the type of the hole: a proof of what
             // conversion makes of it, as a congruence to a call that
             // computes to a value. It stands where the hole does, so it is
@@ -355,7 +355,7 @@ impl<'s> Writing<'s> {
             if let Ok(read) = &read {
                 writing.stands_inside(read);
             }
-            writing.leave();
+            writing.count_kept_mut().leave();
             let read = read.map_err(|refusal| Unwritten::Refused(refusal.bare()))?;
             Ok((term, read))
         });

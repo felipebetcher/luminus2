@@ -24,6 +24,8 @@ use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_no
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{BinderPart, DefaultPart, Fresh, Held, Typed, Value};
 
 /// The invariants of a loop at its entry (`language/values.md`, `loop`,
@@ -160,7 +162,9 @@ pub(super) fn owed_at_entry(
 ) -> Stopping<Option<(Value, luminus_checker_asking::token_requests::Held)>> {
     use luminus_checker_state::checker::Tried;
     use luminus_names::role_table::Role;
-    if check.position_here().nothing_runs() || check.state.offered(Role::Obligations).is_none() {
+    if check.count_kept().position_here().nothing_runs()
+        || check.state.offered(Role::Obligations).is_none()
+    {
         return Ok(None);
     }
     let tried = luminus_checker_state::checker::attempt(check, |check| {
@@ -351,7 +355,7 @@ pub(super) fn call_loop_at_entry<'s>(
     let join_type = check.local_type(local);
     let at = luminus_checker_tokens::stages::Boundary::paths_meet();
     luminus_checker_tokens::stages::pressed(check, at, |check| {
-        match check.verdict_waits(join_type)? {
+        match check.counting().verdict_waits(join_type)? {
             Some(on) => Err(luminus_checker_state::checker::waits(on)),
             None => Ok(()),
         }
@@ -390,7 +394,7 @@ pub(super) fn call_loop_at_entry<'s>(
         })?;
         operands.push(Operand::Walked { node, part });
     }
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let function = check.variable(Fresh::NEW, local)?;
     call_with(check, node, function, subject, operands, None)
 }

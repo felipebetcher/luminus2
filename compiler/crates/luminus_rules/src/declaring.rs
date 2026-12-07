@@ -12,7 +12,8 @@
 use crate::value::Environment;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::RefiningForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::Block;
 use luminus_terms::Depth;
 use luminus_terms::Known;
@@ -66,12 +67,12 @@ impl<'s> crate::admission::check::Check<'s> {
     /// then on, so it ends no statement and is admitted nowhere
     /// (`bracket_open`). O(the refinements in force).
     pub fn statement_starts(&mut self) {
-        if self.bracket_open() {
-            self.mark_replaced();
+        if self.count_kept().bracket_open() {
+            self.count_kept_mut().mark_replaced();
             return;
         }
         // What a statement that failed left open is given up with it.
-        self.forget_begun();
+        self.count_kept_mut().forget_begun();
         drop(self.work_mut().detach(Depth::OUTERMOST));
         self.work_mut().stand_in(Fresh::NEW, Environment::EMPTY);
         self.converting().refine_to(None);

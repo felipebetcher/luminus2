@@ -17,6 +17,8 @@
 //! Time: each, that of its question of the count. Space: where the
 //! search stands.
 
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Later, Local, Spot};
 
 use crate::checker::{Checker, Stopping};
@@ -27,7 +29,7 @@ use luminus_rules::paths::index::Order;
 /// it that holds the field path `path` (`Counting::path_spent`).
 pub fn spent(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Stopping<Option<Spot>> {
     let standing = check.state.standing_at;
-    Ok(check.path_spent(local, path, standing)?)
+    Ok(check.counting().path_spent(local, path, standing)?)
 }
 
 /// As `spent`, for the search's choice of a token, which rests on the
@@ -39,12 +41,14 @@ pub fn spent_for_choice(
     path: &[u32],
 ) -> Stopping<Option<Spot>> {
     let standing = check.state.standing_at;
-    Ok(check.path_spent_for_choice(local, path, standing)?)
+    Ok(check
+        .counting()
+        .path_spent_for_choice(local, path, standing)?)
 }
 
 /// Where the binding of a local stands (`Counting::path_bound_at`).
 pub fn bound_at(check: &mut Checker<'_>, local: Local) -> Option<Order> {
-    check.path_bound_at(local)
+    check.counting().path_bound_at(local)
 }
 
 /// As `spent`, of a use that stands before `before`
@@ -57,7 +61,9 @@ pub fn spent_before(
     before: Order,
 ) -> Stopping<Option<Spot>> {
     let standing = check.state.standing_at;
-    Ok(check.path_spent_before(local, path, before, standing)?)
+    Ok(check
+        .counting()
+        .path_spent_before(local, path, before, standing)?)
 }
 
 /// As `spent`, of a use that read a field of the local on the way
@@ -68,7 +74,9 @@ pub fn spent_through_field(
     path: &[u32],
 ) -> Stopping<Option<Spot>> {
     let standing = check.state.standing_at;
-    Ok(check.path_spent_through_field(local, path, standing)?)
+    Ok(check
+        .counting()
+        .path_spent_through_field(local, path, standing)?)
 }
 
 /// Where a statement on the path to where the search stands opened
@@ -76,7 +84,9 @@ pub fn spent_through_field(
 /// the path of the part opened (`Counting::path_opened_into_names`).
 pub fn opened_into_names(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Option<usize> {
     let standing = check.state.standing_at;
-    check.path_opened_into_names(local, path, standing)
+    check
+        .counting()
+        .path_opened_into_names(local, path, standing)
 }
 
 /// Whether a claim on a token logged at `at` stands on the path to where
@@ -84,7 +94,7 @@ pub fn opened_into_names(check: &mut Checker<'_>, local: Local, path: &[u32]) ->
 /// `luminus_checker_tokens`, `waiting.rs`).
 pub fn on_the_path(check: &mut Checker<'_>, at: u32) -> bool {
     let standing = check.state.standing_at;
-    check.claim_on_the_path(at, standing)
+    check.counting().claim_on_the_path(at, standing)
 }
 
 /// Where the walk stands on the log, kept for a part that failed there
@@ -100,10 +110,10 @@ pub struct Point {
 
 /// Where the walk stands on the log now. O(1).
 pub(crate) fn here(check: &Checker<'_>) -> Point {
-    let record = check.record_writing();
+    let record = check.count_kept().record_writing();
     Point {
         record,
-        after: check.record_last(record),
+        after: check.count_kept().record_last(record),
     }
 }
 
@@ -121,11 +131,14 @@ pub trait OnThePath<'s>: luminus_rules::Reads<'s> + Sized {
 /// `Counting::on_the_path`).
 impl<'s> OnThePath<'s> for luminus_rules::Check<'s> {
     fn reaches(check: &mut Checker<'s, Self>, point: Point) -> bool {
-        let Some(at) = point.after.or_else(|| check.record_placed(point.record)) else {
+        let Some(at) = point
+            .after
+            .or_else(|| check.count_kept().record_placed(point.record))
+        else {
             return true;
         };
         let standing = check.state.standing_at;
-        check.on_the_path(at, standing)
+        check.counting().on_the_path(at, standing)
     }
 }
 
@@ -144,7 +157,7 @@ impl<'s> OnThePath<'s> for luminus_rules::Judged<'s> {
 pub fn later(check: &mut Checker<'_>) -> Later {
     let later = check.later();
     if let Some(at) = later.stands_at() {
-        check.mark_later(at);
+        check.counting().mark_later(at);
     }
     later
 }

@@ -36,6 +36,7 @@
 //! once, and one comparison for each fact at each such part. Space: those
 //! facts.
 
+use crate::log::LogForRules;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::RefiningForRules;
 use luminus_terms::Kind;
@@ -44,11 +45,10 @@ use crate::layer::Counting;
 use crate::log::Capture;
 use crate::value::{Local, Value};
 use luminus_conversion::judgment::{JudgedFacts, Judgment, Premises};
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Rule;
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
     /// Judges what the lambdas of the member captured, each a fault where
     /// its type is not capturable.
     pub(super) fn judge_captures(&mut self, captures: Vec<Capture>) -> Rule<()> {
@@ -93,7 +93,7 @@ impl<'s> Counting<'s> {
                 .is_some()
             {
                 self.count.place = capture.place;
-                self.fault(
+                self.count.fault(
                     FaultKind::CaptureOfFactNotObjective,
                     Some(capture.local),
                     None,
@@ -109,10 +109,10 @@ impl<'s> Counting<'s> {
     /// those before each).
     fn captured_type(&mut self, local: Local, path: &[u32]) -> Rule<Value> {
         let mut value = Value::Local(local);
-        let mut type_ = self.state().region()[local].type_();
+        let mut type_ = self.machine.region()[local].type_();
         for &field in path {
             let (_, field_type) = self.field_type(type_, value, field)?;
-            value = self.evaluating(|machine, work| machine.project(work, value, field))?;
+            value = self.machine.project(self.writer, value, field)?;
             type_ = field_type;
         }
         Ok(type_)

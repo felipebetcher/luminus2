@@ -60,6 +60,7 @@
 //! beside the reading of `array_length`.
 
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{ProofPart, ProofStep, StandsFor, Value};
 
 use luminus_diagnostics::{Code, Message};
@@ -598,7 +599,12 @@ fn held_value(
     value: Value,
     asked: Value,
 ) -> Stopping<Option<Value>> {
-    if check.in_hand_value(value, type_).refused_as_none()? != Some(true) {
+    if check
+        .counting()
+        .in_hand_value(value, type_)
+        .refused_as_none()?
+        != Some(true)
+    {
         return Ok(None);
     }
     let Some((proof, filled)) = lemma(check, Role::Held, &[type_, value])? else {

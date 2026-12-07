@@ -47,7 +47,8 @@
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::KnownForRules;
 use luminus_conversion::rules_only::QuestionsForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::{Kind, Known};
 use luminus_values::enumerations::BoundForm;
 use luminus_work::layer::HoldsWork;
@@ -357,7 +358,7 @@ impl Typing<'_> {
     /// `Misplaced` where the token stands elsewhere, and the bound of the
     /// check.
     pub fn left_in_main(&mut self, token: Typed) -> Rule<()> {
-        let Some(first) = self.main_in_work() else {
+        let Some(first) = self.count_kept().main_in_work() else {
             return Err(Wrong::malformed().into());
         };
         let type_ = token.type_();
@@ -369,7 +370,7 @@ impl Typing<'_> {
         }
         self.token_begins(type_)?;
         self.take_place(&token)?;
-        self.leave();
+        self.count_kept_mut().leave();
         Ok(())
     }
 

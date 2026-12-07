@@ -26,6 +26,7 @@ use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::fields;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
@@ -84,7 +85,7 @@ pub(crate) fn formed<'s>(
             return Ok(None);
         }
     }
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let head = infer(check, primary)?;
     let head_type = head.type_();
     let value = check.value(&head)?;

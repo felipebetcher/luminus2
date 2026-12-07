@@ -13,8 +13,11 @@ use crate::kernel::typed::Typed;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::LevelForRules;
 use luminus_conversion::rules_only::SitesForRules;
-use luminus_count::for_rules::{CountingForRules, SubjectForRules};
+use luminus_count::layer::{HoldsCountKept, HoldsCounting};
 use luminus_count::log::{Subject, SubjectKind};
+use luminus_count::rules_only::FramesForRules;
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::SubjectForRules;
 use luminus_terms::{Class, Form, Inferable, Read, Target};
 use luminus_work::builder::Fresh;
 use luminus_work::layer::HoldsWork;
@@ -139,22 +142,23 @@ impl<'s> Typing<'s> {
         let holding = self.take_passing(&value)?;
         let value_type = value.type_();
         let whole = self.value(&value)?;
-        let (mark, type_) = self.field_type(value_type, whole, field)?;
+        let (mark, type_) = self.counting().field_type(value_type, whole, field)?;
         // A field of a proof is read only where it is a proposition.
         if self.converting().is_proposition(value_type)?
             && !self.converting().is_proposition(type_)?
         {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::DataOutOfProof).into());
         }
-        self.names_its_value(subject)?;
+        self.counting().names_its_value(subject)?;
         // A capture is a path: what a lambda took of a local by a path
         // written is the field read of it. A path is a variable or a
         // projection of one, by its term: a value that only comes to a
         // path, `{ q = pair; q }`, took the local whole.
         if self.written_path(value.term().term()) {
-            self.capture_narrowed(subject.raised(), field);
+            self.count_kept_mut()
+                .capture_narrowed(subject.raised(), field);
         }
-        self.take_subject(
+        self.count_kept_mut().take_subject(
             subject,
             SubjectKind::Project {
                 whole: value_type,
@@ -212,16 +216,16 @@ impl<'s> Typing<'s> {
             Some(_) => None,
             None => Some(self.local_level(local, None).ok_or(Wrong::malformed())?),
         };
-        let type_ = self.mention_local(local);
+        let type_ = self.counting().mention_local(local);
         let environment = self.work().environment(node);
-        self.captured(local, environment);
+        self.counting().captured(local, environment);
         let holding = self.local_holding(local);
         let mut typed = self.typed(node, type_, holding, |builder| {
             builder
                 .at(level.expect("a node to write has the level of its local"))
                 .term()
         });
-        typed.made.frame = self.holds_frame(type_)?;
+        typed.made.frame = self.counting().holds_frame(type_)?;
         Ok(typed)
     }
 }

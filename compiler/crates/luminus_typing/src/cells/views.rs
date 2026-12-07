@@ -33,7 +33,8 @@
 
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, ReadsCountKept};
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::{Class, WrittenPrimitive};
 
 use crate::kernel::layer::Typing;
@@ -63,7 +64,7 @@ impl<'s> Typing<'s> {
         if count == 0 || self.some_type(some)? != Some(count as u32 + 1) {
             return Err(Wrong::View.into());
         }
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         let rule = View {
             node,
             at,
@@ -173,8 +174,8 @@ impl<'s> Typing<'s> {
     /// then the token it takes (`Viewed`).
     pub fn viewed(&mut self, node: Fresh, into: bool) -> PartStep<Viewed> {
         // What it moves stands where it begins, not where its parts end.
-        let place = self.count_place();
-        self.enter_type();
+        let place = self.count_kept().count_place();
+        self.count_kept_mut().enter_type();
         PartStep::asks(
             self,
             Box::new(Viewed {
@@ -240,18 +241,18 @@ impl Parts for View {
         match self.asked() {
             ViewPart::Value(_) => {
                 check.take(&part)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let binder = check.view_binder(self.some, &given)?;
                 check.fits_alone(part.type_(), binder)?;
                 let value = check.value(&part)?;
                 self.values.push((part, value));
-                check.enter_type();
+                check.count_kept_mut().enter_type();
                 Ok(PartStep::asks(check, self, PartAt::Any))
             }
             ViewPart::Type => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let pointer = check.value(&part)?;
                 let Some(stated) = check.pointed(pointer)? else {
                     return Err(Wrong::Mismatch.into());
@@ -328,7 +329,7 @@ impl Parts for Viewed {
             None => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let stated = check.value(&part)?;
                 // The token is given as to a binder of its type.
                 check.token_begins(stated)?;
@@ -337,7 +338,7 @@ impl Parts for Viewed {
             }
             Some((type_, stated)) => {
                 check.take(&part)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let (whole, view) = match self.into {
                     true => (part.type_(), stated),
                     false => (stated, part.type_()),

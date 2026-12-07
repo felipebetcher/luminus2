@@ -16,7 +16,7 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::EqualityForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::telescope::Telescope;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::HoldsCountKept;
 use luminus_work::builder::Fresh;
 use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
@@ -96,7 +96,7 @@ impl Parts for Cast {
                 check
                     .converting()
                     .proves_equal(part.type_(), sides.0, sides.1)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let asked = check.expected(sides.0);
                 let next = Self::Value {
                     node,
@@ -251,7 +251,7 @@ impl Parts for Ap {
                 let type_ = check
                     .converting()
                     .equal_at(equality.former, sort, at_one, at_other)?;
-                check.leave();
+                check.count_kept_mut().leave();
                 let [family, left, right] = parts;
                 let family = check.here_inferred(&family)?;
                 let (left, right) = (check.here(&left), check.here(&right));
@@ -301,7 +301,7 @@ impl<'s> Typing<'s> {
     /// The levels of the equality add no fact: the proof is read for its
     /// two sides, in either order, at whatever sort it states them.
     pub fn cast(&mut self, node: Fresh) -> PartStep<Cast> {
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         PartStep::asks(self, Box::new(Cast::From { node }), PartAt::Any)
     }
 
@@ -313,7 +313,7 @@ impl<'s> Typing<'s> {
     /// own: its type is made here and not typed. Its first step asks the
     /// family (`Ap`, `parts.rs`).
     pub fn ap(&mut self, node: Fresh) -> PartStep<Ap> {
-        self.enter_erased();
+        self.count_kept_mut().enter_erased();
         PartStep::asks(self, Box::new(Ap::Family { node }), PartAt::Any)
     }
 }

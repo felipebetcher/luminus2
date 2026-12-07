@@ -10,11 +10,10 @@ use crate::value::Value;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::BuiltForRules;
 use luminus_conversion::rules_only::ConstructorsForRules;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
     /// How many constructors of a type fit it, by the unification of its
     /// indices, and can be built (`built.rs`): what rule 5 asks of a
     /// `match` that runs on a value with no tag. Nothing stays defined.
@@ -28,15 +27,15 @@ impl<'s> Counting<'s> {
         let Some(former) = self
             .converting()
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Err(Wrong::NotAnInductive.into());
         };
         let built = self.converting().constructors_built(former)?;
         let mut fitting = 0;
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
+            .machine
+            .constructor_mentions(self.writer, former.mention());
         for (constructor, built) in constructors.into_iter().zip(built) {
             if built == luminus_conversion::built::Built::Never {
                 continue;
@@ -44,7 +43,7 @@ impl<'s> Counting<'s> {
             // What the constructor's fit puts in force ends with it.
             let each = luminus_conversion::layer::Refined::ByTheWalk;
             let fits = luminus_structures::setting::with(self, each, |check| {
-                let scrutinee = check.state_mut().values().local(type_);
+                let scrutinee = check.machine.values().local(type_);
                 check.converting().fit::<Refusal>(
                     former,
                     constructor,
@@ -66,7 +65,7 @@ impl<'s> Counting<'s> {
         let Some(former) = self
             .converting()
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(false);
         };

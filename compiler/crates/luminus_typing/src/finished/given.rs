@@ -4,7 +4,7 @@
 //!
 //! Time: O(the term), as the walk of the driver (`walk.rs`).
 
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::HoldsCountKept;
 use luminus_terms::{Read as _, Term};
 use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
@@ -23,8 +23,8 @@ impl ReadsBack for Typing<'_> {
         written_back: bool,
     ) -> Result<Typed, Refusal> {
         let around = std::mem::replace(&mut self.reading_back, written_back);
-        self.enter_erased();
-        self.reading_back(true);
+        self.count_kept_mut().enter_erased();
+        self.count_kept_mut().reading_back(true);
         let typed = match read {
             ReadAs::Checked(expected) => self.check_term(term, environment, expected),
             ReadAs::Inferred => self.infer_written(term, environment),
@@ -34,8 +34,8 @@ impl ReadsBack for Typing<'_> {
         if let Ok(typed) = &typed {
             self.stands_inside(typed);
         }
-        self.reading_back(false);
-        self.leave();
+        self.count_kept_mut().reading_back(false);
+        self.count_kept_mut().leave();
         self.reading_back = around;
         typed
     }

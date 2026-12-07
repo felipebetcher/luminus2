@@ -19,6 +19,7 @@ use luminus_checker_tokens::checked::checked;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::Class;
 use luminus_rules::{
     Asked, BinderPart, DefaultPart, Expected, Fresh, QuoteTarget, Shape, Sign, Typed, Value,
@@ -137,7 +138,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
                 ),
             ));
         };
-        let began = check.began();
+        let began = check.counting().began();
         // The field stands in the tuple once its type is made: what its
         // walk uses is counted there.
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, form.value))?;

@@ -48,6 +48,7 @@ use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Value;
 
 /// The signals a loop names, of the type of its invariant that plays
@@ -135,7 +136,7 @@ pub(crate) fn wait(
             continue;
         }
         let part = luminus_rules::Typing::part_apart(check, |check| {
-            let subject = check.subject();
+            let subject = check.counting().subject();
             let function = luminus_checker_asking::library::library(
                 check,
                 node,

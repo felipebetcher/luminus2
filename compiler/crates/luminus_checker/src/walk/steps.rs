@@ -77,6 +77,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_reduced::{Children, LiteralKind, Name, Node, TypeSource};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Nesting, Refusal, Subject, Typed};
 
@@ -392,7 +393,9 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     match walk.place {
         Some(place) => crate::front::bound_in_front::settle(check, place.reservation, gave)?,
         // What a jump gives is the loop's, held where the loop gives it.
-        None if jump => check.given_nowhere(gave, luminus_rules::Nowhere::Jump)?,
+        None if jump => check
+            .counting()
+            .given_nowhere(gave, luminus_rules::Nowhere::Jump)?,
         // The call gives a new value: the statement that binds it must
         // know before its name is bound.
         None if raised != luminus_rules::Verdict::Term
@@ -412,10 +415,12 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
                 ),
             ));
         }
-        None if walk.statement.is_some() => check.walk_gives(gave)?,
+        None if walk.statement.is_some() => check.counting().walk_gives(gave)?,
         // No statement stood where the walk did: what it typed is a term,
         // or the rules refuse it.
-        None => check.given_nowhere(gave, luminus_rules::Nowhere::Term)?,
+        None => check
+            .counting()
+            .given_nowhere(gave, luminus_rules::Nowhere::Term)?,
     }
     // The part is written where the walk stood, under what its branches
     // learned: a function or a tuple is bound with its type, written

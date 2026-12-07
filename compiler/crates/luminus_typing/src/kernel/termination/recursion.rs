@@ -16,6 +16,7 @@ use crate::kernel::termination::bodies::LabelEntry;
 use crate::value::{Local, Value};
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::KnownForRules;
+use luminus_count::layer::HoldsCounting;
 use luminus_structures::Part;
 use luminus_terms::Member;
 use luminus_work::layer::HoldsWork;
@@ -421,7 +422,7 @@ impl<'s> Typing<'s> {
             // A piece of a binder is smaller than it: a cycle that hands
             // pieces on makes as many copies as the value has levels.
             if let Passed::Piece(from) = self.passed(value, parameters)?
-                && self.is_constant(parameters[from as usize])
+                && self.counting().is_constant(parameters[from as usize])
             {
                 handed.push(Handed {
                     from,
@@ -436,11 +437,11 @@ impl<'s> Typing<'s> {
             {
                 itself = self.evaluating(|machine, work| machine.force(work, bound))?;
             }
-            for local in self.locals_named(value)? {
+            for local in self.counting().locals_named(value)? {
                 let Some(from) = parameters.iter().position(|parameter| *parameter == local) else {
                     continue;
                 };
-                if !self.is_constant(local) {
+                if !self.counting().is_constant(local) {
                     continue;
                 }
                 handed.push(Handed {

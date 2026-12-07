@@ -42,6 +42,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Name, Node, TypeSource};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Expected, Shape, Typed, Value};
 
 /// A block: its statements in a loop, each by the rule of a statement of
@@ -90,7 +91,7 @@ fn count_finished(check: &mut Walking<'_>) {
     if sequences != 1 {
         return;
     }
-    check.count_finished();
+    check.counting().count_finished();
 }
 
 /// A block's statements, then its value: where it is an end of a part in
@@ -150,7 +151,7 @@ fn statements_and_value<'s>(
 ) -> Stopping<Typed> {
     let mut walked = Ok(());
     if !owed.is_empty() {
-        let begun = check.statement_depth();
+        let begun = check.counting().statement_depth();
         statement_begins(check, begun, false);
         walked = ended(check, |check| {
             crate::places::place::binder_cells(check, node, &owed)
@@ -162,7 +163,7 @@ fn statements_and_value<'s>(
             break;
         }
         let first = check.state.scope().len();
-        let begun = check.statement_depth();
+        let begun = check.counting().statement_depth();
         statement_begins(check, begun, false);
         walked = ended(check, |check| statement(check, item))
             // What lives for the statement, an access a fact thawed and

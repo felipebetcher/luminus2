@@ -51,6 +51,7 @@ use luminus_rules::Expected;
 use luminus_rules::Fresh;
 use luminus_rules::Held;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Nesting;
 use luminus_rules::Shape;
 use luminus_rules::Subject;
@@ -89,7 +90,7 @@ pub fn call_written<'s, L: crate::layer::ReachesTokens<'s>>(
     let signs = check.tokens().converting().signature(&telescope)?;
     let filled = filled_by_name(check, &function, &signs, operands)?;
     stand_at(check.tokens(), at_node(node));
-    let subject = check.tokens().subject();
+    let subject = check.tokens().counting().subject();
     fill_and_call(check, node, function, subject, signs, filled, entry)
 }
 
@@ -782,7 +783,7 @@ pub fn refuted_body(
         if !decided && !dead {
             return Ok(Tried::GivenUp(()));
         }
-        let subject = check.subject();
+        let subject = check.counting().subject();
         let proof = crate::checked::inferred_here(check, proof)?;
         let asking = check.eliminate(Fresh::NEW, proof, &subject, Vec::new(), false)?;
         let mut step: luminus_rules::SplitStep<luminus_rules::OfMatch> =
@@ -913,7 +914,7 @@ pub fn constructed(check: &mut Tokens<'_>, node: Node, expected: Expected) -> St
     }
     let telescope = check.converting().telescope(declared)?;
     let signs = check.converting().signature(&telescope)?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let count_all = signs.len();
     let mut left_out_at = vec![parameters.is_none(); count.min(count_all)];
     left_out_at.resize(count_all, true);

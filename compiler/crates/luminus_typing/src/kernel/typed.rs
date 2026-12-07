@@ -74,7 +74,9 @@
 //! statements down the results of its sequences).
 
 use luminus_conversion::layer::HoldsConverting;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::EntriesForRules;
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::{Checkable, Form, Inferable, Read, Term, TermBuilder, Unknown};
 use luminus_work::layer::HoldsWork;
 
@@ -470,7 +472,7 @@ impl<'s> Typing<'s> {
             made: Made {
                 environment,
                 depth,
-                position: self.position(),
+                position: self.count_kept().position(),
                 logged: None,
                 check: self.work_kept().identity(),
                 frame: false,
@@ -552,8 +554,8 @@ impl<'s> Typing<'s> {
             return Err(Wrong::Misplaced);
         }
         match part.made.logged {
-            Some(logged) => self.stands(logged),
-            None if part.made.position != self.position() => {
+            Some(logged) => self.count_kept_mut().stands(logged),
+            None if part.made.position != self.count_kept().position() => {
                 return Err(Wrong::Misplaced);
             }
             None => {}
@@ -627,7 +629,8 @@ impl<'s> Typing<'s> {
         let (term, made) = self.work_mut().raise(term, part.made.depth);
         if let Some(unknown) = made {
             self.give_part(unknown, part.type_, part.made.environment);
-            self.made_as(unknown, luminus_work::entries::MadeAs::Raised);
+            self.counting()
+                .made_as(unknown, luminus_work::entries::MadeAs::Raised);
         }
         term
     }
@@ -655,7 +658,7 @@ impl<'s> Typing<'s> {
     /// gives the part on: whoever takes it later places nothing. O(1).
     pub(crate) fn stands_inside<C: Checkable>(&mut self, part: &Typed<C>) {
         if let Some(logged) = part.made.logged {
-            self.stands(logged);
+            self.count_kept_mut().stands(logged);
         }
     }
 
@@ -666,7 +669,7 @@ impl<'s> Typing<'s> {
     /// O(1).
     pub fn taken_up(&mut self, mut part: Typed) -> Typed {
         if let Some(logged) = part.made.logged.take() {
-            self.stands(logged);
+            self.count_kept_mut().stands(logged);
         }
         part
     }
@@ -679,7 +682,7 @@ impl<'s> Typing<'s> {
     /// up. O(the locals the walk used and their uses).
     pub fn given_up<C: Checkable>(&mut self, part: Typed<C>) {
         if let Some(logged) = part.made.logged {
-            self.placed_nowhere(logged);
+            self.count_kept_mut().placed_nowhere(logged);
         }
     }
 
@@ -810,7 +813,7 @@ impl<'s> Typing<'s> {
             made: Made {
                 environment,
                 depth,
-                position: self.position(),
+                position: self.count_kept().position(),
                 logged: None,
                 check: self.work_kept().identity(),
                 frame: false,
@@ -841,7 +844,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn write_defined(&mut self, member: Member, body: &Typed) {
         // Read only where a mention of the static cell stood at the value
         // of a definition of the statement.
-        let static_cell = self.static_at_value()
+        let static_cell = self.count_kept().static_at_value()
             && match self.value(body) {
                 Ok(value) => matches!(self.converting().static_called(value), Ok(Some(_))),
                 Err(_) => false,

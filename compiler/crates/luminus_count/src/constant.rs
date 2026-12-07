@@ -102,7 +102,6 @@ use luminus_conversion::rules_only::MentionsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::rules_only::WalkForRules;
 use luminus_terms::{Declaration, Known};
-use luminus_work::layer::HoldsWork;
 
 use crate::layer::Counting;
 use crate::log::StuckAt;
@@ -144,28 +143,15 @@ enum Stops {
     At(StuckAt),
 }
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
     /// Whether a value is the static cell (`language/values.md`,
     /// `memory.static`), and then whether it is called: a call makes a
     /// cell, and the name alone is the function that makes one. O(1).
     // tidy(as_it_stands): a value as written, the call of the static cell or not
     pub(crate) fn static_cell(&self, value: Value) -> Option<bool> {
-        let node = value.as_it_stands().member_applied(self.state().region())?;
-        (self.state().known(self.work(), node.global()) == Some(Known::StaticCell))
+        let node = value.as_it_stands().member_applied(self.machine.region())?;
+        (self.machine.known(self.writer, node.global()) == Some(Known::StaticCell))
             .then(|| node.arguments().is_some())
-    }
-
-    /// What stops a part the checker computes from coming to a value
-    /// form, of a type where it is known; none where it does, or where it
-    /// is stuck only at a constant of the definition in work.
-    pub(crate) fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
-        let reading = Reading {
-            copied: true,
-            erased: false,
-            meets: false,
-        };
-        // What the checker computes runs with its memory.
-        self.in_checker(|check| check.stuck_in_checker(value, type_, reading))
     }
 
     /// What stops a constant a part wrote from coming to a value form
@@ -184,25 +170,6 @@ impl<'s> Counting<'s> {
             copied: true,
             erased: false,
             meets: true,
-        };
-        self.in_checker(|check| check.stuck_in_checker(value, type_, reading))
-    }
-
-    /// What stops a type the checker computes up to the variables of the
-    /// program it mentions, which are erased in it, from coming to a value
-    /// form: the argument of a `Type` binder or of a binder of a family of
-    /// types (`language/values.md`, Keys). A variable of the program, and
-    /// what stops only at one, is no stop; none where nothing else stops
-    /// it.
-    pub(crate) fn stuck_up_to_variables(
-        &mut self,
-        value: Value,
-        type_: Option<Value>,
-    ) -> Rule<Option<StuckAt>> {
-        let reading = Reading {
-            copied: true,
-            erased: true,
-            meets: false,
         };
         self.in_checker(|check| check.stuck_in_checker(value, type_, reading))
     }
@@ -251,21 +218,19 @@ impl<'s> Counting<'s> {
         let mut work = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
             let value = self.converting().weak_head(value)?;
-            if let Some(node) = value.as_it_stands().application(self.state().region()) {
+            if let Some(node) = value.as_it_stands().application(self.machine.region()) {
                 let Some(arguments) = node.arguments() else {
                     continue;
                 };
                 let constructed = value
                     .as_it_stands()
-                    .constructor_applied(self.state().region());
+                    .constructor_applied(self.machine.region());
                 let (telescope, parameters) =
-                    match self.state().declaration(self.work(), node.global()) {
+                    match self.machine.declaration(self.writer, node.global()) {
                         // A constructor holds its fields; its parameters
                         // are of its type.
                         _ if let Some(constructed) = constructed => {
-                            let type_ = self.evaluating(|machine, work| {
-                                machine.declared_type(work, node.mention())
-                            })?;
+                            let type_ = self.machine.declared_type(self.writer, node.mention())?;
                             (
                                 Some(self.converting().telescope(type_)?),
                                 constructed.parameters().count(),
@@ -286,9 +251,7 @@ impl<'s> Counting<'s> {
                                 |known| matches!(known, Known::AtOffset | Known::Retype),
                             ) =>
                         {
-                            let type_ = self.evaluating(|machine, work| {
-                                machine.declared_type(work, node.mention())
-                            })?;
+                            let type_ = self.machine.declared_type(self.writer, node.mention())?;
                             (Some(self.converting().telescope(type_)?), 0)
                         }
                         // A declared function that gives no type has no
@@ -311,10 +274,10 @@ impl<'s> Counting<'s> {
                 | Value::TupleType(_)
                 | Value::Over(_)
                 | Value::Function(_) => {}
-                Value::Literal(literal) => match self.state().region()[literal].list() {
+                Value::Literal(literal) => match self.machine.region()[literal].list() {
                     Some((_, ListItems::Each(items))) => {
                         for at in 0..items.count() {
-                            let item = self.state().region().argument(items, at);
+                            let item = self.machine.region().argument(items, at);
                             work.push((item.ok_or(Wrong::malformed())?, None));
                         }
                     }
@@ -322,7 +285,7 @@ impl<'s> Counting<'s> {
                     None => {}
                 },
                 Value::Tuple(tuple) => {
-                    let fields = self.state().region()[tuple].fields();
+                    let fields = self.machine.region()[tuple].fields();
                     let telescope = match type_
                         .map(|type_| self.converting().weak_head(type_))
                         .transpose()?
@@ -334,13 +297,13 @@ impl<'s> Counting<'s> {
                     };
                     self.held_parts(&mut work, fields, telescope, 0)?;
                 }
-                Value::Local(local) => match self.state_mut().opened_local(local) {
+                Value::Local(local) => match self.machine.opened_local(local) {
                     Some(bound) => work.push((bound, type_)),
                     None => {
                         // An address of the checker's memory is no value
                         // form: it never reaches the program.
                         if matches!(
-                            self.state().region()[local].origin(),
+                            self.machine.region()[local].origin(),
                             crate::value::Origin::Allocated
                         ) {
                             return Ok(Some(StuckAt::Allocated));
@@ -355,15 +318,14 @@ impl<'s> Counting<'s> {
                 // A vector literal is one where its arguments in the
                 // program are: `splat` or `insert` projected to its vector.
                 Value::Neutral(_)
-                    if let Some((rigid, arguments)) = self.state().first_of_call(value)
+                    if let Some((rigid, arguments)) = self.machine.first_of_call(value)
                         && self
-                            .state()
-                            .known(self.work(), self.state().region()[rigid].global())
+                            .machine
+                            .known(self.writer, self.machine.region()[rigid].global())
                             == Some(Known::VectorLiteral) =>
                 {
-                    let mention = self.state().region()[rigid].mention();
-                    let type_ =
-                        self.evaluating(|machine, work| machine.declared_type(work, mention))?;
+                    let mention = self.machine.region()[rigid].mention();
+                    let type_ = self.machine.declared_type(self.writer, mention)?;
                     let telescope = self.converting().telescope(type_)?;
                     self.held_parts(&mut work, arguments, Some(telescope), 0)?;
                 }
@@ -387,7 +349,7 @@ impl<'s> Counting<'s> {
                 }
                 Value::Unknown(_) => return Ok(Some(StuckAt::Unknown)),
                 Value::Suspended(_) => {
-                    let forced = self.evaluating(|machine, work| machine.force(work, value))?;
+                    let forced = self.machine.force(self.writer, value)?;
                     work.push((forced, type_));
                 }
             }
@@ -408,7 +370,7 @@ impl<'s> Counting<'s> {
     ) -> Rule<()> {
         for at in 0..parts.count() {
             let part = self
-                .state()
+                .machine
                 .region()
                 .argument(parts, at)
                 .ok_or(Wrong::malformed())?;
@@ -438,7 +400,7 @@ impl<'s> Counting<'s> {
     fn fields_of_address(&self, neutral: crate::value::Neutral) -> bool {
         let mut at = neutral;
         loop {
-            let node = self.state().region()[at];
+            let node = self.machine.region()[at];
             if !node.elimination().and_then(Elimination::address).is_some() {
                 return false;
             }
@@ -452,7 +414,7 @@ impl<'s> Counting<'s> {
     /// Whether a declared member gives a type: the result of its type,
     /// under a variable for each binder, is a sort. O(the binders).
     fn gives_a_type(&mut self, node: crate::value::RigidNode) -> Rule<bool> {
-        let type_ = self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
+        let type_ = self.machine.declared_type(self.writer, node.mention())?;
         Ok(self.converting().chosen_at_compile_time(type_)?
             && self
                 .converting()
@@ -470,7 +432,7 @@ impl<'s> Counting<'s> {
     fn neutral_stops(&mut self, subject: Subject, erased: bool) -> Rule<Stops> {
         let (head, elimination) = match subject {
             Subject::Node(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 (node.head(), node.elimination())
             }
             Subject::Head(head) => (head, None),
@@ -521,7 +483,7 @@ impl<'s> Counting<'s> {
             Subject::Node(neutral) => Value::Neutral(neutral),
             Subject::Head(Head::Local(local)) => Value::Local(local),
             Subject::Head(Head::Member(rigid)) => Value::Rigid(rigid),
-            Subject::Head(head) => self.state_mut().values().neutral(head, None, None),
+            Subject::Head(head) => self.machine.values().neutral(head, None, None),
         }
     }
 
@@ -535,7 +497,7 @@ impl<'s> Counting<'s> {
         let mut lowest = (Subject::Node(neutral), false);
         let mut at = neutral;
         loop {
-            let node = self.state().region()[at];
+            let node = self.machine.region()[at];
             if node.elimination().and_then(Elimination::case).is_some() {
                 lowest = match node.of() {
                     Some(of) => (Subject::Node(of), true),
@@ -562,7 +524,7 @@ impl<'s> Counting<'s> {
             && named.into_iter().all(|local| {
                 self.is_constant(local)
                     || (erased
-                        && !matches!(self.state().region()[local].origin(), Origin::Allocated))
+                        && !matches!(self.machine.region()[local].origin(), Origin::Allocated))
             }))
     }
 
@@ -576,7 +538,7 @@ impl<'s> Counting<'s> {
     pub fn is_constant(&self, local: crate::value::Local) -> bool {
         let mut at = local;
         loop {
-            let node = self.state().region()[at];
+            let node = self.machine.region()[at];
             match (node.origin(), node.value()) {
                 (Origin::Constant, _) => return true,
                 (
@@ -595,7 +557,7 @@ impl<'s> Counting<'s> {
     }
 }
 
-impl<'s> Counting<'s> {
+impl<'s> Counting<'_, 's> {
     /// Whether a value of a type holds a function type with what is
     /// chosen at compile time: the property of the walk of a type
     /// (`holds.rs`, `HoldsChosen`).
@@ -624,5 +586,52 @@ impl<'s> Counting<'s> {
         let mut walk = luminus_conversion::mentions::Walk::new(&mut sought);
         self.converting().mentions(&mut walk, value, false)?;
         Ok(named)
+    }
+}
+
+/// What of this module the layers of the rules above the count run, and
+/// whoever drives the rules cannot: `luminus_rules` does not re-export it.
+/// Each method is written once, in the `impl` below.
+pub trait ConstantForRules<'s> {
+    /// What stops a part the checker computes from coming to a value
+    /// form, of a type where it is known; none where it does, or where it
+    /// is stuck only at a constant of the definition in work.
+    fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>>;
+
+    /// What stops a type the checker computes up to the variables of the
+    /// program it mentions, which are erased in it, from coming to a value
+    /// form: the argument of a `Type` binder or of a binder of a family of
+    /// types (`language/values.md`, Keys). A variable of the program, and
+    /// what stops only at one, is no stop; none where nothing else stops
+    /// it.
+    fn stuck_up_to_variables(
+        &mut self,
+        value: Value,
+        type_: Option<Value>,
+    ) -> Rule<Option<StuckAt>>;
+}
+
+impl<'s> ConstantForRules<'s> for Counting<'_, 's> {
+    fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
+        let reading = Reading {
+            copied: true,
+            erased: false,
+            meets: false,
+        };
+        // What the checker computes runs with its memory.
+        self.in_checker(|check| check.stuck_in_checker(value, type_, reading))
+    }
+
+    fn stuck_up_to_variables(
+        &mut self,
+        value: Value,
+        type_: Option<Value>,
+    ) -> Rule<Option<StuckAt>> {
+        let reading = Reading {
+            copied: true,
+            erased: true,
+            meets: false,
+        };
+        self.in_checker(|check| check.stuck_in_checker(value, type_, reading))
     }
 }

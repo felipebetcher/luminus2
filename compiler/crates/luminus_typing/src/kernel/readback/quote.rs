@@ -71,7 +71,8 @@ use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::SitesForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::rules_only::TypeOfWaitingForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::HoldsCounting;
+use luminus_count::rules_only::LogForRules;
 use luminus_terms::{
     ArmsBound, Binder, BinderLevel, Bound, Branch, CaseBound, ConstructorNumber, Default,
     Inferable, JoinEnds, Kind, Primitive, Read as _, RestBound, Site, TakeBound, Target as Mention,
@@ -960,7 +961,7 @@ impl Quote {
         };
         self.bound.truncate(bound);
         // A kind that waits is written back as the unknown it waits as.
-        let kind = check.kind_written(&telescope)?;
+        let kind = check.counting().kind_written(&telescope)?;
         let builder = Self::builder(check);
         Ok(match (of, inside) {
             (Binders::FunctionType, Some(result)) => {
@@ -1014,7 +1015,7 @@ impl Quote {
         }
         let body = self.value(check, value)?;
         self.bound.clear();
-        let kind = check.kind_written(&telescope)?;
+        let kind = check.counting().kind_written(&telescope)?;
         Ok(Self::builder(check).function(kind, &binders, body))
     }
 
@@ -2050,7 +2051,7 @@ impl Quote {
         let Some(record) = check.type_of_value(of)? else {
             return Ok(term);
         };
-        let (_, type_) = check.field_type(record, opened, field)?;
+        let (_, type_) = check.counting().field_type(record, opened, field)?;
         let type_term = self.value(check, type_)?;
         Ok(Self::builder(check).bound_with_type(term, type_term).term())
     }

@@ -180,6 +180,7 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::Nesting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Budget, Fresh, Local, Typed, Value};
@@ -1492,7 +1493,7 @@ fn contradiction_in_front(
     luminus_checker_state::checker::attempt(check, |check| {
         let mut decided = false;
         let bound = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-            let began = check.began();
+            let began = check.counting().began();
             let asked = check.as_type(type_)?;
             let (hole, value) = luminus_checker_asking::unify::unknown_at(
                 check,

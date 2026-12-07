@@ -3,6 +3,7 @@
 
 use luminus_levels::LeastRanks;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{
     Admissions, Blocked, Check, Conversion, End, Environment, Fault, Fresh, Given, Levels, Limits,
     Refusal, Region, Value, Wrong, attempt,
@@ -622,7 +623,7 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
     let mut check = checked(TermBuilder::new());
     let dropped = luminus_rules::Typing::part(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
-        let _subject = check.subject();
+        let _subject = check.counting().subject();
         check.sort(Fresh::NEW, None, false)
     })
     .unwrap();
@@ -636,7 +637,7 @@ fn a_part_walked_is_taken_or_given_up() {
     // Given up, they stand nowhere, said so.
     let given_up = luminus_rules::Typing::part(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
-        let _subject = check.subject();
+        let _subject = check.counting().subject();
         check.sort(Fresh::NEW, None, false)
     })
     .unwrap();
@@ -647,7 +648,7 @@ fn a_part_walked_is_taken_or_given_up() {
     // walk's alone.
     let sort = luminus_rules::Typing::aside(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
-        let _subject = check.subject();
+        let _subject = check.counting().subject();
         check
             .sort(Fresh::NEW, None, false)
             .map(|typed| typed.type_())
@@ -732,10 +733,10 @@ fn a_part_made_in_an_attempt_given_up_is_refused() {
 #[test]
 fn an_older_began_is_refused_while_a_newer_one_is_open() {
     let mut check = with_a_type(TermBuilder::new());
-    let older = check.began();
-    let newer = check.began();
-    assert_eq!(check.began_unused(older), Err(Wrong::Misplaced));
-    assert_eq!(check.began_unused(newer), Ok(()));
+    let older = check.counting().began();
+    let newer = check.counting().began();
+    assert_eq!(check.counting().began_unused(older), Err(Wrong::Misplaced));
+    assert_eq!(check.counting().began_unused(newer), Ok(()));
 }
 
 /// A comparison a question left blocked that its asker goes on past is

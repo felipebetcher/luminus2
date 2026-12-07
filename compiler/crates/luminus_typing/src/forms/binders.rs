@@ -68,7 +68,9 @@ use luminus_conversion::rules_only::CheckedForRules;
 use luminus_conversion::rules_only::ClassForRules;
 use luminus_conversion::rules_only::KindsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Binder, Class, Default, Kind, Kinded, Name, Read, Variable};
 use luminus_work::layer::HoldsWork;
@@ -303,11 +305,11 @@ impl<'s, E: Closing> InAttempt<AskingBinder<E>> {
         }
         // A key is copied into every call: its type is used once nowhere.
         if part.constant {
-            check.oblige(Obligation::Copied { type_ })?;
+            check.counting().oblige(Obligation::Copied { type_ })?;
         }
         match mark {
-            Some(mark) => check.oblige(Obligation::Fits { mark, type_ }),
-            None if binders.ghost => check.oblige(Obligation::NotCounted { type_ }),
+            Some(mark) => check.counting().oblige(Obligation::Fits { mark, type_ }),
+            None if binders.ghost => check.counting().oblige(Obligation::NotCounted { type_ }),
             None => Ok(()),
         }?;
         binders.typed.push((mark, type_));
@@ -475,7 +477,7 @@ impl Closing for OfTupleType {
             written,
             ..
         } = *binders;
-        check.leave();
+        check.count_kept_mut().leave();
         check.work_mut().stand_in(node, environment);
         // A tuple type stands at the `max` of the levels of its fields,
         // the lowest level for none.
@@ -524,14 +526,14 @@ impl<'s> InAttempt<AskingResult> {
             ..
         } = *self.taken(check)?.binders;
         let taken = check.take(&result);
-        check.leave();
+        check.count_kept_mut().leave();
         check.work_mut().stand_in(node, environment);
         taken?;
         let result_level = check.is_sort(result.type_())?;
         let result_value = check.value(&result)?;
         let kind = match of.stated {
             Some(kind) => Kinded::Is(kind),
-            None => check.kind_of(typed.clone(), result_value)?,
+            None => check.counting().kind_of(typed.clone(), result_value)?,
         };
         // A function type with what is chosen at compile time has no
         // value in the program: a binder in the program that is no key,
@@ -552,7 +554,9 @@ impl<'s> InAttempt<AskingResult> {
                 .map(|(_, part)| part)
                 .chain([(None, result_value)]);
             for (mark, type_) in parts {
-                check.oblige(Obligation::Unchosen { kind, mark, type_ })?;
+                check
+                    .counting()
+                    .oblige(Obligation::Unchosen { kind, mark, type_ })?;
             }
         }
         // A default asks whether the function runs, which its obligation
@@ -575,7 +579,7 @@ impl<'s> InAttempt<AskingResult> {
                 },
                 None => continue,
             };
-            check.oblige(owed)?;
+            check.counting().oblige(owed)?;
         }
         // A function type stands at the `max` of the levels of its parts.
         let mut parts = levels.clone();
@@ -663,7 +667,7 @@ impl<'s> Typing<'s> {
             }
             None => false,
         };
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         let ghost = stated == Some(Kind::Erased);
         let of = OfFunctionType {
             stated,
@@ -680,7 +684,7 @@ impl<'s> Typing<'s> {
     ///
     /// What the class of the first field refuses.
     pub fn tuple_type(&mut self, node: Fresh, count: usize) -> Rule<TupleTypeStep<'s>> {
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         self.binders(node, count, (false, false), OfTupleType)
     }
 }
@@ -787,7 +791,7 @@ impl<'s> Function {
             check
                 .work_mut()
                 .stand_in(self.node, self.inside(self.position));
-            check.enter_type();
+            check.count_kept_mut().enter_type();
             let binder = OfType {
                 mark: of.mark,
                 constant: of.constant,
@@ -811,13 +815,13 @@ impl<'s> Function {
             .work_mut()
             .stand_in(self.node, self.inside(self.count));
         let result = check.converting().result(&self.telescope)?;
-        check.lambda_result(result);
-        let mark = check.positions_entered();
-        check.enter_result(result);
+        check.counting().lambda_result(result);
+        let mark = check.count_kept().positions_entered();
+        check.count_kept_mut().enter_result(result);
         // The result of the function that is the value of a definition
         // holds what its value holds.
         if self.whole_value {
-            check.hold_here(mark);
+            check.count_kept_mut().hold_here(mark);
         }
         let asking = AskingBody {
             function: self,
@@ -835,7 +839,7 @@ impl<'s> Function {
         binder: OfType,
         written: Binder,
     ) -> Rule<()> {
-        check.leave();
+        check.count_kept_mut().leave();
         let OfType {
             mark,
             constant,
@@ -870,15 +874,15 @@ impl<'s> Function {
             || (self.kind != Kinded::Is(Kind::Erased)
                 && check.converting().chosen_at_compile_time(asked)?);
         if constant {
-            check.bound_constant(local);
+            check.counting().bound_constant(local);
         } else {
-            check.bound(local, mark, None, 0);
+            check.counting().bound(local, mark, None, 0);
         }
         if self.of_caller.is_some() {
             check.parameter_of_caller(local);
         }
         if self.called.contains(&(position as u32)) {
-            check.call_through(local);
+            check.count_kept_mut().call_through(local);
         }
         self.entered.push((position, local, mark));
         self.position += 1;
@@ -1117,13 +1121,13 @@ impl<'s> AskingBody {
             ..
         } = *function;
         check.take(&body)?;
-        check.value_ends_path(result.type_());
-        check.leave();
+        check.counting().value_ends_path(result.type_());
+        check.count_kept_mut().leave();
         if kind == Kinded::Is(Kind::Erased) {
-            check.leave();
+            check.count_kept_mut().leave();
         }
         check.work_mut().stand_in(node, environment);
-        let ran = check.function_ends(begun);
+        let ran = check.count_kept_mut().function_ends(begun);
         let body = check.here(&body);
         let written_kind = kind;
         let typed = check.typed(node, expected.type_(), None, |builder| {
@@ -1248,7 +1252,7 @@ impl<'s> Typing<'s> {
         let frame = self.state_mut().values().frame(environment, count);
         // A function with a key is the whole value of a definition, which
         // is compiled once for each value of its keys.
-        let whole_value = self.at_value_of_definition();
+        let whole_value = self.count_kept().at_value_of_definition();
         let called = self.called_through(telescope.closure())?;
         let of_caller = match body {
             Some(body) => Some(self.function_of_caller(body)?),
@@ -1273,9 +1277,9 @@ impl<'s> Typing<'s> {
         } else {
             None
         };
-        let begun = self.function_begins(kind, framed, main);
+        let begun = self.counting().function_begins(kind, framed, main);
         if kind == Kinded::Is(Kind::Erased) {
-            self.enter_erased();
+            self.count_kept_mut().enter_erased();
         }
         let function = Box::new(Function {
             node,

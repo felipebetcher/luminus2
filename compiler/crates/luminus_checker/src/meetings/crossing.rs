@@ -53,6 +53,7 @@ use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_no
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Nesting, Value};
 
@@ -521,7 +522,7 @@ pub(super) fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) 
     let mut seen: luminus_structures::Set<luminus_rules::Local> =
         luminus_structures::Set::default();
     while let Some(value) = read.pop() {
-        for local in check.locals_named(value)? {
+        for local in check.counting().locals_named(value)? {
             let run = &check.below.state;
             let level = run
                 .locals()

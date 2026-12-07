@@ -78,7 +78,7 @@ impl Runs {
 impl<'s> Analysis<'s> for Runs {
     fn left(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         entered: Entered,
@@ -91,7 +91,7 @@ impl<'s> Analysis<'s> for Runs {
 
     fn used(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         _events: &[Event],
         using: &Using,
@@ -102,7 +102,7 @@ impl<'s> Analysis<'s> for Runs {
             && let Some(at) = self.runs_here(paths)
         {
             check.count.place = at;
-            check.fault(FaultKind::NothingToLookAt, None, None);
+            check.count.fault(FaultKind::NothingToLookAt, None, None);
             check.count.place = using.place;
         }
         if !paths.before_constant(using.binder)
@@ -117,7 +117,7 @@ impl<'s> Analysis<'s> for Runs {
 
     fn called(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -146,18 +146,22 @@ impl<'s> Analysis<'s> for Runs {
             && let Some(at) = self.runs_here(paths)
         {
             check.count.place = at;
-            check.fault(FaultKind::NothingToLookAt, None, None);
+            check.count.fault(FaultKind::NothingToLookAt, None, None);
             check.count.place = place;
         }
         match paths.flow() {
             _ if no_term && !paths.here().new_value_stands() => {
-                check.fault(FaultKind::NoTermWhereNothingRuns, None, None);
+                check
+                    .count
+                    .fault(FaultKind::NoTermWhereNothingRuns, None, None);
             }
             _ if paths.tracked() && runs_action => {
-                check.fault(FaultKind::NoTermWhereNothingRuns, None, None);
+                check
+                    .count
+                    .fault(FaultKind::NoTermWhereNothingRuns, None, None);
             }
             Some(At::Once { .. } | At::Copied | At::Result) if erased => {
-                check.fault(FaultKind::ErasedFunctionRuns, None, None);
+                check.count.fault(FaultKind::ErasedFunctionRuns, None, None);
             }
             _ => {}
         }
@@ -177,7 +181,7 @@ impl<'s> Analysis<'s> for Runs {
 
     fn event(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -188,7 +192,7 @@ impl<'s> Analysis<'s> for Runs {
                 if let Some(Some(At::Once { .. } | At::Copied | At::Result)) =
                     paths.entered.last().map(|entered| entered.at)
                 {
-                    check.fault(FaultKind::ErasedFunctionRuns, None, None);
+                    check.count.fault(FaultKind::ErasedFunctionRuns, None, None);
                 }
             }
             Event::Reason(reason) => {
@@ -204,20 +208,20 @@ impl<'s> Analysis<'s> for Runs {
             Event::MayNotEnd { place } => {
                 if paths.here().nothing_runs() {
                     check.count.place = place;
-                    check.fault(FaultKind::MayNotEndErased, None, None);
+                    check.count.fault(FaultKind::MayNotEndErased, None, None);
                 } else if let Some(at) = self.runs_here(paths) {
                     // What may not end runs: erased with the `match`
                     // around it, the code would go on where the branch
                     // does not.
                     check.count.place = at;
-                    check.fault(FaultKind::NothingToLookAt, None, None);
+                    check.count.fault(FaultKind::NothingToLookAt, None, None);
                     check.count.place = place;
                 }
             }
             Event::Leans { start, end, place } if paths.erased() => {
                 for at in start..end {
                     let member = check.count.leans[at as usize];
-                    check.lean(member, place);
+                    check.count.lean(member, place);
                 }
             }
             Event::Nothing
@@ -260,7 +264,7 @@ impl Runs {
     /// and whether a `match` that runs may look at it.
     fn taken<'s>(
         &mut self,
-        check: &mut Counting<'s>,
+        check: &mut Counting<'_, 's>,
         paths: &Paths,
         events: &[Event],
         event: u32,
@@ -291,7 +295,7 @@ impl Runs {
         // stood for: where the answer matters, each is asked whether it
         // fits and can be built, once.
         let mut counted = false;
-        let mut count = |check: &mut Counting<'s>, constructors: &mut u32| -> Rule<()> {
+        let mut count = |check: &mut Counting<'_, 's>, constructors: &mut u32| -> Rule<()> {
             if let (false, true, Some(environment)) = (counted, *constructors > 1, environment) {
                 *constructors = check.fitting(type_, environment)?;
                 counted = true;
@@ -316,7 +320,7 @@ impl Runs {
         }
         if constructors > 1 && asked && !self.decided.contains(&event) {
             check.count.place = place;
-            check.fault(FaultKind::NothingToLookAt, None, None);
+            check.count.fault(FaultKind::NothingToLookAt, None, None);
             // A value out of the program: its type says why.
             if !in_program && let Some(fault) = check.count.faults.last_mut() {
                 fault.type_ = Some(type_);

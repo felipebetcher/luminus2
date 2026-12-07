@@ -28,6 +28,7 @@ use luminus_checker_state::termination::Source;
 use luminus_checker_tokens::fuel::{Callee, Fuel, Measured, measure_of};
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::Member;
 use luminus_rules::{Typed, Value};
 
@@ -414,7 +415,7 @@ fn rewritten<'s>(
                                 luminus_rules::Fresh::NEW,
                                 luminus_rules::terms::Target::Own(fueled),
                             )?;
-                            let subject = check.subject();
+                            let subject = check.counting().subject();
                             let called = luminus_checker_tokens::checked::called(
                                 check,
                                 callee,

@@ -80,7 +80,9 @@
 
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
 use luminus_work::layer::HoldsWork;
@@ -192,7 +194,7 @@ pub struct DeclaringLabel {
 /// first step entered: taken there, and its value, which is a type.
 fn declared_taken<'s>(check: &mut Typing<'s>, written: &Typed) -> Result<Value, Refusal> {
     let taken = check.take(written);
-    check.leave();
+    check.count_kept_mut().leave();
     taken?;
     check.is_sort(written.type_())?;
     Ok(check.value(written)?)
@@ -225,11 +227,11 @@ impl InAttempt<DeclaringJoin> {
         let declaring = self.taken(check)?;
         let sequence = sequence.open(check)?;
         let type_ = declared_taken(check, &written)?;
-        let entry = check.entry();
+        let entry = check.count_kept().entry();
         check.room_in(&mut sequence.names, 1);
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
-        check.bound_to(name_value, None, entry);
+        check.counting().bound_to(name_value, None, entry);
         let local = name_value;
         check
             .state_mut()
@@ -244,7 +246,7 @@ impl InAttempt<DeclaringJoin> {
         let name = check.named_in(sequence, declaring.name);
         let written = written.map(|written| (written, name));
         let body = check.join_body_begins(local);
-        check.enter_held(type_, None, Given::name())?;
+        check.counting().enter_held(type_, None, Given::name())?;
         let binding = JoinBinding {
             local,
             type_: check.expected(type_),
@@ -363,8 +365,8 @@ impl InAttempt<JoinFunction> {
         let JoinFunction { binding, function } = self.taken(check)?;
         let sequence = sequence.open(check)?;
         let taken = check.take(&function);
-        check.join_function_ends(binding.local);
-        check.leave();
+        check.count_kept_mut().join_function_ends(binding.local);
+        check.count_kept_mut().leave();
         let calls = check.join_body_calls(true)?;
         taken?;
         // A loop that may not end makes the definition around it one, and
@@ -373,7 +375,7 @@ impl InAttempt<JoinFunction> {
         if order.is_none() {
             check.may_not_end();
             if !check.carries_obligations(binding.type_())? {
-                check.unbounded_owes();
+                check.count_kept_mut().unbounded_owes();
             }
         }
         // Each call goes down by the list, is a turn that waits, as it
@@ -444,8 +446,10 @@ impl JoinFunction {
     /// A refused comparison: the body of the join point ends, and the
     /// refusal is the answer.
     fn refusing<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Refusal {
-        check.join_function_ends(self.binding.local);
-        check.leave();
+        check
+            .count_kept_mut()
+            .join_function_ends(self.binding.local);
+        check.count_kept_mut().leave();
         match check.join_body_calls(true) {
             Ok(_) => refusal,
             Err(wrong) => wrong.into(),
@@ -505,11 +509,11 @@ impl InAttempt<LabelTyped> {
             raised,
         } = self.taken(check)?;
         let sequence = sequence.open(check)?;
-        let entry = check.entry();
+        let entry = check.count_kept().entry();
         check.room_in(&mut sequence.names, 1 + parameters as usize);
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
-        check.bound_to(name_value, None, entry);
+        check.counting().bound_to(name_value, None, entry);
         let local = name_value;
         check
             .state_mut()
@@ -631,9 +635,13 @@ impl InAttempt<LabelEntry> {
         check.function_of_caller(body)?;
         // What the rest runs is what the sequence runs: the mark of its
         // beginning is not read at its end (`Check::rest_ends`).
-        let _ = check.function_begins(Kinded::Is(kind), luminus_count::log::Framed::Label, None);
+        let _ = check.counting().function_begins(
+            Kinded::Is(kind),
+            luminus_count::log::Framed::Label,
+            None,
+        );
         if kind == Kind::Erased {
-            check.enter_erased();
+            check.count_kept_mut().enter_erased();
         }
         let mut bound = Vec::with_capacity(names.len());
         let mut parameters = Vec::with_capacity(names.len());
@@ -644,7 +652,7 @@ impl InAttempt<LabelEntry> {
             bound.push(parameter);
             check.converting().give(&mut telescope, parameter)?;
             check.give_value(&mut sequence.names, parameter)?;
-            check.bound(parameter, mark, None, 0);
+            check.counting().bound(parameter, mark, None, 0);
             check.parameter_of_caller(parameter);
             parameters.push(check.named_in(sequence, name));
         }
@@ -657,7 +665,7 @@ impl InAttempt<LabelEntry> {
             });
         }
         check.label_entered(&bound);
-        check.enter_result(binding.result.type_());
+        check.count_kept_mut().enter_result(binding.result.type_());
         sequence.opened.push(Opened::Label(LabelFrame { kind }));
         // What the entry raised gives the value of the sequence from here,
         // and not the statement in work, which takes the label's
@@ -686,7 +694,7 @@ impl<'s> Typing<'s> {
     /// then the statement ends (`JoinFunction::ends`).
     pub fn join_begins(&mut self, node: Fresh, name: Option<Name>) -> InAttempt<DeclaringJoin> {
         let inside = self.work().environment(node);
-        self.enter_type();
+        self.count_kept_mut().enter_type();
         let declaring = DeclaringJoin {
             inside,
             name,
@@ -735,8 +743,8 @@ impl<'s> Typing<'s> {
         let expected = sequence.expected().ok_or(Wrong::SequenceUnexpected)?;
         let result = self.asked_at(expected)?;
         let inside = self.work().environment(node);
-        self.enter_type();
-        let raised = self.raised();
+        self.count_kept_mut().enter_type();
+        let raised = self.counting().raised();
         let declaring = DeclaringLabel {
             inside,
             name,
@@ -749,11 +757,11 @@ impl<'s> Typing<'s> {
     /// The end of the rest of a sequence a label opened, where its
     /// sequence ends: the body of the label ends, and it calls no label.
     pub(crate) fn label_frame_ends(&mut self, frame: LabelFrame) -> Result<(), Wrong> {
-        self.leave();
+        self.count_kept_mut().leave();
         if frame.kind == Kind::Erased {
-            self.leave();
+            self.count_kept_mut().leave();
         }
-        self.rest_ends();
+        self.count_kept_mut().rest_ends();
         if !self.join_body_calls(true)?.is_empty() {
             return Err(Wrong::Recursion);
         }

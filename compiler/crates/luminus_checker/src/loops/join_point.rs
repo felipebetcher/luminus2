@@ -33,6 +33,8 @@ use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// A `loop` (`language/values.md`, `loop`): its join point bound in front
@@ -43,7 +45,7 @@ pub(crate) fn loop_<'s>(
     (name, invariants, unbounded, body): (Name, Option<Children<'s>>, bool, Node),
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let statement = check.state.statement();
     let text = statement.text(name);
     // The written variables are the locals around it the body writes.
@@ -88,7 +90,7 @@ pub(crate) fn loop_<'s>(
     // What the loop hands out is what is read after it. Where nothing
     // runs a call of it may come back, after which every written
     // variable is read (`comes_back`).
-    let handed_written = match check.position_here().nothing_runs() {
+    let handed_written = match check.count_kept().position_here().nothing_runs() {
         true => written.clone(),
         false => read_after(check, node, &written)?,
     };
@@ -259,7 +261,7 @@ fn join_in<'s>(
     let interned = check.rules.name(name);
     // A join point is code of the function around it, and of its kind
     // where it stands.
-    let kind = check.position_here().kind();
+    let kind = check.count_kept().position_here().kind();
     let mut made = None;
     let fuel = fueled.then_some(&mut made);
     let declaring = check.join_begins(Fresh::NEW, Some(interned));

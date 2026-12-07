@@ -41,6 +41,8 @@ use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
+use luminus_rules::ReadsCountKept;
 use luminus_rules::SizedPart;
 use luminus_rules::terms::Known;
 use luminus_rules::terms::{Class, Inferable, Unknown};
@@ -54,7 +56,7 @@ pub(crate) fn placeholder_at(
     at: At,
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.walk_waits(expected)?;
-    let computed = check.position_here().computed();
+    let computed = check.count_kept().position_here().computed();
     let place = check.state.place(at);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (Purpose::Part, place, computed);
@@ -74,7 +76,7 @@ pub fn unknown_type(check: &mut Tokens<'_>, at: At) -> Stopping<Typed> {
 /// Says where what is walked next stands, for the count of uses.
 pub fn stand_at(check: &mut Tokens<'_>, at: luminus_names::names::At) {
     let place = check.state.place(at);
-    check.at(place.spot());
+    check.counting().at(place.spot());
 }
 
 /// A part against the type expected, where the two meet (`met`).
@@ -145,7 +147,7 @@ pub fn with_its_type(
 /// A part the checker made where the rules infer, as `with_its_type`
 /// gives it, its walk taken to begin here: a token or a field of one.
 pub fn inferred_here(check: &mut Tokens<'_>, typed: Typed) -> Stopping<Typed<Inferable>> {
-    let began = check.began();
+    let began = check.counting().began();
     with_its_type(check, typed, began)
 }
 
@@ -160,7 +162,7 @@ pub fn path_mentioned(
     fields: &[u32],
 ) -> Stopping<Typed<Inferable>> {
     let mut subjects: Vec<luminus_rules::Subject> =
-        fields.iter().map(|_| check.subject()).collect();
+        fields.iter().map(|_| check.counting().subject()).collect();
     let mut value = check.variable(Fresh::NEW, local)?;
     for &field in fields {
         let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
@@ -173,7 +175,7 @@ pub fn path_mentioned(
 /// The field of that number of a value the checker wrote, with its
 /// type.
 pub fn field_written(check: &mut Tokens<'_>, typed: Typed, field: u32) -> Stopping<Typed> {
-    let subject = check.subject();
+    let subject = check.counting().subject();
     field_written_under(check, &subject, typed, field)
 }
 
@@ -490,7 +492,7 @@ fn contents_of(check: &mut Tokens<'_>, node: Node, items: Typed) -> Stopping<Typ
         "a list of values where a list of cells is expected",
     )?;
     let head = luminus_checker_asking::library::mentioned(check, contents)?;
-    let subject = check.subject();
+    let subject = check.counting().subject();
     let at = at_node(node);
     let mut items = Some(items);
     crate::checked::called(check, head, &subject, 2, |check, parameter| {

@@ -82,6 +82,7 @@ use crate::held::{Asked, Held, Solved};
 use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{StandsFor, Value};
 use luminus_structures::{Integer, Rational};
@@ -428,7 +429,9 @@ pub(crate) fn in_hand_bounds(
         let Some(local) = check.converting().settled_forced(at)?.local() else {
             continue;
         };
-        if bounded.contains(&local) || check.in_hand(local).refused_as_none()? != Some(true) {
+        if bounded.contains(&local)
+            || check.counting().in_hand(local).refused_as_none()? != Some(true)
+        {
             continue;
         }
         bounded.push(local);

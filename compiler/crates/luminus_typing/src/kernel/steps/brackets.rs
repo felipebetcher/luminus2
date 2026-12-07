@@ -21,7 +21,7 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::RefiningForRules;
 use luminus_conversion::undecided::Comparison;
 use luminus_conversion::undecided::Undecided;
-use luminus_count::for_rules::{CountingForRules, SubjectForRules};
+use luminus_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
 use luminus_count::log::Apart;
 use luminus_count::log::Computes;
 use luminus_count::log::DefinitionBegun;
@@ -31,6 +31,9 @@ use luminus_count::log::StatementDepth;
 use luminus_count::log::Subject;
 use luminus_count::log::SubjectKind;
 use luminus_count::log::WalkGave;
+use luminus_count::rules_only::LogForRules;
+use luminus_count::rules_only::LogReadsForRules;
+use luminus_count::rules_only::SubjectForRules;
 use luminus_terms::Depth;
 use luminus_terms::Member;
 use luminus_terms::Unknown;
@@ -103,10 +106,10 @@ impl<'s> Typing<'s> {
         };
         check.work_mut().stand_in(Fresh::NEW, environment);
         check.converting().refine_to(refined);
-        let opened = check.bracket_opens();
+        let opened = check.counting().bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
-        check.bracket_closes(opened);
+        check.counting().bracket_closes(opened);
         // The binders open around are brought back whatever an attempt
         // inside took back, as the writer stood before.
         check.work_mut().attach(detached);
@@ -137,7 +140,7 @@ impl<'s> Typing<'s> {
             around,
             type_,
         } = begun;
-        self.definition_value_ends(around);
+        self.count_kept_mut().definition_value_ends(around);
         let taken = self.take_place(value);
         if taken.is_ok()
             && let Ok(computed) = self.value(value)
@@ -146,19 +149,19 @@ impl<'s> Typing<'s> {
             // starts with (`language/values.md`, `memory.static`). The
             // value is read for it only where a mention of the static
             // cell stood at it.
-            let stood = self.static_at_value_since(entry.event());
-            self.definition_computed(computed, stood);
+            let stood = self.count_kept().static_at_value_since(entry.event());
+            self.counting().definition_computed(computed, stood);
             let cell = match stood {
                 true => self.converting().static_called(computed).ok().flatten(),
                 false => None,
             };
             match cell {
-                Some((held, content)) => self.content_ends(entry, content, held),
-                None => self.constant_ends(entry, computed, type_),
+                Some((held, content)) => self.count_kept_mut().content_ends(entry, content, held),
+                None => self.count_kept_mut().constant_ends(entry, computed, type_),
             }
         }
-        self.leave();
-        self.nothing_runs_since(mark);
+        self.count_kept_mut().leave();
+        self.count_kept_mut().nothing_runs_since(mark);
         taken
     }
 
@@ -167,12 +170,12 @@ impl<'s> Typing<'s> {
     /// What is chosen at compile time). O(1) beside `walk`.
     pub fn definition_walk<D: Driver<'s>, T>(driver: &mut D, walk: impl FnOnce(&mut D) -> T) -> T {
         let check = driver.check();
-        let around = check.definition_value_begins();
-        let opened = check.bracket_opens();
+        let around = check.count_kept_mut().definition_value_begins();
+        let opened = check.counting().bracket_opens();
         let answer = walk(driver);
         let check = driver.check();
-        if check.bracket_closes(opened) {
-            check.definition_value_ends(around);
+        if check.counting().bracket_closes(opened) {
+            check.count_kept_mut().definition_value_ends(around);
         }
         answer
     }
@@ -197,12 +200,18 @@ impl<'s> Typing<'s> {
         walk: impl FnOnce(&mut D) -> Result<T, E>,
         typed: fn(&T) -> &Typed,
     ) -> Result<T, E> {
-        let counted = driver.check().found_definition_begins(type_);
+        let counted = driver
+            .check()
+            .count_kept_mut()
+            .found_definition_begins(type_);
         let answer = Self::definition_walk(driver, walk).and_then(|walked| {
             driver.check().defined(subject, typed(&walked))?;
             Ok(walked)
         });
-        driver.check().found_definition_ends(counted);
+        driver
+            .check()
+            .count_kept_mut()
+            .found_definition_ends(counted);
         answer
     }
 
@@ -216,10 +225,10 @@ impl<'s> Typing<'s> {
         // A cell of static memory: the checker computes the content it
         // starts with (`language/values.md`, `memory.static`). The value is
         // read for it only where a mention of the static cell stood at it.
-        let stood = self.static_at_value_since(subject.event());
+        let stood = self.count_kept().static_at_value_since(subject.event());
         let cell = match (stood, value) {
             (true, Some(value)) => {
-                self.definition_computed(value, true);
+                self.counting().definition_computed(value, true);
                 self.converting().static_called(value).ok().flatten()
             }
             _ => None,
@@ -236,8 +245,8 @@ impl<'s> Typing<'s> {
                 content: false,
             },
         };
-        self.take_subject(subject, kind);
-        self.nothing_runs_since(subject.raised());
+        self.count_kept_mut().take_subject(subject, kind);
+        self.count_kept_mut().nothing_runs_since(subject.raised());
         Ok(())
     }
 
@@ -256,12 +265,14 @@ impl<'s> Typing<'s> {
         walk: impl FnOnce(&mut D) -> T,
     ) -> Result<T, Wrong> {
         let check = driver.check();
-        check.enter_held(type_, None, luminus_count::log::Given::name())?;
-        let opened = check.bracket_opens();
+        check
+            .counting()
+            .enter_held(type_, None, luminus_count::log::Given::name())?;
+        let opened = check.counting().bracket_opens();
         let answer = walk(driver);
         let check = driver.check();
-        if check.bracket_closes(opened) {
-            check.leave();
+        if check.counting().bracket_closes(opened) {
+            check.count_kept_mut().leave();
         }
         Ok(answer)
     }
@@ -269,7 +280,7 @@ impl<'s> Typing<'s> {
     /// Marks where a part stands that is walked later. O(1).
     pub fn later(&mut self) -> Later {
         Later {
-            count: self.count_stood(),
+            count: self.count_kept_mut().count_stood(),
             stood: self.stood(),
             refined: self.converting().refinement(),
             attempt: self.work_kept().attempt_now(),
@@ -306,14 +317,14 @@ impl<'s> Typing<'s> {
         let aside = self.stand_where(later.stood)?;
         let refined = self.converting().refinement();
         self.converting().refine_to(later.refined);
-        let count = self.count_resumes(&later.count);
-        let around = self.raised();
+        let count = self.count_kept_mut().count_resumes(&later.count);
+        let around = self.counting().raised();
         Ok(Resuming {
             count,
             around,
             aside,
             refined,
-            opened: self.bracket_opens(),
+            opened: self.counting().bracket_opens(),
         })
     }
 
@@ -332,20 +343,22 @@ impl<'s> Typing<'s> {
             refined,
             opened,
         } = resuming;
-        if !self.bracket_closes(opened) {
-            let gave = self.walk_gave(Verdict::Term, Vec::new(), false);
+        if !self.counting().bracket_closes(opened) {
+            let gave = self.counting().walk_gave(Verdict::Term, Vec::new(), false);
             return (answer, gave);
         }
         // Read where the walk stood, before the count stands where the
         // driver does again.
-        let new_value_stands = self.position_here().new_value_stands();
-        self.count_resumed(count);
+        let new_value_stands = self.count_kept().position_here().new_value_stands();
+        self.counting().count_resumed(count);
         self.stand_back(aside);
         self.converting().refine_to(refined);
-        let members = self.undecided_since(around).to_vec();
-        let verdict = self.verdict_since(around);
-        let gave = self.walk_gave(verdict, members, new_value_stands);
-        self.bound_since(around);
+        let members = self.count_kept().undecided_since(around).to_vec();
+        let verdict = self.count_kept().verdict_since(around);
+        let gave = self
+            .counting()
+            .walk_gave(verdict, members, new_value_stands);
+        self.count_kept_mut().bound_since(around);
         (answer, gave)
     }
 
@@ -355,11 +368,11 @@ impl<'s> Typing<'s> {
     /// and its uses are spent on no path. O(the locals it used) beside
     /// `walk`.
     pub fn aside<D: Driver<'s>, T>(driver: &mut D, walk: impl FnOnce(&mut D) -> T) -> T {
-        let apart = driver.check().apart_begins(false);
+        let apart = driver.check().counting().apart_begins(false);
         let answer = walk(driver);
         let check = driver.check();
-        if let Some(logged) = check.apart_ends(apart) {
-            check.placed_nowhere(logged);
+        if let Some(logged) = check.counting().apart_ends(apart) {
+            check.count_kept_mut().placed_nowhere(logged);
         }
         answer
     }
@@ -382,7 +395,7 @@ impl<'s> Typing<'s> {
         driver: &mut D,
         walk: impl FnOnce(&mut D) -> Result<Typed, E>,
     ) -> Result<Typed, E> {
-        let apart = driver.check().apart_begins(true);
+        let apart = driver.check().counting().apart_begins(true);
         let walked = walk(driver);
         driver.check().part_ends(apart, walked)
     }
@@ -400,7 +413,7 @@ impl<'s> Typing<'s> {
         driver: &mut D,
         walk: impl FnOnce(&mut D) -> Result<Typed<C>, E>,
     ) -> Result<Typed<C>, E> {
-        let apart = driver.check().apart_begins(false);
+        let apart = driver.check().counting().apart_begins(false);
         let walked = walk(driver);
         driver.check().part_ends(apart, walked)
     }
@@ -444,21 +457,23 @@ impl<'s> Typing<'s> {
         walk: impl FnOnce(&mut D) -> Result<Typed, E>,
     ) -> Result<Typed, E> {
         let check = driver.check();
-        let apart = check.apart_begins(true);
-        let entry = check.enter_constant(Value::sort(None), computes);
-        let opened = check.bracket_opens();
+        let apart = check.counting().apart_begins(true);
+        let entry = check.counting().enter_constant(Value::sort(None), computes);
+        let opened = check.counting().bracket_opens();
         let walked = walk(driver);
         let check = driver.check();
-        if !check.bracket_closes(opened) {
+        if !check.counting().bracket_closes(opened) {
             return walked;
         }
         if let Ok(typed) = &walked {
             check.stands_inside(typed);
             if let Ok(value) = check.value(typed) {
-                check.constant_ends(entry, value, typed.type_());
+                check
+                    .count_kept_mut()
+                    .constant_ends(entry, value, typed.type_());
             }
         }
-        check.leave();
+        check.count_kept_mut().leave();
         check.part_ends(apart, walked)
     }
 
@@ -476,12 +491,12 @@ impl<'s> Typing<'s> {
         write: impl FnOnce(&mut D) -> T,
     ) -> T {
         let check = driver.check();
-        let front = check.front_begins(depth);
-        let opened = check.bracket_opens();
+        let front = check.count_kept_mut().front_begins(depth);
+        let opened = check.counting().bracket_opens();
         let written = write(driver);
         let check = driver.check();
-        if check.bracket_closes(opened) && front.is_some() {
-            check.front_ends();
+        if check.counting().bracket_closes(opened) && front.is_some() {
+            check.count_kept_mut().front_ends();
         }
         written
     }
@@ -502,13 +517,13 @@ impl<'s> Typing<'s> {
         ) -> T,
     ) -> T {
         let check = driver.check();
-        let whole = check.given_whole();
-        check.member_inside_begins(member, whole);
-        let opened = check.bracket_opens();
+        let whole = check.count_kept().given_whole();
+        check.count_kept_mut().member_inside_begins(member, whole);
+        let opened = check.counting().bracket_opens();
         let answer = Self::definition_body(driver, member, walk);
         let check = driver.check();
-        if check.bracket_closes(opened) {
-            check.member_inside_ends();
+        if check.counting().bracket_closes(opened) {
+            check.count_kept_mut().member_inside_ends();
         }
         answer
     }
@@ -532,10 +547,10 @@ impl<'s> Typing<'s> {
         let signature = AwaitedSignature {
             serial: body.serial,
         };
-        let opened = check.bracket_opens();
+        let opened = check.counting().bracket_opens();
         let answer = walk(driver, body, signature);
         let check = driver.check();
-        if check.bracket_closes(opened) {
+        if check.counting().bracket_closes(opened) {
             check.body_ends();
         }
         answer
@@ -552,10 +567,10 @@ impl<'s> Typing<'s> {
         if pair.levels_aside {
             check.conversion_kept_mut().comparisons_levels_aside(true);
         }
-        let opened = check.bracket_opens();
+        let opened = check.counting().bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
-        if check.bracket_closes(opened) && pair.levels_aside {
+        if check.counting().bracket_closes(opened) && pair.levels_aside {
             check.conversion_kept_mut().comparisons_levels_aside(false);
         }
         answer
@@ -569,10 +584,10 @@ impl<'s> Typing<'s> {
     pub fn at_last<D: Driver<'s>, T>(driver: &mut D, inside: impl FnOnce(&mut D) -> T) -> T {
         let check = driver.check();
         let around = check.conversion_kept_mut().comparing_at_last(true);
-        let opened = check.bracket_opens();
+        let opened = check.counting().bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
-        if check.bracket_closes(opened) {
+        if check.counting().bracket_closes(opened) {
             check.conversion_kept_mut().comparing_at_last(around);
         }
         answer
@@ -597,10 +612,10 @@ impl<'s> Typing<'s> {
         check.work_kept().alive(comparison.attempt())?;
         let around = check.converting().refinement();
         check.converting().refine_to(comparison.refined());
-        let opened = check.bracket_opens();
+        let opened = check.counting().bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
-        if check.bracket_closes(opened) {
+        if check.counting().bracket_closes(opened) {
             check.converting().refine_to(around);
         }
         Ok(answer)
@@ -662,11 +677,11 @@ impl<'s> Typing<'s> {
     ) -> Result<Typed<C>, E> {
         let walked = walked.map(|mut typed| {
             if let Some(inner) = typed.made.logged.take() {
-                self.stands(inner);
+                self.count_kept_mut().stands(inner);
             }
             typed
         });
-        let logged = self.apart_ends(apart);
+        let logged = self.counting().apart_ends(apart);
         walked.map(|mut typed| {
             typed.made.logged = logged;
             typed

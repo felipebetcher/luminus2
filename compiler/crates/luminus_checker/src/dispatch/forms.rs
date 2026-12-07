@@ -43,6 +43,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{Expression, FunctionWritten, Node, Statement, TypeSource};
 use luminus_rules::HoldsConverting;
+use luminus_rules::HoldsCounting;
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
 // tidy(decides expression_hole): a match that names every form: a `_` goes to `infer_other`, which
@@ -75,7 +76,7 @@ pub(crate) fn infer_form<'s>(
             tuple_type(check, &binders)
         }
         Expression::SelfType if check.statement_walk.self_closed().is_some() => {
-            let subject = check.subject();
+            let subject = check.counting().subject();
             crate::definitions::local::self_called(check, node, None, subject)
         }
         Expression::SelfType if check.state.self_type().is_some() => {
@@ -92,7 +93,7 @@ pub(crate) fn infer_form<'s>(
         }
         Expression::SelfValue if check.statement_walk.self_value_closed().is_some() => {
             let (member, closed) = self_with_closed(check)?;
-            let subject = check.subject();
+            let subject = check.counting().subject();
             crate::definitions::local::member_at(check, node, (member, &closed), None, subject)
         }
         Expression::SelfValue if check.state.self_value().is_some() => {
@@ -180,7 +181,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                 }
                 let type_ = check.value(&typed)?;
                 stand_at(check, at_node(node));
-                check.mark_inside(class, type_)?;
+                check.counting().mark_inside(class, type_)?;
                 Ok(typed)
             }
             Marking::Holding { .. } => Err(holding_out_of_place(check, node)),
@@ -529,7 +530,7 @@ fn computed(
     operand: Node,
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
-    let began = check.began();
+    let began = check.counting().began();
     let walk = |check: &mut Walking<'_>| match expected {
         Some(expected) => check_against(check, operand, expected),
         None => infer(check, operand),
@@ -543,7 +544,7 @@ fn computed(
     stand_at(check, at_node(node));
     check.computes_no_type(typed.type_())?;
     if !runs {
-        check.began_unused(began)?;
+        check.counting().began_unused(began)?;
         return Ok(typed);
     }
     // A part read once a later part of its statement gave its type is
