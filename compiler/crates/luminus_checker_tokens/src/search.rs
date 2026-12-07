@@ -44,6 +44,7 @@ pub mod motives;
 pub(crate) mod opened;
 pub(crate) mod relation;
 pub mod request;
+pub(crate) mod stage;
 
 /// The tokens and facts of the call in work given last, searched for
 /// where its other arguments ended, before any binder given last is asked
@@ -61,7 +62,7 @@ pub mod request;
 /// 2021, 4). O(the requests squared) counts of candidates.
 // tidy(waits stop_waits): a request whose count of candidates waits is not known to be answered by
 // one: it is answered in turn with the rest, where its own search waits (`answered`)
-pub(crate) fn search_call(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<()> {
+fn search_call(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<()> {
     if check.tokens.frames.last::<CallInWork>().is_none() {
         return Ok(());
     }
@@ -873,4 +874,26 @@ fn chosen(
         refuted_in_front(check, node)?;
     }
     Ok(found)
+}
+
+/// The way back up from the driver of a call and the driver of stages
+/// to the search, set where this crate's part is made (`view.rs`,
+/// `SearchAbove`).
+const SEARCH_ABOVE: crate::view::SearchAbove = crate::view::SearchAbove {
+    call: search_call,
+    token: stage::token,
+};
+
+impl crate::view::TokensKept<'_> {
+    /// What the search for tokens keeps over a block, empty, with the way
+    /// back up to the search.
+    pub fn new() -> Self {
+        Self::with_search_above(SEARCH_ABOVE)
+    }
+}
+
+impl Default for crate::view::TokensKept<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
 }

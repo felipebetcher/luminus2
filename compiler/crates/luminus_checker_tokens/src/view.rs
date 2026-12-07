@@ -53,6 +53,37 @@ pub struct TokensKept<'s> {
     /// The parts in work of the search for tokens around the walk
     /// (`luminus_checker_state`, `context.rs`).
     pub(crate) frames: Context<'s, TokenFrame<'s>>,
+    /// The way from the driver of a call and the driver of stages back
+    /// up to the search (`SearchAbove`): set where the part is made, and
+    /// never changed.
+    search_above: SearchAbove,
+}
+
+/// The one way from the driver of a call and the driver of stages back
+/// up to the search, which runs them again: the driver of a call asks
+/// the search for what the call gives last once its other arguments are
+/// walked (`checked.rs`, `steps`), and the driver of stages asks the
+/// stage of the search for a token (`stages.rs`, `staged`). The search
+/// sets it where the part is made (`search.rs`, `SEARCH_ABOVE`), and it
+/// never changes; each driver reads it through the part
+/// (`TokensKept::search_above`), so it names no item of the search.
+/// Each is one call through a pointer.
+#[derive(Clone, Copy)]
+pub(crate) struct SearchAbove {
+    /// The requests of the call at `node` answered in turn
+    /// (`search.rs`, `search_call`).
+    pub(crate) call: fn(
+        &mut Tokens<'_, '_>,
+        luminus_reduced::Node,
+    ) -> luminus_checker_state::checker::Stopping<()>,
+    /// A request taken up by the stages, answered as it stands where
+    /// `ending` says (`stage.rs`, `token`).
+    pub(crate) token: fn(
+        &mut Tokens<'_, '_>,
+        &crate::waits::stages::Open,
+        crate::waits::stages::Ending,
+    )
+        -> luminus_checker_state::checker::Stopping<crate::waits::stages::Staged>,
 }
 
 /// What a function of the search for tokens is given: the checker, what
@@ -131,7 +162,9 @@ pub struct Mark {
 }
 
 impl<'s> TokensKept<'s> {
-    pub fn new() -> Self {
+    /// The part, empty, with the way back up to the search
+    /// (`search.rs`, `TokensKept::new`).
+    pub(crate) fn with_search_above(search_above: SearchAbove) -> Self {
         Self {
             sequences_ended: Vec::new(),
             reservations_open: TrailedMap::default(),
@@ -140,7 +173,13 @@ impl<'s> TokensKept<'s> {
             kept: Vec::new(),
             claims: Vec::new(),
             frames: Context::default(),
+            search_above,
         }
+    }
+
+    /// The way back up to the search (`SearchAbove`).
+    pub(crate) fn search_above(&self) -> SearchAbove {
+        self.search_above
     }
 
     /// The tokens of the scope around read through the environments of
@@ -296,12 +335,6 @@ impl<'s> TokensKept<'s> {
     }
 }
 
-impl Default for TokensKept<'_> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// The parts in work, set aside where the walk goes elsewhere with its
 /// parts `Apart` (`TokensKept::set_aside`).
 pub type Aside<'s> = Option<Context<'s, TokenFrame<'s>>>;
@@ -321,6 +354,8 @@ impl<'s> Part for TokensKept<'s> {
             kept,
             claims,
             frames,
+            // Set where the part is made, and never changed.
+            search_above: _,
         } = self;
         Mark {
             frames: frames.mark(),

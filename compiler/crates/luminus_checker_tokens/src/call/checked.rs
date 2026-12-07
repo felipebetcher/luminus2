@@ -326,7 +326,8 @@ fn steps<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
             }
             CallStep::OthersWalked(walked) => {
                 if let Some(node) = searched_at {
-                    crate::search::search_call(&mut check.tokens(), node)?;
+                    let search_call = check.tokens().tokens.search_above().call;
+                    search_call(&mut check.tokens(), node)?;
                 }
                 walked.go_on(&mut check.tokens().typing())?
             }
