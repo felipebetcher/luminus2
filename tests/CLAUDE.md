@@ -66,8 +66,7 @@ A filter is a part of a path. What to run when:
 - A change that reaches the search for tokens, the count or a check
   that compares the two: `pairs=all` on the folders it reaches
   (`memory/`, `matching/`, `tokens/`), about two minutes a folder. A
-  whole run makes one meeting in seventy, and a check turned on after
-  reading only those faulted in 235 of the others.
+  whole run makes one meeting in seventy.
 - A commit that changes no behaviour (a move, a visibility, a comment)
   needs the build and the tidy, and no run of the programs.
 
