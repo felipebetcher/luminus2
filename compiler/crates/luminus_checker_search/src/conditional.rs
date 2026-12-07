@@ -388,7 +388,7 @@ pub(crate) fn instances(
             }
             // An instance the closure holds already, its right side equal
             // to the call, adds nothing: no condition is asked of it.
-            if let Some(right) = right_side(check, &matched)?
+            if let Some(right) = right_side(&mut check.asking(), &matched)?
                 && crate::equality::holds_equal(
                     &mut check.checker.rules,
                     reader,
@@ -519,7 +519,7 @@ fn applied<'s>(
 /// a variable of its type there. O(the binders of the lemma, and the
 /// walk of the right side for each condition).
 fn right_side<'s>(
-    check: &mut Searching<'_, 's>,
+    check: &mut luminus_checker_asking::view::Asking<'_, 's>,
     matched: &luminus_rules::Matched<'s>,
 ) -> Stopping<Option<Value>> {
     let (block, member) = matched.rule.lemma();

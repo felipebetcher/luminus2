@@ -13,6 +13,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::{motive_read_off, stated};
@@ -255,7 +256,7 @@ impl Rows {
         (constructors, of): (&[Constructor], Option<usize>),
     ) -> Stopping<Vec<Row>> {
         let (all, _, _) = Self::arms(
-            &mut check.tokens(),
+            check.checker(),
             rows,
             place,
             None,
@@ -268,7 +269,7 @@ impl Rows {
         };
         let others = &rows[1..];
         let (numbers, own, default) = Self::arms(
-            &mut check.tokens(),
+            check.checker(),
             others,
             place,
             Some(taken),

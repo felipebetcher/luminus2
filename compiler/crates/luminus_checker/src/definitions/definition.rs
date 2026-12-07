@@ -405,7 +405,7 @@ fn definition_of<'s>(
     // the value is code waits for (`language/values.md`, What runs). It
     // is read for its value alone, and stands nowhere in the block.
     let reading = check.typing().read_type();
-    let found = unknown_type(&mut check.asking(), at_node(value))?;
+    let found = unknown_type(check.checker(), at_node(value))?;
     let expected = check.typing().as_expected(&found)?;
     reading.answer(&mut check.typing(), found)?;
     let found = expected;

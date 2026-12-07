@@ -459,7 +459,7 @@ pub(crate) fn read(
             ));
         };
         // A cell of a some-type holds the value packed.
-        let value = match luminus_checker_tokens::pieces::fields(&mut check.asking(), cell.held)? {
+        let value = match luminus_checker_tokens::pieces::fields(check.checker(), cell.held)? {
             Some(count) => check.typing().field_of(value, count as u32 - 1)?,
             None => value,
         };
@@ -900,7 +900,7 @@ pub(crate) fn initialized(
     // A value of the full type is packed where the content is of some
     // value of it.
     construct_numbered(check, node, expected, initialized, move |check, asked| {
-        if crate::construction::some::packs(&mut check.tokens(), part.type_(), asked.type_())? {
+        if crate::construction::some::packs(&mut check.asking(), part.type_(), asked.type_())? {
             return crate::construction::some::packed(&mut check.tokens(), node, part, asked);
         }
         checked(&mut check.tokens(), node, part, asked)

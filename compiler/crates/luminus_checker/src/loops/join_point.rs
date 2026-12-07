@@ -145,7 +145,7 @@ pub(crate) fn loop_<'s>(
             let value = match expected {
                 Some(expected) => expected,
                 None => {
-                    let typed = unknown_type(&mut check.asking(), at_node(node))?;
+                    let typed = unknown_type(check.checker(), at_node(node))?;
                     let value = check.typing().value(&typed)?;
                     if let Some(unknown) = check.checker.rules.converting().waits_on(value)? {
                         luminus_checker_state::checker::unknowns(&mut check.checker)

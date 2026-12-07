@@ -201,7 +201,7 @@ fn waited_at<'s>(
     let Some(depth) = loop_depth(check, join) else {
         return Ok(false);
     };
-    let Some(signals) = crate::termination::waits::signals_of(&mut check.tokens(), depth)? else {
+    let Some(signals) = crate::termination::waits::signals_of(&mut check.asking(), depth)? else {
         return Ok(false);
     };
     for (at, &handed) in carried.iter().enumerate() {

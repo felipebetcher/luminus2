@@ -87,7 +87,7 @@ pub(crate) fn binder<'s>(
     let fuel_type = check.checker.rules.converting().weak_head(fuel_type)?;
     let mut parts = [None; 3];
     for (position, part) in parts.iter_mut().enumerate() {
-        let value = type_argument(&mut check.tokens(), fuel_type, position)?
+        let value = type_argument(&mut check.asking(), fuel_type, position)?
             .ok_or(luminus_rules::Wrong::malformed())?;
         *part = check.checker.rules.converting().unknown_left(value)?;
     }
@@ -407,7 +407,7 @@ fn gap(
                 signed: Some(false),
                 ..
             }) => {
-                let Some(width) = type_argument(&mut check.tokens(), type_, 1)? else {
+                let Some(width) = type_argument(&mut check.asking(), type_, 1)? else {
                     return Ok(None);
                 };
                 let a = measured(&mut check.asking(), node, Role::NaturalOf, &[width, a])?;
@@ -501,7 +501,7 @@ fn candidate(
             signed: Some(false),
             ..
         } => {
-            let Some(width) = type_argument(&mut check.tokens(), type_, 1)? else {
+            let Some(width) = type_argument(&mut check.asking(), type_, 1)? else {
                 return Ok(None);
             };
             Some(Candidate {
@@ -529,7 +529,7 @@ fn candidate(
                 _ => false,
             };
             if is_list {
-                let Some(item) = type_argument(&mut check.tokens(), type_, 0)? else {
+                let Some(item) = type_argument(&mut check.asking(), type_, 0)? else {
                     return Ok(None);
                 };
                 return Ok(Some(Candidate {

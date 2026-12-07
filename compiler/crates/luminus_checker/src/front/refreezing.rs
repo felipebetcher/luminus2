@@ -10,6 +10,7 @@
 
 use crate::walk::root::Walking;
 use luminus_checker_asking::token_requests::{Asked, Head, Roles};
+use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::moves::{Applied, instance_mentioned, instance_of, value_operand};
@@ -35,7 +36,7 @@ pub(crate) fn frozen_again(
         types: Vec::new(),
     };
     let Some(instance) = instance_of(
-        &mut check.tokens(),
+        &mut check.asking(),
         Role::Freezable,
         &asked,
         Applied::Nothing,

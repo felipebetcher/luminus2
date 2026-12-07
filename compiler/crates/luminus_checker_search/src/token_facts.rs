@@ -177,7 +177,14 @@ fn placed(check: &mut Searching<'_, '_>, found: &Found) -> Stopping<Vec<Fact>> {
     let Some(access) = held(check, &found.token)? else {
         return Ok(Vec::new());
     };
-    fact_of(check, Role::Placed, &found.parts, 0, &[access], &[1, 2, 3])
+    fact_of(
+        &mut check.asking(),
+        Role::Placed,
+        &found.parts,
+        0,
+        &[access],
+        &[1, 2, 3],
+    )
 }
 
 /// `bounded` of an access, and `below_frozen` with each `Frozen` at its
@@ -187,7 +194,14 @@ fn bounded(check: &mut Searching<'_, '_>, found: &Found) -> Stopping<Vec<Fact>> 
         return Ok(Vec::new());
     };
     let [type_, at, content, part] = found.parts;
-    let mut made = fact_of(check, Role::TokenBounded, &found.parts, 1, &[access], &[1])?;
+    let mut made = fact_of(
+        &mut check.asking(),
+        Role::TokenBounded,
+        &found.parts,
+        1,
+        &[access],
+        &[1],
+    )?;
     for (frozen, frozen_type) in frozen_at(&mut check.asking(), at)? {
         let Some(arguments) = luminus_checker_asking::library::library_call(
             &mut check.asking(),
@@ -202,7 +216,7 @@ fn bounded(check: &mut Searching<'_, '_>, found: &Found) -> Stopping<Vec<Fact>> 
             continue;
         };
         made.extend(fact_of(
-            check,
+            &mut check.asking(),
             Role::BelowFrozen,
             &[type_, at, content, held_content, part],
             1,
@@ -230,7 +244,7 @@ fn apart(
         return Ok(Vec::new());
     };
     fact_of(
-        check,
+        &mut check.asking(),
         Role::TokensApart,
         &[type_, a, b, x, y, p, q],
         2,
@@ -256,7 +270,7 @@ fn agree(
         return Ok(Vec::new());
     };
     fact_of(
-        check,
+        &mut check.asking(),
         Role::TokensAgree,
         &[type_, at, x, y, p, q],
         1,
@@ -428,7 +442,7 @@ fn at_address(check: &mut Asking<'_, '_>, at: Value) -> Stopping<Vec<Found>> {
 /// call is refused.
 // tidy(decides type_of_waiting): the type of a fact a look gives, a field of the call it writes
 fn fact_of(
-    check: &mut Searching<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     role: Role,
     given: &[Value],
     premises: usize,

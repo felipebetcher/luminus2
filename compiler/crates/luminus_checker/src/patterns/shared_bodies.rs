@@ -32,6 +32,7 @@ use luminus_checker_asking::heads::Handed;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::empty;
 use luminus_checker_tokens::view::HoldsTokens;
@@ -405,7 +406,7 @@ impl Rows {
             |check, _| {
                 if let Some(meeting) = meeting {
                     let typed = luminus_checker_tokens::checked::unknown_type(
-                        &mut check.asking(),
+                        check.checker(),
                         at_node(body),
                     )?;
                     let value = check.typing().value(&typed)?;
@@ -518,7 +519,7 @@ impl Rows {
             }
             Kind::Variant(constructors, of) => {
                 let (numbers, own, default) = Self::arms(
-                    &mut check.tokens(),
+                    check.checker(),
                     &rows,
                     place,
                     None,

@@ -41,7 +41,13 @@ pub(crate) fn cut_through(
     let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
-    let Some(instance) = instance_of(check, Role::Divisible, &asked, Applied::Nothing)? else {
+    let Some(instance) = instance_of(
+        &mut check.asking(),
+        Role::Divisible,
+        &asked,
+        Applied::Nothing,
+    )?
+    else {
         return Ok(None);
     };
     let Some(trait_at) = instance.trait_at(check)? else {
@@ -92,7 +98,8 @@ pub(crate) fn cut_shelled<'s>(
     let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
-    let Some(instance) = instance_of(check, Role::Shelled, &asked, Applied::Nothing)? else {
+    let Some(instance) = instance_of(&mut check.asking(), Role::Shelled, &asked, Applied::Nothing)?
+    else {
         return Ok(None);
     };
     let Some(trait_at) = instance.trait_mentioned(check)? else {
@@ -128,7 +135,13 @@ pub(crate) fn mended_through(
     {
         return Ok(None);
     }
-    let Some(instance) = instance_of(check, Role::Divisible, asked, Applied::Nothing)? else {
+    let Some(instance) = instance_of(
+        &mut check.asking(),
+        Role::Divisible,
+        asked,
+        Applied::Nothing,
+    )?
+    else {
         return Ok(None);
     };
     let Some(trait_at) = instance.trait_at(check)? else {

@@ -107,7 +107,7 @@ pub(crate) fn call<'s>(
     let waiting = luminus_checker_tokens::called::entries_waiting(&check.tokens(), &filled);
     let mut met = met_in_one_binder(check, node, function_type, &filled, &left_out)?;
     let last =
-        luminus_checker_tokens::given_last(&mut check.tokens(), &telescope, &left_out, &waiting)?;
+        luminus_checker_tokens::given_last(&mut check.asking(), &telescope, &left_out, &waiting)?;
     let function = luminus_checker_tokens::checked::inferred_here(
         &mut check.tokens().checker.rules,
         function,

@@ -47,8 +47,6 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::answer::Quietly;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
-use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_tokens::view::Tokens;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -61,7 +59,7 @@ use luminus_rules::Value;
 /// binder of the scope from `depth`, where the binders of its join point
 /// begin. None where it names none.
 pub(crate) fn signals_of(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     depth: usize,
 ) -> Stopping<Option<(Value, usize)>> {
     if check.checker.members.offered(Role::WaitsOn).is_none() {
@@ -74,7 +72,7 @@ pub(crate) fn signals_of(
         .collect();
     for (at, local) in locals.into_iter().enumerate() {
         let type_ = check.checker.rules.local_type(local);
-        if let Some(signals) = argument_of_role(check, type_, Role::WaitsOn)? {
+        if let Some(signals) = argument_of_role(&mut check.asking(), type_, Role::WaitsOn)? {
             return Ok(Some((signals, from + at)));
         }
     }
@@ -84,7 +82,7 @@ pub(crate) fn signals_of(
 /// The first argument of a type whose head is the former that plays
 /// `role`. O(the head of the type).
 pub(super) fn argument_of_role(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     type_: Value,
     role: Role,
 ) -> Stopping<Option<Value>> {
@@ -105,7 +103,7 @@ pub(super) fn argument_of_role(
     if !plays {
         return Ok(None);
     }
-    luminus_checker_tokens::fuel::type_argument(check, type_, 0)
+    luminus_checker_tokens::fuel::type_argument(&mut check.asking(), type_, 0)
 }
 
 /// The wait a call of a loop that names `signals`, by its binder at
@@ -138,7 +136,7 @@ pub(crate) fn wait(
             continue;
         }
         let Some(signal) =
-            luminus_checker_tokens::fuel::type_argument(&mut check.tokens(), token.type_, 0)?
+            luminus_checker_tokens::fuel::type_argument(&mut check.asking(), token.type_, 0)?
         else {
             continue;
         };

@@ -318,7 +318,7 @@ fn cell_access(
     match open {
         Open::Starts => {
             let content = luminus_checker_tokens::pieces::content(
-                &mut check.tokens(),
+                &mut check.asking(),
                 node,
                 held,
                 Some(starts),
@@ -343,7 +343,7 @@ fn cell_access(
                 let type_ = check.checker.rules.writing().written_typed(type_)?;
                 let expected = check.typing().as_expected(&type_)?;
                 let (_, value) = luminus_checker_asking::unify::unknown_at(
-                    &mut check.asking(),
+                    check.checker(),
                     expected,
                     luminus_checker_state::checker::node(node),
                     luminus_checker_state::unknowns::Purpose::Part,
@@ -409,7 +409,7 @@ fn obligations(check: &mut Asking<'_, '_>, node: Node, nothing: bool) -> Stoppin
         let list = check.checker.rules.writing().written_typed(list)?;
         let expected = check.typing().as_expected(&list)?;
         let (_, owed) = luminus_checker_asking::unify::unknown_at(
-            check,
+            check.checker(),
             expected,
             luminus_checker_state::checker::node(node),
             luminus_checker_state::unknowns::Purpose::Part,

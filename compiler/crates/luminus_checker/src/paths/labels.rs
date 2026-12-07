@@ -151,7 +151,7 @@ pub(crate) fn label<'s>(
     let value = match declared {
         Some(declared) => declared,
         None => {
-            let typed = unknown_type(&mut check.asking(), at_node(node))?;
+            let typed = unknown_type(check.checker(), at_node(node))?;
             check.typing().as_expected(&typed)?
         }
     };
@@ -166,7 +166,7 @@ pub(crate) fn label<'s>(
             };
             // The entry is checked against a type of its own, which the type of
             // the sequence solves, so that its ends are told from any other.
-            let own = unknown_type(&mut check.asking(), at_node(node))?;
+            let own = unknown_type(check.checker(), at_node(node))?;
             let own = check.typing().as_expected(&own)?;
             let statement = writing.statement.clone();
             let kind = check.checker.rules.count_kept().position_here().kind();

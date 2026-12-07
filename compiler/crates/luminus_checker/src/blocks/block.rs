@@ -29,12 +29,12 @@ use crate::statement_end::ends::ended;
 use crate::walk::entries::{check_against, infer};
 use crate::walk::root::Walking;
 use luminus_checker_asking::unify::unknown_at;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Refused, Stop, Stopping, node as at_node,
 };
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::role_mention;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::{no_value, refuted_body};
@@ -442,8 +442,7 @@ pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stoppi
         let mut decided = false;
         let mut walk = |check: &mut Walking<'_>| {
             let asked = check.typing().as_expected(&empty)?;
-            let (hole, proof) =
-                unknown_at(&mut check.asking(), asked, at_node(node), Purpose::Hole)?;
+            let (hole, proof) = unknown_at(check.checker(), asked, at_node(node), Purpose::Hole)?;
             decided = luminus_checker_search::driver::contradicted(
                 &mut check.searching(),
                 hole,

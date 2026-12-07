@@ -143,8 +143,10 @@ use super::*;
 use crate::in_front::Reservation;
 use crate::view::Tokens;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::{PlaceOfMoves, Waiting, Waits};
 use luminus_names::names::At;
 use luminus_rules::HoldsConverting;
@@ -400,7 +402,7 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
         // The contradiction answers, as where the call stood.
         Answer::Refuted(at) => {
             let expected = check.typing().as_type(at.unwrap_or(type_))?;
-            return crate::called::contradiction_answers(check, node, expected);
+            return crate::called::contradiction_answers(&mut check.searching(), node, expected);
         }
         Answer::AtItsStatementEnd { .. } | Answer::Built => {
             return Err(luminus_rules::Wrong::malformed().into());
@@ -985,7 +987,7 @@ pub fn postponed<S>(
     let asked = match type_ {
         Some(type_) => type_,
         None => {
-            let typed = crate::checked::unknown_type(&mut check.asking(), at)?;
+            let typed = crate::checked::unknown_type(check.checker(), at)?;
             check.typing().as_expected(&typed)?
         }
     };
@@ -1029,7 +1031,7 @@ pub fn postponed<S>(
 /// and an unknown type, what the block of the place leaves, of the scope
 /// outside the tuple type. O(1) beside the types written.
 fn place_type(check: &mut Tokens<'_, '_>, first: Value, at: At) -> Stopping<Expected> {
-    let left = crate::checked::unknown_type(&mut check.asking(), at)?;
+    let left = crate::checked::unknown_type(check.checker(), at)?;
     let left_type = check.typing().value(&left)?;
     check.typing().given_up(left);
     if let Some(left) = check.checker.rules.converting().waits_on(left_type)? {
@@ -1148,7 +1150,7 @@ fn keep_moves(
     let first_type = match first {
         Some(first) => first,
         None => {
-            let first = crate::checked::unknown_type(&mut check.asking(), at)?;
+            let first = crate::checked::unknown_type(check.checker(), at)?;
             let first_type = check.typing().value(&first)?;
             check.typing().given_up(first);
             first_type

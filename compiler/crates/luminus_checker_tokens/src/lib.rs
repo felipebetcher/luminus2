@@ -183,6 +183,7 @@ use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Answered as _, Reading as _};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::members::Members;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_reduced::Node;
@@ -356,7 +357,7 @@ pub(crate) enum Answer {
 /// binders their types read (`luminus_rules`, `Check::given_last`). None
 /// where none is left out.
 pub fn given_last(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     telescope: &luminus_rules::Telescope,
     left_out: &[bool],
     waits_for_its_type: &[bool],
@@ -1188,7 +1189,7 @@ pub(crate) fn answer_at_end(
         Found::Fact(value) => Ok(Some(AnswerAtEnd::Fact(value))),
         Found::Deferred { on, .. } => Err(luminus_checker_state::checker::waits(on)),
         Found::Refuted(_) => {
-            refuted_arguments(check, node, type_)?;
+            refuted_arguments(&mut check.searching(), node, type_)?;
             Ok(Some(AnswerAtEnd::Refuted))
         }
         Found::AtItsStatementEnd | Found::Built | Found::Missing(_) => Ok(None),
@@ -1267,7 +1268,7 @@ pub fn found(check: &mut Tokens<'_, '_>, node: Node, type_: Value) -> Stopping<O
         // Where the hypotheses contradict).
         Ok(Found::Refuted(at)) => {
             let type_ = at.unwrap_or(type_);
-            refuted_arguments(check, node, type_)?;
+            refuted_arguments(&mut check.searching(), node, type_)?;
             return match contradiction_in_front(check, node, type_)? {
                 Some(local) => held_local(&mut check.checker.rules, local).map(Some),
                 None => Err(no_room(check.checker, node)),
@@ -1304,7 +1305,7 @@ pub(crate) fn owed_proof(
 ) -> Stopping<Value> {
     let goal = check.typing().as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
-        &mut check.asking(),
+        check.checker(),
         goal,
         at_node(node),
         Purpose::Hole,
@@ -1549,7 +1550,7 @@ fn contradiction_in_front(
             let began = check.checker.rules.counting().began();
             let asked = check.typing().as_type(type_)?;
             let (hole, value) = luminus_checker_asking::unify::unknown_at(
-                &mut check.asking(),
+                check.checker(),
                 asked,
                 at_node(node),
                 Purpose::Hole,
@@ -1630,7 +1631,7 @@ pub fn contradicts_where_paths_meet(check: &mut Tokens<'_, '_>, node: Node) -> S
 /// of the request), and one decided goal for each unknown they hold.
 // tidy(decides shape): an argument of a request that is an unknown, refuted by the contradiction
 pub(crate) fn refuted_arguments(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_search::view::Searching<'_, '_>,
     node: Node,
     type_: Value,
 ) -> Stopping<()> {

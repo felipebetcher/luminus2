@@ -499,7 +499,7 @@ pub(crate) fn filled_cells(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> St
         return Ok(not_full());
     }
     let mut steps = Vec::new();
-    let empty = goal_at(check, held, rest)?;
+    let empty = goal_at(&mut check.asking(), held, rest)?;
     let mut proof = if nil {
         match check
             .checker
@@ -702,7 +702,11 @@ fn array_element(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Va
 }
 
 /// `FilledCells(cells)` of a `held`, in the decider of `FilledCells`.
-fn goal_at(check: &mut Searching<'_, '_>, held: Value, cells: Value) -> Stopping<Value> {
+fn goal_at(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    held: Value,
+    cells: Value,
+) -> Stopping<Value> {
     let filled_cells = check
         .checker
         .members
@@ -785,7 +789,7 @@ pub(crate) fn lemma(
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that
 /// convert, as a hypothesis.
 pub(crate) fn reflexive(
-    check: &mut Searching<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     of: Value,
     one: Value,
     other: Value,

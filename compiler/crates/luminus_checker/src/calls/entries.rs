@@ -45,11 +45,11 @@
 
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::{left_out, one_token};
 use luminus_checker_tokens::checked::Answer;
@@ -430,7 +430,7 @@ pub(crate) fn hole(
         Some(expected) => expected,
         None => {
             let type_ =
-                luminus_checker_tokens::checked::unknown_type(&mut check.asking(), at_node(node))?;
+                luminus_checker_tokens::checked::unknown_type(check.checker(), at_node(node))?;
             check.typing().as_expected(&type_)?
         }
     };
@@ -470,11 +470,5 @@ pub(crate) fn hole(
         Err(stop) => return Err(stop),
     };
     let found = (role, luminus_rules::FoundFor::Hole);
-    Ok(luminus_checker_asking::unify::found_at(
-        &mut check.asking(),
-        expected,
-        at_node(node),
-        found,
-    )?
-    .1)
+    Ok(luminus_checker_asking::unify::found_at(check.checker(), expected, at_node(node), found)?.1)
 }

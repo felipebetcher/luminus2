@@ -666,7 +666,7 @@ fn element(
 ) -> Stopping<At> {
     let erased = check.checker.rules.count_kept().position_here().erased();
     if used == Use::Read && !erased {
-        let held = element_type(&mut check.asking(), node, &array)?;
+        let held = element_type(check.checker(), node, &array)?;
         if copied(&mut check.checker.rules, held)? {
             return Ok(At::Value(element_read(check, node, array, index)?));
         }
@@ -691,13 +691,17 @@ fn constant_cell(
 }
 
 /// The type an element of the array at an address holds.
-fn element_type(check: &mut Asking<'_, '_>, node: Node, array: &Typed) -> Stopping<Value> {
+fn element_type(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    node: Node,
+    array: &Typed,
+) -> Stopping<Value> {
     let Some(held) = check.typing().pointed(array.type_())? else {
-        return Err(no_array(check.checker, node));
+        return Err(no_array(check, node));
     };
-    match luminus_checker_asking::library::array_type(&mut check.checker.rules, held)? {
+    match luminus_checker_asking::library::array_type(&mut check.rules, held)? {
         Some(element) => Ok(element.held),
-        None => Err(no_array(check.checker, node)),
+        None => Err(no_array(check, node)),
     }
 }
 
@@ -729,7 +733,7 @@ fn copied(check: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<bool> 
 pub(super) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopping<Typed> {
     read_where_it_stands(&mut check.tokens(), node, &at)?;
     let some = match check.typing().pointed(at.type_())? {
-        Some(held) => luminus_checker_tokens::pieces::fields(&mut check.asking(), held)?,
+        Some(held) => luminus_checker_tokens::pieces::fields(check.checker(), held)?,
         None => None,
     };
     let began = check.checker.rules.counting().began();
@@ -753,7 +757,7 @@ pub(super) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopp
 /// holds, bound in front, which gives the element.
 fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) -> Stopping<Typed> {
     read_where_it_stands(&mut check.tokens(), node, &array)?;
-    let held = element_type(&mut check.asking(), node, &array)?;
+    let held = element_type(check.checker(), node, &array)?;
     let name = if copied(&mut check.checker.rules, held)? {
         Role::ReadAt
     } else {
@@ -933,7 +937,7 @@ fn element_written(
         return write_cell(check, item, at, value, false);
     }
     let write = crate::places::cells::role(check.checker(), item, Role::WriteAt)?;
-    let held = element_type(&mut check.asking(), item, &array)?;
+    let held = element_type(check.checker(), item, &array)?;
     let array = check.typing().value(&array)?;
     crate::places::cells::written_statement(check, item, move |check| {
         let write = luminus_checker_asking::library::mentioned(check.asking().checker, write)?;

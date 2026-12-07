@@ -61,6 +61,7 @@
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -226,7 +227,7 @@ pub(crate) fn under_each_case(
             Undecided {
                 waits: Some(on), ..
             } => Err(luminus_checker_state::checker::waits(on)),
-            Undecided { why: Some(why), .. } => Err(in_doubt(check, node, why)),
+            Undecided { why: Some(why), .. } => Err(in_doubt(check.checker(), node, why)),
             Undecided { why: None, .. } => Ok(Cased::Missing),
         };
     }
@@ -635,8 +636,7 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
     // have: a value that is no variable is read in the type asked as the
     // variable of the rule, so each branch has the type at its
     // constructor, and its hypothesis `Equal(e, .C(fields))` beside.
-    let abstracted =
-        crate::motives::abstracts(&mut check.tokens(), scrutinee.value, scrutinee.type_)?;
+    let abstracted = crate::motives::abstracts(check.checker(), scrutinee.value, scrutinee.type_)?;
     let motive = crate::motives::motive_read_off(
         &mut check.tokens(),
         motive,

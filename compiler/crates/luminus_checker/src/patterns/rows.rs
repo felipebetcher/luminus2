@@ -706,7 +706,7 @@ impl Rows {
             && let Some((local, fields)) = self.mentioned_again(check, 0)?
         {
             return luminus_checker_tokens::checked::path_mentioned(
-                &mut check.tokens(),
+                check.checker(),
                 local,
                 &fields,
             );
@@ -737,7 +737,7 @@ impl Rows {
         let form = statement.pattern(pattern);
         let tuple = form.apart().is_some_and(|(head, _)| head.is_tuple());
         if !tuple
-            && let Some(count) = luminus_checker_tokens::pieces::fields(&mut check.asking(), type_)?
+            && let Some(count) = luminus_checker_tokens::pieces::fields(check.checker(), type_)?
         {
             return Ok(Kind::Through(count));
         }

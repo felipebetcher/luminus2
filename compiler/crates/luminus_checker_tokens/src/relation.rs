@@ -136,7 +136,11 @@ pub(crate) enum Relation {
 /// a root an equation in scope makes it one with (`addresses.rs`, The
 /// class), as `Equal(back, home)` of `from_exposed` makes `back` the cell
 /// `home` is. O(the roots of the two classes, squared).
-fn of_two_allocations(check: &mut Tokens<'_, '_>, one: Value, other: Value) -> Stopping<bool> {
+fn of_two_allocations(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    one: Value,
+    other: Value,
+) -> Stopping<bool> {
     let ones = linked_roots(&mut check.asking(), one)?;
     let others = linked_roots(&mut check.asking(), other)?;
     for &one in &ones {
@@ -202,7 +206,7 @@ fn relation_here(
         .asking()
         .converts_where_it_stands(asked.root, held.root)?
     {
-        if of_two_allocations(check, asked.root, held.root)? {
+        if of_two_allocations(&mut check.asking(), asked.root, held.root)? {
             return Ok(Relation::Apart);
         }
         return Ok(Relation::Other);
@@ -269,7 +273,7 @@ fn step_relation(
     held: Step,
 ) -> Stopping<Relation> {
     let (asked_from, asked_count, asked_cell) = match asked {
-        Step::View(asked) => return view_relation(check, asked, held),
+        Step::View(asked) => return view_relation(&mut check.asking(), asked, held),
         Step::Retype(asked) => return retype_relation(&mut check.asking(), asked, held),
         Step::Field(asked) => {
             return Ok(match held {
@@ -374,7 +378,7 @@ fn step_relation(
 /// values hold the same cell at two types, which neither proves apart.
 /// O(the values).
 fn view_relation(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     asked: luminus_rules::Arguments,
     held: Step,
 ) -> Stopping<Relation> {

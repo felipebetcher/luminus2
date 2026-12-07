@@ -292,10 +292,10 @@ fn valid_value(
     (held, bytes): (Value, Value),
     steps: &mut Vec<ProofStep>,
 ) -> Stopping<Read> {
-    let Some(layout) = layout_of(check, held)? else {
+    let Some(layout) = layout_of(&mut check.asking(), held)? else {
         return Ok(Err(Unread::Because(NOT_WHOLE)));
     };
-    if closed_size(check, held)?.is_none() {
+    if closed_size(&mut check.asking(), held)?.is_none() {
         return Ok(Err(Unread::Because(NOT_WHOLE)));
     }
     let laid = Bytes::of(&mut check.asking(), bytes)?;
@@ -559,7 +559,7 @@ fn alone_proved(
     if !check.asking().converts_where_it_stands(left, right)? {
         return Ok(None);
     }
-    let Some((alone, _)) = contents::reflexive(check, of, left, right)? else {
+    let Some((alone, _)) = contents::reflexive(&mut check.asking(), of, left, right)? else {
         return Ok(None);
     };
     let mut given = first.to_vec();
@@ -599,7 +599,7 @@ pub(crate) fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stoppin
     if let Some(fact) = goal.hypothesis_of(check, asked)? {
         return Ok(proved(Vec::new(), fact));
     }
-    if let Some(proof) = held_bounded(check, held, value, asked)? {
+    if let Some(proof) = held_bounded(&mut check.asking(), held, value, asked)? {
         return Ok(proved(Vec::new(), proof));
     }
     // What `Bounded` computes to: a goal of another head, or none.
@@ -615,7 +615,7 @@ pub(crate) fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stoppin
         return not_bounded(check.checker, Answer::NotMine, (held, value));
     }
     let mut hypotheses = Vec::new();
-    for (local, type_) in in_hand_read(check, value)? {
+    for (local, type_) in in_hand_read(&mut check.asking(), value)? {
         if let Some((proof, bound)) = contents::lemma(
             &mut check.asking(),
             Role::HeldBounded,
@@ -663,7 +663,7 @@ fn not_bounded(
 /// `held_bounded` of a value the program has in hand, where `Bounded` of
 /// it at `type_` is `asked`.
 fn held_bounded(
-    check: &mut Searching<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     type_: Value,
     value: Value,
     asked: Value,
@@ -697,7 +697,7 @@ fn held_bounded(
 // them: no goal
 // tidy(ends): each value once, by `seen`
 fn in_hand_read(
-    check: &mut Searching<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     value: Value,
 ) -> Stopping<Vec<(luminus_rules::Local, Value)>> {
     let mut found: Vec<(luminus_rules::Local, Value)> = Vec::new();
@@ -929,7 +929,10 @@ fn numbers_of(check: &mut Asking<'_, '_>, bytes: Value) -> Stopping<Option<Value
 
 /// `layout(T)`, as the rules compute it; none where it is stuck, or
 /// where the run plays no `layout`, which no layout is known by.
-fn layout_of(check: &mut Searching<'_, '_>, held: Value) -> Stopping<Option<Value>> {
+fn layout_of(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    held: Value,
+) -> Stopping<Option<Value>> {
     let Some(layout) = check.checker.members.offered(Role::LayoutOf) else {
         return Ok(None);
     };
@@ -944,8 +947,11 @@ fn layout_of(check: &mut Searching<'_, '_>, held: Value) -> Stopping<Option<Valu
 }
 
 /// `size(T)` as a closed number.
-fn closed_size(check: &mut Searching<'_, '_>, held: Value) -> Stopping<Option<u64>> {
-    let Some(layout) = layout_of(check, held)? else {
+fn closed_size(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    held: Value,
+) -> Stopping<Option<u64>> {
+    let Some(layout) = layout_of(&mut check.asking(), held)? else {
         return Ok(None);
     };
     let Some(size) = size_of(&mut check.asking(), layout)? else {
@@ -956,7 +962,10 @@ fn closed_size(check: &mut Searching<'_, '_>, held: Value) -> Stopping<Option<u6
 
 /// `size(T)`, `size_of(layout(T))`, as a value, closed or not, read by a
 /// move through an instance of `Reinterpretable`, whose row names both.
-pub fn size(check: &mut Searching<'_, '_>, of: Value) -> Stopping<Value> {
+pub fn size(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    of: Value,
+) -> Stopping<Value> {
     let layout = check
         .checker
         .members
@@ -971,7 +980,11 @@ pub fn size(check: &mut Searching<'_, '_>, of: Value) -> Stopping<Value> {
 
 /// `Valid(T, bytes)`, the goal of a move from bytes to a cell, through an
 /// instance of `Reinterpretable`, whose row names it.
-pub fn goal(check: &mut Searching<'_, '_>, of: Value, bytes: Value) -> Stopping<Value> {
+pub fn goal(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    of: Value,
+    bytes: Value,
+) -> Stopping<Value> {
     let valid = check
         .checker
         .members
@@ -1096,7 +1109,7 @@ fn value_here(
                     .ok_or(Unread::Because(NOT_READ)));
             }
             let value = match kind {
-                ScalarKind::Number { .. } => match integer(check, held, &window)? {
+                ScalarKind::Number { .. } => match integer(&mut check.asking(), held, &window)? {
                     Some(value) if word_read(check, reading, (held, value), (start, size))? => {
                         Some(value)
                     }
@@ -1163,7 +1176,7 @@ fn value_here(
             if window.stretch.is_some() {
                 return not_read;
             }
-            let chosen = match closed_bytes(check, &window.written)? {
+            let chosen = match closed_bytes(&mut check.asking(), &window.written)? {
                 Some(digits) => {
                     let number = digits
                         .iter()
@@ -1513,7 +1526,10 @@ fn chosen_record(
 }
 
 /// The closed numbers of full bytes `number(n)`.
-fn closed_bytes(check: &mut Searching<'_, '_>, contents: &[Value]) -> Stopping<Option<Vec<u8>>> {
+fn closed_bytes(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    contents: &[Value],
+) -> Stopping<Option<Vec<u8>>> {
     let mut digits = Vec::with_capacity(contents.len());
     for content in contents {
         let Some(byte) = contents::initialized_value(&mut check.asking(), *content)? else {
@@ -1544,7 +1560,11 @@ fn closed_bytes(check: &mut Searching<'_, '_>, contents: &[Value]) -> Stopping<O
 /// An integer of the type `held` from its bytes: `from_numbers` of the
 /// numbers written there, then of `take(k, drop(j, values))` of the
 /// stretch.
-fn integer(check: &mut Searching<'_, '_>, held: Value, window: &Window) -> Stopping<Option<Value>> {
+fn integer(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    held: Value,
+    window: &Window,
+) -> Stopping<Option<Value>> {
     let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
         &mut check.asking(),
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -1845,7 +1865,7 @@ fn array(
     if !check.asking().converts_where_it_stands(left, right)? {
         return Ok(Err(Unread::Because(NOT_READ)));
     }
-    let Some((long, _)) = contents::reflexive(check, of, left, right)? else {
+    let Some((long, _)) = contents::reflexive(&mut check.asking(), of, left, right)? else {
         return Ok(Err(Unread::Because(NOT_READ)));
     };
     let made = luminus_checker_asking::unify::applied(

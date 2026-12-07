@@ -71,7 +71,6 @@ use luminus_checker_search::answer::Quietly;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
-use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -124,7 +123,7 @@ pub(crate) fn progressed_at(
             continue;
         };
         if crate::termination::waits::argument_of_role(
-            &mut check.tokens(),
+            &mut check.asking(),
             answer.held.type_,
             Role::Effects,
         )?

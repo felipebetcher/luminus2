@@ -32,6 +32,7 @@ use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Checker;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::{FactRead, JudgedFacts, Judgment, Premises, Value};
@@ -121,7 +122,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stop
             let types: Vec<Value> = used.iter().map(|(_, type_)| *type_).collect();
             let named: Vec<luminus_rules::Local> =
                 steps.iter().filter_map(|step| step.names).collect();
-            let closed = match crate::decided::closed_goal(check, goal, &types, &named)? {
+            let closed = match crate::decided::closed_goal(check.checker(), goal, &types, &named)? {
                 Ok(closed) => closed,
                 Err(answer) => return Ok(answer),
             };

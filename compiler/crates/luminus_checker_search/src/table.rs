@@ -8,7 +8,7 @@
 //! Time: O(the roles of the table) to find the decider of a head, a
 //! comparison each. Space: none.
 
-use luminus_checker_asking::view::Asking;
+use luminus_checker_state::checker::Checker;
 
 use luminus_rules::Value;
 
@@ -59,10 +59,7 @@ pub const DECIDED: [Role; TABLE.len()] = {
 
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
-pub(crate) fn played_at(
-    check: &mut Asking<'_, '_>,
-    head: Value,
-) -> Stopping<Option<(Role, Decider)>> {
+pub(crate) fn played_at(check: &mut Checker<'_>, head: Value) -> Stopping<Option<(Role, Decider)>> {
     Ok(
         luminus_checker_asking::unify::role_at(check, head, &DECIDED)?
             .and_then(|role| TABLE.iter().find(|(of, _)| *of == role).copied()),

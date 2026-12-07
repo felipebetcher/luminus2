@@ -12,6 +12,7 @@
 use crate::view::Tokens;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
@@ -190,7 +191,7 @@ fn entry(
     parameter: &Parameter,
     at: At,
 ) -> Stopping<Typed> {
-    let measure = measure_of(check, parameter.expected.type_())?;
+    let measure = measure_of(&mut check.asking(), parameter.expected.type_())?;
     let maker = check
         .tokens
         .logs
@@ -228,7 +229,7 @@ fn inner_call(
     at: At,
 ) -> Stopping<Typed> {
     let (fuel, typed) = luminus_checker_asking::unify::unknown_at(
-        &mut check.asking(),
+        check.checker(),
         parameter.expected,
         at,
         Purpose::Made,
@@ -255,9 +256,13 @@ fn inner_call(
 }
 
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
-pub fn measure_of(check: &mut Tokens<'_, '_>, type_: Value) -> Stopping<Value> {
+pub fn measure_of(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    type_: Value,
+) -> Stopping<Value> {
     let weak = check.checker.rules.converting().weak_head(type_)?;
-    type_argument(check, weak, 2)?.ok_or_else(|| luminus_rules::Wrong::malformed().into())
+    type_argument(&mut check.asking(), weak, 2)?
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// The definition of a cycle in work whose fuel a binder is: its type is
@@ -271,7 +276,7 @@ fn member_callee(
         .rules
         .converting()
         .weak_head(parameter.expected.type_())?;
-    let Some(of) = type_argument(check, weak, 0)? else {
+    let Some(of) = type_argument(&mut check.asking(), weak, 0)? else {
         return Ok(None);
     };
     let Some(of) = check.checker.rules.converting().unknown_left(of)? else {
@@ -298,7 +303,7 @@ fn node_of(at: At) -> Stopping<luminus_reduced::Node> {
 
 /// An argument of a type that is a former at its arguments.
 pub fn type_argument(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     type_: Value,
     position: usize,
 ) -> Stopping<Option<Value>> {

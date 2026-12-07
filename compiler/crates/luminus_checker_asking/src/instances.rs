@@ -299,7 +299,8 @@ fn applied(
                     name,
                     default: None,
                 };
-                let (unknown, typed) = crate::unify::unknown_at(check, expected, at, role)?;
+                let (unknown, typed) =
+                    crate::unify::unknown_at(check.checker(), expected, at, role)?;
                 let value = check.typing().value(&typed)?;
                 crate::unify::give_fitted(check, &mut telescope, value)?;
                 arguments.push((unknown, value, expected.type_()));
@@ -372,7 +373,7 @@ pub fn beyond_numbers(
 ) -> Stop {
     let mut fix = None;
     if let Some(field) = field
-        && let Some(written) = instance_written(check, trait_, type_)
+        && let Some(written) = instance_written(check.checker(), trait_, type_)
     {
         let statement = check.checker.here.statement();
         let texts: Option<Vec<&str>> = operands
@@ -413,20 +414,21 @@ pub fn beyond_numbers(
     reason = "the words of a message: what waits is not named"
 )]
 // tidy(drops_error): the words of the fix of a message: an instance whose head waits is not named
-fn instance_written(check: &mut Asking<'_, '_>, trait_: Role, type_: Value) -> Option<String> {
-    let trait_ = check.checker.members.offered(trait_)?.key();
+fn instance_written(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    trait_: Role,
+    type_: Value,
+) -> Option<String> {
+    let trait_ = check.members.offered(trait_)?.key();
     let (former, _) =
-        luminus_checker_report::printer::called_as_it_stands(&mut check.checker.rules, type_)
-            .ok()??;
-    match check.checker.members.instance((trait_, key_of(&former))) {
+        luminus_checker_report::printer::called_as_it_stands(&mut check.rules, type_).ok()??;
+    match check.members.instance((trait_, key_of(&former))) {
         InTable::Declared(Some(block), member) => check
-            .checker
             .members
             .names()
             .written(block, member)
             .map(|(_, text)| text.to_owned()),
         InTable::Declared(None, member) => check
-            .checker
             .members
             .own()
             .iter()

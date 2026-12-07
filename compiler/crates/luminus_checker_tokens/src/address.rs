@@ -19,6 +19,7 @@ use super::*;
 use crate::view::Tokens;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::members::Members;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -180,7 +181,7 @@ pub(crate) fn by_address(
             return Ok(Found::Missing(None));
         }
         if let Some(why) = doubt.why {
-            return Err(in_doubt(check, node, why));
+            return Err(in_doubt(check.checker(), node, why));
         }
         // A request that takes a part it leaves open reads only: a
         // `Frozen` at the address answers it, thawed.
@@ -397,8 +398,12 @@ impl Undecided {
 
 /// LUS4008: a token in scope at an address neither proved the same as
 /// the one asked nor apart from it, with what the arithmetic found.
-pub(crate) fn in_doubt(check: &mut Tokens<'_, '_>, node: Node, why: String) -> Stop {
-    if crate::errors::rests_on_a_failure(check.checker) {
+pub(crate) fn in_doubt(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    node: Node,
+    why: String,
+) -> Stop {
+    if crate::errors::rests_on_a_failure(check) {
         return Stop::Reported;
     }
     let message = if why.is_empty() {
@@ -411,9 +416,7 @@ pub(crate) fn in_doubt(check: &mut Tokens<'_, '_>, node: Node, why: String) -> S
         )
         .with("why", Named::Text(why))
     };
-    check
-        .checker
-        .error(Code::AddressesNeitherSameNorApart, at_node(node), message)
+    check.error(Code::AddressesNeitherSameNorApart, at_node(node), message)
 }
 
 /// What a request takes of the pieces that answer it, each at what it
@@ -767,7 +770,7 @@ fn opened(check: &mut Tokens<'_, '_>, node: Node, held: Held) -> Stopping<Held> 
                     0 => Ok::<_, Stop>(check.checker.rules.writing().written_typed(of)?),
                     1 => Ok(check.checker.rules.writing().written_typed(content)?),
                     _ => Ok(luminus_checker_asking::unify::unknown_at(
-                        &mut check.asking(),
+                        check.checker(),
                         parameter.expected,
                         at,
                         luminus_checker_state::unknowns::Purpose::Hole,
@@ -914,7 +917,7 @@ pub(crate) fn cast_in_front<'s, L: crate::view::HoldsTokens<'s>>(
     let Some(statement) = crate::in_front::statement_began(check.tokens().tokens) else {
         return Err(no_room(check.tokens().checker, node));
     };
-    let (mut casts, along) = crate::proof_casts::planned_along(&mut check.asking(), has, steps)?;
+    let (mut casts, along) = crate::proof_casts::planned_along(check.checker(), has, steps)?;
     let Some(equal) =
         crate::proof_casts::planned_where_equal(&mut check.tokens(), node, along, expected)?
     else {
@@ -1115,7 +1118,7 @@ pub fn stated_constructor(
 /// place of the one it has, the content held of type `held`; none for
 /// any other type.
 pub fn access_holding(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     type_: Value,
     held: Value,
     value: Value,
@@ -1172,8 +1175,11 @@ pub fn access_holding(
 }
 
 /// The address of an `Access`; none for any other type.
-pub fn access_address(check: &mut Tokens<'_, '_>, type_: Value) -> Stopping<Option<Value>> {
-    Ok(access_parts(&mut check.checker.rules, type_)?.map(|(at, _)| at))
+pub fn access_address(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    type_: Value,
+) -> Stopping<Option<Value>> {
+    Ok(access_parts(&mut check.rules, type_)?.map(|(at, _)| at))
 }
 
 /// The address and the content of an `Access`; none for any other type,

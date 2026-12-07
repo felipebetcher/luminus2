@@ -48,7 +48,6 @@ use super::*;
 use crate::view::Tokens;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
-use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
@@ -91,7 +90,12 @@ pub(crate) fn cut_by(
     let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
-    let Some(instance) = instance_of(check, Role::Reinterpretable, &asked, Applied::Nothing)?
+    let Some(instance) = instance_of(
+        &mut check.asking(),
+        Role::Reinterpretable,
+        &asked,
+        Applied::Nothing,
+    )?
     else {
         return Ok(None);
     };
@@ -100,10 +104,10 @@ pub(crate) fn cut_by(
     // A cell that is no bytes goes to its bytes first.
     if luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, token.of)?
         .is_none()
-        || is_bytes_of(&mut check.searching(), to, token.of)?
+        || is_bytes_of(&mut check.asking(), to, token.of)?
     {
         held = to_bytes(check, node, &instance, &held)?;
-        if is_bytes_of(&mut check.searching(), to, token.of)? {
+        if is_bytes_of(&mut check.asking(), to, token.of)? {
             return Ok(Some(held));
         }
     }
@@ -112,7 +116,7 @@ pub(crate) fn cut_by(
     let count =
         luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, bytes.of)?
             .ok_or(luminus_rules::Wrong::malformed())?;
-    let size = luminus_checker_search::valid::size(&mut check.searching(), to)?;
+    let size = luminus_checker_search::valid::size(&mut check.asking(), to)?;
     if !check.asking().converts_where_it_stands(count, size)? {
         let zero = luminus_checker_asking::library::natural_value(&mut check.asking(), node, &[])?;
         let first = luminus_checker_asking::addresses::Step::Range {
@@ -205,14 +209,19 @@ pub(crate) fn mended(
     let Some(token) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
-    let Some(instance) = instance_of(check, Role::Reinterpretable, &token, Applied::Nothing)?
+    let Some(instance) = instance_of(
+        &mut check.asking(),
+        Role::Reinterpretable,
+        &token,
+        Applied::Nothing,
+    )?
     else {
         return Ok(None);
     };
     let mut held = held;
-    if !is_bytes_of(&mut check.searching(), to, of)? {
-        let size = luminus_checker_search::valid::size(&mut check.searching(), to)?;
-        let whole = luminus_checker_search::valid::size(&mut check.searching(), of)?;
+    if !is_bytes_of(&mut check.asking(), to, of)? {
+        let size = luminus_checker_search::valid::size(&mut check.asking(), to)?;
+        let whole = luminus_checker_search::valid::size(&mut check.asking(), of)?;
         if luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, to)?
             .is_none()
         {
@@ -240,7 +249,7 @@ pub(crate) fn mended(
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             bytes.content,
         )? {
-            Some(Some(cells)) => !all_empty(check, cells, bytes.of)?,
+            Some(Some(cells)) => !all_empty(&mut check.asking(), cells, bytes.of)?,
             Some(None) | None => false,
         };
         if holds {
@@ -300,7 +309,7 @@ fn narrower_mended(
         whole,
         Role::Reinterpretable,
     )?;
-    let empty = crate::pieces::content(check, node, all, None)?;
+    let empty = crate::pieces::content(&mut check.asking(), node, all, None)?;
     // The bytes held are an access.
     let access = check.checker.members.proved(Role::Access, Role::Access)?;
     let over = luminus_checker_asking::library::applied(
@@ -386,7 +395,7 @@ fn from_bytes<'s>(
                 bytes.content,
             )? {
                 Some(None) => (true, true),
-                Some(Some(cells)) => (all_empty(check, cells, bytes.of)?, false),
+                Some(Some(cells)) => (all_empty(&mut check.asking(), cells, bytes.of)?, false),
                 None => (false, false),
             },
         )
@@ -433,7 +442,7 @@ fn from_bytes<'s>(
 /// the search takes back to where the request began: `lib.rs`,
 /// `find_among`), since the value is what the rest of the request reads.
 fn valid_proof(check: &mut Tokens<'_, '_>, node: Node, of: Value, bytes: Value) -> Stopping<Value> {
-    let goal = luminus_checker_search::valid::goal(&mut check.searching(), of, bytes)?;
+    let goal = luminus_checker_search::valid::goal(&mut check.asking(), of, bytes)?;
     let proved = luminus_rules::Typing::aside(check, |check| prove(check, node, goal))?;
     let why = match proved {
         Proved::Yes(proof) => return Ok(proof),
@@ -458,7 +467,11 @@ fn valid_proof(check: &mut Tokens<'_, '_>, node: Node, of: Value, bytes: Value) 
 
 /// Whether the cells of an array of type `of` are `[.Uninitialized; n]`,
 /// by conversion: an empty cell's bytes, and an empty array spread.
-fn all_empty(check: &mut Tokens<'_, '_>, cells: Value, of: Value) -> Stopping<bool> {
+fn all_empty(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    cells: Value,
+    of: Value,
+) -> Stopping<bool> {
     let array = luminus_checker_asking::library::array_type(&mut check.asking().checker.rules, of)?
         .ok_or(luminus_rules::Wrong::malformed())?;
     // `Reinterpretable`'s row writes `[.Uninitialized; n]`.
@@ -510,13 +523,17 @@ fn at_address(
 
 /// Whether `bytes` is the type of the bytes of a cell of `of`,
 /// `Array(Byte, size(of))`, its count by conversion.
-fn is_bytes_of(check: &mut Searching<'_, '_>, bytes: Value, of: Value) -> Stopping<bool> {
+fn is_bytes_of(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    bytes: Value,
+    of: Value,
+) -> Stopping<bool> {
     let Some(count) =
         luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, bytes)?
     else {
         return Ok(false);
     };
-    let size = luminus_checker_search::valid::size(check, of)?;
+    let size = luminus_checker_search::valid::size(&mut check.asking(), of)?;
     check.asking().converts_where_it_stands(count, size)
 }
 

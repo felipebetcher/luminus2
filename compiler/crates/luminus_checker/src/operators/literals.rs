@@ -77,7 +77,6 @@ use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_asking::woken::fits;
 use luminus_checker_search::report::{fits_a_word, read};
@@ -85,6 +84,7 @@ use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
@@ -99,12 +99,12 @@ use luminus_structures::natural;
 
 /// A type of the library as a value.
 fn library_type(
-    check: &mut Asking<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     node: Node,
     name: Role,
     form: &'static str,
 ) -> Stopping<Value> {
-    let typed = library(check.checker, node, name, form)?;
+    let typed = library(check, node, name, form)?;
     Ok(check.typing().value(&typed)?)
 }
 
@@ -241,7 +241,7 @@ pub(crate) fn number(
 ) -> Stopping<Typed> {
     let expected = match expected {
         Some(expected) => expected,
-        None => crate::walk::entries::unknown_expected(&mut check.tokens(), node)?,
+        None => crate::walk::entries::unknown_expected(&mut check.asking(), node)?,
     };
     let (negative, words) = read(&check.checker, literal);
     // A number waits on the type expected of it, and at an integer
@@ -292,7 +292,7 @@ pub(crate) fn number(
             Role::Natural
         };
         let default = library_type(
-            &mut check.asking(),
+            check.checker(),
             node,
             name,
             "a number that nothing gives a type",
@@ -358,7 +358,7 @@ fn float(
 ) -> Stopping<Typed> {
     let expected = match expected {
         Some(expected) => expected,
-        None => crate::walk::entries::unknown_expected(&mut check.tokens(), node)?,
+        None => crate::walk::entries::unknown_expected(&mut check.asking(), node)?,
     };
     if let Some(on) = check
         .checker

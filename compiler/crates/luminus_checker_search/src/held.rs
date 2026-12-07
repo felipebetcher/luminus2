@@ -227,7 +227,7 @@ impl Held {
             self.stated = unknowns;
             let mut made = crate::decided::ranges(&mut check.asking(), &new)?;
             made.extend(crate::decided::in_hand_bounds(
-                check,
+                &mut check.asking(),
                 &new,
                 &mut self.bounded,
             )?);

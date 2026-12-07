@@ -108,6 +108,7 @@
 
 use crate::view::AskingKept;
 use luminus_checker_state::checker::Checker;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -783,7 +784,7 @@ pub fn full_value(
             let full = crate::library::applied(check, full, &[of, content])?;
             let asked = check.typing().as_type(full)?;
             let hole = luminus_checker_state::unknowns::Purpose::Hole;
-            let (_, proof) = crate::unify::unknown_at(check, asked, at_node(node), hole)?;
+            let (_, proof) = crate::unify::unknown_at(check.checker(), asked, at_node(node), hole)?;
             let proof = check.typing().value(&proof)?;
             Ok(Some(check.typing().field_of(proof, 0)?))
         }

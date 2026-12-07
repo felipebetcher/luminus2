@@ -457,7 +457,7 @@ fn rewritten<'s>(
                                         );
                                     }
                                     let measure = measure_of(
-                                        &mut check.tokens(),
+                                        &mut check.asking(),
                                         parameter.expected.type_(),
                                     )?;
                                     let value = luminus_checker_asking::unify::applied(

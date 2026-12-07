@@ -15,6 +15,7 @@ use crate::meetings::opened::{opened_at, opened_type};
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -166,7 +167,7 @@ pub(super) fn read_back(
     let typed = check.checker.rules.writing().written_typed(type_)?;
     let expected = check.typing().as_expected(&typed)?;
     let (_, hole) = luminus_checker_asking::unify::unknown_at(
-        &mut check.asking(),
+        check.checker(),
         expected,
         at_node(node),
         luminus_checker_state::unknowns::Purpose::Made,

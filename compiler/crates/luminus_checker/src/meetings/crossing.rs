@@ -54,6 +54,7 @@ use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
@@ -437,7 +438,7 @@ fn open_arguments(
             let typed = check.checker.rules.writing().written_typed(binder)?;
             let expected = check.typing().as_expected(&typed)?;
             let (unknown, hole) = luminus_checker_asking::unify::unknown_at(
-                &mut check.asking(),
+                check.checker(),
                 expected,
                 at_node(node),
                 luminus_checker_state::unknowns::Purpose::Made,

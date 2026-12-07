@@ -103,11 +103,19 @@ pub enum Applied {
 }
 
 /// The instance of `Fractional` at the head of a token.
-fn fractional<'s>(check: &mut Tokens<'_, 's>, held: &Held) -> Stopping<Option<Instance<'s>>> {
+fn fractional<'s>(
+    check: &mut luminus_checker_asking::view::Asking<'_, 's>,
+    held: &Held,
+) -> Stopping<Option<Instance<'s>>> {
     let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
-    instance_of(check, Role::Fractional, &asked, Applied::ButPart)
+    instance_of(
+        &mut check.asking(),
+        Role::Fractional,
+        &asked,
+        Applied::ButPart,
+    )
 }
 
 /// The instance of a trait of the moves at the head of a token: at a
@@ -117,7 +125,7 @@ fn fractional<'s>(check: &mut Tokens<'_, 's>, held: &Held) -> Stopping<Option<In
 /// field of a class of Lean that is an instance of another is one at its
 /// own projection (`instance` on a structure's parent projection).
 pub fn instance_of<'s>(
-    check: &mut Tokens<'_, 's>,
+    check: &mut luminus_checker_asking::view::Asking<'_, 's>,
     trait_: Role,
     asked: &Asked,
     applied: Applied,
@@ -130,10 +138,12 @@ pub fn instance_of<'s>(
             Some((Some(block), member)) => InstanceOf::Member(block, member),
             Some((None, _)) | None => return Ok(None),
         },
-        (Head::Spine { .. }, Some(function)) => match field_instance(check, function, trait_)? {
-            Some((record, field)) => InstanceOf::Field(record, field),
-            None => return Ok(None),
-        },
+        (Head::Spine { .. }, Some(function)) => {
+            match field_instance(&mut check.asking(), function, trait_)? {
+                Some((record, field)) => InstanceOf::Field(record, field),
+                None => return Ok(None),
+            }
+        }
         (Head::Spine { .. }, None) => return Ok(None),
     };
     let arguments = match applied {
@@ -156,7 +166,7 @@ pub fn instance_of<'s>(
 /// projection or no field is. O(the fields of the record), each read past
 /// its binders.
 fn field_instance(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     function: Value,
     trait_: luminus_checker_state::roles::Played<'_>,
 ) -> Stopping<Option<(Value, u32)>> {
@@ -185,11 +195,11 @@ fn field_instance(
 /// where it has none: a token whose former has no instance has no part
 /// that splits (`language/proofs.md`, `Splits`).
 fn fractional_or_refused<'s>(
-    check: &mut Tokens<'_, 's>,
+    check: &mut luminus_checker_asking::view::Asking<'_, 's>,
     node: Node,
     held: &Held,
 ) -> Stopping<Instance<'s>> {
-    match fractional(check, held)? {
+    match fractional(&mut check.asking(), held)? {
         Some(instance) => Ok(instance),
         None => {
             let token = luminus_checker_report::printer::printed(check.checker, held.type_);
@@ -215,7 +225,7 @@ pub(crate) fn split(
     held: &Held,
     (p, q): (Value, Value),
 ) -> Stopping<(Held, Held)> {
-    let instance = fractional_or_refused(check, node, held)?;
+    let instance = fractional_or_refused(&mut check.asking(), node, held)?;
     let p = value_operand(check, node, p)?;
     let q = value_operand(check, node, q)?;
     let whole = token_operand(check, node, held)?;
@@ -242,7 +252,7 @@ pub(crate) fn joined(
     left: Held,
     right: Held,
 ) -> Stopping<Held> {
-    let instance = fractional_or_refused(check, node, &left)?;
+    let instance = fractional_or_refused(&mut check.asking(), node, &left)?;
     let part_of = |check: &mut Tokens<'_, '_>, held: &Held| -> Stopping<Value> {
         let asked =
             read(&mut check.asking(), held.type_)?.ok_or(luminus_rules::Wrong::malformed())?;
@@ -311,7 +321,7 @@ pub(crate) fn part_taken(
         luminus_checker_asking::library::applied(&mut check.asking(), rest, &[has, wanted, below])?;
     // Of two closed parts the rest is written as the closed part it
     // computes to, which converts with it.
-    let rest = match closed_rest(check, node, has, wanted)? {
+    let rest = match closed_rest(&mut check.asking(), node, has, wanted)? {
         Some(closed) => closed,
         None => rest,
     };
@@ -396,7 +406,7 @@ fn part_compared(
 
 /// `a / b` less `c / d`, where both are closed: `(a d - c b) / (b d)`.
 fn closed_rest(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     node: Node,
     has: Value,
     wanted: Value,
@@ -435,7 +445,10 @@ fn closed_rest(
 
 /// The part 1, the whole, as a value: `part_fraction(1, 1)`, which the
 /// whole access a contradiction answers with reads.
-pub fn whole_part(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<Value> {
+pub fn whole_part(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    node: Node,
+) -> Stopping<Value> {
     const WHOLE: &str = "the whole access a contradiction answers with";
     let fraction = check
         .checker
@@ -628,7 +641,12 @@ pub(crate) fn forgotten(
         return Err(no_room(check.checker, node));
     }
     let instance = match read(&mut check.asking(), held.type_)? {
-        Some(asked) => instance_of(check, Role::Forgettable, &asked, Applied::Nothing)?,
+        Some(asked) => instance_of(
+            &mut check.asking(),
+            Role::Forgettable,
+            &asked,
+            Applied::Nothing,
+        )?,
         None => None,
     };
     let Some(instance) = instance else {

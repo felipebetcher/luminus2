@@ -56,7 +56,9 @@ use crate::view::Tokens;
 use luminus_checker_asking::addresses::Step;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::node as at_node;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_rules::HoldsTyping;
 use luminus_rules::TypingReads;
 
@@ -107,7 +109,13 @@ pub(crate) fn cut_by(
     let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
-    let Some(instance) = instance_of(check, Role::Sliceable, &asked, Applied::Nothing)? else {
+    let Some(instance) = instance_of(
+        &mut check.asking(),
+        Role::Sliceable,
+        &asked,
+        Applied::Nothing,
+    )?
+    else {
         return Ok(None);
     };
     // A cell is the range of one cell at its index, then that cell.
@@ -143,7 +151,7 @@ pub(crate) fn cut_by(
         // addresses of two types are not (`request.rs`, `decided`).
         SameNumber::ByArithmetic => {
             return Err(super::address::in_doubt(
-                check,
+                check.checker(),
                 node,
                 "the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type".to_string(),
             ));
@@ -254,7 +262,13 @@ pub(crate) fn spread_whole(
     let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
-    let Some(instance) = instance_of(check, Role::Sliceable, &asked, Applied::Nothing)? else {
+    let Some(instance) = instance_of(
+        &mut check.asking(),
+        Role::Sliceable,
+        &asked,
+        Applied::Nothing,
+    )?
+    else {
         return Ok(None);
     };
     Ok(Some(spread(check, node, &instance, held)?))
@@ -379,7 +393,13 @@ pub(crate) fn mended(
     let Some(part_position) = asked.roles.part else {
         return Ok(None);
     };
-    let Some(instance) = instance_of(check, Role::Sliceable, asked, Applied::Nothing)? else {
+    let Some(instance) = instance_of(
+        &mut check.asking(),
+        Role::Sliceable,
+        asked,
+        Applied::Nothing,
+    )?
+    else {
         return Ok(None);
     };
     let Some(pointed) = pointed(&mut check.asking(), asked)? else {
@@ -510,7 +530,7 @@ pub(crate) fn mended(
     let (content, gathered) = match asked_cells {
         Some(Some(cells)) => (cells, false),
         Some(None) => {
-            let empty = crate::pieces::content(check, node, element, None)?;
+            let empty = crate::pieces::content(&mut check.asking(), node, element, None)?;
             (lists.replicate(check, count, empty)?, true)
         }
         None => (content_mended(check, &lists, &order)?, false),
@@ -666,7 +686,7 @@ fn cast_to_cells(
             Some(crate::proof_casts::Proof::Hole) => {
                 let asked = check.typing().replaced(held.type_, &path, cells)?;
                 crate::proof_casts::waiting_at_the_lists(
-                    check,
+                    &mut check.searching(),
                     node,
                     of,
                     (sides[0], sides[1]),
@@ -768,7 +788,13 @@ pub(crate) fn gathered_whole(
     let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
-    let Some(instance) = instance_of(check, Role::Sliceable, &asked, Applied::Nothing)? else {
+    let Some(instance) = instance_of(
+        &mut check.asking(),
+        Role::Sliceable,
+        &asked,
+        Applied::Nothing,
+    )?
+    else {
         return Ok(None);
     };
     // The token `gather` takes, its cells each `.Uninitialized`, as the
@@ -854,7 +880,12 @@ fn content_mended(check: &mut Tokens<'_, '_>, lists: &Lists, order: &[Piece]) ->
                 (true, _) => Some(content),
                 (false, Some(Some(cells))) => Some(cells),
                 (false, Some(None)) => {
-                    let empty = crate::pieces::content(check, lists.node, lists.element, None)?;
+                    let empty = crate::pieces::content(
+                        &mut check.asking(),
+                        lists.node,
+                        lists.element,
+                        None,
+                    )?;
                     Some(lists.replicate(check, piece.count, empty)?)
                 }
                 (false, None) => None,
@@ -1146,7 +1177,7 @@ pub(crate) fn forgotten_at(
         return Ok(None);
     };
     let lists = Lists::new(&mut check.asking(), node, array.element)?;
-    let empty = crate::pieces::content(check, node, array.element, None)?;
+    let empty = crate::pieces::content(&mut check.asking(), node, array.element, None)?;
     // Where the cell is proved empty, nothing is forgotten; where that
     // is not known yet, forgetting it is a move as right.
     let there = lists.content_at(check, cells, index)?;

@@ -30,17 +30,19 @@ use luminus_rules::{
 /// Refinement): a scrutinee that is no variable, which no refinement
 /// reaches. One whose type has one value, a proof or a token, is every
 /// value of its type: nothing of the type expected is read as it.
-pub fn abstracts(check: &mut Tokens<'_, '_>, value: Value, type_: Value) -> Stopping<bool> {
+pub fn abstracts(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    value: Value,
+    type_: Value,
+) -> Stopping<bool> {
     Ok(check
-        .checker
         .rules
         .converting()
         .settled_head(value)?
         .local()
         .is_none()
-        && !check.checker.rules.converting().one_value_type(type_)?
+        && !check.rules.converting().one_value_type(type_)?
         && check
-            .checker
             .rules
             .converting()
             .one_value(type_)

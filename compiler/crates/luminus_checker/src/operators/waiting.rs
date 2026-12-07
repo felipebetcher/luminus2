@@ -19,8 +19,8 @@ use crate::operators::comparisons::compared;
 use crate::operators::operation::arithmetic;
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::operations::Spelling;
 use luminus_names::operations::{Operation, Relation};
 use luminus_reduced::Node;
@@ -97,7 +97,7 @@ pub(super) fn waits<'s>(
     operands: [Operand; 2],
     on: Unknown,
 ) -> Stopping<Typed> {
-    let type_ = luminus_checker_tokens::checked::unknown_type(&mut check.asking(), at_node(node))?;
+    let type_ = luminus_checker_tokens::checked::unknown_type(check.checker(), at_node(node))?;
     let expected = check.typing().as_expected(&type_)?;
     let step = crate::walk::steps::Step::Operate {
         node,

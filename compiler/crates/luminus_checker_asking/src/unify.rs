@@ -2612,13 +2612,13 @@ pub fn answered_by_search(
 /// The rule of a hole at a type a rule asked, and what the unknown
 /// stands for: its role, and where it is blamed.
 pub fn unknown_at(
-    check: &mut Asking<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     expected: Expected,
     at: impl Where,
     role: Purpose,
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.typing().hole(expected)?;
-    noted(check.checker, unknown, at, role);
+    noted(check, unknown, at, role);
     Ok((unknown, typed))
 }
 
@@ -2627,13 +2627,13 @@ pub fn unknown_at(
 /// program asks a value (`Typing::found_value`); the checker proposes
 /// what fills it, and says nothing of where it stands.
 pub fn found_at(
-    check: &mut Asking<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     expected: Expected,
     at: impl Where,
     (role, found): (Purpose, luminus_rules::FoundFor),
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.typing().found_value(expected, found)?;
-    noted(check.checker, unknown, at, role);
+    noted(check, unknown, at, role);
     Ok((unknown, typed))
 }
 
@@ -2666,7 +2666,7 @@ pub fn answers(check: &mut Asking<'_, '_>, type_: Value, opens: bool) -> Stoppin
             }
             Ok(Some(check.checker.rules.converting().result(&telescope)?))
         },
-        &mut |check, head| role_at(check, head, decided),
+        &mut |check, head| role_at(check.checker(), head, decided),
     )?;
     Ok(matches!(read, GoalHead::Stopped(..)))
 }
@@ -2675,7 +2675,7 @@ pub fn answers(check: &mut Asking<'_, '_>, type_: Value, opens: bool) -> Stoppin
 /// call of a definition, that plays it. O(the roles).
 // tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
 pub fn role_at(
-    check: &mut Asking<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     head: Value,
     roles: &[luminus_names::role_table::Role],
 ) -> Stopping<Option<luminus_names::role_table::Role>> {
@@ -2695,7 +2695,7 @@ pub fn role_at(
         | Shape::Literal(_) => return Ok(None),
     };
     Ok(roles.iter().copied().find(|&role| {
-        luminus_checker_state::roles::plays(check.checker, mentioned.block, mentioned.member, role)
+        luminus_checker_state::roles::plays(check, mentioned.block, mentioned.member, role)
     }))
 }
 

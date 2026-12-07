@@ -287,13 +287,13 @@ fn whole_empty(
     of: Value,
     address: Value,
 ) -> Stopping<luminus_checker_asking::token_requests::Held> {
-    let empty = luminus_checker_tokens::pieces::content(check, item, of, None)?;
+    let empty = luminus_checker_tokens::pieces::content(&mut check.asking(), item, of, None)?;
     let access = luminus_names::role_table::Role::Access;
     let part = match luminus_checker_tokens::address::access_part_at(check, item, address)? {
         // An access in scope is of the member that plays `Access`.
         Some(part) => Some((part, check.checker.members.proved(access, access)?)),
         None if luminus_checker_tokens::contradicts(check, item)? => {
-            let part = luminus_checker_tokens::moves::whole_part(check, item)?;
+            let part = luminus_checker_tokens::moves::whole_part(&mut check.asking(), item)?;
             let played = check.checker.needed(
                 access,
                 at_node(item),

@@ -196,7 +196,7 @@ pub fn hole_quietly(
     let at = at.place(&check.checker.here);
     let expected = check.typing().as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
-        &mut check.asking(),
+        check.checker(),
         expected,
         at,
         luminus_checker_state::unknowns::Purpose::Hole,
@@ -596,7 +596,7 @@ fn head_of_goal(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<(Value,
     let read = check.read_goal_head(
         type_,
         &mut |_, _| Ok::<_, Stop>(None),
-        &mut |check: &mut Searching<'_, '_>, head| played_at(&mut check.asking(), head),
+        &mut |check: &mut Searching<'_, '_>, head| played_at(check.checker(), head),
     )?;
     Ok(match read {
         GoalHead::Stopped(decider, forced) => (forced, Some(decider)),
@@ -670,7 +670,7 @@ fn opened<'g>(
             result = check.checker.rules.converting().result(&telescope)?;
             Ok::<_, Stop>(Some(result))
         },
-        &mut |check: &mut Searching<'_, '_>, head| played_at(&mut check.asking(), head),
+        &mut |check: &mut Searching<'_, '_>, head| played_at(check.checker(), head),
     )?;
     let found = match read {
         GoalHead::Stopped(decider, at_head) => Some((decider, at_head)),

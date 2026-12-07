@@ -54,6 +54,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_asking::woken::fits;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -342,7 +343,7 @@ fn goal_at_the_lists(
 /// that the deciders could not decide yet, as `waiting_proof` writes one
 /// for a pair of a cast.
 pub(crate) fn waiting_at_the_lists(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_search::view::Searching<'_, '_>,
     node: Node,
     of: Value,
     sides: (Value, Value),
@@ -351,7 +352,7 @@ pub(crate) fn waiting_at_the_lists(
     let Some(goal) = goal_at_the_lists(&mut check.asking(), node, of, sides)? else {
         return Err(Wrong::malformed().into());
     };
-    waiting_hole(check, node, goal, types)
+    waiting_hole(&mut check.searching(), node, goal, types)
 }
 
 /// The goal `stated` states, decided quietly where the walk stands and
@@ -703,7 +704,9 @@ pub(crate) fn planned_where_equal(
     for (of, sides, family, proof, has) in planned {
         let proof = match proof {
             Proof::Found(proof) => proof,
-            Proof::Hole => waiting_proof(check, node, of, sides, (found, expected))?,
+            Proof::Hole => {
+                waiting_proof(&mut check.searching(), node, of, sides, (found, expected))?
+            }
         };
         casts.push((of, sides, family, proof, has));
     }
@@ -761,14 +764,14 @@ pub fn cast_along(
     typed: Typed,
     steps: &[Along],
 ) -> Stopping<Typed> {
-    let (planned, _) = planned_along(&mut check.asking(), typed.type_(), steps)?;
+    let (planned, _) = planned_along(check.checker(), typed.type_(), steps)?;
     casts_over(check, node, &planned, typed)
 }
 
 /// The casts along steps whose proofs a search found, from the type
 /// `found`, as `cast_along` writes them, and the type the last gives.
 pub(crate) fn planned_along(
-    check: &mut Asking<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     found: Value,
     steps: &[Along],
 ) -> Stopping<(Vec<Cast>, Value)> {
@@ -777,7 +780,7 @@ pub(crate) fn planned_along(
     for step in steps {
         let from_side = check.typing().at_path(current, &step.path)?;
         let next = check.typing().replaced(current, &step.path, step.to)?;
-        let place = Value::Local(check.checker.rules.writing().proof_binder(step.of));
+        let place = Value::Local(check.rules.writing().proof_binder(step.of));
         let family = (check.typing().replaced(current, &step.path, place)?, place);
         planned.push((step.of, (from_side, step.to), family, step.proof, current));
         current = next;
@@ -820,7 +823,7 @@ pub(crate) fn solved_beside(
     }
     let tried = attempt(check, |check| {
         let mut blocked = Vec::new();
-        beside(check, (found, expected), &mut blocked)?;
+        beside(&mut check.asking(), (found, expected), &mut blocked)?;
         for pairs in blocked {
             if !matches!(
                 luminus_checker_asking::unify::undecided(&mut check.asking(), pairs)?,
@@ -848,7 +851,7 @@ pub(crate) fn solved_beside(
 /// computes to may be one where its arguments are not. O(two weak heads
 /// and the parts of the two on the paths read, each compared once).
 fn beside(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     (found, expected): (Value, Value),
     blocked: &mut Vec<luminus_rules::Blocked>,
 ) -> Stopping<()> {
@@ -897,7 +900,7 @@ fn beside(
 /// (`stages.rs`, `stages`). Where it fails, the error is the mismatch the
 /// cast stood for, of the two types whole (`report::Failing`).
 fn waiting_proof(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_search::view::Searching<'_, '_>,
     node: Node,
     of: Value,
     (one, other): (Value, Value),
@@ -906,20 +909,20 @@ fn waiting_proof(
     let Some(goal) = equation_goal(&mut check.asking(), at_node(node), [of, one, other])? else {
         return Err(Wrong::malformed().into());
     };
-    waiting_hole(check, node, goal, types)
+    waiting_hole(&mut check.searching(), node, goal, types)
 }
 
 /// A hole at the equation `goal` where the walk stands, decided by the
 /// stages, whose failure is the mismatch of `types` a cast stood for.
 fn waiting_hole(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_search::view::Searching<'_, '_>,
     node: Node,
     goal: Value,
     types: (Value, Value),
 ) -> Stopping<Value> {
     let goal = check.typing().as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
-        &mut check.asking(),
+        check.checker(),
         goal,
         at_node(node),
         luminus_checker_state::unknowns::Purpose::Hole,

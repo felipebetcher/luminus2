@@ -30,6 +30,7 @@ use crate::view::Tokens;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
@@ -275,7 +276,7 @@ pub(crate) fn mended_at(
     let content = match asked {
         Some(content) => content,
         None if same_content => held_content,
-        None if all_empty && whole => crate::pieces::content(check, node, of, None)?,
+        None if all_empty && whole => crate::pieces::content(&mut check.asking(), node, of, None)?,
         _ => {
             // The erased and `tracked` fields the start of the shell
             // gave, where their values are still in scope (`luminus_checker`, `starts.rs`).
@@ -332,7 +333,7 @@ pub(crate) fn mended_at(
             // (`language/memory.md`, An index). A cell of a some-type
             // holds the record packed at the parameters it was built at,
             // a value of the cell's type already, whatever they are.
-            let record = match crate::pieces::fields(&mut check.asking(), of)? {
+            let record = match crate::pieces::fields(check.checker(), of)? {
                 Some(_) => record,
                 None => {
                     let typed = check.checker.rules.writing().written_typed(record)?;
@@ -341,7 +342,7 @@ pub(crate) fn mended_at(
                     check.typing().value(&cast)?
                 }
             };
-            crate::pieces::content(check, node, of, Some(record))?
+            crate::pieces::content(&mut check.asking(), node, of, Some(record))?
         }
     };
     if !check

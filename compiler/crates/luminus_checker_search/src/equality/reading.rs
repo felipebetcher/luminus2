@@ -204,7 +204,9 @@ pub(super) fn written_calls(
             continue;
         }
         let of = reader.nodes[computed.0 as usize].type_;
-        let Some((proof, stated)) = crate::contents::reflexive(check, of, value, read)? else {
+        let Some((proof, stated)) =
+            crate::contents::reflexive(&mut check.asking(), of, value, read)?
+        else {
             continue;
         };
         let place = reader.closure.equation(call, computed);

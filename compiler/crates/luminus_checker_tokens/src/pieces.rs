@@ -98,7 +98,7 @@ pub(crate) fn constructor_at<'s>(
 /// `.Initialized(value)`; LUS1004 at `node` where the run plays no
 /// `Content`.
 pub fn content(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     node: Node,
     of: Value,
     value: Option<Value>,
@@ -235,7 +235,7 @@ fn piece_type(
         Piece::Cell { field, cell, value } => {
             let cell = crate::pieces::cell_type(check, of, field, cell)?;
             let address = field_address(check, at, field, cell)?;
-            let content = content(check, node, cell, value)?;
+            let content = content(&mut check.asking(), node, cell, value)?;
             family_at(
                 &mut check.asking(),
                 node,
@@ -740,7 +740,8 @@ pub(crate) fn every_field_given(
     fields: &[(u32, Value)],
 ) -> Stopping<bool> {
     let record = check.typing().unaligned_of(of)?.unwrap_or(of);
-    let (Some(constructor), None) = (constructor, crate::pieces::fields(check, record)?) else {
+    let (Some(constructor), None) = (constructor, crate::pieces::fields(check.checker(), record)?)
+    else {
         return Ok(false);
     };
     let Some((signs, _)) = luminus_checker_report::printer::constructor_field_signs_at(
@@ -766,7 +767,7 @@ pub(crate) fn packs_other_parameters(
     before: Value,
     asks: Value,
 ) -> Stopping<bool> {
-    let Some(count) = crate::pieces::fields(check, of)? else {
+    let Some(count) = crate::pieces::fields(check.checker(), of)? else {
         return Ok(false);
     };
     for field in 0..count as u32 - 1 {
@@ -828,7 +829,7 @@ fn record_of_cell(
     // The record within the cell type: the type itself, or the value of
     // a some-type at the parameters the statement asks, where it fixes
     // them, and otherwise at those `before` packs.
-    let outer = crate::pieces::fields(&mut check.asking(), of)?;
+    let outer = crate::pieces::fields(check.checker(), of)?;
     let ((record, packed_at), was) = match (outer, before) {
         (Some(count), Some(before)) => (
             record_in_cell(&mut check.asking(), of, (count, before), asks)?,
@@ -953,7 +954,7 @@ fn record_of_cell(
                         let shell = check.typing().field_of(inner_before, field)?;
                         let expected = check.typing().as_type(type_)?;
                         let (_, hole) = luminus_checker_asking::unify::unknown_at(
-                            &mut check.asking(),
+                            check.checker(),
                             expected,
                             luminus_checker_state::checker::node(node),
                             luminus_checker_state::unknowns::Purpose::Made,
@@ -1125,6 +1126,9 @@ pub fn cell_type(
 
 /// How many fields a type has where it is a some-type, read by the
 /// rules' one reader of its shape (`Check::some_type`).
-pub fn fields(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<usize>> {
+pub fn fields(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    type_: Value,
+) -> Stopping<Option<usize>> {
     Ok(check.typing().some_type(type_)?.map(|count| count as usize))
 }

@@ -487,7 +487,7 @@ pub(crate) fn project<'s>(
         let Some(position) = position else {
             // A path goes through some value of a type to the value.
             if let Some(count) =
-                luminus_checker_tokens::pieces::fields(&mut check.asking(), value.type_())?
+                luminus_checker_tokens::pieces::fields(check.checker(), value.type_())?
             {
                 let whole =
                     with_its_type(&mut check.tokens().checker.rules, value, subject.began())?;

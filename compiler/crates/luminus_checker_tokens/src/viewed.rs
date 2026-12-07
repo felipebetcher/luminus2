@@ -49,7 +49,7 @@ pub(crate) fn into_view(
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
         content,
     )? {
-        Some(None) => crate::pieces::content(check, node, value_type, None)?,
+        Some(None) => crate::pieces::content(&mut check.asking(), node, value_type, None)?,
         Some(Some(packed)) => {
             for (position, &given) in values.iter().enumerate() {
                 let field = check.typing().field_of(packed, position as u32)?;
@@ -58,7 +58,7 @@ pub(crate) fn into_view(
                 }
             }
             let value = check.typing().field_of(packed, values.len() as u32)?;
-            crate::pieces::content(check, node, value_type, Some(value))?
+            crate::pieces::content(&mut check.asking(), node, value_type, Some(value))?
         }
         _ => return Ok(None),
     };
@@ -144,13 +144,13 @@ pub(crate) fn viewed_back(
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
             content,
         )? {
-            Some(None) => crate::pieces::content(check, node, some, None)?,
+            Some(None) => crate::pieces::content(&mut check.asking(), node, some, None)?,
             Some(Some(value)) => {
                 let mut fields = values;
                 fields.push(value);
                 let packed =
                     luminus_checker_asking::unify::tuple_at(&mut check.asking(), some, &fields)?;
-                crate::pieces::content(check, node, some, Some(packed))?
+                crate::pieces::content(&mut check.asking(), node, some, Some(packed))?
             }
             None => continue,
         };

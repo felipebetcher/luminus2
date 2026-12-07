@@ -65,7 +65,6 @@ use crate::walk::root::Walking;
 use crate::walk::root::lend;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
@@ -743,7 +742,7 @@ pub(crate) fn exit<'s>(
     for (at, &handed) in carried.iter().enumerate() {
         left_out[written.len() + 1 + at] = searched(&mut check.checker, handed)?;
     }
-    let last = luminus_checker_tokens::given_last(&mut check.tokens(), &telescope, &left_out, &[])?;
+    let last = luminus_checker_tokens::given_last(&mut check.asking(), &telescope, &left_out, &[])?;
     let count = written.len() + 1 + carried.len();
     let step = check.typing().tuple(Fresh::NEW, expected, count)?;
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
@@ -940,7 +939,7 @@ pub(crate) fn writing_part<'s, B>(
     let value = match expected {
         Some(expected) => expected,
         None => {
-            let typed = unknown_type(&mut check.asking(), at_node(node))?;
+            let typed = unknown_type(check.checker(), at_node(node))?;
             check.typing().as_expected(&typed)?
         }
     };
@@ -1063,7 +1062,7 @@ pub(crate) fn write<'s>(
     if !steps.is_empty() {
         let (root, taken) = match local_of(&check.checker.scope, text) {
             Some((local, _)) => (crate::places::place::Root::Local(local), 0),
-            _ => match address_named(&mut check.asking(), name, &steps)? {
+            _ => match address_named(check.checker(), name, &steps)? {
                 Some((address, taken)) => (crate::places::place::Root::Value(address), taken),
                 None => return Err(no_local(check, name)),
             },
@@ -1153,19 +1152,19 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
 /// for, where its type is an address: a cell of static memory, or a
 /// declared address. With it, how many of the steps the path took.
 fn address_named<'s>(
-    check: &mut Asking<'_, 's>,
+    check: &mut luminus_checker_state::checker::Checker<'s>,
     name: Name,
     steps: &[Postfix<'s>],
 ) -> Stopping<Option<(luminus_rules::Typed, usize)>> {
     let fields: Vec<Name> = steps.iter().map_while(|step| step.field()).collect();
-    let reached = match luminus_checker_state::resolve::path(check.checker, name, &fields)? {
+    let reached = match luminus_checker_state::resolve::path(check, name, &fields)? {
         Some((luminus_names::names::Stands::Member(block, member), taken)) => {
             Some((block, *member, taken))
         }
         Some(_) => None,
         None => {
-            let text = check.checker.here.statement().text(name);
-            luminus_checker_state::resolve::member_named(check.checker, text)
+            let text = check.here.statement().text(name);
+            luminus_checker_state::resolve::member_named(check, text)
                 .map(|(block, member)| (block, member, 0))
         }
     };
@@ -1175,7 +1174,7 @@ fn address_named<'s>(
     if taken == steps.len() {
         return Ok(None);
     }
-    let mention = luminus_checker_state::resolve::member(check.checker, block, member)?;
+    let mention = luminus_checker_state::resolve::member(check, block, member)?;
     if check.typing().pointed(mention.type_())?.is_none() {
         check.typing().given_up(mention);
         return Ok(None);

@@ -459,7 +459,7 @@ type Bounds = (Option<Value>, Value);
 /// where it is zero. None for any other atom. O(the constructors), a
 /// probe and a weak head each.
 fn bounds(check: &mut Searching<'_, '_>, atom: Value) -> Stopping<Option<Bounds>> {
-    let Some((variable, type_, count)) = waited_variable(check, atom)? else {
+    let Some((variable, type_, count)) = waited_variable(&mut check.asking(), atom)? else {
         return Ok(None);
     };
     let environment = check.checker.rules.writer().environment_now();
@@ -523,7 +523,7 @@ fn spent(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<bool> {
 /// head, its type, and how many constructors that type splits into;
 /// none for any other value. What `bounds` and `inverse` probe.
 fn waited_variable(
-    check: &mut Searching<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     value: Value,
 ) -> Stopping<Option<(Local, Value, usize)>> {
     let weak = check.checker.rules.converting().weak_head(value)?;
@@ -1099,7 +1099,7 @@ pub(crate) fn inverse(
     check: &mut Searching<'_, '_>,
     call: Value,
 ) -> Stopping<Option<(Local, Vec<ConstructorHead>)>> {
-    let Some((variable, type_, count)) = waited_variable(check, call)? else {
+    let Some((variable, type_, count)) = waited_variable(&mut check.asking(), call)? else {
         return Ok(None);
     };
     let environment = check.checker.rules.writer().environment_now();

@@ -350,7 +350,7 @@ fn waited(check: &mut Walking<'_>, maker: Value, call: &Call) -> Stopping<()> {
     let Some(asked) = check.checker.rules.converting().entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let measure = measure_of(&mut check.tokens(), asked)?;
+    let measure = measure_of(&mut check.asking(), asked)?;
     let passed = luminus_checker_asking::unify::applied(
         &mut check.asking(),
         luminus_rules::Callee::Value(maker),
@@ -370,7 +370,7 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
     let Some(asked) = check.checker.rules.converting().entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let smaller_measure = measure_of(&mut check.tokens(), asked)?;
+    let smaller_measure = measure_of(&mut check.asking(), asked)?;
     let fuel = Value::Local(binder);
     let fuel_type = check.checker.rules.local_type(binder);
     let Some((fields, _)) =
@@ -603,7 +603,7 @@ fn steps_at(
     // caller, as the call's is over what it passes.
     let binder = measured.binder.ok_or(luminus_rules::Wrong::malformed())?;
     let fuel_type = check.checker.rules.local_type(binder);
-    let measure = measure_of(&mut check.tokens(), fuel_type)?;
+    let measure = measure_of(&mut check.asking(), fuel_type)?;
     luminus_checker_state::checker::where_entry_stands(
         check,
         (call.fuel, luminus_checker_state::checker::Parts::Apart),
@@ -628,7 +628,7 @@ fn step_at(
     let Some(asked) = check.checker.rules.converting().entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let smaller_measure = measure_of(&mut check.tokens(), asked)?;
+    let smaller_measure = measure_of(&mut check.asking(), asked)?;
     if check
         .asking()
         .converts_where_it_stands(smaller_measure, measure)?
@@ -760,8 +760,8 @@ fn nested_fuel(
         let made = made_at(&mut check.asking(), maker_type, measure)?;
         let made = check.checker.rules.converting().weak_head(made)?;
         let (Some(rest_type), Some(rest_less)) = (
-            type_argument(&mut check.tokens(), made, 0)?,
-            type_argument(&mut check.tokens(), made, 1)?,
+            type_argument(&mut check.asking(), made, 0)?,
+            type_argument(&mut check.asking(), made, 1)?,
         ) else {
             return Ok(None);
         };

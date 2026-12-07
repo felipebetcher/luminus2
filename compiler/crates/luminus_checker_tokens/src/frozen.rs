@@ -40,7 +40,13 @@ pub(crate) fn thawed(
     let Head::Former(former) = asked.head else {
         return Ok(None);
     };
-    let Some(instance) = instance_of(check, Role::Freezable, asked, Applied::Nothing)? else {
+    let Some(instance) = instance_of(
+        &mut check.asking(),
+        Role::Freezable,
+        asked,
+        Applied::Nothing,
+    )?
+    else {
         return Ok(None);
     };
     // The fact is what the second family of the instance gives.

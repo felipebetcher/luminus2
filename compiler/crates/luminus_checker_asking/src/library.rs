@@ -170,14 +170,17 @@ pub fn bytes_count(check: &mut luminus_rules::Check<'_>, type_: Value) -> Stoppi
 }
 
 /// The `Natural` asked of a length.
-pub fn natural_expected(check: &mut Asking<'_, '_>, node: Node) -> Stopping<Expected> {
-    let natural = crate::library::library(check.checker, node, Role::Natural, "an array")?;
+pub fn natural_expected(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    node: Node,
+) -> Stopping<Expected> {
+    let natural = crate::library::library(check, node, Role::Natural, "an array")?;
     Ok(check.typing().as_expected(&natural)?)
 }
 
 /// A closed `Natural` as a value.
 pub fn natural_value(check: &mut Asking<'_, '_>, node: Node, words: &[u32]) -> Stopping<Value> {
-    let expected = natural_expected(check, node)?;
+    let expected = natural_expected(check.checker(), node)?;
     let words = words.to_vec();
     let number = luminus_rules::Typing::part_apart(check, move |check| {
         Ok::<_, Stop>(check.typing().number(Fresh::NEW, expected, false, &words)?)

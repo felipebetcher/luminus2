@@ -83,6 +83,7 @@ use crate::held::{Asked, Held, Solved};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::HoldsConverting;
@@ -227,7 +228,7 @@ fn from_hypotheses(
                 conditions.iter().filter_map(|step| step.names).collect();
             let (closed, words) = loop {
                 let types: Vec<Value> = used.iter().map(|&(_, type_)| type_).collect();
-                let closed = match closed_goal(check, goal, &types, &named)? {
+                let closed = match closed_goal(check.checker(), goal, &types, &named)? {
                     Ok(closed) => closed,
                     Err(answer) => return Ok(answer),
                 };
@@ -410,7 +411,7 @@ pub(crate) fn ranges(
 /// hypothesis whose type, `Bounded(at)`, the reading reads as numbers.
 /// The rules check that the value is in hand. O(the atoms).
 pub(crate) fn in_hand_bounds(
-    check: &mut Searching<'_, '_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     unknowns: &[StandsFor],
     bounded: &mut Vec<luminus_rules::Local>,
 ) -> Stopping<Vec<(Value, Value)>> {
@@ -520,7 +521,7 @@ pub(crate) fn through_views(
 /// times what their types read through values).
 // tidy(ends): each local of the scope once, by `taken` and `seen`
 fn read_locals(
-    check: &mut Searching<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     of: &Goal<'_>,
     types: &[Value],
     before: &[luminus_rules::Local],
@@ -529,7 +530,6 @@ fn read_locals(
     // The locals of the scope, then the binders the goal opened, then
     // those of the branches of a proof by cases it stands in.
     let mut scope: Vec<luminus_rules::Local> = check
-        .checker
         .scope
         .entries()
         .iter()
@@ -550,15 +550,9 @@ fn read_locals(
     // value, and what its value names is not read.
     let mut proofs = Vec::new();
     for &local in &scope {
-        let type_ = check.checker.rules.local_type(local);
-        if check
-            .checker
-            .rules
-            .converting()
-            .local_value(local)
-            .is_some()
+        let type_ = check.rules.local_type(local);
+        if check.rules.converting().local_value(local).is_some()
             && check
-                .checker
                 .rules
                 .converting()
                 .is_proposition(type_)
@@ -576,7 +570,7 @@ fn read_locals(
     while let Some(value) = work.pop() {
         for position in 0..scope.len() {
             if taken[position]
-                || !check.checker.rules.converting().names_any_through(
+                || !check.rules.converting().names_any_through(
                     value,
                     &[scope[position]],
                     &proofs,
@@ -586,15 +580,14 @@ fn read_locals(
             }
             taken[position] = true;
             let local = scope[position];
-            work.push(check.checker.rules.local_type(local));
+            work.push(check.rules.local_type(local));
             // A value that holds an unknown not solved yet that a reading
             // reads (`Check::unknown_read`), as the name of a statement
             // reserved in front, is no value yet: the local stands for
             // itself, a binder, as one with no value does.
-            if let Some(defined) = check.checker.rules.converting().local_value(local)
+            if let Some(defined) = check.rules.converting().local_value(local)
                 && !proofs.contains(&local)
                 && check
-                    .checker
                     .rules
                     .converting()
                     .unknown_read(defined, &[])?
@@ -613,13 +606,13 @@ fn read_locals(
     for &binder in &binders {
         let mut reads = Vec::new();
         let mut seen = vec![false; scope.len()];
-        let mut work = vec![check.checker.rules.local_type(scope[binder])];
+        let mut work = vec![check.rules.local_type(scope[binder])];
         while let Some(value) = work.pop() {
             for position in 0..scope.len() {
                 if seen[position] || !taken[position] || position == binder {
                     continue;
                 }
-                if !check.checker.rules.converting().names_any_through(
+                if !check.rules.converting().names_any_through(
                     value,
                     &[scope[position]],
                     &proofs,
@@ -661,15 +654,14 @@ fn read_locals(
 // writing it waits on another unknown, the hole waits on it, as a proof that waits does in
 // `written`
 pub(crate) fn closed_goal(
-    check: &mut Searching<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     goal: &Goal<'_>,
     types: &[Value],
     before: &[luminus_rules::Local],
 ) -> Stopping<Result<luminus_rules::ClosedGoal, Answer>> {
-    let locals = read_locals(check, goal, types, before)?;
+    let locals = read_locals(check.checker(), goal, types, before)?;
     Ok(
         match check
-            .checker
             .rules
             .writing()
             .closed_goal(goal.type_(), types, &locals)?

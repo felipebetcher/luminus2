@@ -36,6 +36,7 @@ use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::checker::{Answered as _, Reading as _};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
@@ -69,12 +70,12 @@ pub(crate) fn placeholder_at(
 
 /// A type left to be found, at a node: an unknown that is some type.
 pub fn unknown_type(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     at: At,
 ) -> Stopping<Typed> {
     let (unknown, typed) = check.typing().type_hole()?;
-    let place = check.checker.here.place(at);
-    luminus_checker_state::checker::unknowns(check.checker)
+    let place = check.here.place(at);
+    luminus_checker_state::checker::unknowns(check)
         .entry_mut(unknown)
         .place = place;
     Ok(typed)
@@ -171,23 +172,23 @@ pub fn inferred_here(
 /// the value before it (`luminus_checker`, `operand.rs`, `operand`).
 /// So its uses are of that path alone. O(the fields).
 pub fn path_mentioned(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     local: luminus_rules::Local,
     fields: &[u32],
 ) -> Stopping<Typed<Inferable>> {
     let mut subjects: Vec<luminus_rules::Subject> = fields
         .iter()
-        .map(|_| check.checker.rules.counting().subject())
+        .map(|_| check.rules.counting().subject())
         .collect();
     let mut value = check.typing().variable(Fresh::NEW, local)?;
     for &field in fields {
         let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
-        let whole = with_its_type(&mut check.checker.rules, value, subject.began())?;
+        let whole = with_its_type(&mut check.rules, value, subject.began())?;
         value = check
             .typing()
             .projection(Fresh::NEW, whole, &subject, field)?;
     }
-    inferred_here(&mut check.checker.rules, value)
+    inferred_here(&mut check.rules, value)
 }
 
 /// The field of that number of a value the checker wrote, with its
@@ -537,7 +538,7 @@ fn contents_of(check: &mut Tokens<'_, '_>, node: Node, items: Typed) -> Stopping
             (_, kept) => {
                 items = kept;
                 let asked = parameter.expected;
-                Ok(unknown_at(&mut check.asking(), asked, at, Purpose::Hole)?.1)
+                Ok(unknown_at(check.checker(), asked, at, Purpose::Hole)?.1)
             }
         }
     })
@@ -567,7 +568,7 @@ pub fn sized(
         SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::malformed())?),
         SizedPart::Length => {
             let asked = luminus_checker_asking::parts::asked(expected)?;
-            Ok(unknown_at(&mut check.asking(), asked, at, Purpose::Hole)?.1)
+            Ok(unknown_at(check.checker(), asked, at, Purpose::Hole)?.1)
         }
     })
 }
@@ -598,14 +599,14 @@ fn viewed(
     ) else {
         return Ok(Err(walked));
     };
-    let Some(count) = fields(&mut check.asking(), some)? else {
+    let Some(count) = fields(check.checker(), some)? else {
         return Ok(Err(walked));
     };
     // Viewed only where the value's former is the one asked.
     let Some(value) = check.typing().some_value(some)? else {
         return Ok(Err(walked));
     };
-    if fields(&mut check.asking(), wanted)?.is_some()
+    if fields(check.checker(), wanted)?.is_some()
         || !same_former(&mut check.asking(), value, wanted)?
     {
         return Ok(Err(walked));
@@ -617,7 +618,7 @@ fn viewed(
         let binder = check.typing().view_binder(some, &values)?;
         let asked = check.typing().as_type(binder)?;
         let value = luminus_rules::Typing::aside(check, |check| {
-            let (_, typed) = unknown_at(&mut check.asking(), asked, at_node(node), Purpose::Made)?;
+            let (_, typed) = unknown_at(check.checker(), asked, at_node(node), Purpose::Made)?;
             let value = check.typing().value(&typed)?;
             check.typing().given_up(typed);
             Ok::<_, Stop>(value)

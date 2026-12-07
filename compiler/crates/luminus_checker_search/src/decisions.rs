@@ -702,7 +702,7 @@ pub fn decision_value(
         },
         Head::Undecided => return Ok(None),
     };
-    let Some(arguments) = decided_at(check, read)? else {
+    let Some(arguments) = decided_at(&mut check.asking(), read)? else {
         return Ok(None);
     };
     let value = match decides {
@@ -753,7 +753,10 @@ pub fn decision_value(
 /// for `Equal(T, a, b)` the arguments of the former of `T` and then `a`
 /// and `b`. O(the arguments).
 // tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
-fn decided_at(check: &mut Searching<'_, '_>, read: Value) -> Stopping<Option<Vec<Value>>> {
+fn decided_at(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    read: Value,
+) -> Stopping<Option<Vec<Value>>> {
     let (shape, _) = check.typing().shape(read)?;
     let (mentioned, arguments) = match shape.member_applied() {
         Some((mentioned, Some(arguments))) => (mentioned, arguments),

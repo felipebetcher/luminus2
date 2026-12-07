@@ -21,12 +21,12 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::through;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::fields;
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_tokens::view::Tokens;
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -222,8 +222,7 @@ pub(crate) fn formed<'s>(
                         }
                         luminus_rules::DefaultShape::Written
                         | luminus_rules::DefaultShape::Found => {
-                            unknown_at(&mut check.asking(), expected, at_node(node), Purpose::Made)?
-                                .1
+                            unknown_at(check.checker(), expected, at_node(node), Purpose::Made)?.1
                         }
                     },
                 };
@@ -308,8 +307,12 @@ fn given_up(rules: &mut luminus_rules::Check<'_>, head: Typed) -> Option<Typed> 
 /// Whether a value of a type found is packed where a type is expected:
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
-pub(crate) fn packs(check: &mut Tokens<'_, '_>, found: Value, expected: Value) -> Stopping<bool> {
-    if fields(&mut check.asking(), expected)?.is_none() {
+pub(crate) fn packs(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    found: Value,
+    expected: Value,
+) -> Stopping<bool> {
+    if fields(check.checker(), expected)?.is_none() {
         return Ok(false);
     }
     Ok(luminus_checker_asking::shapes::called(
@@ -330,7 +333,7 @@ pub(crate) fn packed(
     expected: Expected,
 ) -> Stopping<Typed> {
     let count =
-        fields(&mut check.asking(), expected.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
+        fields(check.checker(), expected.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
     through(check, node, expected, count, |check, asked| {
         checked(&mut check.tokens(), node, walked, asked)
     })

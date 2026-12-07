@@ -83,7 +83,7 @@ pub(super) fn entry_invariants<'s>(
                 None => {
                     let at = position - written.len();
                     let part = source.binder(check, at)?;
-                    invariant_erased(&mut check.asking(), &part, invariants[at])?;
+                    invariant_erased(check.checker(), &part, invariants[at])?;
                     Ok(part)
                 }
             },
@@ -117,7 +117,7 @@ pub(super) fn entry_invariants<'s>(
                 .map(|position| position >= written.len())
                 .collect();
             let last = luminus_checker_tokens::given_last(
-                &mut check.tokens(),
+                &mut check.asking(),
                 &telescope,
                 &left_out,
                 &[],
@@ -204,7 +204,7 @@ pub(super) fn owed_at_entry(
         let thread_type = check.checker.rules.writing().written_typed(thread_type)?;
         let expected = check.typing().as_expected(&thread_type)?;
         let (_, thread) = luminus_checker_asking::unify::unknown_at(
-            &mut check.asking(),
+            check.checker(),
             expected,
             at_node(node),
             luminus_checker_state::unknowns::Purpose::Part,
@@ -282,13 +282,17 @@ pub(super) fn invariant_type(
 /// (LUS2022).
 // tidy(waits stop_waits): an invariant whose class waits is judged by the rules once it is known,
 // as every binder of the loop's function
-fn invariant_erased(check: &mut Asking<'_, '_>, part: &BinderPart, item: Item) -> Stopping<()> {
+fn invariant_erased(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    part: &BinderPart,
+    item: Item,
+) -> Stopping<()> {
     let type_ = check.typing().value(&part.type_)?;
     // One whose class waits is judged by the rules once it is known, as
     // every binder of the loop's function is.
-    match check.checker.rules.converting().held(part.mark, type_, Held::Linear).decided() {
+    match check.rules.converting().held(part.mark, type_, Held::Linear).decided() {
         Ok(Ok(Held::Ghost | Held::Tracked)) | Err(Stop::Waits(_)) => Ok(()),
-        Ok(Ok(Held::Free | Held::Linear)) => Err(check.checker.error_found_by(
+        Ok(Ok(Held::Free | Held::Linear)) => Err(check.error_found_by(
             Code::DefaultDoesNotFit,
             "values.md#loop",
             at_node(item.node()),
@@ -466,7 +470,7 @@ pub(super) fn with_cells<'s>(
             let local = standing(&check.checker, handed)?;
             let type_ = check.checker.rules.local_type(local);
             if let Some(address) =
-                luminus_checker_tokens::address::access_address(&mut check.tokens(), type_)?
+                luminus_checker_tokens::address::access_address(check.checker(), type_)?
                 && check
                     .asking()
                     .converts_where_it_stands(address, Value::Local(at))?

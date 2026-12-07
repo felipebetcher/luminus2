@@ -382,7 +382,7 @@ pub(crate) fn whole<'s>(
                             let expected = check.typing().as_expected(&typed)?;
                             let role = luminus_checker_state::unknowns::Purpose::Hole;
                             let (_, hole) = luminus_checker_asking::unify::unknown_at(
-                                &mut check.asking(),
+                                check.checker(),
                                 expected,
                                 at_node(node),
                                 role,

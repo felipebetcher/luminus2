@@ -111,7 +111,7 @@ fn tuple_written(
         filled[position] = Some(operand);
     }
     let left_out: Vec<bool> = filled.iter().map(Option::is_none).collect();
-    let last = luminus_checker_tokens::given_last(&mut check.tokens(), &telescope, &left_out, &[])?;
+    let last = luminus_checker_tokens::given_last(&mut check.asking(), &telescope, &left_out, &[])?;
     stand_at(check.tokens().checker, at_node(node));
     let step = check.typing().tuple(Fresh::NEW, expected, signs.len())?;
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {

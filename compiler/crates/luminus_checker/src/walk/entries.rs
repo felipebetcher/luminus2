@@ -39,13 +39,12 @@
 use crate::dispatch::forms::{check_form, infer_form};
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_tokens::view::Tokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Node, OperationForm};
 use luminus_rules::HoldsConverting;
@@ -70,8 +69,11 @@ pub(crate) fn not_built(
 }
 
 /// A type left to be found, as the type a part is checked against.
-pub(crate) fn unknown_expected(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<Expected> {
-    let typed = unknown_type(&mut check.asking(), at_node(node))?;
+pub(crate) fn unknown_expected(
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    node: Node,
+) -> Stopping<Expected> {
+    let typed = unknown_type(check.checker(), at_node(node))?;
     Ok(check.typing().as_expected(&typed)?)
 }
 
@@ -124,7 +126,7 @@ pub(crate) fn check_against<'s>(
 pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
     if check.checker.here.statement().expression(node).is_hole() {
         stand_at(check.tokens().checker, at_node(node));
-        return unknown_type(&mut check.asking(), at_node(node));
+        return unknown_type(check.checker(), at_node(node));
     }
     // A `type` that leaves a value parameter out is the type of some
     // value of it.

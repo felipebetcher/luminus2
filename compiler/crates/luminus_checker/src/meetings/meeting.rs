@@ -323,7 +323,7 @@ pub(crate) fn begin<'s>(
     (written, handed): (Vec<&'s str>, Vec<luminus_checker_asking::heads::Handed<'s>>),
     (value, begins): (Expected, Begins),
 ) -> Stopping<(usize, Expected)> {
-    let result = crate::walk::entries::unknown_expected(&mut check.tokens(), node)?;
+    let result = crate::walk::entries::unknown_expected(&mut check.asking(), node)?;
     let depth = check.checker.scope.entries().len();
     let begun_unreached = check.tokens.is_unreached()
         || luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some();

@@ -32,6 +32,7 @@ use luminus_checker_asking::library::{ArrayType, array_type, natural_expected, n
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Answered as _, Stop, Stopping};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::sized;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
@@ -132,7 +133,7 @@ pub(crate) fn repeated(
     if erased_here(&check.checker.rules) {
         return repeated_cells(check, node, item, count, array).map(Some);
     }
-    let natural = natural_expected(&mut check.asking(), node)?;
+    let natural = natural_expected(check.checker(), node)?;
     // The count is read for its value, which the type of the array
     // holds: its walk stands in no term that runs.
     let length = luminus_rules::Typing::aside(check, |check| {

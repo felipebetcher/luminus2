@@ -12,6 +12,7 @@ use crate::writes::places_of;
 use luminus_checker_asking::heads::{Handed, local_of, standing, standing_for};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_reduced::{Node, NodeKind};
 use luminus_rules::HoldsConverting;
@@ -26,8 +27,7 @@ use luminus_rules::{Fresh, Held, Typed, Value};
 /// (`language/values.md`, The carried type).
 pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
     let type_ = check.checker.rules.local_type(local);
-    let Some(address) =
-        luminus_checker_tokens::address::access_address(&mut check.tokens(), type_)?
+    let Some(address) = luminus_checker_tokens::address::access_address(check.checker(), type_)?
     else {
         return Ok(false);
     };
@@ -107,7 +107,7 @@ pub(crate) fn handed_type<'s>(
             .and_then(|at| check.checker.scope.entries().get(depth + at))
             .map(|entry| Value::from(entry.local))
         && let Some(holding) = luminus_checker_tokens::address::access_holding(
-            &mut check.tokens(),
+            &mut check.asking(),
             type_,
             cell_of.held,
             entry,

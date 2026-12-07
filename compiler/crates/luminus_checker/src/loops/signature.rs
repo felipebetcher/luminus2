@@ -19,6 +19,7 @@ use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::unknown_type;
 use luminus_reduced::Node;
 use luminus_rules::CountReads;
@@ -363,7 +364,7 @@ fn part_unknowns(
         );
         let expected = check.typing().as_expected(&typed?.0)?;
         let (unknown, hole) = luminus_checker_asking::unify::unknown_at(
-            &mut check.asking(),
+            check.checker(),
             expected,
             at_node(node),
             luminus_checker_state::unknowns::Purpose::Made,
@@ -445,7 +446,7 @@ pub(super) fn signature<'s>(
     };
     let gate = match layout.opened {
         true => {
-            let typed = unknown_type(&mut check.asking(), at_node(node))?;
+            let typed = unknown_type(check.checker(), at_node(node))?;
             let value = check.typing().value(&typed)?;
             check.checker.rules.converting().waits_on(value)?
         }
@@ -644,10 +645,8 @@ pub(super) fn signature<'s>(
             // The result is an unknown under the binders, which the
             // meeting solves to what it decides, read over them.
             Some(meeting) => {
-                let typed = luminus_checker_tokens::checked::unknown_type(
-                    &mut check.asking(),
-                    at_node(node),
-                )?;
+                let typed =
+                    luminus_checker_tokens::checked::unknown_type(check.checker(), at_node(node))?;
                 let value = check.typing().value(&typed)?;
                 let inner = check
                     .checker

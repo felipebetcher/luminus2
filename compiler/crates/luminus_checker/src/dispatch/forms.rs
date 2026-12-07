@@ -230,7 +230,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             scrutinee,
             branches,
         } => {
-            let motive = unknown_expected(&mut check.tokens(), node)?;
+            let motive = unknown_expected(&mut check.asking(), node)?;
             let writes = crate::writes::writing_part(
                 check,
                 node,
@@ -273,7 +273,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         // A list has no type of its own: it waits for the one expected
         // of it.
         Expression::List { .. } => {
-            let expected = unknown_expected(&mut check.tokens(), node)?;
+            let expected = unknown_expected(&mut check.asking(), node)?;
             check_against(check, node, expected)
         }
         // `function () { body }` where nothing is expected is a function
@@ -628,14 +628,14 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     let wanted = expected.type_();
     // A type expected not known yet is no some-type: the form's own type
     // fits it, and fixes it (`checked`).
-    let read = match luminus_checker_tokens::pieces::fields(&mut check.asking(), wanted) {
+    let read = match luminus_checker_tokens::pieces::fields(check.checker(), wanted) {
         Ok(Some(_)) => true,
         Ok(None) | Err(Stop::Waits(_)) => number_expected(&mut check.checker.rules, wanted)?,
         Err(stop) => return Err(stop),
     };
     let typed = if read {
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
-        if crate::construction::some::packs(&mut check.tokens(), walked.type_(), wanted)? {
+        if crate::construction::some::packs(&mut check.asking(), walked.type_(), wanted)? {
             // A value of the full type where some value of the type
             // is expected.
             return crate::construction::some::packed(&mut check.tokens(), node, walked, expected);

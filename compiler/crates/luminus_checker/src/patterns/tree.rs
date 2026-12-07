@@ -24,7 +24,6 @@ use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::{abstracts, motive_read_off, stated};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_checker_tokens::view::Tokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Branch, Head, Node, Pattern, Statement};
@@ -143,7 +142,7 @@ impl Rows {
             }
             Kind::Variant(constructors, of) => {
                 let (numbers, own, default) = Self::arms(
-                    &mut check.tokens(),
+                    check.checker(),
                     &rows,
                     place,
                     None,
@@ -212,7 +211,7 @@ impl Rows {
     /// rows end is decided first.
     pub(super) fn abstracted(&self, check: &mut Walking<'_>, place: usize) -> Stopping<bool> {
         let Place { type_, value, .. } = self.places[place];
-        let abstracted = abstracts(&mut check.tokens(), value, type_)?;
+        let abstracted = abstracts(check.checker(), value, type_)?;
         if abstracted {
             let ends = self.ends(check);
             crate::meetings::decided_early::decided_if_read(check, (self.node, ends), value)?;
@@ -297,7 +296,7 @@ impl Rows {
     /// constructor that is left out of those. O(the rows), beside one
     /// table of the names of the constructors.
     pub(super) fn arms(
-        check: &mut Tokens<'_, '_>,
+        check: &mut luminus_checker_state::checker::Checker<'_>,
         rows: &[Row],
         place: usize,
         but: Option<ConstructorNumber>,
@@ -305,7 +304,7 @@ impl Rows {
         constructors: &[Constructor],
         type_: Value,
     ) -> Stopping<(Vec<Option<ConstructorNumber>>, Vec<ConstructorNumber>, bool)> {
-        let statement = check.checker.here.statement();
+        let statement = check.here.statement();
         let by_name: Map<Option<&str>, ConstructorNumber> =
             ConstructorNumber::each(constructors.len())
                 .zip(constructors)
@@ -334,7 +333,7 @@ impl Rows {
                 | Pattern::Apart { .. }
                 | Pattern::Alternatives { .. }
                 | Pattern::Error => {
-                    return Err(check.checker.error_found_by(
+                    return Err(check.error_found_by(
                         Code::TypeMismatch,
                         "syntax.md#application",
                         at_node(pattern),
@@ -344,14 +343,14 @@ impl Rows {
             };
             let Some(&number) = by_name.get(&name) else {
                 return Err(unknown_constructor(
-                    check.checker,
+                    check,
                     pattern,
                     name,
                     constructors,
                     type_,
                 ));
             };
-            check.checker.may_write(
+            check.may_write(
                 of,
                 number.item(constructors).ok_or(Wrong::malformed())?,
                 at_node(pattern),

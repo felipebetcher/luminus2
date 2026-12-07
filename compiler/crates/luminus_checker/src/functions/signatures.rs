@@ -11,9 +11,9 @@ use crate::construction::constructors::marked_type;
 use crate::walk::entries::{check_against, not_built, written_type};
 use crate::walk::root::Walking;
 use luminus_checker_asking::function_drivers::{Item, of_signature};
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::stages::settled_in_scope;
 use luminus_checker_tokens::view::HoldsTokens;
@@ -94,7 +94,7 @@ impl<'a> SourceBinders<'a> {
                 // the `_`; it stands for an argument of class `ghost`, so
                 // it is erased whatever the class of its type
                 // (`language/syntax.md`, `_` in a signature).
-                let type_ = unknown_type(&mut check.asking(), at_node(hole))?;
+                let type_ = unknown_type(check.checker(), at_node(hole))?;
                 return Ok(BinderPart {
                     name,
                     mark: Some(Class::Ghost),

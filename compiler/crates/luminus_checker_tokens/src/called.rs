@@ -39,6 +39,7 @@ use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::address;
 use luminus_checker_state::checker::node as at_node;
+use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::path_index;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_diagnostics::Code;
@@ -203,7 +204,7 @@ pub fn fill_and_tuple<'s, L: crate::view::HoldsTokens<'s>>(
         Some(telescope) => {
             let left_out = entries_left_out(&check.tokens(), fields);
             let waiting = entries_waiting(&check.tokens(), fields);
-            crate::given_last(&mut check.tokens(), &telescope, &left_out, &waiting)?
+            crate::given_last(&mut check.asking(), &telescope, &left_out, &waiting)?
         }
         None => Vec::new(),
     };
@@ -262,7 +263,7 @@ pub fn fill_and_call<'s, L: crate::view::HoldsTokens<'s>>(
             ) => false,
         })
         .collect();
-    let last = crate::given_last(&mut check.tokens(), &telescope, &left_out, &waiting)?;
+    let last = crate::given_last(&mut check.asking(), &telescope, &left_out, &waiting)?;
     let step = check
         .checker()
         .typing()
@@ -469,7 +470,7 @@ pub fn left_out(
     };
     let found = (role, luminus_rules::FoundFor::LeftOut);
     let (unknown, typed) = luminus_checker_asking::unify::found_at(
-        &mut check.asking(),
+        check.checker(),
         parameter.expected,
         at_node(call),
         found,
@@ -527,14 +528,14 @@ pub fn one_token(check: &mut luminus_rules::Check<'_>, parameter: &Parameter) ->
 /// argument the request leaves open is decided by it too
 /// (`language/tokens.md`, Where the hypotheses contradict).
 pub(crate) fn contradiction_answers(
-    check: &mut Tokens<'_, '_>,
+    check: &mut luminus_checker_search::view::Searching<'_, '_>,
     node: Node,
     asked: Expected,
 ) -> Stopping<Typed> {
     let type_ = asked.type_();
-    refuted_arguments(check, node, type_)?;
+    refuted_arguments(&mut check.searching(), node, type_)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
-        &mut check.asking(),
+        check.checker(),
         asked,
         at_node(node),
         Purpose::Hole,
@@ -603,7 +604,7 @@ fn answered_last(
         Some((_, crate::Answer::Refuted(at))) => {
             let type_ = at.unwrap_or(parameter.expected.type_());
             let asked = check.typing().as_type(type_)?;
-            let typed = contradiction_answers(check, node, asked)?;
+            let typed = contradiction_answers(&mut check.searching(), node, asked)?;
             crate::checked::checked(check, node, typed, parameter.expected).map(Some)
         }
         Some((_, crate::Answer::Built)) => built(check, node, parameter.expected)?
@@ -620,7 +621,7 @@ fn answered_last(
             let stands = later.clone();
             let type_ = parameter.expected.type_();
             let (request, typed) = luminus_checker_asking::unify::unknown_at(
-                &mut check.asking(),
+                check.checker(),
                 parameter.expected,
                 at_node(node),
                 Purpose::Token {
@@ -808,7 +809,7 @@ pub fn through<'s, L: crate::view::HoldsTokens<'s>>(
         if parameter.position + 1 < count {
             return Ok::<_, Stop>(
                 unknown_at(
-                    &mut check.asking(),
+                    check.checker(),
                     parameter.expected,
                     at_node(node),
                     Purpose::Made,
@@ -844,7 +845,7 @@ pub fn refuted_body(
     let empty = luminus_checker_state::roles::role_mention(check.checker, empty)?;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let asked = check.typing().as_expected(&empty)?;
-        let (hole, proof) = unknown_at(&mut check.asking(), asked, at_node(node), Purpose::Hole)?;
+        let (hole, proof) = unknown_at(check.checker(), asked, at_node(node), Purpose::Hole)?;
         let empty_type = asked.type_();
         let decided = luminus_checker_search::driver::contradicted(
             &mut check.searching(),
@@ -978,7 +979,7 @@ pub fn built(
 /// some-type is the one tuple type a constructor goes through
 /// (`through`).
 pub fn constructed(check: &mut Tokens<'_, '_>, node: Node, expected: Expected) -> Stopping<Typed> {
-    if let Some(count) = crate::pieces::fields(&mut check.asking(), expected.type_())? {
+    if let Some(count) = crate::pieces::fields(check.checker(), expected.type_())? {
         return through(check, node, expected, count, |check, asked| {
             check.nested(|check| constructed(check, node, asked))
         });
@@ -1003,7 +1004,7 @@ pub fn constructed(check: &mut Tokens<'_, '_>, node: Node, expected: Expected) -
     let count_all = signs.len();
     let mut left_out_at = vec![parameters.is_none(); count.min(count_all)];
     left_out_at.resize(count_all, true);
-    let last = crate::given_last(check, &telescope, &left_out_at, &[])?;
+    let last = crate::given_last(&mut check.asking(), &telescope, &left_out_at, &[])?;
     let head = crate::checked::inferred_here(&mut check.checker.rules, head)?;
     let step = check.typing().call(Fresh::NEW, head, &subject, count_all)?;
     let built = crate::checked::driven(check, last, step, |check, parameter| {
