@@ -143,16 +143,23 @@ driver, generic or not, reaches the rules.
 
 | Measure | At the start | Now |
 |---|---|---|
-| `pub` items no other crate names | 763 | 82 |
-| Files over 1,500 lines | 35 | 16 |
+| `pub` items no other crate names | 763 | 81 |
+| Files over 1,500 lines | 35 | 15 |
 | Functions that only forward between layers | 375 | 0 in the rules |
 | Closures that only split a borrow | 484 | 0 |
 | Functions that take the whole view of typing, of the writer | 675, 117 before 3a | 661, 106 |
-| Items in a knot | 638 | 418 |
-| Modules in a cycle | 265 | 343 |
+| Items in a knot, the largest of each crate summed | 893 | 662 |
+| Modules in a cycle | 265 | 333 |
 
-The modules in a cycle went up with the files split in step 2. They come
-down with steps 3 and 4.
+Measured on `ed180db69` by `structure.py` and `pins.py --print`; the
+start is the first tables (`3cb883762`). The knots outside conversion
+were 638 and are 439; conversion's was 255 and is 223.
+
+The modules in a cycle went up and stayed up. A file split along its
+sections is several modules where it was one, and a type whose methods
+sit in several files holds them in one cycle: the search of proofs was
+13 modules in a cycle in one crate and is 19 in four. What came down is
+the knot of items, which says what cannot be read apart.
 
 ## Where the designs are
 
