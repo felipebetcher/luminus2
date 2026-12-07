@@ -165,6 +165,8 @@ impl<'s> Converting<'_, 's> {
     /// A value opened as `O` says, settled where its head is whole, or
     /// where it waits and no unknown not solved stands at its head or was
     /// met since `start`: the one place a `Settled` is made.
+    // tidy(as_it_stands): the one maker of a `Settled`: the head of a value opened, taken once an
+    // unknown at it or met since `start` is the wait above
     fn settled<O>(&mut self, opened: Value, start: ReadingStart) -> Rule<Settled<O>> {
         match opened.blocking() {
             Blocking::Whole => {}

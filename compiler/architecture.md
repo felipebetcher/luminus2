@@ -293,6 +293,16 @@ types found, what a walk found) the region tells of each refinement
 that comes or ends and of each move of the position (`Follows`), so no
 rule remembers to forget it.
 
+The form of a value is private to `luminus_values`: `Value` is a struct
+of 8 bytes over the one list of forms (`ValueForm`), and is built by a
+maker of its form (`Value::local`) or `Value::from`. Above that crate a
+reader of a value's head reads it settled (`luminus_conversion`,
+`weak_head.rs`, `Settled`), which waits where an unknown or a value not
+forced stands at the head, or as it stands, through the one door
+`Value::as_it_stands`, which settles nothing. rustc refuses any other
+read, and the tidy lists each reader through the door with its reason
+(`as_it_stands`).
+
 Conversion calls no one. It answers equal, apart, or blocked
 (`luminus_rules`, `undecided.rs`): blocked holds the pairs it could not
 decide, each a value headed by an unsolved unknown against the other

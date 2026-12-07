@@ -1051,6 +1051,8 @@ impl Quote {
     /// literal, as the machine computing in binary gives them. None where
     /// it computes to nothing of that, or at the bound: it is written as
     /// it stands. O(its layers).
+    // tidy(as_it_stands): the words of a message: a neutral that computes to a variable is written
+    // as that variable, and any other value, an unknown among them, as it stands
     fn settled_number<'s>(
         &mut self,
         check: &mut Typing<'_, 's>,

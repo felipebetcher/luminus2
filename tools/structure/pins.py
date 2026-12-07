@@ -129,8 +129,8 @@ PINS = [
     ("item_knot", "luminus_terms", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_typing", 39, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_values", 22,
-     "a recursive data type: the forms of a value (`ValueForm`, named by its alias `Value`) and the "
-     "nodes that hold values (`value.rs`, `nodes/`)"),
+     "a recursive data type: the forms of a value (`ValueForm`, held by the struct `Value`) and "
+     "the nodes that hold values (`value.rs`, `nodes/`)"),
     ("item_knot", "luminus_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("items_nobody_names", "luminus_layout", 1,
      "what the layout_nodes! macro writes for each call, which another call reads"),
@@ -199,9 +199,9 @@ PINS = [
     ("modules_in_cycles", "luminus_values", 19,
      "cycles of modules not cut yet; the split of value.rs and evaluate.rs put their modules in "
      "the cycle they were in. The parts of the region are modules of their own, so that their "
-     "fields are private to them, and the trail of cells and the tables of the nodes name nodes, "
-     "which reach the region again through `Value` (`AsItStands` reads it): they leave the cycle "
-     "when `Value` is closed"),
+     "fields are private to them. The nodes hold values and a value's form names the handles of "
+     "the nodes (`nodes` and `value`, a recursive data type), and the node of a refinement names "
+     "the readings, which reach the region (`nodes`, `readings`, `region`)"),
     ("modules_in_cycles", "luminus_work", 2,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_writer", 2,

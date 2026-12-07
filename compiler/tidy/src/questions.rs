@@ -40,10 +40,13 @@
 //!   solution. The form of a value is private to `luminus_values`
 //!   (`Value`), so above that crate rustc refuses every read of it but
 //!   `Settled` and one door, `Value::as_it_stands`, which settles nothing
-//!   and says "no" of an unknown not solved yet. Every reader through the
-//!   door, in every crate above values, conversion among them, says why
-//!   the value as it is now is the answer (`as_it_stands`), and a module
-//!   whose work is a value as it stands says so at its top. A reader whose
+//!   and says "no" of an unknown not solved yet; the one maker of
+//!   `Settled` takes the form through `Value::without_a_wait`. Every
+//!   reader through either, in every crate above values, conversion among
+//!   them, says why the value as it is now is the answer (`as_it_stands`),
+//!   and a module whose work is a value as it stands says so at its top.
+//!   A reader that names the door as a function, `.map(Value::as_it_stands)`,
+//!   is read as one that calls it. A reader whose
 //!   reason is not known yet is marked "unlisted before `Value` was
 //!   closed", and `scratchpad/specification/failing.md` lists it, until
 //!   it reads `Settled` or its reason is found.
@@ -359,7 +362,7 @@ pub(crate) const QUESTIONS: &[Question] = &[
     Question { rule: "forces_wait", name: "paths_meet", texts: &["Boundary::paths_meet("], scope: &[Group::Checker] },
     Question { rule: "forces_wait", name: "decided_for_the_block", texts: &["decided_for_the_block("], scope: &[Group::Checker] },
     Question { rule: "forces_wait", name: "claim_read", texts: &["Boundary::claim_read("], scope: &[Group::Checker] },
-    Question { rule: "as_it_stands", name: "", texts: &[".as_it_stands()"], scope: &[Group::Rules, Group::Solvers, Group::Checker, Group::Run] },
+    Question { rule: "as_it_stands", name: "", texts: &[".as_it_stands()", "Value::as_it_stands", ".without_a_wait()"], scope: &[Group::Rules, Group::Solvers, Group::Checker, Group::Run] },
 ];
 
 /// Each place a question is asked that no mark excuses.

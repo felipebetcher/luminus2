@@ -19,17 +19,30 @@
 //!
 //! **One list of forms.** The forms of a value are one generic enum,
 //! `ValueForm`, over what an unknown and a value not forced hold. A value
-//! and a value read as it stands are it at `Flexible` and `Suspended`;
-//! the head of a settled value (`luminus_conversion`, `SettledHead`) is it
-//! at `Never`, where neither can be written. Its questions are written
-//! once, for every instance, and `Value::without_a_wait` and
-//! `ValueForm::value` are the one narrowing and the one widening.
+//! read as it stands is it at `Flexible` and `Suspended`; the head of a
+//! settled value (`luminus_conversion`, `SettledHead`) is it at `Never`,
+//! where neither can be written. Its questions are written once, for
+//! every instance, and `Value::without_a_wait` and `ValueForm::value` are
+//! the one narrowing and the one widening.
+//!
+//! **The door.** `Value` is a struct whose form is private to this
+//! module. Outside it a value is built by a maker of its form
+//! (`Value::local`) or `Value::from`, and read through
+//! `Value::as_it_stands`, which settles nothing, or, in the rules, through
+//! `Settled`, which waits. So above this crate every read of a value's
+//! head is one of the two, and the tidy lists each reader of the first
+//! with its reason (`luminus_tidy`, `as_it_stands`). The makers of a form
+//! whose handle only the region makes and nothing above reads apart (a
+//! closure, a tuple, a constructor applied, a literal, a suspension) are
+//! the crate's own.
 //!
 //! The nodes are in `nodes.rs`, the environments and the readings of
 //! blocks in `environment.rs`, the region that holds them in
 //! `region.rs`, and what a reading read in `readings.rs`.
 //!
-//! Time: O(1) for each question of a value's head.
+//! Time: O(1) for each question of a value's head and each maker. The
+//! door, the makers and the views are `#[inline]`, so a read through the
+//! door compiles to the `match` on the form it names.
 
 use crate::levels::Found;
 use luminus_terms::{Class, Never};
@@ -71,14 +84,14 @@ pub enum ValueForm<Waiting, Unforced> {
 }
 
 /// A value: any form, an unknown and a value not forced among them. Its
-/// form is private to this crate. Whoever reads it outside asks
+/// form is private to this module. Whoever reads it outside asks
 /// `as_it_stands`, which settles nothing, or, in the rules, `Settled`
 /// (`luminus_conversion`, `weak_head.rs`), which waits where it must.
 /// Whoever builds one names its form through a maker (`Value::local`) or
 /// `Value::from`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(transparent)]
-pub struct Value(AsItStands);
+pub struct Value(ValueForm<Flexible, Suspended>);
 
 /// A value read as it stands, its head not opened: its questions answer
 /// "no" for an unknown and for a neutral stuck on one as for any other
@@ -113,13 +126,13 @@ impl Value {
 
     #[inline]
     #[must_use]
-    pub const fn function_type(closure: Closure) -> Self {
+    pub(crate) const fn function_type(closure: Closure) -> Self {
         Self(ValueForm::FunctionType(closure))
     }
 
     #[inline]
     #[must_use]
-    pub const fn function(closure: Closure) -> Self {
+    pub(crate) const fn function(closure: Closure) -> Self {
         Self(ValueForm::Function(closure))
     }
 
@@ -131,19 +144,19 @@ impl Value {
 
     #[inline]
     #[must_use]
-    pub const fn tuple_type(closure: Closure) -> Self {
+    pub(crate) const fn tuple_type(closure: Closure) -> Self {
         Self(ValueForm::TupleType(closure))
     }
 
     #[inline]
     #[must_use]
-    pub const fn tuple(tuple: Tuple) -> Self {
+    pub(crate) const fn tuple(tuple: Tuple) -> Self {
         Self(ValueForm::Tuple(tuple))
     }
 
     #[inline]
     #[must_use]
-    pub const fn constructed(constructed: Constructed) -> Self {
+    pub(crate) const fn constructed(constructed: Constructed) -> Self {
         Self(ValueForm::Constructed(constructed))
     }
 
@@ -167,7 +180,7 @@ impl Value {
 
     #[inline]
     #[must_use]
-    pub const fn suspended(suspended: Suspended) -> Self {
+    pub(crate) const fn suspended(suspended: Suspended) -> Self {
         Self(ValueForm::Suspended(suspended))
     }
 
@@ -179,7 +192,7 @@ impl Value {
 
     #[inline]
     #[must_use]
-    pub const fn literal(literal: Literal) -> Self {
+    pub(crate) const fn literal(literal: Literal) -> Self {
         Self(ValueForm::Literal(literal))
     }
 }

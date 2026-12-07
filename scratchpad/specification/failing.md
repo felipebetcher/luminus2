@@ -1917,3 +1917,31 @@ side, each concept is a part and a view, and nothing forwards
   conversion for a crate of its own, as the layout did (`luminus_layout`,
   reached through `Externals`); the verification of the design of
   conversion found it (`scratchpad/structure/designs/verify-conversion.md`).
+
+## Readers of a value as it stands with no reason yet
+
+`Value` is closed (`luminus_values`, `value.rs`): above values, a value's
+head is read through `Settled` or through `Value::as_it_stands`, and the
+tidy lists each reader of the second with its reason. These five read a
+value as it stands and had no entry before the door was closed; no
+reason was found that the value as it is now is the answer, and each
+looks as if it should wait. Each carries the mark of `as_it_stands`
+whose reason is "unlisted before `Value` was closed". Read, not probed:
+no program is known whose answer an unknown here changes.
+
+- `luminus_conversion`, `types/constructors.rs`, `fields_of`: the
+  declared type of a constructor after weak head; an unknown there, as
+  any head that is no function type, is `Wrong::FieldCount` where the
+  former takes parameters.
+- `luminus_conversion`, `comparison/questions.rs`, `occurs_as`: a value
+  forced that is an unknown is no occurrence of the variable, where a
+  solution may make it one.
+- `luminus_count`, `replay/compiled.rs`, `waits_on_constant`: a value
+  that is an unknown after weak head waits on no constant of the
+  definition.
+- `luminus_checker_state`, `roles.rs`, `played_call`: a value that is an
+  unknown is no call of a role's member.
+- `luminus_checker_tokens`, `moves/mend/pieces.rs`, `record_of_cell`: a
+  record type that is no tuple type after weak head, an unknown among
+  them, is read by `shapes::called` where the step stands, which gives
+  none for an unknown, and none is no mend.
