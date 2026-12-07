@@ -209,7 +209,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
         .and_then(FunctionWritten::label)
         .map(|label| (check.checker.here.statement().text(label), member));
     check.statement_walk.name_definition(function, label);
-    defining(check, member);
+    defining(&mut check.checker, &mut check.statement_walk, member);
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
     // with its type declared: the signature first, then the body, whose
@@ -251,10 +251,14 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
 /// member unfolds only on closed arguments, stated before its body is
 /// walked: the one place the attribute reaches the member it stands
 /// before (`luminus_checker_state`, `attributes.rs`).
-fn defining(check: &mut Walking<'_>, member: Member) {
-    check.statement_walk.define(member);
-    if check.checker.here.statement_facts().only_when_closed() {
-        check.checker.rules.state_only_when_closed(member);
+fn defining(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    statement_walk: &mut crate::walk::statement::StatementWalk<'_>,
+    member: Member,
+) {
+    statement_walk.define(member);
+    if check.here.statement_facts().only_when_closed() {
+        check.rules.state_only_when_closed(member);
     }
 }
 
@@ -343,7 +347,7 @@ fn definition_of<'s>(
             check
                 .statement_walk
                 .name_label(label.map(|label| (label, reserved)));
-            defining(check, reserved);
+            defining(&mut check.checker, &mut check.statement_walk, reserved);
             let type_ = check.typing().value(signature)?;
             decide_by_type(&mut check.checker.rules, reserved, type_);
             *member = Some(reserved);
@@ -446,7 +450,7 @@ fn definition_of<'s>(
     // The rules write the body where the statement ends.
     let defined = writer.typing().body_at_declared(reserved, typed)?;
     check.statement_owed.body(defined);
-    defining(check, reserved);
+    defining(&mut check.checker, &mut check.statement_walk, reserved);
     *member = Some(reserved);
     top_level_class(check.checker(), found, false, None, value)
 }

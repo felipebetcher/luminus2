@@ -108,7 +108,12 @@ pub(crate) fn infer_form<'s>(
                 .scope
                 .self_value()
                 .ok_or(luminus_rules::Wrong::malformed())?;
-            crate::definitions::root_module::named_inside(check, member, at_node(node));
+            crate::definitions::root_module::named_inside(
+                &mut check.checker,
+                &mut check.statement_walk,
+                member,
+                at_node(node),
+            );
             own(&mut check.checker, member)
         }
         Expression::Literal { .. }
@@ -196,7 +201,12 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             Marking::Holding { .. } => Err(holding_out_of_place(&mut check.checker, node)),
             Marking::Plain | Marking::Sort(..) => Err(luminus_rules::Wrong::malformed().into()),
         },
-        Expression::Hole => hole(check, node, None),
+        Expression::Hole => hole(
+            &mut crate::walk::root::lend!(check, Tokens),
+            &mut check.statement_walk,
+            node,
+            None,
+        ),
         Expression::Type { .. } => crate::definitions::local::unbound_type(check, None, node),
         // `Self` names a `type` and `self` a function only in its body.
         Expression::SelfType => Err(check.checker.error_found_by(
@@ -422,7 +432,12 @@ pub(crate) fn check_form<'s>(
                 None => match_(check, node, scrutinee, branches, expected),
             }
         }
-        Expression::Hole => hole(check, node, Some(expected)),
+        Expression::Hole => hole(
+            &mut crate::walk::root::lend!(check, Tokens),
+            &mut check.statement_walk,
+            node,
+            Some(expected),
+        ),
         Expression::Block { items, has_value } => {
             let writes = crate::writes::writing_part(
                 check,

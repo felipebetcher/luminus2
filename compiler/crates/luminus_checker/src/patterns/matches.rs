@@ -73,7 +73,11 @@ pub(crate) fn scrutinee_walked<'s>(
     scrutinee: Node,
     first: Option<Node>,
 ) -> Stopping<Settled<Scrutinee>> {
-    let path = refined_path(check, scrutinee)?;
+    let path = refined_path(
+        &mut crate::walk::root::lend!(check, Tokens),
+        &mut check.cells,
+        scrutinee,
+    )?;
     let began = check.checker.rules.counting().began();
     let walked = crate::statement_end::ends::settled(check, |check| {
         luminus_rules::Typing::part_apart(check, |check| match (path, first) {
@@ -99,7 +103,8 @@ pub(crate) type Scrutinee = (Typed<luminus_rules::terms::Inferable>, Value);
 /// field; none for any other scrutinee, or where no statement stands
 /// in front.
 fn refined_path<'s>(
-    check: &mut Walking<'s>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, 's>,
+    cells: &mut crate::places::cells::Cells,
     scrutinee: Node,
 ) -> Stopping<Option<luminus_rules::Local>> {
     let statement = check.checker.here.statement();
@@ -121,13 +126,13 @@ fn refined_path<'s>(
         return Ok(None);
     };
     if check.checker.rules.converting().local_value(at).is_some()
-        || crate::places::cells::cell_of(&check.cells, at).is_some()
+        || crate::places::cells::cell_of(&*cells, at).is_some()
     {
         return Ok(None);
     }
     for step in steps {
         let type_ = check.checker.rules.local_type(at);
-        let Some((fields, signs)) = field_signs(&mut check.checker, type_)
+        let Some((fields, signs)) = field_signs(check.checker, type_)
             .refused_as_none()?
             .flatten()
         else {

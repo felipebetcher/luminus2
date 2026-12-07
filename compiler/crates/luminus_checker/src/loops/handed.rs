@@ -83,24 +83,25 @@ pub(crate) fn current_standing<'s>(
 /// value of a cell is of the type the cell holds, erased, and the access
 /// after it holds that value.
 pub(crate) fn handed_type<'s>(
-    check: &mut Walking<'s>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, 's>,
+    cells: &mut crate::places::cells::Cells,
     carried: &[Handed<'s>],
     index: usize,
     (depth, position): (usize, usize),
 ) -> Stopping<(Value, Option<luminus_rules::terms::Class>)> {
     let handed = carried[index];
     if handed.cell {
-        let held = crate::places::cells::cell_of(&check.cells, handed.origin)
+        let held = crate::places::cells::cell_of(&*cells, handed.origin)
             .ok_or(luminus_rules::Wrong::malformed())?
             .held;
         return Ok((held, Some(luminus_rules::terms::Class::Ghost)));
     }
-    let local = standing(&check.checker, handed)?;
+    let local = standing(check.checker, handed)?;
     let mark = check.checker.scope.mark_of_local(local);
     let type_ = check.checker.rules.local_type(local);
     let before = index.checked_sub(1).map(|before| carried[before]);
     if let Some(cell) = before.filter(|before| before.cell)
-        && let Some(cell_of) = crate::places::cells::cell_of(&check.cells, cell.origin)
+        && let Some(cell_of) = crate::places::cells::cell_of(&*cells, cell.origin)
         && let Some(entry) = position
             .checked_sub(1)
             .and_then(|at| check.checker.scope.entries().get(depth + at))

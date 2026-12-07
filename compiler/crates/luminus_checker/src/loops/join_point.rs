@@ -85,7 +85,12 @@ pub(crate) fn loop_<'s>(
         .iter()
         .filter_map(|name| local_of(&check.checker.scope, name).map(|(local, _)| local))
         .collect();
-    opened_at_entry(check, &named, &written_locals)?;
+    opened_at_entry(
+        &mut crate::walk::root::lend!(check, Tokens),
+        &mut check.cells,
+        &named,
+        &written_locals,
+    )?;
     let mut carried = handed_locals(
         &mut check.tokens(),
         named,

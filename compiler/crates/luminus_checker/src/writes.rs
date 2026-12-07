@@ -364,12 +364,12 @@ pub(crate) type NamePlaces<'s> = (Map<&'s str, Vec<u32>>, Vec<Option<Node>>);
 /// The names a part of the statement in work writes and does not bind,
 /// each with whether some write is of the name whole.
 pub(crate) fn written_by<'s>(
-    check: &mut Walking<'s>,
+    here: &mut luminus_checker_state::here::StatementInWork<'s>,
+    statement_walk: &mut crate::walk::statement::StatementWalk<'s>,
     node: Node,
 ) -> Vec<luminus_names::blocks::Written<'s>> {
-    let statement = check.checker.here.statement();
-    check
-        .statement_walk
+    let statement = here.statement();
+    statement_walk
         .uses(|| luminus_names::blocks::uses(statement))
         .written
         .get(&node)
@@ -387,7 +387,7 @@ pub(crate) fn written_by<'s>(
 /// current value of each bound before it. O(the names, and their sort).
 pub(crate) fn written_locals<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<&'s str>> {
     let mut locals = Vec::new();
-    for written in written_by(check, node) {
+    for written in written_by(&mut check.checker.here, &mut check.statement_walk, node) {
         let Some((local, depth)) = local_of(&check.checker.scope, written.name) else {
             continue;
         };
@@ -496,7 +496,13 @@ fn result_type<'s>(
         |check, position, _| {
             let (name, type_, mark) = match position.checked_sub(first) {
                 Some(index) => {
-                    let (type_, mark) = handed_type(check, carried, index, (depth, position))?;
+                    let (type_, mark) = handed_type(
+                        &mut crate::walk::root::lend!(check, Tokens),
+                        &mut check.cells,
+                        carried,
+                        index,
+                        (depth, position),
+                    )?;
                     (carried[index].name, type_, mark)
                 }
                 None => fields[position],

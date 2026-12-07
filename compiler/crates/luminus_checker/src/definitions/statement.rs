@@ -286,7 +286,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                 },
             );
             exports.push(export(written, public, member));
-            untyped(check, written, outcome)
+            untyped(&mut check.checker, &mut check.block_owed, written, outcome)
         }
         StatementForm::External {
             attributes,
@@ -369,7 +369,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
             let declared = declared.and_then(|()| state_role(check, attributes.role, member));
             let declared = state_instance(check, attributes.instance, name, member, declared);
             exports.push(export(written, public, member));
-            untyped(check, written, declared)
+            untyped(&mut check.checker, &mut check.block_owed, written, declared)
         }
         StatementForm::Definition {
             attributes,
@@ -529,10 +529,15 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                 });
                 if let Err(stop) = outcome {
                     failed_named(&mut check.checker, exports, written, member);
-                    return untyped(check, written, Err(stop));
+                    return untyped(
+                        &mut check.checker,
+                        &mut check.block_owed,
+                        written,
+                        Err(stop),
+                    );
                 }
                 defined_ahead(&mut check.statement_owed, before, member);
-                return untyped(check, written, outcome);
+                return untyped(&mut check.checker, &mut check.block_owed, written, outcome);
             }
             let written = new_name(&mut check.checker, name)?;
             if is_type {
@@ -587,7 +592,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                     },
                 );
                 exports.push(export(written, public, member));
-                return untyped(check, written, outcome);
+                return untyped(&mut check.checker, &mut check.block_owed, written, outcome);
             }
             let mut member = None;
             let outcome = definition(check, name, declared_type, value, first, &mut member)
@@ -625,7 +630,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                 },
             );
             exports.push(export(written, public, member));
-            untyped(check, written, outcome)
+            untyped(&mut check.checker, &mut check.block_owed, written, outcome)
         }
         StatementForm::Write { .. } | StatementForm::Expression(_) | StatementForm::Error => {
             Err(not_built(
@@ -723,18 +728,22 @@ fn module_pattern<'s>(
 
 /// States the `budget(n)` of the statement on what it declared from
 /// `declared` on and on the member it defined, which the rules read.
-pub(crate) fn state_budget(check: &mut Walking<'_>, declared: usize) {
-    let writer = &mut check.checker.rules;
-    let Some(budget) = check.checker.here.statement_facts().budget() else {
+pub(crate) fn state_budget(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    statement_walk: &mut crate::walk::statement::StatementWalk<'_>,
+    declared: usize,
+) {
+    let writer = &mut check.rules;
+    let Some(budget) = check.here.statement_facts().budget() else {
         return;
     };
     let members: Vec<Member> = writer
         .writer()
         .members()
         .skip(declared)
-        .take(check.checker.members.places().len() - declared)
+        .take(check.members.places().len() - declared)
         .collect();
-    for member in members.into_iter().chain(check.statement_walk.defining()) {
+    for member in members.into_iter().chain(statement_walk.defining()) {
         writer.state_budget(member, budget);
     }
 }
@@ -920,17 +929,19 @@ fn failed_named<'s>(
 }
 
 /// Lists a definition that failed for a name with no type as not checked.
-fn untyped(check: &mut Walking<'_>, name: &str, outcome: Stopping<()>) -> Stopping<()> {
-    luminus_checker_state::roles::rows_told(&mut check.checker);
-    match (
-        outcome,
-        check.checker.here.statement_facts().mentions_untyped(),
-    ) {
+fn untyped(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    block_owed: &mut crate::definitions::block::BlockOwed,
+    name: &str,
+    outcome: Stopping<()>,
+) -> Stopping<()> {
+    luminus_checker_state::roles::rows_told(check);
+    match (outcome, check.here.statement_facts().mentions_untyped()) {
         (Err(stop), Some((mentions, failure))) => {
-            check.block_owed.not_checked(NotChecked {
+            block_owed.not_checked(NotChecked {
                 name: name.to_owned(),
                 mentions: (*mentions).to_owned(),
-                statement: check.checker.here.statement_index(),
+                statement: check.here.statement_index(),
                 failure: failure.clone(),
             });
             Err(stop)

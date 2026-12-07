@@ -143,31 +143,39 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
 
 /// Says LUS2041 where `self`, or the label of its function, names the
 /// `main` of a root module in code that runs.
-pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
+pub(crate) fn named_inside(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    statement_walk: &mut crate::walk::statement::StatementWalk<'_>,
+    member: Member,
+    at: At,
+) {
     let defines_main = check
-        .checker
         .main_of_build()
         .is_some_and(|main| main.value().is_some());
     if !defines_main
-        || check.statement_walk.defining() != Some(member)
-        || check.checker.rules.count_kept().position_here().erased()
+        || statement_walk.defining() != Some(member)
+        || check.rules.count_kept().position_here().erased()
     {
         return;
     }
-    let place = check.checker.here.place(at);
-    check.checker.said.say(luminus_diagnostics::Diagnostic::new(
+    let place = check.here.place(at);
+    check.said.say(luminus_diagnostics::Diagnostic::new(
         Code::MainUsedAsValue,
         place,
-        Message::new("`main` runs once: `self` inside it would check.checker it again"),
+        Message::new("`main` runs once: `self` inside it would check it again"),
     ));
 }
 
 /// Whether a block is the body of `main` of the root module of a build,
 /// as the statement in work writes it, whose type is one of the three: a
 /// `main` of another type (LUS6005) is given nothing.
-pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool> {
-    let statement = check.checker.here.statement();
-    let Some(value) = check.checker.main_of_build().and_then(|main| main.value()) else {
+pub(crate) fn starts_here(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    statement_walk: &mut crate::walk::statement::StatementWalk<'_>,
+    block: Node,
+) -> Stopping<bool> {
+    let statement = check.here.statement();
+    let Some(value) = check.main_of_build().and_then(|main| main.value()) else {
         return Ok(false);
     };
     match statement.expression(value).function() {
@@ -179,18 +187,18 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
         )
         | None => return Ok(false),
     }
-    let Some(member) = check.statement_walk.defining() else {
+    let Some(member) = statement_walk.defining() else {
         return Ok(false);
     };
-    let type_ = match check.checker.rules.writer().declaration(member) {
+    let type_ = match check.rules.writer().declaration(member) {
         Some(
             luminus_rules::terms::Declaration::Definition { type_, .. }
             | luminus_rules::terms::Declaration::Declared { type_ },
         ) => type_,
         _ => return Ok(false),
     };
-    let environment = check.checker.rules.writer().environment_now();
-    let type_ = check.checker.rules.evaluate(type_, environment)?;
+    let environment = check.rules.writer().environment_now();
+    let type_ = check.rules.evaluate(type_, environment)?;
     Ok(check.typing().main_fits(type_).refused_as_none()?.is_some())
 }
 

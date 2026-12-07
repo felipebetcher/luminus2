@@ -251,7 +251,11 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
     let written = check.checker.here.statement().text(name);
     // A name of the expected type of a role is a role (`luminus_checker_state`, `roles.rs`).
     if check.role_read.is_read() && check.checker.scope.find(written).is_none() {
-        return crate::definitions::expected_types::mention_in_text(check, written);
+        return crate::definitions::expected_types::mention_in_text(
+            &mut check.checker,
+            &mut check.role_read,
+            written,
+        );
     }
     if crate::loops::in_work::loop_named(check, written).is_some() {
         return Err(crate::loops::jumps::misplaced_name(
@@ -269,7 +273,12 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
         && label == written
         && check.checker.scope.find(written).is_none()
     {
-        crate::definitions::root_module::named_inside(check, member, at_name(name));
+        crate::definitions::root_module::named_inside(
+            &mut check.checker,
+            &mut check.statement_walk,
+            member,
+            at_name(name),
+        );
         if check.statement_walk.self_value_closed().is_some() {
             let (member, closed) = self_with_closed(check)?;
             let subject = check.checker.rules.counting().subject();

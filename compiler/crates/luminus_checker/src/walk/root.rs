@@ -275,6 +275,36 @@ impl<'s> luminus_rules::Driver<'s> for Walking<'s> {
     }
 }
 
+/// Lends the view of `Asking`, `Searching` or `Tokens` over the parts of
+/// a root, field by field, so that a part of the walk's own is lent beside
+/// it to the same call: `f(&mut lend!(check, Asking), &mut check.meetings)`.
+/// The view `HoldsAsking` lends is the same, through one borrow of the
+/// whole root.
+macro_rules! lend {
+    ($check:expr, Asking) => {
+        luminus_checker_asking::view::Asking {
+            checker: &mut $check.checker,
+            asking: &mut $check.asking,
+        }
+    };
+    ($check:expr, Searching) => {
+        luminus_checker_search::view::Searching {
+            checker: &mut $check.checker,
+            asking: &mut $check.asking,
+            searching: &mut $check.searching,
+        }
+    };
+    ($check:expr, Tokens) => {
+        luminus_checker_tokens::view::Tokens {
+            checker: &mut $check.checker,
+            asking: &mut $check.asking,
+            searching: &mut $check.searching,
+            tokens: &mut $check.tokens,
+        }
+    };
+}
+pub(crate) use lend;
+
 /// The root lends the askers' view.
 impl<'s> HoldsAsking<'s> for Walking<'s> {
     fn asking(&mut self) -> Asking<'_, 's> {

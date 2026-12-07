@@ -64,7 +64,7 @@ pub(crate) fn statement_ends(
     luminus_checker_state::roles::rows_told(&mut check.checker);
     // What rests on an error said before it in the statement goes.
     check.checker.said.withdraw_resting();
-    state_budget(check, declared);
+    state_budget(&mut check.checker, &mut check.statement_walk, declared);
     let owed = check.statement_owed.members_owed.take();
     let own = check.statement_owed.bodies.take();
     let mut bodies = Vec::new();

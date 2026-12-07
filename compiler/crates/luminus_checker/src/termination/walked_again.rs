@@ -177,7 +177,12 @@ fn walk_part<'s>(
     let mut part = Vec::with_capacity(members.len());
     let mut measured = Vec::with_capacity(members.len());
     for (&member, &source) in members.iter().zip(sources) {
-        let statement = in_statement(check, statements, source.statement);
+        let statement = in_statement(
+            &mut check.checker.here,
+            &mut check.statement_walk,
+            statements,
+            source.statement,
+        );
         let function =
             own_function(statement, source.value).ok_or(luminus_rules::Wrong::malformed())?;
         let names = binder_names(check, statement, function);
@@ -245,15 +250,16 @@ fn walk_part<'s>(
 /// it says, and none of what was read off the syntax of the one before,
 /// whose nodes are numbered in that statement.
 fn in_statement<'s>(
-    check: &mut Walking<'s>,
+    here: &mut luminus_checker_state::here::StatementInWork<'s>,
+    statement_walk: &mut crate::walk::statement::StatementWalk<'s>,
     statements: &[luminus_reduced::Statement<'s>],
     index: u32,
 ) -> luminus_reduced::Statement<'s> {
     let statement = statements[index as usize];
-    if check.checker.here.statement_index() != index {
-        check.statement_walk.stand_in_another();
+    if here.statement_index() != index {
+        statement_walk.stand_in_another();
     }
-    check.checker.here.stand_in_statement(statement, index);
+    here.stand_in_statement(statement, index);
     statement
 }
 
@@ -321,7 +327,12 @@ fn walk_fueled<'s>(
     statements: &[luminus_reduced::Statement<'s>],
     again: &Again<'s>,
 ) -> Stopping<Typed> {
-    let statement = in_statement(check, statements, again.source.statement);
+    let statement = in_statement(
+        &mut check.checker.here,
+        &mut check.statement_walk,
+        statements,
+        again.source.statement,
+    );
     let body = function_body(statement, again.function).ok_or(luminus_rules::Wrong::malformed())?;
     let label = statement
         .expression(again.function)

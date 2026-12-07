@@ -44,14 +44,11 @@ pub(crate) fn over(check: &mut Walking<'_>, node: Node, variable: luminus_rules:
 /// The number of the constructor the variable a meeting is over is where
 /// the walk stands, where the branches around it say.
 pub(super) fn constructor_here(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    meetings: &mut crate::meetings::meeting::Meetings<'_>,
     meeting: usize,
 ) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
-    let Some((variable, _)) = check.meetings[meeting]
-        .over
-        .as_ref()
-        .map(|(v, e)| (*v, e.len()))
-    else {
+    let Some((variable, _)) = meetings[meeting].over.as_ref().map(|(v, e)| (*v, e.len())) else {
         return Ok(None);
     };
     let type_ = check.checker.rules.local_type(variable);

@@ -116,7 +116,11 @@ fn block_in<'s>(
     let owed = crate::places::place::body_binders(check, node);
     // What the first thread holds is in scope in the body of `main` from
     // its first statement (`root_module.rs`).
-    let starts = crate::definitions::root_module::starts_here(check, node)?;
+    let starts = crate::definitions::root_module::starts_here(
+        &mut check.checker,
+        &mut check.statement_walk,
+        node,
+    )?;
     if items.is_empty() && owed.is_empty() && !starts {
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement

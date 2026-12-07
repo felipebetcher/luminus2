@@ -450,7 +450,7 @@ pub(super) fn with_cells<'s>(
     node: Node,
     mut carried: Vec<Handed<'s>>,
 ) -> Stopping<Vec<Handed<'s>>> {
-    for written in written_by(check, node) {
+    for written in written_by(&mut check.checker.here, &mut check.statement_walk, node) {
         let name = written.name;
         let Some((at, _)) = local_of(&check.checker.scope, name) else {
             continue;
@@ -504,7 +504,8 @@ pub(super) fn with_cells<'s>(
 /// tokens held) for each depth of fields opened, beside the fields
 /// written.
 pub(super) fn opened_at_entry(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    cells: &mut crate::places::cells::Cells,
     named: &[&str],
     written: &[luminus_rules::Local],
 ) -> Stopping<()> {
@@ -523,7 +524,7 @@ pub(super) fn opened_at_entry(
                 .converting()
                 .local_value(local)
                 .is_some()
-                || crate::places::cells::cell_of(&check.cells, local).is_some()
+                || crate::places::cells::cell_of(&*cells, local).is_some()
                 || named.iter().any(|name| {
                     local_of(&check.checker.scope, name).is_some_and(|(at, _)| at == local)
                 })
@@ -536,7 +537,7 @@ pub(super) fn opened_at_entry(
                 continue;
             }
             let Some((fields, _)) =
-                luminus_checker_report::printer::field_signs(&mut check.checker, type_)
+                luminus_checker_report::printer::field_signs(check.checker, type_)
                     .refused_as_none()?
                     .flatten()
             else {

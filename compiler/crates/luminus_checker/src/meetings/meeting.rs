@@ -687,7 +687,12 @@ fn met<'s>(
                 true => fixed(check, node, meeting, given)?,
                 false => answered(check, node, meeting, given)?,
             };
-            let entries = entries_left(check, meeting, &answers)?;
+            let entries = entries_left(
+                &mut crate::walk::root::lend!(check, Asking),
+                &mut check.meetings,
+                meeting,
+                &answers,
+            )?;
             End::Reached(Reached {
                 answers,
                 entries,
@@ -695,7 +700,11 @@ fn met<'s>(
             })
         }
     };
-    let on = constructor_here(check, meeting)?;
+    let on = constructor_here(
+        &mut crate::walk::root::lend!(check, Asking),
+        &mut check.meetings,
+        meeting,
+    )?;
     let end = check.meetings[meeting].ends.len();
     check.meetings.change(meeting, |at| {
         at.ends.push(answers);

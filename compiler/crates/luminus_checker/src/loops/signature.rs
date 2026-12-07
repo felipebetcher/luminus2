@@ -410,7 +410,16 @@ pub(super) fn signature<'s>(
     let level = WriterLevel::now(&check.asking());
     let mut marks = Vec::with_capacity(carried.len());
     for index in 0..carried.len() {
-        marks.push(handed_type(check, carried, index, (depth, layout.given()))?.1);
+        marks.push(
+            handed_type(
+                &mut crate::walk::root::lend!(check, Tokens),
+                &mut check.cells,
+                carried,
+                index,
+                (depth, layout.given()),
+            )?
+            .1,
+        );
     }
     let source = SourceBinders::new(check, invariants);
     let opened = std::cell::Cell::new(None);
@@ -504,7 +513,13 @@ pub(super) fn signature<'s>(
             }),
             // What is carried is typed over the binders before it.
             Place::Carried(index) => {
-                let (type_, mark) = handed_type(check, carried, index, (depth, position))?;
+                let (type_, mark) = handed_type(
+                    &mut crate::walk::root::lend!(check, Tokens),
+                    &mut check.cells,
+                    carried,
+                    index,
+                    (depth, position),
+                )?;
                 let mut type_ = rebinding.written(&mut check.checker, type_, level, position)?;
                 // A value with parts is its former on each part applied to
                 // the written variables and the opened binder.

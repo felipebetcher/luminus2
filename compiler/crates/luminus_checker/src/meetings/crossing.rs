@@ -98,7 +98,13 @@ pub(super) fn fixed(
         } else if names_inside(&mut check.checker, held.type_, depth)? {
             return Err(stays_in_branch(&mut check.checker, node));
         }
-        let logs = logged(check, meeting, &held, origin)?;
+        let logs = logged(
+            &mut crate::walk::root::lend!(check, Asking),
+            &mut check.meetings,
+            meeting,
+            &held,
+            origin,
+        )?;
         crossing.push(Crossing {
             outside,
             origin,
@@ -125,12 +131,13 @@ pub(super) fn fixed(
 // tidy(decides converts_with_parts_open): the starts of a log that keep as much, one where their
 // indices are one
 fn logged(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    meetings: &mut crate::meetings::meeting::Meetings<'_>,
     meeting: usize,
     held: &Held,
     origin: Option<luminus_rules::Local>,
 ) -> Stopping<Vec<Logged>> {
-    let starts = check.meetings[meeting]
+    let starts = meetings[meeting]
         .starts
         .clone()
         .ok_or(luminus_rules::Wrong::malformed())?;
@@ -203,13 +210,14 @@ fn logged(
 /// (`log_entries::taken_off`): none for a log whose index there does not
 /// hold the start under what the path added.
 pub(super) fn entries_left(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    meetings: &mut crate::meetings::meeting::Meetings<'_>,
     meeting: usize,
     answers: &[Held],
 ) -> Stopping<Vec<Vec<Option<luminus_checker_asking::log_entries::Taken>>>> {
     let mut entries = Vec::with_capacity(answers.len());
     for (at, held) in answers.iter().enumerate() {
-        let logs = check.meetings[meeting]
+        let logs = meetings[meeting]
             .crossing
             .as_ref()
             .map_or_else(Vec::new, |crossing| crossing[at].logs.clone());

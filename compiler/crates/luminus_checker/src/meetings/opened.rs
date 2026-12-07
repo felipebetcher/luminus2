@@ -48,7 +48,8 @@ pub(crate) fn part_at(
 /// as `value`: the argument at its path is `value`, and the index at a log
 /// is the start joined with `value`.
 pub(super) fn written_open(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
+    meetings: &mut crate::meetings::meeting::Meetings<'_>,
     (meeting, at): (usize, usize),
     type_: Value,
     parts: &[(&Opening, Value)],
@@ -59,7 +60,7 @@ pub(super) fn written_open(
             Opening::Argument(path) => (path.clone(), value),
             Opening::Entries(log) => {
                 let Logged { log, start } =
-                    check.meetings[meeting].crossing.as_ref().unwrap()[at].logs[*log];
+                    meetings[meeting].crossing.as_ref().unwrap()[at].logs[*log];
                 let index = luminus_checker_asking::log_entries::joined(
                     &mut check.asking(),
                     &log,

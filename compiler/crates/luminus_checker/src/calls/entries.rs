@@ -405,13 +405,13 @@ pub(crate) fn argument(
 // tidy(waits stop_waits): a `_` whose class waits asks a value: it is a hole, which waits as any
 // other where its statement ends
 pub(crate) fn hole(
-    check: &mut Walking<'_>,
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    statement_walk: &mut crate::walk::statement::StatementWalk<'_>,
     node: Node,
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
     // A `_` of a signature is the binder made for it.
-    let of_signature = check
-        .statement_walk
+    let of_signature = statement_walk
         .signature_holes()
         .iter()
         .rev()
@@ -453,7 +453,7 @@ pub(crate) fn hole(
     let role = match held.decided() {
         Ok(Ok(Held::Tracked)) => Purpose::Token {
             name: None,
-            later: luminus_checker_state::path_index::later(&mut check.checker),
+            later: luminus_checker_state::path_index::later(check.checker),
             default: None,
             mark: match standing {
                 Some(Standing::Held {

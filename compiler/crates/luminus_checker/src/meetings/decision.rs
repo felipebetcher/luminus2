@@ -312,7 +312,13 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
                             }
                         }
                     }
-                    let type_ = written_open(check, (meeting, at), crossing_type, &replacing)?;
+                    let type_ = written_open(
+                        &mut crate::walk::root::lend!(check, Asking),
+                        &mut check.meetings,
+                        (meeting, at),
+                        crossing_type,
+                        &replacing,
+                    )?;
                     let mark = check.meetings[meeting]
                         .ends
                         .iter()
