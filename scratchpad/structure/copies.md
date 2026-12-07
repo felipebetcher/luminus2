@@ -9,6 +9,11 @@ the rules check is no copy, unless the proposer also decides.
 
 ## Bottom line
 
+Since: copies 2, 3, 7 and 8 are one implementation each, and their
+entries below say what is true at `main` after `plan.md`'s task "Four
+copies are one function each". The rest of this file is as it was
+found at `b01192aec`.
+
 - Eight copies stand today. Four cross the line, three are inside the
   checker and one is inside the count.
 - One of them carries most of the record: the search's index of the log
@@ -118,38 +123,37 @@ fixes of `history.md` on the copy.
   depended on" asks for the events. It has nothing for the meaning of
   the events, which is the copy.
 
-### 2. The meaning of an escape
+### 2. The meaning of an escape. One implementation.
 
 - **What.** Which refusal a writing that escaped is: `OtherType` is
   `Given::Type`, `OutOfScope` and `Occurs` are malformed, `Waits` is a
   wait.
-- **Places.** `luminus_writer/src/writes.rs:115`, `escaped`, private:
-  the owner, the rule of a solution. `luminus_checker_state/src/checker.rs:2405`,
-  `escaped`, called from `measure.rs` and `environment.rs`.
-- **In step.** An exhaustive match on `Escape` in both. A new variant
-  breaks both builds, and nothing makes the two map it alike.
-- **Why.** Reach: the writer's is private. `From<Refusal> for Stop`
-  already turns the writer's answer into the checker's, `Stuck` into
-  `Waits` among them.
+- **Place.** `Refusal: From<Escape>`, beside `Escape`
+  (`luminus_typing/src/kernel/readback/quote.rs`). The writer's rule of
+  a solution maps with it (4 sites of `writes.rs`); the checker's
+  `Stop: From<Escape>` goes through it and then `Stop: From<Refusal>`,
+  so a wait is `Stop::Waits` by the one place the checker reads the
+  rules' wait. `Stops for Escape` and 4 sites of the checker's crates
+  read `Stop::from`. No crate above names `Given` through the facade
+  now, and it re-exports it no more.
+- **Before.** Two: the writer's `escaped`, private, and the checker's
+  `escaped`, `pub`, read by 5 sites.
 - **Rows.** None.
 
-### 3. The reader of a goal's head
+### 3. The reader of a goal's head. One implementation.
 
 - **What.** How the head of a goal is read a step at a time: where a
   value met stops the reading, and where a function type is opened.
-- **Places.** `luminus_conversion/src/goals.rs:100`, `goal_head`,
-  `pub(crate)`: the owner, which the rules read a goal with
-  (`judgment.rs`, `reading.rs`). `luminus_checker_state/src/layer.rs:109`,
-  `CheckerLayer::read_goal_head`, the same loop token for token, read by
-  8 sites of the search, the asking layer and the checker.
-- **In step.** Nothing. Each step is the rules' `goal_read`, so the two
-  share every answer but the loop. The loop decides what a step that
-  stops nowhere and an `open` that answers none mean. If the two
-  parted, the search would read a goal's head one way and the rule
-  another, which is the a1 defect of `4d38c3e66`.
-- **Why.** A view of another shape: `stop` and `open` are given the
-  holder, `Converting` in one and the checker's layer in the other.
-  Reach adds to it: `goal_head` is `pub(crate)`.
+- **Place.** `luminus_conversion/src/types/goals.rs`, `goal_head`,
+  re-exported by `luminus_rules`: a free function generic over the
+  holder, given the way it lends `Converting` at each step, so `stop`
+  and `open` are given what each reader reads with. The rules call it
+  through `Converting::goal_head` (3 sites); the checker through
+  `HoldsChecker::read_goal_head` (8 sites), which lends its holder.
+  The step it is made of (`goal_reading`, `goal_read`, `GoalRead`) is
+  `pub(crate)`.
+- **Before.** Two: the same loop in conversion and in
+  `CheckerLayer::read_goal_head`.
 - **Rows.** None on this loop.
 
 ### 4. Which unknowns count as open
@@ -207,32 +211,43 @@ fixes of `history.md` on the copy.
 - **In step.** Yes.
 - **Rows.** None.
 
-### 7. Taking up what woke since a mark (inside the checker)
+### 7. Taking up what woke since a mark (inside the checker). One implementation.
 
 - **What.** The policy of a drain: stop where the run holds what is
   woken, else take up each ready step until none is.
-- **Places.** `luminus_checker_asking/src/woken.rs:66` and
-  `luminus_checker_tokens/src/stages.rs:59`, `drain_since`, equal but for
-  the layer and `TakenUpBy`; `luminus_checker/src/steps.rs:281` is the
-  third layer's. No one place owns the policy; the closest is
-  `unknowns::next_ready` in `luminus_checker_state`.
-- **In step.** A comment that says the second mirrors the first.
-- **Why.** A view of another shape: each layer has its own type.
+- **Place.** `luminus_checker_state/src/unknowns.rs`, `drain_since`,
+  beside `next_ready`, generic over the holder: each crate gives the
+  steps of its own and below to take up, and says what taking one did
+  (`TakenUp`): a step, a walk (the mark goes back to the first woken), or
+  a step kept because it still waits. Its callers are the three crates'
+  `drain_since`, read by their `part_ends`, the stages' `drain` and the
+  walk's `drain` and `drained`.
+- **Before.** Three: `woken.rs`, `stages.rs` and `steps.rs`, equal but
+  for the view and who takes a step up; the walk's had the two
+  additions the loop now has.
 - **Rows.** `78b570d28`: a walk a stage woke at the end of a statement
   was taken up by no one.
 
-### 8. What enters a constant standing (inside the count)
+### 8. What enters a constant standing (inside the count). One implementation.
 
 - **What.** That an `EnterSubject` of a value the checker computes
   enters a constant standing, as an `EnterConstant` does.
-- **Places.** The owner is `luminus_count/src/replay.rs`,
-  `enter_constant_at`, which the engine calls for both. The copy is
-  `luminus_count/src/replay/compiled.rs`, the analysis `Compiled`, which
-  matches the two events itself.
-- **In step.** A comment that names the owner.
-- **Why.** A view of another shape: the engine's hooks (`Analysis`)
-  give an analysis where it entered a position, not what standing it
-  entered, so the analysis reads the event again.
+- **Place.** `luminus_count/src/replay.rs`, `enter_constant_at`, which
+  the engine calls for both events, and which keeps the outermost
+  standing with its type and what it computes (`Computing`). The analysis
+  `Compiled` reads its type there, and `Paths::computes`, read by
+  `Closed`, what it computes.
+- **Before.** Two readers of the event beside the engine: `Compiled`
+  matched the two events itself, and `Paths::computes` read only
+  `EnterConstant`, so a subject answered none where the engine entered
+  `WhereFree`. Its one reader takes the two alike, so no answer moved.
+- **Not a copy.** `Closed`'s `constant_whole` still reads the event,
+  for what the engine does not hold: the value computed, its place, and
+  `Content`, the content of a cell of static memory, judged by its form.
+  The engine enters that content as `WhereFree`, so where the type held
+  is `ghost` it enters no standing and nothing judges the content. The
+  difference is written at both places. Whether such a cell can be
+  written I did not settle.
 - **Rows.** `3fa309250`: `compiled.rs` read only `EnterConstant`.
 
 ### By why each exists
@@ -240,8 +255,8 @@ fixes of `history.md` on the copy.
 | Why | Copies |
 |---|---|
 | Order | 1 (and cost) |
-| A view of another shape | 3, 7, 8 |
-| Reach | 2 (and 3 in part) |
+| A view of another shape | 3, 7, 8 (one implementation now) |
+| Reach | 2 (and 3 in part; one implementation now) |
 | No reason found | 4, 5, 6 |
 
 ### Read, and no copy
