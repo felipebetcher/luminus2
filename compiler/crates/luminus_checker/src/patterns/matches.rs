@@ -121,7 +121,7 @@ fn refined_path<'s>(
         return Ok(None);
     };
     if check.checker.rules.converting().local_value(at).is_some()
-        || crate::places::cells::cell_of(check, at).is_some()
+        || crate::places::cells::cell_of(&check.cells, at).is_some()
     {
         return Ok(None);
     }

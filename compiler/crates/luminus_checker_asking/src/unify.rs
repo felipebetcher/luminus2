@@ -713,7 +713,7 @@ fn solved_with(
     let Some((_, environment)) = shape.unknown() else {
         // The unknown applied to distinct variables out of its scope is
         // the function of them (Miller's pattern rule).
-        if let Some(spine) = spine(check, unknown, flexible, home)?
+        if let Some(spine) = spine(&mut check.checker.rules, unknown, flexible, home)?
             && let Some(type_) = check.checker.rules.converting().entry_type(unknown)
         {
             // Of two unknowns the one of the deeper scope is solved, to
@@ -724,7 +724,7 @@ fn solved_with(
                 && found != unknown
                 && Some(read_in) == check.checker.rules.entry_environment(found)
                 && check.checker.rules.scope_within(unknown, found)
-                && deeper_solved(check, found, flexible)?
+                && deeper_solved(&mut check.checker.rules, found, flexible)?
             {
                 return Ok(Solving::Solved);
             }
@@ -818,7 +818,7 @@ fn solved_with(
         Err(Escape::OutOfScope | Escape::Occurs) => {
             // Of two unknowns the one of the deeper scope is solved.
             if let Some(found) = other_unknown
-                && deeper_solved(check, found, flexible)?
+                && deeper_solved(&mut check.checker.rules, found, flexible)?
             {
                 return Ok(Solving::Solved);
             }
@@ -834,24 +834,15 @@ fn solved_with(
 // tidy(waits escape_waits): the first of two ways to solve a pair: where the deeper unknown cannot
 // be solved, the pair is solved the other way, which waits where it must
 fn deeper_solved(
-    check: &mut Asking<'_, '_>,
+    rules: &mut luminus_rules::Check<'_>,
     found: Unknown,
     flexible: Value,
 ) -> Result<bool, Wrong> {
-    Ok(
-        match check
-            .checker
-            .rules
-            .writing()
-            .solve_to(found, flexible, None)?
-        {
-            Ok(()) => true,
-            Err(Escape::Waits(_) | Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => {
-                false
-            }
-            Err(Escape::Wrong(wrong)) => return Err(wrong),
-        },
-    )
+    Ok(match rules.writing().solve_to(found, flexible, None)? {
+        Ok(()) => true,
+        Err(Escape::Waits(_) | Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => false,
+        Err(Escape::Wrong(wrong)) => return Err(wrong),
+    })
 }
 
 /// The variables an unknown is applied to, where it is read in its own
@@ -864,17 +855,17 @@ fn deeper_solved(
 // no pattern, and the pair stays blocked
 // tidy(decides shape): unification: an unknown applied to variables, Miller's pattern
 fn spine(
-    check: &mut Asking<'_, '_>,
+    rules: &mut luminus_rules::Check<'_>,
     unknown: Unknown,
     flexible: Value,
     home: Environment,
 ) -> Result<Option<Vec<luminus_rules::Local>>, Wrong> {
-    let Some(mut at) = check.typing().shape(flexible)?.0.neutral() else {
+    let Some(mut at) = rules.typing().shape(flexible)?.0.neutral() else {
         return Ok(None);
     };
     let mut layers = Vec::new();
     loop {
-        let shape = check.typing().neutral(at);
+        let shape = rules.typing().neutral(at);
         let Some(arguments) = shape.elimination.and_then(EliminationShape::arguments) else {
             return Ok(None);
         };
@@ -894,32 +885,14 @@ fn spine(
     let mut spine = Vec::new();
     for arguments in layers.into_iter().rev() {
         for position in 0..arguments.count() {
-            let argument = check
-                .checker
-                .rules
-                .converting()
-                .argument_at(arguments, position)?;
+            let argument = rules.converting().argument_at(arguments, position)?;
             // A variable as it stands: an unknown there is no pattern, and
             // the pair stays blocked.
-            let Some(local) = check
-                .checker
-                .rules
-                .converting()
-                .force(argument)?
-                .as_it_stands()
-                .local()
-            else {
+            let Some(local) = rules.converting().force(argument)?.as_it_stands().local() else {
                 return Ok(None);
             };
-            let of_scope = check.typing().local_level(local, Some(unknown)).is_some();
-            if of_scope
-                || check
-                    .checker
-                    .rules
-                    .converting()
-                    .local_value(local)
-                    .is_some()
-                || spine.contains(&local)
+            let of_scope = rules.typing().local_level(local, Some(unknown)).is_some();
+            if of_scope || rules.converting().local_value(local).is_some() || spine.contains(&local)
             {
                 return Ok(None);
             }
@@ -1664,7 +1637,10 @@ fn entered_scope(
                     value,
                     type_,
                 };
-                let (left, right) = (side_of(check, left)?, side_of(check, right)?);
+                let (left, right) = (
+                    side_of(&mut check.checker.rules, left)?,
+                    side_of(&mut check.checker.rules, right)?,
+                );
                 let by_side = &mut check.asking.logs.hypotheses.by_side;
                 by_side.entry(left).or_default().push(found);
                 if right != left {
@@ -1712,7 +1688,7 @@ fn entered_scope(
                     .flatten()
                     .unwrap_or(content);
                     for (term, spoken) in [(part, Spoken::Part), (content, Spoken::Content)] {
-                        let side = match side_of(check, term)? {
+                        let side = match side_of(&mut check.checker.rules, term)? {
                             Side::Other if waits_on_a_part(check, term)? => Side::PartOfAHead,
                             side @ (Side::Variable(_)
                             | Side::Member(..)
@@ -1998,7 +1974,7 @@ pub enum Spoken {
 /// which of the two; the caller compares. None for a term with no head.
 /// O(the accesses of that head and of the parts not decided).
 pub fn accesses_holding(check: &mut Asking<'_, '_>, term: Value) -> Stopping<Vec<(Token, Spoken)>> {
-    let side = side_of(check, term)?;
+    let side = side_of(&mut check.checker.rules, term)?;
     if side == Side::Other {
         return Ok(Vec::new());
     }
@@ -2163,7 +2139,7 @@ pub fn live_held_of(
         }
         // A field of a record a statement opened is the name the
         // statement gave it, used by that name or by the path.
-        if let Some(field) = named_field(check, token.local, &token.path)? {
+        if let Some(field) = named_field(&mut check.checker.rules, token.local, &token.path)? {
             if luminus_checker_state::path_index::spent_through_field(
                 check.checker,
                 token.local,
@@ -2240,22 +2216,20 @@ pub fn read_through_names(
 // tidy(as_it_stands): the variable a statement that opens a record defines a field to hold, as it
 // wrote it: a field that is no local, an unknown among them, names none
 pub fn named_field(
-    check: &mut Asking<'_, '_>,
+    rules: &mut luminus_rules::Check<'_>,
     local: luminus_rules::Local,
     path: &[u32],
 ) -> Stopping<Option<luminus_rules::Local>> {
     if path.is_empty() {
         return Ok(None);
     }
-    let Some(mut value) = check.checker.rules.converting().local_value(local) else {
+    let Some(mut value) = rules.converting().local_value(local) else {
         return Ok(None);
     };
     for &field in path {
-        value = check.typing().field_of(value, field)?;
+        value = rules.typing().field_of(value, field)?;
     }
-    Ok(check
-        .checker
-        .rules
+    Ok(rules
         .converting()
         .force(value)?
         .as_it_stands()
@@ -2294,22 +2268,20 @@ enum Side {
 /// The head a value is kept under as a side of an equation, as it stands.
 // tidy(decides shape): unification: the head a side of an equation is kept under, as it stands
 // tidy(decides roles_called): the head a side of an equation is kept under, whatever member it is
-fn side_of(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Side> {
-    Ok(match check.typing().shape(value)?.0 {
+fn side_of(rules: &mut luminus_rules::Check<'_>, value: Value) -> Stopping<Side> {
+    Ok(match rules.typing().shape(value)?.0 {
         Shape::Local(local) => Side::Variable(local),
         Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => Side::Member(
             luminus_checker_state::checker::address(mentioned.block).unwrap_or(0),
             mentioned.member.index() as u32,
         ),
-        Shape::Neutral(neutral) => {
-            match luminus_checker_state::roles::called(&check.checker.rules, neutral) {
-                Some((block, member, _)) => Side::Member(
-                    luminus_checker_state::checker::address(block).unwrap_or(0),
-                    member.index() as u32,
-                ),
-                None => Side::Other,
-            }
-        }
+        Shape::Neutral(neutral) => match luminus_checker_state::roles::called(&*rules, neutral) {
+            Some((block, member, _)) => Side::Member(
+                luminus_checker_state::checker::address(block).unwrap_or(0),
+                member.index() as u32,
+            ),
+            None => Side::Other,
+        },
         Shape::Sort(..)
         | Shape::FunctionType
         | Shape::Function
@@ -2328,7 +2300,11 @@ pub fn equations_of_sides(
     (one, other): (Value, Value),
 ) -> Stopping<Vec<(Value, Value)>> {
     enter_scope(check)?;
-    let mut keys = vec![side_of(check, one)?, side_of(check, other)?, Side::Other];
+    let mut keys = vec![
+        side_of(&mut check.checker.rules, one)?,
+        side_of(&mut check.checker.rules, other)?,
+        Side::Other,
+    ];
     keys.dedup();
     let mut found: Vec<Hypothesis> = Vec::new();
     let indexed = &check.asking.logs.hypotheses.indexed;

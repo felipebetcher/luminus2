@@ -950,7 +950,7 @@ fn closed_size(check: &mut Searching<'_, '_>, held: Value) -> Stopping<Option<u6
     let Some(size) = size_of(&mut check.asking(), layout)? else {
         return Ok(None);
     };
-    closed_number(check, size)
+    closed_number(&mut check.checker.rules, size)
 }
 
 /// `size(T)`, `size_of(layout(T))`, as a value, closed or not, read by a
@@ -995,14 +995,14 @@ fn size_of(check: &mut Asking<'_, '_>, layout: Value) -> Stopping<Option<Value>>
 /// of one, or an integer of a fixed type, and fits a word. A
 /// `.Successor` is read in a loop.
 // tidy(decides shape): a closed number, a literal or the constructors of the `Natural`
-fn closed_number(check: &mut Searching<'_, '_>, value: Value) -> Stopping<Option<u64>> {
+fn closed_number(rules: &mut luminus_rules::Check<'_>, value: Value) -> Stopping<Option<u64>> {
     let mut above = 0u64;
     let mut value = value;
     loop {
-        let weak = check.checker.rules.converting().weak_head(value)?;
-        match check.typing().shape(weak)?.0 {
+        let weak = rules.converting().weak_head(value)?;
+        match rules.typing().shape(weak)?.0 {
             Shape::Literal(literal) => {
-                let words = match check.checker.rules.literal(literal) {
+                let words = match rules.literal(literal) {
                     LiteralShape::Natural { words, .. } => words,
                     LiteralShape::Word {
                         negative: false,
@@ -1028,11 +1028,7 @@ fn closed_number(check: &mut Searching<'_, '_>, value: Value) -> Stopping<Option
                     Some(above) => above,
                     None => return Ok(None),
                 };
-                value = check
-                    .checker
-                    .rules
-                    .converting()
-                    .argument_at(node.fields(), 0)?;
+                value = rules.converting().argument_at(node.fields(), 0)?;
             }
             Shape::Sort(..)
             | Shape::FunctionType
@@ -1084,7 +1080,7 @@ fn value_here(
         LayoutNode::Scalar { kind, size, .. } => {
             let (Some(kind), Some(size)) = (
                 check.checker.rules.converting().scalar_kind(kind)?,
-                closed_number(check, size)?,
+                closed_number(&mut check.checker.rules, size)?,
             ) else {
                 return not_read;
             };
@@ -1119,9 +1115,10 @@ fn value_here(
             start: begin,
             ..
         } => {
-            let (Some(tag), Some(begin)) =
-                (closed_number(check, tag)?, closed_number(check, begin)?)
-            else {
+            let (Some(tag), Some(begin)) = (
+                closed_number(&mut check.checker.rules, tag)?,
+                closed_number(&mut check.checker.rules, begin)?,
+            ) else {
                 return not_read;
             };
             let Some(window) = reading.bytes.window(start, tag) else {
@@ -1149,10 +1146,10 @@ fn value_here(
             ..
         } => {
             let (Some(held_number), Some(niche), Some(width), Some(low)) = (
-                closed_number(check, held_number)?,
-                closed_number(check, niche)?,
-                closed_number(check, width)?,
-                closed_number(check, low)?,
+                closed_number(&mut check.checker.rules, held_number)?,
+                closed_number(&mut check.checker.rules, niche)?,
+                closed_number(&mut check.checker.rules, width)?,
+                closed_number(&mut check.checker.rules, low)?,
             ) else {
                 return not_read;
             };
@@ -1373,7 +1370,7 @@ fn tag_number(
         let [n] = call[..] else {
             return Ok(Err(Unread::Because(NOT_READ)));
         };
-        let digit = match closed_number(check, n)? {
+        let digit = match closed_number(&mut check.checker.rules, n)? {
             Some(digit) => digit,
             None => match digit_of_scope(check, reading, n, &left, digit_of)? {
                 Ok(digit) => digit,
@@ -1533,7 +1530,9 @@ fn closed_bytes(check: &mut Searching<'_, '_>, contents: &[Value]) -> Stopping<O
         let [n] = call[..] else {
             return Ok(None);
         };
-        let Some(digit) = closed_number(check, n)?.and_then(|n| u8::try_from(n).answer()) else {
+        let Some(digit) =
+            closed_number(&mut check.checker.rules, n)?.and_then(|n| u8::try_from(n).answer())
+        else {
             return Ok(None);
         };
         digits.push(digit);
@@ -1737,7 +1736,7 @@ fn address(check: &mut Searching<'_, '_>, held: Value, window: &Window) -> Stopp
         let [pointed, address, k] = call[..] else {
             return Ok(None);
         };
-        if closed_number(check, k)? != Some(place as u64) {
+        if closed_number(&mut check.checker.rules, k)? != Some(place as u64) {
             return Ok(None);
         }
         match of {
@@ -1789,8 +1788,8 @@ fn array(
         return Ok(Err(Unread::Because(NOT_WHOLE)));
     };
     let (Some(element_size), Some(count)) = (
-        closed_number(check, element_size)?,
-        closed_number(check, count)?,
+        closed_number(&mut check.checker.rules, element_size)?,
+        closed_number(&mut check.checker.rules, count)?,
     ) else {
         return Ok(Err(Unread::Because(NOT_WHOLE)));
     };
@@ -2008,7 +2007,7 @@ fn record(
                 layout,
                 rest,
             }) => {
-                let Some(offset) = closed_number(check, offset)? else {
+                let Some(offset) = closed_number(&mut check.checker.rules, offset)? else {
                     return not_read;
                 };
                 let Some(field_type) = check.checker.rules.writing().next_record_field(&record)?

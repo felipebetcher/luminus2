@@ -287,7 +287,7 @@ impl<'s> Head<'s> {
 /// The body of the loop begins: how it reads the scope around, and the
 /// binders each part is a function of.
 pub fn enters(
-    check: &mut Asking<'_, '_>,
+    asking: &mut crate::view::AskingKept<'_>,
     head: usize,
     (rebinding, level, given): (Rebinding, WriterLevel, usize),
     binders: &[luminus_rules::Local],
@@ -299,8 +299,7 @@ pub fn enters(
         given,
         spine,
     };
-    check
-        .asking
+    asking
         .heads
         .change(head, |at| ((), Change::Body(at.body.replace(body))));
 }

@@ -139,7 +139,7 @@ fn join_called<'s>(
         (false, None) => None,
     };
     if let Some(turn) = turn {
-        crate::termination::measure::turn_at_last_call(&mut check.tokens(), join, turn);
+        crate::termination::measure::turn_at_last_call(&mut check.tokens, join, turn);
     }
     Ok(called)
 }
@@ -249,13 +249,13 @@ fn waited_at<'s>(
 /// of their values there, at the entry where `path` is none; left out
 /// where a value is missing, so that the call says what is wrong.
 pub(super) fn opened_operand(
-    check: &Walking<'_>,
+    asking: &luminus_checker_asking::view::AskingKept<'_>,
     node: Node,
     head: usize,
     path: Option<usize>,
 ) -> Operand {
     let values: Option<Vec<Value>> =
-        luminus_checker_asking::heads::opened_values(&check.asking, head, path)
+        luminus_checker_asking::heads::opened_values(asking, head, path)
             .into_iter()
             .collect();
     match values {
@@ -288,7 +288,7 @@ pub(super) fn call_on_path<'s>(
         let at = &check.asking.heads()[head];
         (at.join, at.written.clone(), at.carried.clone())
     };
-    let opened = opened_operand(check, node, head, Some(path));
+    let opened = opened_operand(&check.asking, node, head, Some(path));
     let answered = luminus_checker_asking::heads::answers(&check.asking, head, path);
     call_join(
         check,

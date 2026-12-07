@@ -423,7 +423,10 @@ pub(super) fn call_loop_at_entry<'s>(
     }
     let mut operands = handed_operands(check, node, written, carried, &answered, None)?;
     if let Some(head) = join.head {
-        operands.insert(written.len(), opened_operand(check, node, head, None));
+        operands.insert(
+            written.len(),
+            opened_operand(&check.asking, node, head, None),
+        );
     }
     for &invariant in entry {
         let part = luminus_rules::Typing::part_apart(check, |check| {
@@ -452,7 +455,7 @@ pub(super) fn with_cells<'s>(
         let Some((at, _)) = local_of(&check.checker.scope, name) else {
             continue;
         };
-        if crate::places::cells::cell_of(check, at).is_none() {
+        if crate::places::cells::cell_of(&check.cells, at).is_none() {
             continue;
         }
         let mut found = None;
@@ -520,7 +523,7 @@ pub(super) fn opened_at_entry(
                 .converting()
                 .local_value(local)
                 .is_some()
-                || crate::places::cells::cell_of(check, local).is_some()
+                || crate::places::cells::cell_of(&check.cells, local).is_some()
                 || named.iter().any(|name| {
                     local_of(&check.checker.scope, name).is_some_and(|(at, _)| at == local)
                 })

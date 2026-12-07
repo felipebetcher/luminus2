@@ -1058,7 +1058,7 @@ pub fn pattern_asks(check: &mut Tokens<'_, '_>, _: Boundary, type_: Value) -> St
 /// given only where none or several do (`language/tokens.md`, Where the
 /// search runs). One no stage answers stays open.
 pub fn press(check: &mut Tokens<'_, '_>, _: Boundary, unknowns: &[Unknown]) -> Stopping<()> {
-    let unknowns = after_their_types(check, unknowns)?;
+    let unknowns = after_their_types(&mut check.checker.rules, unknowns)?;
     asked_for(check, &unknowns)?;
     let mut pressed = crate::waiting::requests_left_to(check, &unknowns);
     pressed.extend(unknowns);
@@ -1068,7 +1068,10 @@ pub fn press(check: &mut Tokens<'_, '_>, _: Boundary, unknowns: &[Unknown]) -> S
 /// The unknowns, each after the unknowns its type holds, at any depth,
 /// once each. O(the unknowns met, each the unknowns its type holds).
 // tidy(ends): each unknown once, by `seen`
-fn after_their_types(check: &mut Tokens<'_, '_>, unknowns: &[Unknown]) -> Stopping<Vec<Unknown>> {
+fn after_their_types(
+    rules: &mut luminus_rules::Check<'_>,
+    unknowns: &[Unknown],
+) -> Stopping<Vec<Unknown>> {
     let mut order = Vec::new();
     let mut seen: luminus_structures::Set<Unknown> = luminus_structures::Set::default();
     let mut work: Vec<(Unknown, bool)> = unknowns
@@ -1085,17 +1088,10 @@ fn after_their_types(check: &mut Tokens<'_, '_>, unknowns: &[Unknown]) -> Stoppi
             continue;
         }
         work.push((unknown, true));
-        let Some(type_) = check.checker.rules.converting().entry_type(unknown) else {
+        let Some(type_) = rules.converting().entry_type(unknown) else {
             continue;
         };
-        for held in check
-            .checker
-            .rules
-            .converting()
-            .unknowns_left(type_)?
-            .into_iter()
-            .rev()
-        {
+        for held in rules.converting().unknowns_left(type_)?.into_iter().rev() {
             if !seen.contains(&held) {
                 work.push((held, false));
             }

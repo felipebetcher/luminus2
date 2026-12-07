@@ -248,7 +248,7 @@ pub(crate) fn closed<'s>(
     made: impl FnOnce(&mut Walking<'s>, bool) -> Stopping<Given>,
 ) -> Stopping<Closed> {
     let closing = closes_anything(check, end.depth)
-        || value.is_some_and(|value| crate::places::place::indexes(check, value));
+        || value.is_some_and(|value| crate::places::place::indexes(&check.checker.here, value));
     let given = made(check, closing)?;
     if !matches!(given, Given::Part(_)) {
         close(check, end.node, end.depth, end.closing)?;
@@ -274,7 +274,7 @@ pub(crate) enum Closing {
 /// Whether a close of the scope since `depth` would end anything: an
 /// access thawed, a cell, or what `main` leaves.
 fn closes_anything(check: &Walking<'_>, depth: usize) -> bool {
-    crate::definitions::root_module::leaves_main(check, depth)
+    crate::definitions::root_module::leaves_main(&check.statement_walk, depth)
         || check.checker.scope.entries()[depth.min(check.checker.scope.entries().len())..]
             .iter()
             .any(|entry| ending(check, entry.local).is_some())
@@ -302,7 +302,7 @@ impl Ending {
 fn ending(check: &Walking<'_>, local: Local) -> Option<Ending> {
     match check.tokens.thawed(local) {
         Some(thawed) => Some(Ending::Thawed(thawed)),
-        None => crate::places::cells::cell_of(check, local).map(Ending::Cell),
+        None => crate::places::cells::cell_of(&check.cells, local).map(Ending::Cell),
     }
 }
 
@@ -365,7 +365,9 @@ pub(crate) fn close<'s>(
             }
         }
     }
-    if closing != Closing::Statement && crate::definitions::root_module::leaves_main(check, depth) {
+    if closing != Closing::Statement
+        && crate::definitions::root_module::leaves_main(&check.statement_walk, depth)
+    {
         crate::definitions::root_module::left(check, node)?;
     }
     Ok(())

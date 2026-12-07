@@ -391,7 +391,7 @@ pub(crate) fn written_locals<'s>(check: &mut Walking<'s>, node: Node) -> Stoppin
         let Some((local, depth)) = local_of(&check.checker.scope, written.name) else {
             continue;
         };
-        let kept = crate::places::cells::cell_of(check, local).is_none()
+        let kept = crate::places::cells::cell_of(&check.cells, local).is_none()
             && (written.whole || {
                 let type_ = check.checker.rules.local_type(local);
                 !luminus_checker_asking::addresses::is_address_type(&mut check.asking(), type_)?
@@ -451,12 +451,13 @@ pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, local: luminus_rules::
 /// The mark of the binder a name is bound to where the walk stands: a
 /// binder or a field that holds the local takes it, so that it holds the
 /// value as the local does.
-pub(crate) fn mark_of(check: &Walking<'_>, name: &str) -> Option<luminus_rules::terms::Class> {
-    check
-        .checker
-        .scope
+pub(crate) fn mark_of(
+    scope: &luminus_checker_state::scope::Scope<'_>,
+    name: &str,
+) -> Option<luminus_rules::terms::Class> {
+    scope
         .find(name)
-        .and_then(|entry| check.checker.scope.binders()[entry.binder as usize].mark)
+        .and_then(|entry| scope.binders()[entry.binder as usize].mark)
 }
 
 /// The type of a local a name is bound to where the walk stands.
@@ -477,7 +478,11 @@ fn result_type<'s>(
 ) -> Stopping<Typed> {
     let mut fields = Vec::with_capacity(written.len() + carried.len() + 1);
     for name in written {
-        fields.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
+        fields.push((
+            Some(*name),
+            type_of(check, name)?,
+            mark_of(&check.checker.scope, name),
+        ));
     }
     fields.push((Some("value"), value, None));
     let rebinding = Rebinding::of(check.asking().checker, written, true, carried)?;
@@ -540,7 +545,7 @@ pub(crate) fn begin_ends<'s>(
     node: Node,
     ends: Ends<'s>,
 ) -> PushedFrame<Ends<'s>> {
-    let kept = ends_begun(check, ends);
+    let kept = ends_begun(&mut check.frames, ends);
     hand_on(check, node, kept.place());
     kept
 }
@@ -549,8 +554,11 @@ pub(crate) fn begin_ends<'s>(
 /// pushes it and is popped where its part ends, by `end_ends`, which
 /// alone takes what this gives (`luminus_checker_state`, `context.rs`,
 /// `PushedFrame`).
-pub(crate) fn ends_begun<'s>(check: &mut Walking<'s>, ends: Ends<'s>) -> PushedFrame<Ends<'s>> {
-    check.frames.push_kept(ends)
+pub(crate) fn ends_begun<'s>(
+    frames: &mut luminus_checker_state::context::Context<'s, crate::walk::root::WalkFrame<'s>>,
+    ends: Ends<'s>,
+) -> PushedFrame<Ends<'s>> {
+    frames.push_kept(ends)
 }
 
 /// Walks a body that reads the binders of a join point in place of the
@@ -1076,7 +1084,7 @@ pub(crate) fn write<'s>(
         return Err(no_local(check, name));
     };
     // A local with an address is written through its cell.
-    if crate::places::cells::cell_of(check, local).is_some() {
+    if crate::places::cells::cell_of(&check.cells, local).is_some() {
         return crate::places::cells::written(check, item, local, value);
     }
     // A write to a constant is a constant (`language/values.md`,

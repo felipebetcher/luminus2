@@ -395,7 +395,7 @@ pub(crate) fn end<'s>(
     // tokens cross answers them at each end first (`met`). An end no value
     // reaches gives the refutation, and its path ends there with what it
     // holds.
-    if let Some(tuple) = decided_with_nothing_crossing(check, meeting) {
+    if let Some(tuple) = decided_with_nothing_crossing(&check.meetings, meeting) {
         let asked = decided_asked(check, (ends, meeting), tuple, expected)?;
         let reach = reached(check, node, meeting)?;
         let closed = crate::paths::path_end::closed(check, at, value, |check, _| {
@@ -453,8 +453,11 @@ pub(crate) fn end<'s>(
 
 /// Where a meeting is decided and no token crosses it, whether its
 /// result is a tuple; none otherwise.
-fn decided_with_nothing_crossing(check: &Walking<'_>, meeting: usize) -> Option<bool> {
-    check.meetings[meeting]
+fn decided_with_nothing_crossing(
+    meetings: &crate::meetings::meeting::Meetings<'_>,
+    meeting: usize,
+) -> Option<bool> {
+    meetings[meeting]
         .decided
         .as_ref()
         .filter(|decided| decided.crosses.is_empty())
@@ -556,7 +559,7 @@ pub(crate) fn broken<'s>(
 ) -> Stopping<Typed> {
     crate::writes::exit_tried(check, node, ends)?;
     let asked = value_asked(check, ends, meeting)?;
-    if decided_with_nothing_crossing(check, meeting).is_some() {
+    if decided_with_nothing_crossing(&check.meetings, meeting).is_some() {
         return crate::writes::exit(check, node, ends, closed, expected);
     }
     let reach = reached(check, node, meeting)?;

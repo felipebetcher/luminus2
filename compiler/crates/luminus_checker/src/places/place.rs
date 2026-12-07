@@ -212,7 +212,7 @@ pub(crate) fn read_from_value(
         Step::Dereference => {}
         Step::Field(_) | Step::Index(_) => return Err(luminus_rules::Wrong::malformed().into()),
     }
-    if !holds_address(&mut check.asking(), value.type_())? {
+    if !holds_address(&mut check.checker.rules, value.type_())? {
         return Err(no_pointer(&mut check.checker, node));
     }
     let erased = check.checker.rules.count_kept().position_here().erased();
@@ -277,7 +277,7 @@ pub(crate) fn write(
     value: Node,
 ) -> Stopping<()> {
     if let Root::Local(local) = place.root
-        && crate::places::cells::cell_of(check, local).is_none()
+        && crate::places::cells::cell_of(&check.cells, local).is_none()
         && let Some(fields) = fields_held(&mut check.tokens(), local, &place.steps)?
     {
         return crate::places::records::path_written(check, item, local, &fields, value);
@@ -340,7 +340,7 @@ fn reach(
             name,
             fields: Vec::new(),
         },
-        Root::Local(local) => match crate::places::cells::cell_of(check, local) {
+        Root::Local(local) => match crate::places::cells::cell_of(&check.cells, local) {
             // Where nothing runs the local is what its access holds.
             Some(cell) if erased && used != Use::Address => {
                 At::Value(crate::places::cells::read(check, node, local, cell)?)
@@ -445,8 +445,8 @@ fn walked_from(
 /// waits on the type where it reads its field.
 // tidy(waits stop_waits): a value whose type is not known yet holds no address here: its step is a
 // projection, which waits on the type where it reads its field
-fn holds_address(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<bool> {
-    match check.typing().pointed(type_).map_err(Stop::from) {
+fn holds_address(rules: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<bool> {
+    match rules.typing().pointed(type_).map_err(Stop::from) {
         Ok(pointed) => Ok(pointed.is_some()),
         Err(Stop::Waits(_)) => Ok(false),
         Err(stop) => Err(stop),
@@ -476,7 +476,7 @@ fn taken(
             } => {
                 let value =
                     crate::front::bound_in_front::named(check, node, subject.began(), value)?;
-                if holds_address(&mut check.asking(), value.type_())? {
+                if holds_address(&mut check.checker.rules, value.type_())? {
                     // A constant that holds an address is the address.
                     at = At::Value(value);
                     continue;
@@ -527,7 +527,7 @@ fn taken(
                 if in_front {
                     subject = check.checker.rules.counting().subject();
                 }
-                if holds_address(&mut check.asking(), value.type_())? {
+                if holds_address(&mut check.checker.rules, value.type_())? {
                     // A step at an address goes through it. Where nothing
                     // runs only a field with no cell is read through it:
                     // it is a projection of the content, never a load
@@ -1157,8 +1157,8 @@ fn through_address(check: &mut Checker<'_>, node: Node) -> Stop {
 /// may bind a value in no place to a cell of the statement around it.
 /// O(the nodes of the part outside its blocks).
 // tidy(ends): the syntax of the part, a tree
-pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
-    let statement = check.checker.here.statement();
+pub(crate) fn indexes(here: &luminus_checker_state::here::StatementInWork<'_>, part: Node) -> bool {
+    let statement = here.statement();
     let mut work = vec![part];
     while let Some(at) = work.pop() {
         match statement.postfix(at).step() {
@@ -1273,7 +1273,10 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
         Some(FunctionWritten::Lambda { parameters, .. }) => {
             let mut names = Vec::new();
             for entry in parameters {
-                names.extend(pattern_names(check, statement.entry(entry).value));
+                names.extend(pattern_names(
+                    &check.checker.here,
+                    statement.entry(entry).value,
+                ));
             }
             names
         }
@@ -1298,7 +1301,9 @@ pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Name]) 
         else {
             continue;
         };
-        if crate::places::cells::cell_of(check, local).is_some() || !has_cell(check, name, local)? {
+        if crate::places::cells::cell_of(&check.cells, local).is_some()
+            || !has_cell(check, name, local)?
+        {
             continue;
         }
         crate::places::cells::bind(check, item, name, local)?;
@@ -1307,6 +1312,9 @@ pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Name]) 
 }
 
 /// The names a pattern binds, in order.
-fn pattern_names(check: &Walking<'_>, pattern: Node) -> Vec<Name> {
-    check.checker.here.statement().bound_names(pattern)
+fn pattern_names(
+    here: &luminus_checker_state::here::StatementInWork<'_>,
+    pattern: Node,
+) -> Vec<Name> {
+    here.statement().bound_names(pattern)
 }

@@ -39,7 +39,7 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
             .settled_forced(address)?
             .local())
     })?;
-    Ok(at.is_some_and(|at| crate::places::cells::cell_of(check, at).is_some()))
+    Ok(at.is_some_and(|at| crate::places::cells::cell_of(&check.cells, at).is_some()))
 }
 
 /// Whether a local of the scope holds a value used once.
@@ -90,7 +90,7 @@ pub(crate) fn handed_type<'s>(
 ) -> Stopping<(Value, Option<luminus_rules::terms::Class>)> {
     let handed = carried[index];
     if handed.cell {
-        let held = crate::places::cells::cell_of(check, handed.origin)
+        let held = crate::places::cells::cell_of(&check.cells, handed.origin)
             .ok_or(luminus_rules::Wrong::malformed())?
             .held;
         return Ok((held, Some(luminus_rules::terms::Class::Ghost)));
@@ -100,7 +100,7 @@ pub(crate) fn handed_type<'s>(
     let type_ = check.checker.rules.local_type(local);
     let before = index.checked_sub(1).map(|before| carried[before]);
     if let Some(cell) = before.filter(|before| before.cell)
-        && let Some(cell_of) = crate::places::cells::cell_of(check, cell.origin)
+        && let Some(cell_of) = crate::places::cells::cell_of(&check.cells, cell.origin)
         && let Some(entry) = position
             .checked_sub(1)
             .and_then(|at| check.checker.scope.entries().get(depth + at))

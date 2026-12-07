@@ -249,7 +249,7 @@ fn compared(
         return Ok(Fit::Differs);
     }
     Ok(
-        match signatures_agree(&mut check.checker, expected, declared)? {
+        match signatures_agree(&mut check.checker.rules, expected, declared)? {
             true => Fit::Fits,
             false => Fit::Differs,
         },

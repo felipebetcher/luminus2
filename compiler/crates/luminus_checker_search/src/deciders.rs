@@ -1402,7 +1402,7 @@ fn asked_and_written(
                     }
                     return Ok(Outcome::Open);
                 }
-                return Ok(waits(check, own, when, given.as_deref(), on));
+                return Ok(waits(check.searching, own, when, given.as_deref(), on));
             }
         };
         let Asked { answer, of_head } = proved(check, &goal, decider, when)?;
@@ -1425,7 +1425,7 @@ fn asked_and_written(
             Answer::Proved(_) | Answer::NotMine => Ok(Outcome::Open),
             Answer::Waits(on) => {
                 let scope = goal.scope(check)?;
-                Ok(waits(check, own, when, Some(&scope), on))
+                Ok(waits(check.searching, own, when, Some(&scope), on))
             }
             Answer::Fails(failure) => {
                 if when == When::Quietly {
@@ -2216,7 +2216,7 @@ pub(crate) struct Kept {
 /// hypotheses of its scope where it waited first; the driver of stages
 /// keeps the wait (`luminus_checker_tokens`, `stages.rs`, `stages`).
 fn waits(
-    check: &mut Searching<'_, '_>,
+    searching: &mut crate::view::SearchKept,
     own: &Own,
     when: When,
     scope: Option<&[(Value, Value)]>,
@@ -2226,8 +2226,7 @@ fn waits(
         && on != own.unknown()
         && let Some(scope) = scope
     {
-        check
-            .searching
+        searching
             .logs
             .kept_decisions
             .insert_absent(own.unknown(), || Kept {

@@ -245,7 +245,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
         fields.push((
             Some(*name),
             crate::writes::type_of(check, name)?,
-            crate::writes::mark_of(check, name),
+            crate::writes::mark_of(&check.checker.scope, name),
         ));
     }
     fields.push((Some("value"), value, None));
@@ -581,7 +581,7 @@ pub(crate) fn is_decided(check: &Walking<'_>, meeting: usize) -> bool {
 /// it decides, written over the binders in place of the locals they
 /// stand for (`writes.rs`, `Rebinding`).
 pub(crate) fn read_under(
-    check: &mut Walking<'_>,
+    meetings: &mut crate::meetings::meeting::Meetings<'_>,
     meeting: usize,
     (unknown, rebinding): (Unknown, luminus_checker_asking::heads::Rebinding),
     (level, open): (luminus_checker_asking::heads::WriterLevel, usize),
@@ -592,7 +592,7 @@ pub(crate) fn read_under(
         level,
         open,
     };
-    check.meetings.change(meeting, |at| {
+    meetings.change(meeting, |at| {
         at.inner.push(inner);
         ((), Change::InnerPushed)
     });

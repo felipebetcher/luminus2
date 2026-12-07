@@ -773,7 +773,7 @@ fn stated_equal(
         })
         });
     if !after_steps {
-        return solved_hole(&mut check.asking(), type_, &writing, place);
+        return solved_hole(&mut check.checker.rules, type_, &writing, place);
     }
     let value = Proof {
         steps: writing.steps,
@@ -792,26 +792,24 @@ fn stated_equal(
 /// A hole of a type solved by the steps written, the last at `place`:
 /// its value and its type, or none where the rules refuse the proof.
 fn solved_hole(
-    check: &mut Asking<'_, '_>,
+    rules: &mut luminus_rules::Check<'_>,
     type_: Value,
     writing: &Writing,
     place: usize,
 ) -> Stopping<Option<(Value, Value)>> {
-    let (hole, typed) = check.checker.rules.writing().hole_of(type_)?;
-    let written = match check.checker.rules.writing().solve_proof(
-        hole,
-        &[],
-        &writing.steps,
-        &Part::Step(place),
-    ) {
+    let (hole, typed) = rules.writing().hole_of(type_)?;
+    let written = match rules
+        .writing()
+        .solve_proof(hole, &[], &writing.steps, &Part::Step(place))
+    {
         Ok(written) => written.refused_as_none(),
         Err(refusal) => Err(refusal).refused_as_none(),
     };
     match written {
-        Ok(Some(())) => Ok(Some((check.typing().value(&typed)?, type_))),
+        Ok(Some(())) => Ok(Some((rules.typing().value(&typed)?, type_))),
         // What waits passes up, once the hole is given up.
         given_up => {
-            check.typing().give_up_entry(hole)?;
+            rules.typing().give_up_entry(hole)?;
             given_up?;
             Ok(None)
         }
@@ -930,7 +928,7 @@ fn on_values(
     )?
     .0;
     Ok(
-        solved_hole(&mut check.asking(), type_, &writing, place)?.map(|(proof, type_)| {
+        solved_hole(&mut check.checker.rules, type_, &writing, place)?.map(|(proof, type_)| {
             (
                 Given {
                     proof,
@@ -2014,21 +2012,21 @@ fn reflexivity(check: &mut Asking<'_, '_>, lemmas: &Lemmas, opened: &Opened) -> 
 /// O(the arguments of the call).
 // tidy(decides shape): decided equality: a call as written, rigid or waiting
 pub(crate) fn holds_equal(
-    check: &mut Searching<'_, '_>,
+    rules: &mut luminus_rules::Check<'_>,
     reader: &Reader,
     node: Node,
     value: Value,
     nodes: &Map<Value, Node>,
 ) -> Stopping<bool> {
-    let value = check.checker.rules.converting().force(value)?;
+    let value = rules.converting().force(value)?;
     if let Some(&other) = nodes.get(&value) {
         return Ok(reader.closure.equal(node, other));
     }
-    let (shape, _) = check.typing().shape(value)?;
+    let (shape, _) = rules.typing().shape(value)?;
     let applied = match shape.member_applied() {
         Some((mentioned, arguments)) => Some((mentioned.block, mentioned.member, arguments)),
         None => match shape {
-            Shape::Neutral(neutral) => called(&check.checker.rules, neutral)
+            Shape::Neutral(neutral) => called(&*rules, neutral)
                 .map(|(block, member, arguments)| (block, member, Some(arguments))),
             Shape::Sort(..)
             | Shape::FunctionType
@@ -2054,12 +2052,8 @@ pub(crate) fn holds_equal(
     };
     let mut argument_nodes = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
-        let argument = check
-            .checker
-            .rules
-            .converting()
-            .argument_at(arguments, position)?;
-        let argument = check.checker.rules.converting().force(argument)?;
+        let argument = rules.converting().argument_at(arguments, position)?;
+        let argument = rules.converting().force(argument)?;
         let Some(&argument) = nodes.get(&argument) else {
             return Ok(false);
         };
@@ -2479,7 +2473,7 @@ fn intern_once<'s>(
     // A value of a record that is no constructor is read as the
     // constructor at its fields (`language/theory.md`, Eta).
     if !plain
-        && !written_with_constructor(&mut check.asking(), read)?
+        && !written_with_constructor(&mut check.checker.rules, read)?
         && let Some(node) = eta(check, reader, forced, type_)?
     {
         return Ok(node);
@@ -2518,13 +2512,13 @@ fn intern_once<'s>(
 /// stands.
 // tidy(decides shape): decided equality: whether a value is written as a tuple or a constructor, as
 // it stands
-fn written_with_constructor(check: &mut Asking<'_, '_>, value: Value) -> Stopping<bool> {
-    Ok(match check.typing().shape(value)?.0 {
+fn written_with_constructor(rules: &mut luminus_rules::Check<'_>, value: Value) -> Stopping<bool> {
+    Ok(match rules.typing().shape(value)?.0 {
         Shape::Tuple(_) => true,
         Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => {
             let declaration = match mentioned.block {
                 Some(block) => block.declaration(mentioned.member),
-                None => check.checker.rules.writer().declaration(mentioned.member),
+                None => rules.writer().declaration(mentioned.member),
             };
             declaration
                 .and_then(luminus_rules::terms::Declaration::constructor)
@@ -2556,7 +2550,7 @@ fn call_node(
         Some((mentioned, arguments)) => Some((mentioned.block, mentioned.member, arguments)),
         None => match shape {
             Shape::Neutral(neutral) => called(&check.checker.rules, neutral)
-                .or(without_body(&mut check.asking(), neutral)?)
+                .or(without_body(&mut check.checker.rules, neutral)?)
                 .map(|(block, member, arguments)| (block, member, Some(arguments))),
             Shape::Sort(..)
             | Shape::FunctionType
@@ -2646,10 +2640,10 @@ fn other_leaf(
 /// unfold. None for any other neutral.
 // tidy(decides shape): decided equality: the member at the head of a call that waits
 fn without_body<'s>(
-    check: &mut Asking<'_, 's>,
+    rules: &mut luminus_rules::Check<'s>,
     neutral: luminus_rules::Neutral,
 ) -> Stopping<Option<Call<'s>>> {
-    let shape = check.checker.rules.neutral(neutral);
+    let shape = rules.neutral(neutral);
     let (Some(member), Some(arguments), None) = (
         shape.head.member(),
         shape.elimination.and_then(EliminationShape::arguments),
@@ -2657,7 +2651,7 @@ fn without_body<'s>(
     ) else {
         return Ok(None);
     };
-    let Some((mentioned, None)) = check.typing().shape(member)?.0.member_applied() else {
+    let Some((mentioned, None)) = rules.typing().shape(member)?.0.member_applied() else {
         return Ok(None);
     };
     Ok(Some((mentioned.block, mentioned.member, arguments)))
@@ -4080,7 +4074,7 @@ fn congruence_of_fields(
     // may wait on an unknown that the proof is to fix, as where a cast is
     // proposed; a value read by its fields was read at a type known.
     let mut left_value = value_of(left);
-    let written = written_with_constructor(check, left_value)?;
+    let written = written_with_constructor(&mut check.checker.rules, left_value)?;
     let of = match (callee.kind, reader.nodes[left.0 as usize].callee) {
         (Calls::Constructor { .. }, Some(constructor)) if written => {
             let mut telescope = check.checker.rules.converting().telescope(constructor)?;

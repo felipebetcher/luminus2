@@ -149,7 +149,7 @@ fn type_over<'s>(
         tag,
     );
     if let Some(label) = label {
-        crate::definitions::local::label_left(check, label)?;
+        crate::definitions::local::label_left(&mut check.frames, label)?;
     }
     outcome
 }
@@ -232,7 +232,10 @@ fn type_labelled<'s>(
             former,
             closed: (!closed.is_empty()).then(|| closed.to_vec()),
         };
-        *label_kept = Some(crate::definitions::local::label_kept(check, label));
+        *label_kept = Some(crate::definitions::local::label_kept(
+            &mut check.frames,
+            label,
+        ));
     }
     check.checker.members.declare_former(former);
 

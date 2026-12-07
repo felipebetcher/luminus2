@@ -376,8 +376,11 @@ impl Rows {
 /// Whether a pattern has an or-pattern in it, at any depth. O(the
 /// pattern), with a stack of its own.
 // tidy(ends): a pattern, a tree
-pub(super) fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
-    let statement = check.checker.here.statement();
+pub(super) fn has_sides(
+    here: &luminus_checker_state::here::StatementInWork<'_>,
+    pattern: Node,
+) -> bool {
+    let statement = here.statement();
     let mut work = vec![pattern];
     while let Some(pattern) = work.pop() {
         match statement.pattern(pattern) {
@@ -427,8 +430,11 @@ pub(super) fn same_names(check: &mut Checker<'_>, pattern: Node, sides: &[Node])
 /// their own, which may take one body on several paths. O(the nodes of
 /// the patterns).
 pub(super) fn has_alternatives(check: &Walking<'_>, rows: &[Row]) -> bool {
-    rows.iter()
-        .any(|row| row.tests.iter().any(|test| has_sides(check, test.pattern)))
+    rows.iter().any(|row| {
+        row.tests
+            .iter()
+            .any(|test| has_sides(&check.checker.here, test.pattern))
+    })
 }
 
 /// LUS2056 where the type of a name a row binds names what one path to

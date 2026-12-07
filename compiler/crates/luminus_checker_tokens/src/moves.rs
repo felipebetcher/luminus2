@@ -913,8 +913,12 @@ pub(crate) fn moved_through<'s>(
         else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let function =
-            crate::checked::field_written_under(check, &projected, applied, index as u32)?;
+        let function = crate::checked::field_written_under(
+            &mut check.checker.rules,
+            &projected,
+            applied,
+            index as u32,
+        )?;
         let call = crate::called::call_written_under(
             check,
             node,

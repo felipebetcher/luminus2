@@ -388,7 +388,13 @@ pub(crate) fn instances(
             // An instance the closure holds already, its right side equal
             // to the call, adds nothing: no condition is asked of it.
             if let Some(right) = right_side(check, &matched)?
-                && crate::equality::holds_equal(check, reader, call, right, &nodes)?
+                && crate::equality::holds_equal(
+                    &mut check.checker.rules,
+                    reader,
+                    call,
+                    right,
+                    &nodes,
+                )?
             {
                 matching.tried.push((rule, bound));
                 continue;

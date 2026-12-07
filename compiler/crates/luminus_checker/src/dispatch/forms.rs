@@ -33,7 +33,6 @@ use crate::walk::entries::{
 };
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
-use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
@@ -389,7 +388,7 @@ pub(crate) fn check_form<'s>(
         // the kind of the type expected, as a lambda is, whether it writes
         // `->` or not (`language/theory.md`, Three kinds of function).
         Expression::Function { .. } => {
-            let kind = expected_kind(check.checker(), expected)?;
+            let kind = expected_kind(&mut check.checker.rules, expected)?;
             let written = function(
                 check,
                 node,
@@ -451,7 +450,9 @@ pub(crate) fn check_form<'s>(
         Expression::Tuple { entries } => tuple(check, node, entries, expected),
         // A tuple type is a type: where the type expected is no sort, a
         // value is asked (`language/syntax.md`, Tuple types).
-        Expression::TupleType { .. } if !may_be_sort(&mut check.asking(), expected.type_())? => {
+        Expression::TupleType { .. }
+            if !may_be_sort(&mut check.checker.rules, expected.type_())? =>
+        {
             Err(check.checker.error(
                 Code::TupleTypeWhereValueIsExpected,
                 at_node(node),
@@ -588,11 +589,8 @@ fn computed(
 /// fixes it (`checked`). O(the head of the type).
 // tidy(waits stop_waits): a type expected not known yet expects no number: the form's own type fits
 // it, and fixes it (`checked`)
-fn number_expected(
-    check: &mut luminus_checker_state::checker::Checker<'_>,
-    wanted: Value,
-) -> Stopping<bool> {
-    match check.rules.converting().numeric(wanted).refused_as_none() {
+fn number_expected(rules: &mut luminus_rules::Check<'_>, wanted: Value) -> Stopping<bool> {
+    match rules.converting().numeric(wanted).refused_as_none() {
         Ok(numeric) => Ok(matches!(
             numeric,
             Some(luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer)
@@ -616,7 +614,7 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     // fits it, and fixes it (`checked`).
     let read = match luminus_checker_tokens::pieces::fields(&mut check.asking(), wanted) {
         Ok(Some(_)) => true,
-        Ok(None) | Err(Stop::Waits(_)) => number_expected(check.checker(), wanted)?,
+        Ok(None) | Err(Stop::Waits(_)) => number_expected(&mut check.checker.rules, wanted)?,
         Err(stop) => return Err(stop),
     };
     let typed = if read {
@@ -641,9 +639,9 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
 /// Whether a type is a sort, or may become one: one that waits on an
 /// unknown or on a variable.
 // tidy(decides shape): a type that is a sort or may become one: an unknown or a call that waits
-fn may_be_sort(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<bool> {
-    let weak = check.checker.rules.converting().weak_head(type_)?;
-    Ok(match check.typing().shape(weak)?.0 {
+fn may_be_sort(rules: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<bool> {
+    let weak = rules.converting().weak_head(type_)?;
+    Ok(match rules.typing().shape(weak)?.0 {
         Shape::Sort(..) | Shape::Unknown { .. } | Shape::Neutral(_) => true,
         Shape::FunctionType
         | Shape::Function

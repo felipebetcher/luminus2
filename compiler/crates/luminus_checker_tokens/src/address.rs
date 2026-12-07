@@ -1052,7 +1052,7 @@ pub fn at_address(
 pub fn held_at(check: &mut Tokens<'_, '_>, node: Node, address: Value) -> Stopping<Option<Value>> {
     let (live, spent) = at_address(check, node, address, false)?;
     for held in live.into_iter().chain(spent) {
-        if let Some((_, content)) = access_parts(check, held.type_)? {
+        if let Some((_, content)) = access_parts(&mut check.checker.rules, held.type_)? {
             return Ok(Some(content));
         }
     }
@@ -1120,7 +1120,7 @@ pub fn access_holding(
     held: Value,
     value: Value,
 ) -> Stopping<Option<Value>> {
-    if access_parts(check, type_)?.is_none() {
+    if access_parts(&mut check.checker.rules, type_)?.is_none() {
         return Ok(None);
     }
     let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
@@ -1173,13 +1173,16 @@ pub fn access_holding(
 
 /// The address of an `Access`; none for any other type.
 pub fn access_address(check: &mut Tokens<'_, '_>, type_: Value) -> Stopping<Option<Value>> {
-    Ok(access_parts(check, type_)?.map(|(at, _)| at))
+    Ok(access_parts(&mut check.checker.rules, type_)?.map(|(at, _)| at))
 }
 
 /// The address and the content of an `Access`; none for any other type,
 /// as the rules know it (`Check::access_parts`).
-fn access_parts(check: &mut Tokens<'_, '_>, type_: Value) -> Stopping<Option<(Value, Value)>> {
-    Ok(check
+fn access_parts(
+    rules: &mut luminus_rules::Check<'_>,
+    type_: Value,
+) -> Stopping<Option<(Value, Value)>> {
+    Ok(rules
         .typing()
         .access_parts(type_)?
         .map(|[_, at, content, _]| (at, content)))

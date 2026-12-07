@@ -317,7 +317,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
                 return Ok(typed);
             }
             // A local with an address is read through its cell.
-            if let Some(cell) = crate::places::cells::cell_of(check, local) {
+            if let Some(cell) = crate::places::cells::cell_of(&check.cells, local) {
                 return crate::places::cells::read(check, node, local, cell);
             }
             // A record whose fields were written, used whole.

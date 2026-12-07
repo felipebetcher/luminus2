@@ -1252,7 +1252,8 @@ pub(crate) fn inside(
     // Where it ends: the token's own end, the cells left past the start
     // as the cut writes them, or the end asked.
     let cells = match proved_order(check, node, (finish, end), false)? {
-        Ok(()) => match luminus_checker_asking::addresses::is_zero(&mut check.asking(), from)? {
+        Ok(()) => match luminus_checker_asking::addresses::is_zero(&mut check.checker.rules, from)?
+        {
             true => count,
             false => {
                 let difference = check.checker.needed(

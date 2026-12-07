@@ -374,7 +374,7 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
     // whose binders given last still stand for themselves. A request with
     // no place was kept at its binder, at that type.
     let type_ = match expected {
-        Some(expected) => asked_at_binder(check, expected)?.unwrap_or(type_),
+        Some(expected) => asked_at_binder(&mut check.checker.rules, expected)?.unwrap_or(type_),
         None => type_,
     };
     let answer = match from {
@@ -537,17 +537,14 @@ fn left_in_place(check: &mut Tokens<'_, '_>, depth: usize) -> Stopping<Vec<Held>
 
 /// The first field of the tuple type of the statement reserved for
 /// moves, where it is known: the type of the binder of the request.
-fn asked_at_binder(check: &mut Tokens<'_, '_>, expected: Expected) -> Stopping<Option<Value>> {
-    let weak = check
-        .checker
-        .rules
-        .converting()
-        .weak_head(expected.type_())?;
-    let telescope = check.typing().open(weak)?;
-    let first = check.checker.rules.converting().parameter(&telescope)?;
-    Ok(check
-        .checker
-        .rules
+fn asked_at_binder(
+    rules: &mut luminus_rules::Check<'_>,
+    expected: Expected,
+) -> Stopping<Option<Value>> {
+    let weak = rules.converting().weak_head(expected.type_())?;
+    let telescope = rules.typing().open(weak)?;
+    let first = rules.converting().parameter(&telescope)?;
+    Ok(rules
         .converting()
         .waits_on(first)?
         .is_none()

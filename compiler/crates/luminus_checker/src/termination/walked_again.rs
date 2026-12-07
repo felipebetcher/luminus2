@@ -186,7 +186,7 @@ fn walk_part<'s>(
         let fueled = crate::definitions::statement::reserve(&mut check.checker, At::Node(function));
         check.checker.rules.declare(fueled, &typed)?;
         let value = check.typing().value(&typed)?;
-        crate::definitions::statement::decide_by_type(&mut check.asking(), fueled, value);
+        crate::definitions::statement::decide_by_type(&mut check.checker.rules, fueled, value);
         check.checker.cycles.renamed(member, fueled);
         measured.push(Measured::of(Callee::Member(fueled), position, made));
         part.push(Again {

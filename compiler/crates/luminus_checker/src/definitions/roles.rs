@@ -38,14 +38,12 @@ pub(crate) enum RoleOwed {
 /// owes, where its statement ends, what the role reads of its body and
 /// of its constructors.
 pub(super) fn defined_ahead(
-    check: &mut Walking<'_>,
+    statement_owed: &mut crate::statement_end::members_owed::StatementOwed,
     ahead: luminus_checker_state::attributes::Ahead,
     member: Member,
 ) {
     if let Some((role, at)) = ahead.role {
-        check
-            .statement_owed
-            .role(RoleOwed::Defined(role, at), member);
+        statement_owed.role(RoleOwed::Defined(role, at), member);
     }
 }
 

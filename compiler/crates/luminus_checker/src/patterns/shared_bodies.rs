@@ -418,7 +418,7 @@ impl Rows {
                     let rebinding =
                         luminus_checker_asking::heads::Rebinding::standing_for(stands_for.clone());
                     crate::meetings::decision::read_under(
-                        check,
+                        &mut check.meetings,
                         meeting,
                         (inner, rebinding),
                         (level, given.len()),

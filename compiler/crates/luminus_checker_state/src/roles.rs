@@ -215,29 +215,21 @@ pub fn differs(check: &mut Checker<'_>, role: Role, attribute: Place, expected: 
 /// Whether two function types have binders of one mark each, written or
 /// left out alike; true of two types that are no function types.
 pub fn signatures_agree(
-    check: &mut Checker<'_>,
+    rules: &mut luminus_rules::Check<'_>,
     expected: Value,
     declared: Value,
 ) -> Stopping<bool> {
     let (Some(_), Some(_)) = (
-        check
-            .rules
-            .converting()
-            .settled_head(expected)?
-            .function_type(),
-        check
-            .rules
-            .converting()
-            .settled_head(declared)?
-            .function_type(),
+        rules.converting().settled_head(expected)?.function_type(),
+        rules.converting().settled_head(declared)?.function_type(),
     ) else {
         return Ok(true);
     };
-    let expected = check.rules.converting().telescope(expected)?;
-    let declared = check.rules.converting().telescope(declared)?;
+    let expected = rules.converting().telescope(expected)?;
+    let declared = rules.converting().telescope(declared)?;
     let (expected, declared) = (
-        check.rules.converting().signature(&expected)?,
-        check.rules.converting().signature(&declared)?,
+        rules.converting().signature(&expected)?,
+        rules.converting().signature(&declared)?,
     );
     Ok(expected.len() == declared.len()
         && expected.iter().zip(&declared).all(|(expected, declared)| {

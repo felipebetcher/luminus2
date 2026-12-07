@@ -83,24 +83,20 @@ pub(crate) fn given_up(check: &mut TokensKept<'_>, fuel: PushedFrame<Fuel>) -> S
 /// (`waits.rs`) or one that made progress (`servers.rs`), as `turn`
 /// says: its measure need not go down.
 pub(crate) fn turn_at_last_call(
-    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    tokens: &mut luminus_checker_tokens::view::TokensKept<'_>,
     join: Local,
     turn: luminus_checker_tokens::fuel::Turn,
 ) {
-    let inside = check
-        .tokens
-        .token_frames()
-        .iter::<Fuel>()
-        .find_map(|(at, fuel)| {
-            fuel.members
-                .iter()
-                .any(|measured| measured.callee == Callee::Join(join))
-                .then_some(at)
-        });
+    let inside = tokens.token_frames().iter::<Fuel>().find_map(|(at, fuel)| {
+        fuel.members
+            .iter()
+            .any(|measured| measured.callee == Callee::Join(join))
+            .then_some(at)
+    });
     let Some(inside) = inside else {
         return;
     };
-    check.tokens.change_frame::<Fuel, ()>(inside, move |part| {
+    tokens.change_frame::<Fuel, ()>(inside, move |part| {
         let current = part.current;
         let call = part.members[current].calls.len().checked_sub(1);
         if let Some(call) = call {

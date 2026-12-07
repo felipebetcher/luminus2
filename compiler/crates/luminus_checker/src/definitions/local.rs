@@ -64,7 +64,6 @@ use crate::calls::written::call_with;
 use crate::functions::function::SettledSignature;
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
     Parts, Stop, Stopping, Surroundings, name as at_name, node as at_node,
@@ -262,7 +261,7 @@ pub(crate) enum Function {
 pub(crate) fn read(check: &mut Walking<'_>, node: Node) -> Stopping<Function> {
     let signature =
         crate::functions::function::signature(check, node, None, None)?.settled(check)?;
-    let chooses = runs_in_checker(check, node)
+    let chooses = runs_in_checker(&check.checker.here, node)
         || check
             .typing()
             .type_chooses_at_compile_time(signature.type_())?;
@@ -274,8 +273,8 @@ pub(crate) fn read(check: &mut Walking<'_>, node: Node) -> Stopping<Function> {
 
 /// Whether a function is one the checker runs: its result is written
 /// `constant U`.
-fn runs_in_checker(check: &Walking<'_>, node: Node) -> bool {
-    let statement = check.checker.here.statement();
+fn runs_in_checker(here: &luminus_checker_state::here::StatementInWork<'_>, node: Node) -> bool {
+    let statement = here.statement();
     let result = match statement.expression(node).function() {
         Some(FunctionWritten::Function {
             result: Some(result),
@@ -443,7 +442,7 @@ pub(crate) fn function(
     node: Node,
     signature: SettledSignature,
 ) -> Stopping<()> {
-    if runs_in_checker(check, node)
+    if runs_in_checker(&check.checker.here, node)
         && let Some(local) = names_a_local(check, node)
     {
         return Err(check.checker.error_found_by(
@@ -487,18 +486,18 @@ pub(crate) fn function(
 /// that pushes it, and `label_left` pops it, which alone takes what this
 /// gives (`luminus_checker_state`, `context.rs`, `PushedFrame`).
 pub(super) fn label_kept<'s>(
-    check: &mut Walking<'s>,
+    frames: &mut luminus_checker_state::context::Context<'s, crate::walk::root::WalkFrame<'s>>,
     label: TypeLabel<'s>,
 ) -> PushedFrame<TypeLabel<'s>> {
-    check.frames.push_kept(label)
+    frames.push_kept(label)
 }
 
 /// The label `kept` stands for is left.
 pub(super) fn label_left<'s>(
-    check: &mut Walking<'s>,
+    frames: &mut luminus_checker_state::context::Context<'s, crate::walk::root::WalkFrame<'s>>,
     kept: PushedFrame<TypeLabel<'s>>,
 ) -> Result<(), luminus_rules::Wrong> {
-    check.frames.pop_kept(kept).map(drop)
+    frames.pop_kept(kept).map(drop)
 }
 
 /// The function of a member a block binds, over the binders of `prefix`.
@@ -514,7 +513,7 @@ fn function_member<'s>(
     let mut declare = |check: &mut Walking<'s>, signature: &Typed| {
         check.checker.rules.declare(member, signature)?;
         let type_ = check.typing().value(signature)?;
-        crate::definitions::statement::decide_by_type(&mut check.asking(), member, type_);
+        crate::definitions::statement::decide_by_type(&mut check.checker.rules, member, type_);
         Ok(())
     };
     let written =
@@ -766,11 +765,11 @@ fn over_locals<'s>(
             let kept: Vec<PushedFrame<TypeLabel<'s>>> = labels
                 .into_iter()
                 .rev()
-                .map(|label| label_kept(check, label))
+                .map(|label| label_kept(&mut check.frames, label))
                 .collect();
             let written = write(check, prefix);
             for kept in kept.into_iter().rev() {
-                label_left(check, kept)?;
+                label_left(&mut check.frames, kept)?;
             }
             written
         })

@@ -403,7 +403,7 @@ pub(super) fn signature<'s>(
     let mut types: Vec<(Value, Option<luminus_rules::terms::Class>)> =
         Vec::with_capacity(written.len());
     for name in written {
-        types.push((type_of(check, name)?, mark_of(check, name)));
+        types.push((type_of(check, name)?, mark_of(&check.checker.scope, name)));
     }
     let rebinding = Rebinding::of(check.asking().checker, written, layout.opened, carried)?;
     let depth = check.checker.scope.entries().len();
@@ -640,7 +640,7 @@ pub(super) fn signature<'s>(
                     .waits_on(value)?
                     .ok_or(luminus_rules::Wrong::malformed())?;
                 crate::meetings::decision::read_under(
-                    check,
+                    &mut check.meetings,
                     meeting,
                     (inner, rebinding.clone()),
                     (level, layout.given()),

@@ -17,7 +17,6 @@ use crate::calls::entries::{Callee, Entries, One, read_entries};
 use crate::walk::entries::{check_against, infer};
 use crate::walk::root::Walking;
 use luminus_checker_asking::unify::unknown_at;
-use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
@@ -111,7 +110,7 @@ pub(crate) fn formed<'s>(
         Some((_, None))
     ) || !check.typing().has_constructors(weak)?
     {
-        return Ok(given_up(&mut check.asking(), head));
+        return Ok(given_up(&mut check.checker.rules, head));
     }
     if luminus_checker_asking::shapes::kind(
         &mut check.asking(),
@@ -119,7 +118,7 @@ pub(crate) fn formed<'s>(
         head_type,
     )? != luminus_checker_asking::shapes::Kind::FunctionType
     {
-        return Ok(given_up(&mut check.asking(), head));
+        return Ok(given_up(&mut check.checker.rules, head));
     }
     let telescope = check.checker.rules.converting().telescope(head_type)?;
     let signs = check.checker.rules.converting().signature(&telescope)?;
@@ -154,7 +153,7 @@ pub(crate) fn formed<'s>(
             None if sign.asked != Asked::Written => {}
             // A type parameter is written: one left out is found as a
             // call finds it.
-            None => return Ok(given_up(&mut check.asking(), head)),
+            None => return Ok(given_up(&mut check.checker.rules, head)),
         }
         check.checker.rules.converting().bind(&mut probe)?;
     }
@@ -165,7 +164,7 @@ pub(crate) fn formed<'s>(
             return crate::calls::written::call_with(check, node, head, subject, Vec::new(), None)
                 .map(Some);
         }
-        return Ok(given_up(&mut check.asking(), head));
+        return Ok(given_up(&mut check.checker.rules, head));
     }
 
     let depth = check.checker.scope.entries().len();
@@ -301,8 +300,8 @@ pub(crate) fn formed<'s>(
 
 /// The head of what is no some-type, walked to tell, given up: it is
 /// read again as it is written. None.
-fn given_up(check: &mut Asking<'_, '_>, head: Typed) -> Option<Typed> {
-    check.typing().given_up(head);
+fn given_up(rules: &mut luminus_rules::Check<'_>, head: Typed) -> Option<Typed> {
+    rules.typing().given_up(head);
     None
 }
 

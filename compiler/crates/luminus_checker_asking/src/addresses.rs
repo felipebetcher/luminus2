@@ -211,20 +211,18 @@ pub fn sum<'s>(
     one: Value,
     other: Value,
 ) -> Stopping<Value> {
-    if is_zero(check, other)? {
+    if is_zero(&mut check.checker.rules, other)? {
         return Ok(one);
     }
-    if is_zero(check, one)? {
+    if is_zero(&mut check.checker.rules, one)? {
         return Ok(other);
     }
     crate::library::applied(check, natural_sum, &[one, other])
 }
 
 /// Whether a number computes to 0.
-pub fn is_zero(check: &mut Asking<'_, '_>, number: Value) -> Stopping<bool> {
-    Ok(check
-        .checker
-        .rules
+pub fn is_zero(rules: &mut luminus_rules::Check<'_>, number: Value) -> Stopping<bool> {
+    Ok(rules
         .converting()
         .closed_natural(number)?
         .is_some_and(|words| words.iter().all(|&word| word == 0)))

@@ -1965,7 +1965,7 @@ pub fn field_signs(
     type_: Value,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let fields = check.rules.fields(type_)?;
-    signs_of(check, type_, fields)
+    signs_of(&mut check.rules, type_, fields)
 }
 
 /// The fields of a value of a type with their names, read off its
@@ -1978,7 +1978,7 @@ pub fn constructor_field_signs(
     value: Option<Value>,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let fields = check.typing().fields_by_constructor(type_, value)?;
-    signs_of(check, type_, fields)
+    signs_of(&mut check.rules, type_, fields)
 }
 
 /// The fields of the constructor of that number of a type, with the
@@ -1989,25 +1989,25 @@ pub fn constructor_field_signs_at(
     constructor: luminus_rules::terms::ConstructorNumber,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let fields = check.typing().fields_at_constructor(type_, constructor)?;
-    signs_of(check, type_, fields)
+    signs_of(&mut check.rules, type_, fields)
 }
 
 // tidy(decides shape): waits on an unknown head where the fields of a type are asked
 fn signs_of(
-    check: &mut Checker<'_>,
+    rules: &mut luminus_rules::Check<'_>,
     type_: Value,
     fields: Option<luminus_rules::Fields>,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let Some(fields) = fields else {
-        let weak = check.rules.converting().weak_head(type_)?;
-        if let Some((unknown, _)) = check.typing().shape(weak)?.0.unknown() {
+        let weak = rules.converting().weak_head(type_)?;
+        if let Some((unknown, _)) = rules.typing().shape(weak)?.0.unknown() {
             return Err(luminus_checker_state::checker::waits(unknown));
         }
         return Ok(None);
     };
     let signs = match &fields.telescope {
         Some(telescope) => {
-            let all = check.rules.converting().signature(telescope)?;
+            let all = rules.converting().signature(telescope)?;
             all[telescope.given() as usize..].to_vec()
         }
         None => Vec::new(),

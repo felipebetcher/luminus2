@@ -15,7 +15,6 @@ use crate::definitions::roles::{RoleOwed, defined_ahead, state_role};
 use crate::definitions::types::type_definition;
 use crate::walk::entries::not_built;
 use crate::walk::root::Walking;
-use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{
@@ -40,10 +39,10 @@ use std::sync::Arc;
 /// decided when the block ends.
 // tidy(drops_error): what a member is is decided by its type as soon as that is known, and where
 // that waits or is not read, where the block ends (`actions.rs`, `settle`)
-pub(crate) fn decide_by_type(check: &mut Asking<'_, '_>, member: Member, type_: Value) {
-    let decided = match check.typing().acts_by_type(type_) {
+pub(crate) fn decide_by_type(rules: &mut luminus_rules::Check<'_>, member: Member, type_: Value) {
+    let decided = match rules.typing().acts_by_type(type_) {
         Ok(true) => Some(true),
-        Ok(false) => match check.checker.rules.converting().telescope(type_) {
+        Ok(false) => match rules.converting().telescope(type_) {
             Ok(telescope) if telescope.kind() == Some(Kind::Erased) => Some(false),
             _ => None,
         },
@@ -57,7 +56,7 @@ pub(crate) fn decide_by_type(check: &mut Asking<'_, '_>, member: Member, type_: 
             },
             false => Acts::No,
         };
-        check.checker.rules.state_acts(member, acts);
+        rules.state_acts(member, acts);
     }
 }
 
@@ -168,7 +167,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
             let reserved = reserve(&mut check.checker, at_name(name));
             // Its attributes are the definition's, and stand where the
             // definition may have them (`language/syntax.md`, Attributes).
-            let target = definition_target(check, written);
+            let target = definition_target(&check.checker.here, written);
             let attributes = luminus_checker_state::attributes::read(
                 &mut check.checker,
                 statement.attributes(statement.root()),
@@ -205,7 +204,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
             let mut class_refused = false;
             let placed = match (&read, type_) {
                 (Some(attributes), Some(type_)) => {
-                    match declared_kind(&mut check.asking(), type_) {
+                    match declared_kind(&mut check.checker.rules, type_) {
                         Ok(kind) => luminus_checker_state::attributes::placed(
                             &mut check.checker,
                             attributes,
@@ -235,7 +234,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
             };
             let member = match type_ {
                 Some(type_) => {
-                    decide_by_type(&mut check.asking(), reserved, type_);
+                    decide_by_type(&mut check.checker.rules, reserved, type_);
                     Some(reserved)
                 }
                 None => {
@@ -491,7 +490,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                         failed_named(&mut check.checker, exports, written, member);
                         return Err(stop);
                     }
-                    defined_ahead(check, before, member);
+                    defined_ahead(&mut check.statement_owed, before, member);
                     return Ok(());
                 }
                 // A `type` declared ahead is the member its declaration
@@ -532,7 +531,7 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                     failed_named(&mut check.checker, exports, written, member);
                     return untyped(check, written, Err(stop));
                 }
-                defined_ahead(check, before, member);
+                defined_ahead(&mut check.statement_owed, before, member);
                 return untyped(check, written, outcome);
             }
             let written = new_name(&mut check.checker, name)?;
@@ -944,9 +943,12 @@ fn untyped(check: &mut Walking<'_>, name: &str, outcome: Stopping<()>) -> Stoppi
 /// shows, for the attributes of the declaration: the first definition of
 /// the name after it, which its file holds. O(the statements between the
 /// two).
-fn definition_target(check: &Walking<'_>, name: &str) -> luminus_checker_state::attributes::Target {
-    let after = check.checker.here.statement_index() as usize + 1;
-    let statements = check.checker.here.statements();
+fn definition_target(
+    here: &luminus_checker_state::here::StatementInWork<'_>,
+    name: &str,
+) -> luminus_checker_state::attributes::Target {
+    let after = here.statement_index() as usize + 1;
+    let statements = here.statements();
     statements[after.min(statements.len())..]
         .iter()
         .find_map(
@@ -973,6 +975,9 @@ fn definition_target(check: &Walking<'_>, name: &str) -> luminus_checker_state::
 }
 
 /// What a declaration is by its type, for the place of its attributes.
-fn declared_kind(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<luminus_rules::Declared> {
-    Ok(check.typing().declared_class(type_, false, None)?)
+fn declared_kind(
+    rules: &mut luminus_rules::Check<'_>,
+    type_: Value,
+) -> Stopping<luminus_rules::Declared> {
+    Ok(rules.typing().declared_class(type_, false, None)?)
 }

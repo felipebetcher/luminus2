@@ -148,7 +148,7 @@ pub(crate) fn sorted(
         // A field of a record a statement opened is the name the
         // statement gave it, used by that name or by the path.
         if let Some(field) = luminus_checker_asking::unify::named_field(
-            &mut check.asking(),
+            &mut check.checker.rules,
             token.local,
             &token.path,
         )? {

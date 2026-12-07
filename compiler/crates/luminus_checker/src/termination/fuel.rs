@@ -44,11 +44,8 @@ use luminus_rules::{BinderPart, DefaultPart, DefaultShape, Typed, Value};
 
 /// Whether the library gives a fuel: a run with no prelude gives none,
 /// and its loops go down by a list or are refused.
-pub(crate) fn available(check: &mut luminus_checker_state::checker::Checker<'_>) -> bool {
-    check
-        .members
-        .offered(Role::EveryNaturalIsAccessible)
-        .is_some()
+pub(crate) fn available(members: &mut luminus_checker_state::members::Members<'_>) -> bool {
+    members.offered(Role::EveryNaturalIsAccessible).is_some()
 }
 
 /// The fuel binder of a join point's type: its type,

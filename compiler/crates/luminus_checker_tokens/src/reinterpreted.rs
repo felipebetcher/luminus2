@@ -46,7 +46,6 @@
 
 use super::*;
 use crate::view::Tokens;
-use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_search::view::Searching;
@@ -67,8 +66,8 @@ struct Cell {
     part: Value,
 }
 
-fn cell(check: &mut Asking<'_, '_>, held: &Held) -> Stopping<Cell> {
-    let Some([of, at, content, part]) = check.typing().access_parts(held.type_)? else {
+fn cell(rules: &mut luminus_rules::Check<'_>, held: &Held) -> Stopping<Cell> {
+    let Some([of, at, content, part]) = rules.typing().access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(Cell {
@@ -97,7 +96,7 @@ pub(crate) fn cut_by(
         return Ok(None);
     };
     let mut held = held;
-    let token = cell(&mut check.asking(), &held)?;
+    let token = cell(&mut check.checker.rules, &held)?;
     // A cell that is no bytes goes to its bytes first.
     if luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, token.of)?
         .is_none()
@@ -109,7 +108,7 @@ pub(crate) fn cut_by(
         }
     }
     // Bytes, as many as a cell of `to` or more: the first of them taken.
-    let bytes = cell(&mut check.asking(), &held)?;
+    let bytes = cell(&mut check.checker.rules, &held)?;
     let count =
         luminus_checker_asking::library::bytes_count(&mut check.asking().checker.rules, bytes.of)?
             .ok_or(luminus_rules::Wrong::malformed())?;
@@ -235,7 +234,7 @@ pub(crate) fn mended(
             Some(None)
         )
     {
-        let bytes = cell(&mut check.asking(), &held)?;
+        let bytes = cell(&mut check.checker.rules, &held)?;
         let holds = match luminus_checker_asking::heads::content_value(
             &mut check.asking(),
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -335,7 +334,7 @@ fn to_bytes<'s>(
     instance: &Instance<'s>,
     held: &Held,
 ) -> Stopping<Held> {
-    let token = cell(&mut check.asking(), held)?;
+    let token = cell(&mut check.checker.rules, held)?;
     let whole =
         luminus_checker_asking::heads::is_whole(&mut check.asking(), held.type_, token.part)?;
     let mut given = vec![
@@ -373,7 +372,7 @@ fn from_bytes<'s>(
     held: &Held,
     to: Value,
 ) -> Stopping<Held> {
-    let bytes = cell(&mut check.asking(), held)?;
+    let bytes = cell(&mut check.checker.rules, held)?;
     // Which move is chosen reads the content where the step stands, the
     // comparison with empty cells too: through the door of a loop's head,
     // which keeps a part either rests on. Bytes `.Uninitialized` whole

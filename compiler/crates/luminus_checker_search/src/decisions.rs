@@ -124,7 +124,7 @@ fn field_member<'s>(
         .rules
         .converting()
         .argument_at(fields, parameters.count() + index as u32)?;
-    head_member(check, held, own)
+    head_member(&mut check.checker.rules, held, own)
 }
 
 /// The number of the field of that name of a record type.
@@ -256,7 +256,7 @@ fn decides<'s>(
 // tidy(decides shape): the member a value is read to through the unfoldings of its own block
 // tidy(decides unfold): the member a value calls: no goal
 fn head_member<'s>(
-    check: &mut Searching<'_, 's>,
+    rules: &mut luminus_rules::Check<'s>,
     value: Value,
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
 ) -> Stopping<Option<MemberOf<'s>>> {
@@ -266,7 +266,7 @@ fn head_member<'s>(
     };
     let mut value = value;
     loop {
-        let (shape, forced) = check.typing().shape(value)?;
+        let (shape, forced) = rules.typing().shape(value)?;
         match shape {
             Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => {
                 return Ok(Some((mentioned.block, mentioned.member)));
@@ -274,7 +274,7 @@ fn head_member<'s>(
             Shape::Neutral(neutral) => {
                 let mut eliminated = Some(neutral);
                 while let Some(at) = eliminated {
-                    let read = check.checker.rules.neutral(at);
+                    let read = rules.neutral(at);
                     if read
                         .elimination
                         .and_then(luminus_rules::EliminationShape::case)
@@ -284,11 +284,11 @@ fn head_member<'s>(
                     }
                     eliminated = read.of;
                 }
-                let found = match check.checker.rules.neutral(neutral).head {
+                let found = match rules.neutral(neutral).head {
                     luminus_rules::HeadShape::Definition(mentioned) => {
                         Some((mentioned.block, mentioned.member))
                     }
-                    luminus_rules::HeadShape::Member(member) => check
+                    luminus_rules::HeadShape::Member(member) => rules
                         .typing()
                         .shape(member)?
                         .0
@@ -303,7 +303,7 @@ fn head_member<'s>(
                     | HeadShape::Decided(_) => None,
                 };
                 match found {
-                    Some((block, _)) if is_own(block) => match check.typing().unfold(neutral)? {
+                    Some((block, _)) if is_own(block) => match rules.typing().unfold(neutral)? {
                         Some(next) => value = next,
                         None => return Ok(None),
                     },
@@ -311,11 +311,11 @@ fn head_member<'s>(
                 }
             }
             Shape::Function => {
-                let mut telescope = check.typing().open(forced)?;
+                let mut telescope = rules.typing().open(forced)?;
                 while telescope.given() < telescope.count() {
-                    check.checker.rules.converting().bind(&mut telescope)?;
+                    rules.converting().bind(&mut telescope)?;
                 }
-                value = check.checker.rules.converting().result(&telescope)?;
+                value = rules.converting().result(&telescope)?;
             }
             Shape::Sort(..)
             | Shape::FunctionType

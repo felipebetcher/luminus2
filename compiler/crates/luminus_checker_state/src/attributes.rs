@@ -551,13 +551,13 @@ pub fn placed(
     if let Some(node) = attributes.runs
         && *declared != Declared::Function(Kind::Runs)
     {
-        return Err(misplaced(check, entry_of(check, node), node));
+        return Err(misplaced(check, entry_of(&check.here, node), node));
     }
     // A log stands before a former: a declaration that gives a sort.
     if let Some((node, _)) = attributes.log
         && !matches!(declared, Declared::Sort { .. })
     {
-        return Err(misplaced(check, entry_of(check, node), node));
+        return Err(misplaced(check, entry_of(&check.here, node), node));
     }
     Ok(())
 }
@@ -592,7 +592,7 @@ pub fn stated_of_external(
         Err(luminus_rules::WrittenRefused::OnValues) => attributes.on_values,
     };
     let node = node.ok_or(luminus_rules::Wrong::malformed())?;
-    Err(misplaced(check, entry_of(check, node), node))
+    Err(misplaced(check, entry_of(&check.here, node), node))
 }
 
 /// An argument as its shape reads it.
@@ -654,8 +654,8 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
 }
 
 /// The row of the attribute at `node`.
-fn entry_of(check: &Checker<'_>, node: Node) -> &'static Entry {
-    let statement = check.here.statement();
+fn entry_of(here: &crate::here::StatementInWork<'_>, node: Node) -> &'static Entry {
+    let statement = here.statement();
     let name = AttributeName::named(statement.text(statement.attribute(node).name));
     &TABLE[row_of(name.expect("an attribute read is in the table"))]
 }
@@ -689,5 +689,5 @@ fn misplaced(check: &mut Checker<'_>, entry: &Entry, node: Node) -> Stop {
 /// no tag, is `ghost` or `tracked`, or has a last constructor `W` does not
 /// hold, and a `log` that names no binder of the former, or one twice.
 pub fn does_not_fit(check: &mut Checker<'_>, node: Node) -> Stop {
-    misplaced(check, entry_of(check, node), node)
+    misplaced(check, entry_of(&check.here, node), node)
 }

@@ -39,7 +39,6 @@ use luminus_checker_asking::function_drivers::{Item, argument_holes, driven, of_
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
-use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -472,8 +471,8 @@ pub(crate) fn function_read<'s>(
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
     // its binders (`local_recursion.rs`, `local_recursion`).
-    let recursive =
-        names_nothing && crate::loops::local_recursion::calls_itself(check, label, Some(body));
+    let recursive = names_nothing
+        && crate::loops::local_recursion::calls_itself(&check.checker.here, label, Some(body));
     let names: Vec<Option<&'s str>> = binders
         .iter()
         .map(|item| match item {
@@ -822,7 +821,7 @@ pub(crate) fn kind_asked(
     kind: Option<Kind>,
     expected: Expected,
 ) -> Stopping<luminus_checker_state::checker::CheckAsked> {
-    let section = match (kind, expected_kind(check.checker(), expected)?) {
+    let section = match (kind, expected_kind(&mut check.rules, expected)?) {
         (Some(stated), Some(asked)) if stated != asked => Some("theory.md#where-marks-are-written"),
         (Some(_) | None, _) => None,
     };
@@ -838,13 +837,12 @@ pub(crate) fn kind_asked(
 // unknown expected is none, and the function's own type solves it, as the rule of a function does
 // not wait (`luminus_rules`, a function type holds its kind)
 pub(crate) fn expected_kind(
-    check: &mut luminus_checker_state::checker::Checker<'_>,
+    rules: &mut luminus_rules::Check<'_>,
     expected: Expected,
 ) -> Stopping<Option<Kind>> {
     // As it stands: an unknown expected is no function type, and the
     // function's own type solves it.
-    if check
-        .rules
+    if rules
         .converting()
         .weak_head(expected.type_())?
         .as_it_stands()
@@ -853,5 +851,5 @@ pub(crate) fn expected_kind(
     {
         return Ok(None);
     }
-    Ok(check.rules.converting().telescope(expected.type_())?.kind())
+    Ok(rules.converting().telescope(expected.type_())?.kind())
 }

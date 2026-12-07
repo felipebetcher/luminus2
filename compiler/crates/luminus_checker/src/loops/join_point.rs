@@ -158,7 +158,7 @@ pub(crate) fn loop_<'s>(
             )?;
             let depth = check.checker.scope.entries().len();
             let own_ends = crate::writes::ends_begun(
-                check,
+                &mut check.frames,
                 Ends {
                     result,
                     written: handed.0.clone(),
@@ -267,7 +267,7 @@ fn join_in<'s>(
 ) -> Stopping<InWork<'s>> {
     // A loop that may end has a fuel, last, whose measure is found once
     // its body is walked (`measure.rs`).
-    let fueled = !unbounded && crate::termination::fuel::available(check.checker());
+    let fueled = !unbounded && crate::termination::fuel::available(&mut check.checker.members);
     let result = check.frames.get::<Ends>(ends).result;
     // Where its exits meet and what crosses is not decided yet, its result
     // is decided with the meeting, and read under its binders.
@@ -412,12 +412,7 @@ fn join_in<'s>(
                         .map(|entry| entry.local)
                         .collect();
                     let reads = (rebinding.clone(), level, layout.given());
-                    luminus_checker_asking::heads::enters(
-                        &mut check.asking(),
-                        head,
-                        reads,
-                        &binders,
-                    );
+                    luminus_checker_asking::heads::enters(&mut check.asking, head, reads, &binders);
                 }
                 under_binders(check, (&rebinding, level), |check| {
                     luminus_checker_tokens::in_front::body(check, (asked, Some(ends)), |check| {

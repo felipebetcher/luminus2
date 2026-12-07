@@ -440,14 +440,14 @@ fn declared_addresses<'s>(check: &mut Walking<'s>) -> Stopping<Vec<(Value, Value
         let is_address = luminus_checker_state::checker::attempt(check, |check| {
             let address = address(check)?;
             Ok(Tried::<(), bool>::GivenUp(
-                pointee(&mut check.asking(), address)?.is_some(),
+                pointee(&mut check.checker.rules, address)?.is_some(),
             ))
         })?;
         if !matches!(is_address, Tried::GivenUp(true)) {
             continue;
         }
         let address = address(check)?;
-        if let Some(pointee) = pointee(&mut check.asking(), address)? {
+        if let Some(pointee) = pointee(&mut check.checker.rules, address)? {
             addresses.push((address, pointee));
         }
     }
@@ -456,25 +456,23 @@ fn declared_addresses<'s>(check: &mut Walking<'s>) -> Stopping<Vec<(Value, Value
 
 /// The type a value of type `Pointer(T)` points to; none for a value of
 /// any other type.
-fn pointee(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<Value>> {
-    let Some(type_) = check.typing().type_of_value(value)? else {
+fn pointee(rules: &mut luminus_rules::Check<'_>, value: Value) -> Stopping<Option<Value>> {
+    let Some(type_) = rules.typing().type_of_value(value)? else {
         return Ok(None);
     };
-    Ok(
-        match check.checker.rules.converting().known_applied(type_)? {
-            Some((
-                luminus_rules::terms::Known::Former {
-                    memory: Some(luminus_rules::terms::Memory::Pointer),
-                    ..
-                },
-                pointee,
-            )) => match pointee[..] {
-                [pointee] => Some(pointee),
-                _ => None,
+    Ok(match rules.converting().known_applied(type_)? {
+        Some((
+            luminus_rules::terms::Known::Former {
+                memory: Some(luminus_rules::terms::Memory::Pointer),
+                ..
             },
+            pointee,
+        )) => match pointee[..] {
+            [pointee] => Some(pointee),
             _ => None,
         },
-    )
+        _ => None,
+    })
 }
 
 /// The whole `Device` at a declared address of type `Pointer(held)`:
@@ -581,9 +579,9 @@ enum Asked {
 
 /// Whether a path that leaves to `depth` of the scope leaves the body of
 /// `main`.
-pub(crate) fn leaves_main(check: &Walking<'_>, depth: usize) -> bool {
-    check
-        .statement_walk
-        .main_body()
-        .is_some_and(|body| depth <= body)
+pub(crate) fn leaves_main(
+    statement_walk: &crate::walk::statement::StatementWalk<'_>,
+    depth: usize,
+) -> bool {
+    statement_walk.main_body().is_some_and(|body| depth <= body)
 }

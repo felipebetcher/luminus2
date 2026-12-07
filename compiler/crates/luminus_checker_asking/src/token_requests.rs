@@ -366,7 +366,7 @@ fn matched(
     let asked = check.checker.rules.converting().force(asked)?;
     let variable = match check.typing().shape(asked)? {
         (Shape::Unknown { unknown, .. }, _) => Some(Variable::Unknown(unknown)),
-        (Shape::Local(local), _) if crate::token_requests::stands_for_last(check, asked) => {
+        (Shape::Local(local), _) if crate::token_requests::stands_for_last(check.asking, asked) => {
             Some(Variable::Last(local))
         }
         _ => None,
@@ -648,9 +648,8 @@ impl Rooted {
 /// Whether a value is a variable that stands for a binder given last of
 /// a call in work, while its other arguments are walked: what the search
 /// reads there is open. O(the calls in work and what they give last).
-fn stands_for_last(check: &Asking<'_, '_>, value: Value) -> bool {
-    check
-        .asking
+fn stands_for_last(asking: &crate::view::AskingKept<'_>, value: Value) -> bool {
+    asking
         .given_last_standing()
         .any(|standing| Value::from(standing) == value)
 }

@@ -194,20 +194,20 @@ pub fn path_mentioned(
 /// type.
 pub fn field_written(check: &mut Tokens<'_, '_>, typed: Typed, field: u32) -> Stopping<Typed> {
     let subject = check.checker.rules.counting().subject();
-    field_written_under(check, &subject, typed, field)
+    field_written_under(&mut check.checker.rules, &subject, typed, field)
 }
 
 /// `field_written`, of a value written after its subject was announced:
 /// a use of a local in it is then read through the field, as the walk
 /// reads one it announced the subject of before it walked the value.
 pub(crate) fn field_written_under(
-    check: &mut Tokens<'_, '_>,
+    rules: &mut luminus_rules::Check<'_>,
     subject: &luminus_rules::Subject,
     typed: Typed,
     field: u32,
 ) -> Stopping<Typed> {
-    let typed = inferred_here(&mut check.checker.rules, typed)?;
-    Ok(check
+    let typed = inferred_here(rules, typed)?;
+    Ok(rules
         .typing()
         .projection(Fresh::NEW, typed, subject, field)?)
 }

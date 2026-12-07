@@ -45,8 +45,8 @@ use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_structures::natural;
 
 /// Whether nothing runs where the part in work stands.
-fn erased_here(check: &Walking<'_>) -> bool {
-    check.checker.rules.count_kept().position_here().erased()
+fn erased_here(rules: &luminus_rules::Check<'_>) -> bool {
+    rules.count_kept().position_here().erased()
 }
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
@@ -93,9 +93,9 @@ fn array_of_length(check: &mut Asking<'_, '_>, like: ArrayType, length: Value) -
 }
 
 /// A type a rule may ask a part at, from its value.
-fn expected_of(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Expected> {
-    let typed = check.checker.rules.writing().written_typed(type_)?;
-    Ok(check.typing().as_expected(&typed)?)
+fn expected_of(rules: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<Expected> {
+    let typed = rules.writing().written_typed(type_)?;
+    Ok(rules.typing().as_expected(&typed)?)
 }
 
 /// A list written where an array is expected; none where none is.
@@ -129,7 +129,7 @@ pub(crate) fn repeated(
     let Some(array) = array_type(&mut check.asking().checker.rules, expected.type_())? else {
         return Ok(None);
     };
-    if erased_here(check) {
+    if erased_here(&check.checker.rules) {
         return repeated_cells(check, node, item, count, array).map(Some);
     }
     let natural = natural_expected(&mut check.asking(), node)?;
@@ -146,7 +146,7 @@ pub(crate) fn repeated(
         // other leaves the array no layout, which the rules refuse of
         // what holds it (`luminus_count`, LUS6002).
         let at_count = array_of_length(&mut check.asking(), array, length)?;
-        let asked = expected_of(&mut check.asking(), at_count)?;
+        let asked = expected_of(&mut check.checker.rules, at_count)?;
         let cells = cells_type(&mut check.asking(), node, array.held)?;
         let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
             let began = check.checker.rules.counting().began();
@@ -190,7 +190,7 @@ pub(super) fn repeated_cells(
     array: ArrayType,
 ) -> Stopping<Typed> {
     let cells = cells_type(&mut check.asking(), node, array.held)?;
-    let asked = expected_of(&mut check.asking(), cells)?;
+    let asked = expected_of(&mut check.checker.rules, cells)?;
     let walked = luminus_rules::Typing::part_apart(check, |check| {
         let typed = crate::operators::literals::repeated(check, node, item, count)?;
         luminus_checker_tokens::checked::checked(&mut check.tokens(), node, typed, asked)
@@ -220,7 +220,7 @@ fn literal<'s>(
         _ => Some(array_at(&mut check.asking(), node, array, count)?),
     };
     let asked = match at_count {
-        Some(type_) => expected_of(&mut check.asking(), type_)?,
+        Some(type_) => expected_of(&mut check.checker.rules, type_)?,
         None => expected,
     };
     let items = if repeated {
@@ -231,8 +231,8 @@ fn literal<'s>(
             .unwrap_or(0)
     };
     let cells = cells_type(&mut check.asking(), node, array.held)?;
-    let typed = if erased_here(check) && !repeated {
-        let list = expected_of(&mut check.asking(), cells)?;
+    let typed = if erased_here(&check.checker.rules) && !repeated {
+        let list = expected_of(&mut check.checker.rules, cells)?;
         let walked = luminus_rules::Typing::part_apart(check, |check| {
             let step = check.typing().list(Fresh::NEW, list, items)?;
             luminus_checker_asking::parts::driven(check, step, |check, position, expected| {

@@ -314,7 +314,7 @@ fn definition_of<'s>(
     if let Some(declared_type) = declared_type {
         let (typed, type_) = signature(check, reserved, declared_type, TypeEnds::BeforeItsValue)?;
         check.checker.rules.declare(reserved, &typed)?;
-        decide_by_type(&mut check.asking(), reserved, type_);
+        decide_by_type(&mut check.checker.rules, reserved, type_);
         *member = Some(reserved);
         body(check, reserved, value, first)?;
         return top_level_class(check.checker(), type_, false, None, declared_type);
@@ -345,7 +345,7 @@ fn definition_of<'s>(
                 .name_label(label.map(|label| (label, reserved)));
             defining(check, reserved);
             let type_ = check.typing().value(signature)?;
-            decide_by_type(&mut check.asking(), reserved, type_);
+            decide_by_type(&mut check.checker.rules, reserved, type_);
             *member = Some(reserved);
             Ok(())
         };
@@ -534,7 +534,7 @@ fn own_body<'s>(
                     lambda(check, function, (parameters, body), expected, awaited.body)
                 }
                 (None, Some(FunctionWritten::Function { .. })) => {
-                    let kind = expected_kind(check.checker(), expected)?;
+                    let kind = expected_kind(&mut check.checker.rules, expected)?;
                     let before = Before::Expected(expected.type_());
                     let written = self::function(check, function, kind, before, awaited)?;
                     against_declared(&mut check.tokens(), value, written.typed, expected)

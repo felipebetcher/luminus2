@@ -405,7 +405,7 @@ pub(super) fn written<'s>(
     }
     // A rest reached on several paths, by the sides of an or-pattern, is
     // a label (`sides`).
-    match has_sides(check, pattern) {
+    match has_sides(&check.checker.here, pattern) {
         true => {
             let names = goes_on.map(|reached| reached.names).unwrap_or_default();
             in_block(check, |check, writing| {

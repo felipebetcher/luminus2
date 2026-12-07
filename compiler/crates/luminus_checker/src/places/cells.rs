@@ -423,8 +423,8 @@ fn in_front(
 }
 
 /// The cell a local is the address of; none for any other.
-pub(crate) fn cell_of(check: &Walking<'_>, local: Local) -> Option<Cell> {
-    check.cells.cells.get(&local).copied()
+pub(crate) fn cell_of(cells: &crate::places::cells::Cells, local: Local) -> Option<Cell> {
+    cells.cells.get(&local).copied()
 }
 
 /// A read by name of a local with an address: where code runs, `read` or

@@ -13,7 +13,6 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
-use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
@@ -57,11 +56,15 @@ pub(crate) struct Recursive<'s> {
 
 /// Whether the body of a function written in a body mentions `self` or
 /// its label: the function calls itself. O(the nodes of the body).
-pub(crate) fn calls_itself(check: &Walking<'_>, label: Option<Name>, body: Option<Node>) -> bool {
+pub(crate) fn calls_itself(
+    here: &luminus_checker_state::here::StatementInWork<'_>,
+    label: Option<Name>,
+    body: Option<Node>,
+) -> bool {
     let Some(body) = body else {
         return false;
     };
-    let statement = check.checker.here.statement();
+    let statement = here.statement();
     let label = label.map(|label| statement.text(label));
     luminus_names::blocks::walk_from(
         statement,
@@ -132,7 +135,7 @@ fn recursive_join<'s>(
     let interned = label.map(|label| check.checker.rules.name(label));
     // The join point has a fuel after the function's binders, whose
     // measure is found once its body is walked (`measure.rs`).
-    let fueled = crate::termination::fuel::available(check.checker());
+    let fueled = crate::termination::fuel::available(&mut check.checker.members);
     let mut made = None;
     let declaring = check.typing().join_begins(Fresh::NEW, interned);
     let written = match fueled {
