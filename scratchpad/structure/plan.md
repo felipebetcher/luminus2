@@ -1,0 +1,105 @@
+# The plan of the organising
+
+This phase makes the compiler's code easier to maintain, easier to add a
+feature to, and harder to break the same way twice. The code is organised
+first. The rules and the language are worked on after, in organised code.
+Speed is not an aim of this phase.
+
+Whoever coordinates reads this file first, and after every break. The
+steps run in this order.
+
+## What a task must say
+
+- The step below it advances, and the number of that step it moves.
+- A task outside the steps is started for two reasons only: it blocks a
+  step, or the owner asked for it.
+- A cost, a slow program or a wrong verdict found on the way is written in
+  `scratchpad/specification/failing.md` and waits for step 6, unless it
+  blocks a step.
+- A task that moves code must make an access narrower, by a number. A move
+  that leaves every access as it was is not a result.
+
+## The steps
+
+Measured on `6a2e9b345` (2026-12-07).
+
+### 0. Three small fixes. Done.
+
+### 1. The ground. Done.
+
+The lists of `structure.rs` are marks beside the code (`luminus_tidy`:
+1208 marks, 0 refused). The unused dependencies and re-exports are gone.
+The measures are pinned (`tools/structure/pins.py`: 63 held).
+
+### 2. Folders and files by concept. Done.
+
+23 files of the sources are still over 1,500 lines. Each is split with
+the step that organises its concept, not before.
+
+### 3. State by its owner, and views in place of the ring of layers. Open.
+
+Done: the layers of work, conversion, the count, typing and the writer
+are each a part and a view, and forward nothing. Every attempt is a
+bracket.
+
+Left, in this order:
+
+| What | Now | Aim |
+|---|---|---|
+| a. The flat check: the rules stand side by side, and a rule names the parts it takes | 88 `evaluating(\|` closures in `luminus_rules`, 20 `Deref` impls, the marks of an attempt chained by hand | 0, 0, one function over the parts |
+| b. `CheckerState` by owner, and the checker's views | one struct of 33 fields, 16 visible to the crate | parts with private fields |
+| c. `Region` of the values by owner | 42 fields, 41 visible to the crate | 7 parts with private fields |
+| d. What the ports left wide | `CountKept` 50 fields of 3 owners, 30 visible to the crate; `TypingKept` 6 visible; `ConversionKept` 4 visible | each field private to its owner |
+
+### 4. The map of the crates. Not started.
+
+| What | Now | Aim |
+|---|---|---|
+| The search of proofs | one crate, a knot of 82 items, files of 4,788, 2,372 and 1,937 lines | four crates (goals, decided theories, the library's propositions, the driver), a knot of 11 |
+| The layout | inside `luminus_conversion` (`layout.rs`, 1,758 lines) | a crate of its own |
+| The reading of paths | `luminus_checker_state/src/path_index.rs` | in `luminus_count`, one version |
+| The knots of items | checker 279, tokens 102, typing 39 | cut where the edge is not the theory's recursion |
+| The names of the crates | by layer | by concept |
+
+### 5. One place for each question, and types that refuse the mistake. Partly done.
+
+Done: only the rules build `Expected` and `Comparison`; one reading of a
+statement's paths, checked by the replay in every check; one reader of
+which unknowns are open; one lookup of the member playing a role.
+
+Left:
+
+- `Typed` is built only by the rules.
+- `Value` is closed: above conversion, the head of a value is read
+  through the door that waits. 13 readers read variants raw today
+  (`designs/base.md`).
+- The copies of `copies.md` not yet one function.
+- The six questions of the index the replay does not check.
+
+### 6. The rules and the language, in organised code. Not started.
+
+The waits, the order of a statement's end, the repair of records, the 68
+failures of the combinations, and the costs recorded in `failing.md`.
+
+## The numbers that say the organising worked
+
+| Measure | At the start | Now |
+|---|---|---|
+| `pub` items no other crate names | 763 | 82 |
+| Files over 1,500 lines | 35 | 23 |
+| Functions that only forward between layers | 375 | 0 in the five layers ported |
+| Closures that only split a borrow | 484 | 88 |
+| Items in a knot | 638 | 574 |
+| Modules in a cycle | 265 | 316 |
+
+The modules in a cycle went up with the files split in step 2. They come
+down with steps 3 and 4.
+
+## Where the designs are
+
+`scratchpad/structure/designs/`: `contexts.md` and `verify-contexts.md`
+(the parts and the views), `close-attempts.md`, `checker.md`, `base.md`,
+`conversion.md`. Where the code or the text of the language says
+otherwise, it wins. What each port left open is in `failing.md`, in "The
+layers of the rules, after the ports to parts and views" and "The marks
+of an attempt that are still written by hand".
