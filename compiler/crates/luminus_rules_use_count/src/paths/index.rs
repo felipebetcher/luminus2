@@ -230,7 +230,6 @@ pub(crate) struct Answer {
     pub(crate) stamp: u32,
     pub(crate) local: Local,
     pub(crate) path: Vec<u32>,
-    pub(crate) spent: Option<Spot>,
     pub(crate) walked_apart: Option<u32>,
     /// What was asked and answered, whether the search's choice of a
     /// token rests on it, and what the search's driver said of it
@@ -1356,20 +1355,26 @@ impl Counting<'_, '_> {
         let point =
             standing.map_or_else(|| Point::Ending(self.count.record_writing()), Point::Marked);
         let stamp = self.count.log_stamp(last);
+        // The part walked apart that holds what the answer read: the
+        // binding, of whether a local is bound; else the last event.
+        let read = match asked {
+            Asked::Bound(true) => self
+                .count
+                .index()
+                .bound
+                .get(&local)
+                .map_or(last, |&(_, at)| at),
+            Asked::Spent { .. } | Asked::Opened(_) | Asked::Bound(false) => last,
+        };
         let walked_apart = match point {
             Point::Marked(_) => None,
-            Point::Ending(writing) => self.count.walked_apart_holding(last, writing),
-        };
-        let spent = match asked {
-            Asked::Spent { spent, .. } => spent,
-            Asked::Opened(_) | Asked::Bound(_) => None,
+            Point::Ending(writing) => self.count.walked_apart_holding(read, writing),
         };
         let index = self.count.index_mut();
         index.answers.entry(point).or_default().push(Answer {
             stamp,
             local,
             path: path.to_vec(),
-            spent,
             walked_apart,
             asked,
             choice,
@@ -1439,6 +1444,13 @@ impl Counting<'_, '_> {
             let asked = Asked::Bound(bound.is_some());
             let said = self.compare(asked, Question::Bound { local }, None);
             self.keep_answer((local, &[]), (asked, Some(said)), None, false);
+            // Where the driver's answers are used, whether the local is
+            // bound is its; where it binds it, the index says where.
+            if account().1
+                && let Some(Asked::Bound(said)) = said.asked
+            {
+                return said.then(|| bound.unwrap_or((0, 0)));
+            }
         }
         bound
     }

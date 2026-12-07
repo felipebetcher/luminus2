@@ -2149,17 +2149,26 @@ impl CountKept {
                     answer.choice
                 );
             }
-            let found = match read {
-                Asked::Spent { spent, .. } => spent,
-                Asked::Opened(_) | Asked::Bound(_) => None,
+            // The answer the search used: the driver's where its answers
+            // are used, each checked; else the index's, checked where the
+            // search's choice of a token rests on it.
+            let alone = crate::paths::index::account().1;
+            let used = match answer.driver.and_then(|said| said.asked) {
+                Some(said) if alone => said,
+                _ => answer.asked,
             };
-            if answer.choice && found.is_some() != answer.spent.is_some() {
+            if (alone || answer.choice) && !used.agrees(read) {
+                let spent_of = |asked: Asked| match asked {
+                    Asked::Spent { spent, .. } => spent,
+                    Asked::Opened(_) | Asked::Bound(_) => None,
+                };
+                let (spent, found) = (spent_of(used), spent_of(read));
                 self.faults_mut().push(crate::faults::Fault {
                     kind: FaultKind::PathsParted,
                     local: Some(answer.local),
                     path: answer.path,
-                    place: answer.spent.or(found).unwrap_or(replay.blamed),
-                    other: found.or(answer.spent),
+                    place: spent.or(found).unwrap_or(replay.blamed),
+                    other: found.or(spent),
                     stuck: None,
                     type_: None,
                     found: None,
