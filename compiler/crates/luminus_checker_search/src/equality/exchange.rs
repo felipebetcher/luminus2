@@ -345,7 +345,7 @@ impl Exchange {
         if let Some(&number) = self.numbers.get(&node) {
             return Ok(number);
         }
-        let number = is_number_type(check, reader.nodes[node.0 as usize].type_)?;
+        let number = is_number_type(check.checker(), reader.nodes[node.0 as usize].type_)?;
         self.numbers.insert(node, number);
         Ok(number)
     }
@@ -423,14 +423,9 @@ impl Exchange {
 
 /// Whether a type is a number the arithmetic reads: the `Natural`, the
 /// `Integer`, a fraction type.
-fn is_number_type(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<bool> {
+fn is_number_type(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
     Ok(matches!(
-        check
-            .checker
-            .rules
-            .converting()
-            .numeric(type_)
-            .refused_as_none()?,
+        check.rules.converting().numeric(type_).refused_as_none()?,
         Some(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
     ))
 }
@@ -440,10 +435,10 @@ fn is_number_type(check: &mut Searching<'_, '_>, type_: Value) -> Stopping<bool>
 /// it reads, or a type with a view, whose values it reads by their
 /// numbers (`language/proofs.md`, Two procedures).
 pub(super) fn is_asked_of_the_arithmetic(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     type_: Value,
 ) -> Stopping<bool> {
-    Ok(is_number_type(check, type_)?
+    Ok(is_number_type(check.checker(), type_)?
         || luminus_checker_asking::views::view_of(&mut check.asking(), type_)?.is_some())
 }
 
@@ -464,7 +459,7 @@ fn numbers_of_pair(
         reader.nodes[left.0 as usize].value,
         reader.nodes[right.0 as usize].value,
     );
-    if is_number_type(check, of)? {
+    if is_number_type(check.checker(), of)? {
         return Ok(([of, one, other], None));
     }
     let Some(view) = luminus_checker_asking::views::view_of(&mut check.asking(), of)? else {

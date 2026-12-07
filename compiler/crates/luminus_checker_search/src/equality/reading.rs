@@ -277,7 +277,7 @@ fn intern_once<'s>(
         reader.locals.entry(local).or_default().push(node);
         return Ok(node);
     }
-    other_leaf(check, reader, forced, type_)
+    other_leaf(&mut check.asking(), reader, forced, type_)
 }
 
 /// Whether a value is a tuple or a constructor at its arguments, as it
@@ -388,7 +388,7 @@ fn call_node(
 // tidy(decides converts_with_parts_open): decided equality reads a goal: one leaf for values that
 // convert
 fn other_leaf(
-    check: &mut Searching<'_, '_>,
+    check: &mut Asking<'_, '_>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -847,7 +847,7 @@ fn tuple_head(
                 break;
             }
         }
-        let number = is_asked_of_the_arithmetic(check, types[position])?;
+        let number = is_asked_of_the_arithmetic(&mut check.asking(), types[position])?;
         positions.push(if read_later {
             Position::Fixed
         } else if check
@@ -1211,7 +1211,7 @@ fn read_head<'s>(
         } else if propositions[position] {
             Position::Skipped
         } else {
-            let number = is_asked_of_the_arithmetic(check, types[position])?;
+            let number = is_asked_of_the_arithmetic(&mut check.asking(), types[position])?;
             Position::Compared { number }
         });
     }

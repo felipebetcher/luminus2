@@ -120,7 +120,7 @@ pub mod operations;
 pub mod path_index;
 pub mod resolve;
 pub mod roles;
-pub mod said;
+pub(crate) mod said;
 pub mod scope;
 pub mod termination;
 pub mod unknowns;
