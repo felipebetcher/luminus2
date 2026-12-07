@@ -39,7 +39,7 @@ impl<'s> crate::admission::check::Check<'s> {
     /// states, and where it stands. Whoever runs the rules writes
     /// through them alone.
     pub fn writer(&self) -> &Writer<'s> {
-        self.work()
+        &self.writer
     }
 
     /// A name of the block in work, which the terms its rules write
@@ -226,12 +226,10 @@ impl<'s> crate::admission::check::Check<'s> {
     /// Whether a part can be the type of a member declared now: the
     /// member has no declaration, and the part is of a sort. O(1).
     fn is_type_of_member(&mut self, member: Member, type_: &Typed) -> Result<(), Refusal> {
-        if self.work().declaration(member).is_some() {
+        if self.writer.declaration(member).is_some() {
             return Err(Wrong::malformed().into());
         }
-        self.work_kept()
-            .alive(type_.attempt())
-            .map_err(Refusal::from)?;
+        self.work.alive(type_.attempt()).map_err(Refusal::from)?;
         // A type made under a refinement is a type there alone.
         if !self.converting().in_force(type_.refined()) {
             return Err(Wrong::Misplaced.into());
@@ -313,12 +311,12 @@ impl<'s> crate::admission::check::Check<'s> {
     /// the block freezes (`freeze`). O(the unknowns of the block).
     pub(crate) fn give_up_open(&mut self) {
         let open: Vec<Unknown> = self
-            .work()
+            .writer
             .builder
             .unsolved()
             .filter(|&unknown| {
                 matches!(
-                    self.entries().row(unknown),
+                    self.entries.row(unknown),
                     luminus_work::entries::Entry::Of { .. }
                 )
             })
@@ -349,7 +347,7 @@ impl<'s> crate::admission::check::Check<'s> {
         Result<(luminus_terms::Apart, Vec<usize>), NotFrozen>,
         crate::value::Region,
     ) {
-        let open = self.entries().open;
+        let open = self.entries.open;
         let (writer, region) = self.finish();
         let groups: Vec<Vec<Member>> = apart.iter().map(|(group, _)| group.clone()).collect();
         let mut set_apart = Vec::new();
@@ -385,10 +383,10 @@ impl<'s> crate::admission::check::Check<'s> {
         unknown: Unknown,
         type_: crate::value::Value,
     ) -> Result<(), luminus_work::run::Wrong> {
-        let made = self.entries().row(unknown);
+        let made = self.entries.row(unknown);
         if !matches!(made, luminus_work::entries::Entry::GivenUp)
-            || self.work().builder.unknown_depth(unknown) != Depth::OUTERMOST
-            || unknown.index() < self.entries().made()
+            || self.writer.builder.unknown_depth(unknown) != Depth::OUTERMOST
+            || unknown.index() < self.entries.made()
         {
             return Err(luminus_work::run::Wrong::malformed());
         }

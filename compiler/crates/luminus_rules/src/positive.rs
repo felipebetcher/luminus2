@@ -200,7 +200,7 @@ impl<'s> Check<'s> {
             heads: Heads::new(),
             bodies: Map::default(),
         };
-        let root = self.state().root();
+        let root = self.machine.root();
         for &former in formers {
             let mention = self.evaluating(|machine, work| {
                 machine.mention_of(work, root, Target::Own(former), None)
@@ -233,8 +233,8 @@ impl<'s> Check<'s> {
         parameters: u32,
     ) -> Rule<Option<(Member, Option<u32>)>> {
         for of in self
-            .state()
-            .constructor_mentions(self.work(), node.mention())
+            .machine
+            .constructor_mentions(&self.writer, node.mention())
         {
             let (mut telescope, declared) = self.converting().fields_of(node, of)?;
             if let Some(telescope) = &mut telescope {
@@ -255,13 +255,13 @@ impl<'s> Check<'s> {
             let Some(result) = self
                 .converting()
                 .settled_head(result)?
-                .member_applied(self.state().region())
+                .member_applied(self.machine.region())
             else {
                 return Err(Wrong::ConstructorResult.into());
             };
             let given = result.given();
             for index in parameters..given.count() {
-                let index = self.state().region().argument(given, index);
+                let index = self.machine.region().argument(given, index);
                 if self.occurs(reading, index.ok_or(Wrong::malformed())?, false)? {
                     return Ok(Some((of.global().member(), None)));
                 }
@@ -296,7 +296,7 @@ impl<'s> Check<'s> {
             Mentions::Somewhere | Mentions::UnderConstructors => return Ok(true),
         }
         for global in globals {
-            let found = match self.state().declaration(self.work(), global) {
+            let found = match self.machine.declaration(&self.writer, global) {
                 Some(Declaration::Former { .. }) => reading.block.contains(&global.member()),
                 Some(Declaration::Constructor { former, .. }) => {
                     choosing && reading.block.contains(&former)
@@ -320,15 +320,15 @@ impl<'s> Check<'s> {
         let type_ = self.evaluating(|machine, work| machine.force(work, type_))?;
         self.nested(|check| {
             // As written: an unknown is read below, where it waits.
-            if let Some(node) = type_.as_it_stands().application(check.state().region()) {
+            if let Some(node) = type_.as_it_stands().application(check.machine.region()) {
                 return check.strictly_applied(reading, type_, node);
             }
             match type_ {
                 Value::Sort(..) => Ok(true),
                 Value::Unknown(flexible) => {
-                    Err(Refusal::Stuck(check.state().region()[flexible].unknown()))
+                    Err(Refusal::Stuck(check.machine.region()[flexible].unknown()))
                 }
-                Value::Local(local) => match check.state().region()[local].value() {
+                Value::Local(local) => match check.machine.region()[local].value() {
                     Some(value) => check.strictly(reading, value),
                     None => Ok(true),
                 },
@@ -361,9 +361,9 @@ impl<'s> Check<'s> {
                 // A tuple is read field by field: what a definition gives may
                 // be a record of types, of which a projection takes one.
                 Value::Tuple(tuple) => {
-                    let fields = check.state().region()[tuple].fields();
+                    let fields = check.machine.region()[tuple].fields();
                     for position in 0..fields.count() {
-                        let field = check.state().region().argument(fields, position);
+                        let field = check.machine.region().argument(fields, position);
                         if !check.strictly(reading, field.ok_or(Wrong::malformed())?)? {
                             return Ok(false);
                         }
@@ -391,12 +391,12 @@ impl<'s> Check<'s> {
         let given = node.given();
         let argument = |check: &Self, position: u32| {
             check
-                .state()
+                .machine
                 .region()
                 .argument(given, position)
                 .ok_or(Wrong::malformed())
         };
-        match self.state().declaration(self.work(), node.global()) {
+        match self.machine.declaration(&self.writer, node.global()) {
             Some(Declaration::Former { parameters, .. }) => {
                 let of_block = matches!(reading.sought, Sought::Block)
                     && node.global().source().is_work()
@@ -452,15 +452,15 @@ impl<'s> Check<'s> {
         let mut chain = Vec::new();
         let mut at = Some(neutral);
         while let Some(neutral) = at {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             chain.push((neutral, node.elimination()));
             at = node.of();
         }
         chain.reverse();
-        let head = self.state().region()[neutral].head();
+        let head = self.machine.region()[neutral].head();
         match head {
             Head::Unknown(flexible) => {
-                Err(Refusal::Stuck(self.state().region()[flexible].unknown()))
+                Err(Refusal::Stuck(self.machine.region()[flexible].unknown()))
             }
             Head::Definition(mention) => {
                 self.strictly_called(reading, neutral, &chain, Itself::Member(mention))
@@ -480,7 +480,7 @@ impl<'s> Check<'s> {
                 Ok(!self.occurs(reading, whole, false)?)
             }
             Head::Local(local) => {
-                if self.state().region()[local].value().is_some()
+                if self.machine.region()[local].value().is_some()
                     && let Some(opened) =
                         self.evaluating(|machine, work| machine.unfolded(work, neutral))?
                 {
@@ -600,7 +600,7 @@ impl<'s> Check<'s> {
         }
         let positive = self.positive_parameters(reading, callee)?;
         for position in 0..arguments.count() {
-            let value = self.state().region().argument(arguments, position);
+            let value = self.machine.region().argument(arguments, position);
             let value = value.ok_or(Wrong::malformed())?;
             let stands = if positive.get(position as usize).copied().unwrap_or(false) {
                 self.strictly(reading, value)?
@@ -613,7 +613,7 @@ impl<'s> Check<'s> {
         }
         for arguments in applied {
             for position in 0..arguments.count() {
-                let value = self.state().region().argument(arguments, position);
+                let value = self.machine.region().argument(arguments, position);
                 if self.occurs(reading, value.ok_or(Wrong::malformed())?, false)? {
                     return Ok(false);
                 }
@@ -632,7 +632,7 @@ impl<'s> Check<'s> {
             Itself::Join {
                 sequence, cursor, ..
             } => {
-                let node = self.state().region()[sequence];
+                let node = self.machine.region()[sequence];
                 Key::Join(node.instance(), node.term(), node.environment(), cursor)
             }
         }
@@ -643,7 +643,7 @@ impl<'s> Check<'s> {
     fn same_itself(&self, one: Itself, other: Itself, key: Key) -> bool {
         match (one, other) {
             (Itself::Member(one), Itself::Member(other)) => {
-                self.state().same_global(one.global(), other.global())
+                self.machine.same_global(one.global(), other.global())
             }
             (Itself::Join { .. }, Itself::Join { .. }) => self.key(one) == key,
             _ => false,
@@ -701,12 +701,12 @@ impl<'s> Check<'s> {
         let Some((closure, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
-        let node = self.state().region()[closure];
+        let node = self.machine.region()[closure];
         let former = match self.converting().matched_type(scrutinee)? {
             Some(type_) => self
                 .converting()
                 .settled_head(type_)?
-                .member_applied(self.state().region()),
+                .member_applied(self.machine.region()),
             None => None,
         };
         let motive = self.evaluating(|machine, work| {
@@ -734,14 +734,14 @@ impl<'s> Check<'s> {
         let again = reading
             .matches
             .iter()
-            .any(|&(met, at)| at == cursor && self.state().same_term(met, node));
+            .any(|&(met, at)| at == cursor && self.machine.same_term(met, node));
         // A `match` on an address reads the value in a cell, through the
         // token at it: what is looked for stands in none of its branches
         // (`language/syntax.md`, Under a `match` that does not reduce).
-        let case = self.state().case_at(self.work(), node, cursor)?;
+        let case = self.machine.case_at(&self.writer, node, cursor)?;
         let in_cell = matches!(
-            self.state()
-                .form(self.work(), node.instance(), case.scrutinee().term())
+            self.machine
+                .form(&self.writer, node.instance(), case.scrutinee().term())
                 .primitive(),
             Some((_, Primitive::Tag { .. }))
         );
@@ -774,9 +774,9 @@ impl<'s> Check<'s> {
             return Ok(!self.occurs(reading, whole, false)?);
         };
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
-        let case = self.state().case_arms(self.work(), node, cursor)?;
+            .machine
+            .constructor_mentions(&self.writer, former.mention());
+        let case = self.machine.case_arms(&self.writer, node, cursor)?;
         // The case taken at the value of each constructor it names, or its
         // default branch.
         let mut arms: Vec<Result<(ConstructorNumber, usize, Value), Branch>> = Vec::new();
@@ -830,8 +830,8 @@ impl<'s> Check<'s> {
         }
         let former = match callee {
             Itself::Member(mention) => self
-                .state()
-                .declaration(self.work(), mention.global())
+                .machine
+                .declaration(&self.writer, mention.global())
                 .and_then(Declaration::former)
                 .is_some()
                 .then_some(mention),
@@ -906,8 +906,8 @@ impl<'s> Check<'s> {
         let function = match callee {
             Itself::Member(mention) => {
                 let Some((_, body)) = self
-                    .state()
-                    .declaration(self.work(), mention.global())
+                    .machine
+                    .declaration(&self.writer, mention.global())
                     .and_then(Declaration::definition)
                 else {
                     return Ok(None);

@@ -111,7 +111,7 @@ use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
-use luminus_rules::Reads;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{AsItStands, Step, Typed, Value};
 

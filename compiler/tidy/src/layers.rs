@@ -1,16 +1,15 @@
-//! The layers of the checker and of the rules are one chain of
+//! The layers of the checker, down to the rules' check, are one chain of
 //! dereference, each a struct marked where it is declared,
 //! `// tidy(layer): <what it holds>`, in the crate that defines it. A
 //! method call on a layer takes the first method of its name it can see
 //! down the chain, and a method it cannot see, private to another crate,
 //! is passed over for one further down: so a name is a method of one
 //! layer, or of one trait on several (as the parts of an attempt each
-//! layer says through `CheckerLayer` and `OwnFields`, or `CheckpointPart`
-//! and `Ends` in the rules), or of a trait each method of which is the
-//! method of the same name of a layer below, called by its path, marked
-//! where it is declared, `// tidy(mirror): <why>`: a call taken for one is
-//! taken for the other, which it is. A method named as another layer's is
-//! refused.
+//! layer says through `CheckerLayer` and `OwnFields`), or of a trait
+//! each method of which is the method of the same name of a layer below,
+//! called by its path, marked where it is declared,
+//! `// tidy(mirror): <why>`: a call taken for one is taken for the other,
+//! which it is. A method named as another layer's is refused.
 //!
 //! Time: O(the bytes of the sources), and O(the layers times the traits)
 //! for the blanket `impl`s.

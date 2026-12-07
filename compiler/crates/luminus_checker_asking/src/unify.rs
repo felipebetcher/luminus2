@@ -92,7 +92,6 @@ use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
-use luminus_rules::Reads;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::{Class, Known, Read as _, Unknown};

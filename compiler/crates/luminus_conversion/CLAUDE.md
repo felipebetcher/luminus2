@@ -11,5 +11,6 @@ into layers found no smaller layer in it.
 It depends on `luminus_work` (the layer beneath, the block in work),
 `luminus_values`, `luminus_levels`, `luminus_terms` and
 `luminus_structures`. It knows nothing of the count of uses, of typing,
-of a `Typed`, of a step or of a statement: those are `luminus_rules`',
-which holds this layer beneath its own.
+of a `Typed`, of a step or of a statement: those are the crates of the
+rules above it. What it keeps is a part of the check (`luminus_rules`,
+`Check`), beside the parts of work.

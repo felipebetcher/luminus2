@@ -3,9 +3,9 @@
 //! whether a lemma states a rule.
 //!
 //! The fifth layer of the rules (`compiler/architecture.md`, Who runs
-//! the rules): it holds the layer of typing beneath (`layer.rs`,
-//! `WritingLayer`) and keeps no state of its own, and its operations are
-//! methods of its view (`Writing`). It makes no `Typed` but by the rules
+//! the rules): it keeps no state of its own, and its operations are
+//! methods of its view (`Writing`), which borrows every part of the
+//! check (`layer.rs`). It makes no `Typed` but by the rules
 //! of `luminus_typing`, and knows nothing of the end of a statement or of
 //! a block.
 //!

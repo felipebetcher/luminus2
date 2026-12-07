@@ -16,7 +16,7 @@ use luminus_terms::{
     TermBuilder, Variable,
 };
 use luminus_typing::rules_only::OpenEntriesForRules;
-use luminus_work::layer::HoldsWork;
+use luminus_work::layer::ReadsWork;
 use std::sync::Arc;
 
 fn frozen(builder: TermBuilder) -> Block {
@@ -583,13 +583,11 @@ fn admitted(
 /// levels it is asked.
 fn checked(builder: TermBuilder<'_>) -> Check<'_> {
     Check::over(
-        luminus_work::layer::work_over(
-            builder,
-            Region::new(),
-            Limits::default(),
-            luminus_rules::InForceForBlock::default(),
-        ),
+        builder,
+        Region::new(),
+        Limits::default(),
         LeastRanks::new(Limits::default().steps),
+        luminus_rules::InForceForBlock::default(),
     )
 }
 

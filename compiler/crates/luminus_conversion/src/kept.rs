@@ -6,9 +6,9 @@
 //! alone; the facts about levels and their count of refusals are named
 //! by no other module.
 //!
-//! What an attempt takes back of it is the ring's to say
-//! (`layer.rs`, `CheckpointPart`), since the answers beside the region
-//! are marked with the region.
+//! What an attempt takes back of it is said with the region
+//! (`layer.rs`, `ConversionKept::mark`), since the answers beside the
+//! region are marked with the region.
 //!
 //! Time: O(1) for each method but those that say their own. Space: the
 //! answers kept.
@@ -50,14 +50,17 @@ pub struct ConversionKept<'s> {
 }
 
 /// Where the facts about levels and their count of refusals stood at a
-/// checkpoint (`layer.rs`, `ConvertingMark`).
+/// mark (`layer.rs`, `ConversionMark`).
 pub(crate) struct LevelsMark {
     facts: Option<luminus_levels::Mark>,
     refused: u32,
 }
 
 impl<'s> ConversionKept<'s> {
-    pub(crate) fn new(keeping: Option<Box<Keeping<'s>>>) -> Self {
+    /// What conversion keeps at the start of a check, keeping the facts
+    /// about levels the rules ask where `keeping` is some.
+    #[must_use]
+    pub fn new(keeping: Option<Box<Keeping<'s>>>) -> Self {
         Self {
             memos: ConversionMemos::new(),
             comparisons: Comparisons::default(),

@@ -59,7 +59,7 @@ use luminus_rules::terms::{
     Ends, Form, Index, Inside, Kind, Kinded, Member, Named, Opened, Primitive, Read,
     SequenceStatement, Target, Term, Unknown,
 };
-use luminus_rules::{Arguments, Check, Judged, Reads, Sign, Value, Wrong};
+use luminus_rules::{Arguments, Check, Judged, Reads, Sign, TypingReads, Value, Wrong};
 
 use luminus_checker_state::checker::{Checker, Stopping};
 use luminus_structures::Set;

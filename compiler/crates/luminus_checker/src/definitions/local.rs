@@ -75,7 +75,7 @@ use luminus_reduced::{Children, FunctionWritten, Name, Node};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
-use luminus_rules::Reads;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 

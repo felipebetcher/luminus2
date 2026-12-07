@@ -1,8 +1,9 @@
-//! What typing reads of the parts of the layer of work alone: the type
-//! of a local, the names of a telescope, the scope and the state of an
-//! entry, and the shape of a value one level deep. Whoever holds a shared
-//! borrow of a layer reads them (`TypingReads`), as the view of typing
-//! does.
+//! What typing reads of the parts of work alone: the type of a local,
+//! the names of a telescope, the scope and the state of an entry, and
+//! the shape of a value one level deep. Whoever holds the parts reads
+//! them through a shared borrow (`TypingReads`): the check
+//! (`luminus_rules`, `Check`), and the views of typing and of the
+//! writer.
 //!
 //! Time: O(1) for each read but where it says; a read walks no more than
 //! what it returns. Space: what it returns.
@@ -18,14 +19,13 @@ use crate::value::{
 use luminus_conversion::telescope::Telescope;
 use luminus_terms::{BinderLevel, Depth, Unknown};
 use luminus_work::entries::{Entry, Leaned};
-use luminus_work::layer::{HoldsWork, Work};
+use luminus_work::layer::ReadsWork;
 use luminus_work::run::Wrong;
 
-/// What typing reads of the parts of the layer of work alone, through a
-/// shared borrow: of any layer, which reaches the layer of work beneath,
-/// or of the view of typing. Each is written once, here. O(1) unless
+/// What typing reads of the parts of work alone, through a shared
+/// borrow: of the check, or of a view that holds the parts. Each is written once, here. O(1) unless
 /// said.
-pub trait TypingReads<'s>: HoldsWork<'s> {
+pub trait TypingReads<'s>: ReadsWork<'s> {
     /// The type of a variable of the check.
     #[must_use]
     fn local_type(&self, local: Local) -> Value {
@@ -207,8 +207,6 @@ pub trait TypingReads<'s>: HoldsWork<'s> {
         }
     }
 }
-
-impl<'s> TypingReads<'s> for Work<'s> {}
 
 impl<'s> TypingReads<'s> for Typing<'_, 's> {}
 

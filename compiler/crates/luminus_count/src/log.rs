@@ -1428,7 +1428,9 @@ impl CountKept {
             .copied()
     }
 
-    pub(crate) fn new() -> Self {
+    /// What the count keeps at the start of a check: nothing logged.
+    #[must_use]
+    pub fn new() -> Self {
         Self {
             events: Vec::new(),
             stamps: Vec::new(),

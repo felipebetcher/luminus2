@@ -1,10 +1,13 @@
-//! The check at the layer of typing: the layer of the count beneath, and
-//! what the rules of typing keep: what each binding holds that may not
-//! end and what it leans on, the bodies in work with the mentions
-//! termination logs, the comparisons owed, the levels of the fields of
-//! a constructor typed, and whether the driver of a finished term reads
-//! a term written back. The mark of the whole check is made here: the
-//! layers above keep nothing an attempt takes back.
+//! Typing as a part and a view: what the rules of typing keep
+//! (`TypingKept`: what each binding holds that may not end and what it
+//! leans on, the bodies in work with the mentions termination logs, the
+//! comparisons owed, the levels of the fields of a constructor typed,
+//! and whether the driver of a finished term reads a term written back)
+//! is a field of the check (`luminus_rules`, `Check`), side by side with
+//! the parts beneath, and the view of typing (`Typing`) borrows every
+//! part. The mark of the whole check is made here, over the parts the
+//! view holds, in one function that names each (`mark_whole`): the
+//! writer above keeps nothing an attempt takes back.
 //!
 //! **An attempt is a bracket.** What the rules or their driver try and
 //! may take back is run by one function, given the driver and its code,
@@ -39,11 +42,9 @@
 //! marks of each attempt open.
 
 use crate::kernel::steps::brackets::Driver;
-use luminus_conversion::layer::{ConversionParts, Converting};
-use luminus_count::layer::{
-    CountLayer, CountParts, Counting, CountingMark, HoldsCountParts, HoldsCounting,
-};
-use luminus_count::log::{CountKept, Opened};
+use luminus_conversion::layer::{ConversionMark, Converting};
+use luminus_count::layer::{Counting, HoldsCounting};
+use luminus_count::log::{CountKept, CountKeptMark, Opened};
 use luminus_count::rules_only::LogForRules;
 use luminus_structures::Map;
 use luminus_structures::Part;
@@ -51,9 +52,8 @@ use luminus_terms::Term;
 use luminus_work::builder::Writer;
 use luminus_work::entries::Entries;
 use luminus_work::kept::WorkKept;
-use luminus_work::layer::CheckpointPart;
 pub use luminus_work::layer::Levels;
-use luminus_work::layer::{HoldsWork, Layer, Steps, Working};
+use luminus_work::layer::{HoldsWork, Layer, ReadsWork, Steps, WorkMark, Working};
 
 use crate::evaluate::State;
 use crate::kernel::memos::{TypingMemos, TypingMemosMark};
@@ -62,14 +62,6 @@ use crate::kernel::termination::recursion::{Recursion, RecursionMark};
 use luminus_conversion::kept::ConversionKept;
 use luminus_conversion::level::Found;
 use luminus_work::run::{Refusal, Wrong};
-
-/// The check at the layer of typing, as the layers above hold it.
-// tidy(layer): the fourth layer of the rules, which reaches `Counting`
-pub struct TypingLayer<'s> {
-    below: CountLayer<'s>,
-    /// What the rules of typing keep.
-    kept: TypingKept,
-}
 
 /// What the rules of typing keep: one part, marked whole by an attempt
 /// where an attempt takes it back.
@@ -158,8 +150,10 @@ pub trait HoldsTypingKept {
 /// `luminus_rules`, `Judged`). No driver can name one.
 #[must_use]
 pub struct Stood<'s> {
-    below: CountingMark<'s>,
-    kept: TypingKeptMark,
+    work: WorkMark<'s>,
+    conversion: ConversionMark,
+    count: CountKeptMark,
+    typing: TypingKeptMark,
 }
 
 /// Where what typing keeps stood at a mark.
@@ -169,13 +163,11 @@ pub struct TypingKeptMark {
     owing: OwingMark,
 }
 
-/// The layer of typing over the layer of the count. A function, not a
-/// method of the layer: whoever drives the rules cannot name it.
-#[must_use]
-pub fn new_typing(below: CountLayer<'_>) -> TypingLayer<'_> {
-    TypingLayer {
-        below,
-        kept: TypingKept {
+impl TypingKept {
+    /// What typing keeps at the start of a check: nothing.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
             memos: TypingMemos::new(),
             recursion: Recursion::new(),
             owing: Owing::default(),
@@ -184,7 +176,13 @@ pub fn new_typing(below: CountLayer<'_>) -> TypingLayer<'_> {
             judging: None,
             formers_owed: Vec::new(),
             declaration_refused: None,
-        },
+        }
+    }
+}
+
+impl Default for TypingKept {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -239,43 +237,21 @@ impl Part for TypingKept {
     }
 }
 
-impl<'s> Typing<'_, 's> {
-    /// The parts of the count and of those beneath, lent again from the
-    /// view. O(1).
-    fn count_parts(&mut self) -> CountParts<'_, 's> {
-        CountParts {
-            conversion: ConversionParts {
-                working: Working {
-                    writer: self.writer,
-                    machine: self.machine,
-                    entries: self.entries,
-                    kept: self.work,
-                },
-                kept: self.conversion,
-            },
-            count: self.count,
-        }
-    }
-
-    /// Keeps what was done since a mark.
-    fn keep_since(&mut self, stood: Stood<'s>) {
-        let Stood { below, kept } = stood;
-        self.counting().checkpoint_kept(below);
-        self.kept.keep(kept);
-    }
-}
-
 /// The mark of the whole check, for the layers of the rules alone: a
 /// bracket (`attempt`) and the end of a block (`luminus_rules`, `Judged`)
 /// make one. `luminus_rules` does not re-export it, so no driver marks
 /// the check but through a bracket.
 pub trait WholeMarkForRules<'s> {
-    /// Marks the state of the check, to come back to with `back_to`.
-    /// Marks nest: the last one made is the first one ended. Each layer
-    /// names every part of its own in its mark, so one added does not
-    /// compile until it says how it comes back. O(the depth of the walk),
-    /// and what the region's mark costs.
+    /// Marks the state of the check, to come back to with `back_to` or
+    /// `keep_since`. Marks nest: the last one made is the first one
+    /// ended. Every part is named here, and each part names every field
+    /// of its own in its mark, so one added does not compile until it
+    /// says how it comes back. O(the depth of the walk), and what the
+    /// region's mark costs.
     fn mark_whole(&mut self) -> Stood<'s>;
+
+    /// Keeps what was done since a mark.
+    fn keep_since(&mut self, stood: Stood<'s>);
 
     /// Gives up what was done since a mark, whatever ended it, a refusal
     /// included: the cells forced and the answers kept since are emptied,
@@ -290,19 +266,62 @@ pub trait WholeMarkForRules<'s> {
     fn back_to(&mut self, stood: Stood<'s>, levels: Levels);
 }
 
+/// The one function over the parts: the view holds every part of the
+/// check, and each is named here. Two pieces read a part beside their
+/// own, each in its own order: the open entries are given back through
+/// the writer (`Working::back`), and the answers beside the region are
+/// marked with the region (`ConversionKept::mark`). An attempt ends in
+/// the reverse of the order it marked, from typing down to work.
 impl<'s> WholeMarkForRules<'s> for Typing<'_, 's> {
     fn mark_whole(&mut self) -> Stood<'s> {
-        let below = self.counting().checkpoint_mark();
+        let Self {
+            writer,
+            machine,
+            entries,
+            work,
+            conversion,
+            count,
+            kept,
+        } = self;
+        let work = Working {
+            writer,
+            machine,
+            entries,
+            kept: work,
+        }
+        .mark();
         Stood {
-            below,
-            kept: self.kept.mark(),
+            work,
+            conversion: conversion.mark(machine),
+            count: count.mark(),
+            typing: kept.mark(),
         }
     }
 
     fn back_to(&mut self, stood: Stood<'s>, levels: Levels) {
-        let Stood { below, kept } = stood;
-        self.kept.back(kept);
-        self.counting().checkpoint_back(below, levels);
+        let Stood {
+            work,
+            conversion,
+            count,
+            typing,
+        } = stood;
+        self.kept.back(typing);
+        self.count.back(count);
+        self.conversion.back(self.machine, conversion, levels);
+        self.working().back(work);
+    }
+
+    fn keep_since(&mut self, stood: Stood<'s>) {
+        let Stood {
+            work,
+            conversion,
+            count,
+            typing,
+        } = stood;
+        self.conversion.keep(self.machine, conversion);
+        self.working().keep(work);
+        self.count.keep(count);
+        self.kept.keep(typing);
     }
 }
 
@@ -370,17 +389,6 @@ impl TypingKept {
     }
 }
 
-impl HoldsTypingKept for TypingLayer<'_> {
-    #[inline]
-    fn typing_kept(&self) -> &TypingKept {
-        &self.kept
-    }
-    #[inline]
-    fn typing_kept_mut(&mut self) -> &mut TypingKept {
-        &mut self.kept
-    }
-}
-
 impl HoldsTypingKept for Typing<'_, '_> {
     #[inline]
     fn typing_kept(&self) -> &TypingKept {
@@ -392,55 +400,23 @@ impl HoldsTypingKept for Typing<'_, '_> {
     }
 }
 
-/// The parts of the layer of typing, lent apart: those of the count and
-/// what typing keeps. A view of a layer above holds them, and lends the
-/// view of typing from them (`typing_of`). O(1) to make.
-pub struct TypingParts<'c, 's> {
-    pub count: CountParts<'c, 's>,
-    pub kept: &'c mut TypingKept,
-}
-
-/// What the layer of typing lends the layers of the rules above it and
-/// no one else: its parts apart, for a view that holds them all.
-/// `luminus_rules` does not re-export it. O(1).
-pub trait HoldsTypingParts<'s> {
-    /// The parts of the layer and of those beneath, lent apart.
-    fn typing_parts(&mut self) -> TypingParts<'_, 's>;
-}
-
-impl<'s> HoldsTypingParts<'s> for TypingLayer<'s> {
-    #[inline]
-    fn typing_parts(&mut self) -> TypingParts<'_, 's> {
-        TypingParts {
-            count: self.below.count_parts(),
-            kept: &mut self.kept,
-        }
-    }
-}
-
-/// The view of typing over the parts a view of a layer above holds, lent
-/// again. Whoever drives the rules cannot name this function, nor reach
-/// the parts. O(1).
+/// The view of typing over the parts of work and what conversion, the
+/// count and typing keep, lent by whoever holds them: the check, or the
+/// writer's view. Whoever drives the rules cannot name this function,
+/// nor reach the parts. O(1).
 #[inline]
-pub fn typing_of<'c, 's>(parts: TypingParts<'c, 's>) -> Typing<'c, 's> {
-    let TypingParts {
-        count:
-            CountParts {
-                conversion:
-                    ConversionParts {
-                        working:
-                            Working {
-                                writer,
-                                machine,
-                                entries,
-                                kept: work,
-                            },
-                        kept: conversion,
-                    },
-                count,
-            },
-        kept,
-    } = parts;
+pub fn typing_of<'c, 's>(
+    working: Working<'c, 's>,
+    conversion: &'c mut ConversionKept<'s>,
+    count: &'c mut CountKept,
+    kept: &'c mut TypingKept,
+) -> Typing<'c, 's> {
+    let Working {
+        writer,
+        machine,
+        entries,
+        kept: work,
+    } = working;
     Typing {
         writer,
         machine,
@@ -452,15 +428,27 @@ pub fn typing_of<'c, 's>(parts: TypingParts<'c, 's>) -> Typing<'c, 's> {
     }
 }
 
-impl<'s> HoldsTyping<'s> for TypingLayer<'s> {
+/// The view holds the parts of the layer of work, and lends them as the
+/// layer does.
+impl<'s> ReadsWork<'s> for Typing<'_, 's> {
     #[inline]
-    fn typing(&mut self) -> Typing<'_, 's> {
-        typing_of(self.typing_parts())
+    fn work(&self) -> &Writer<'s> {
+        self.writer
+    }
+    #[inline]
+    fn state(&self) -> &State<'s> {
+        self.machine
+    }
+    #[inline]
+    fn entries(&self) -> &Entries {
+        self.entries
+    }
+    #[inline]
+    fn work_kept(&self) -> &WorkKept<'s> {
+        self.work
     }
 }
 
-/// The view holds the parts of the layer of work, and lends them as the
-/// layer does.
 impl<'s> HoldsWork<'s> for Typing<'_, 's> {
     #[inline]
     fn working(&mut self) -> Working<'_, 's> {
@@ -472,32 +460,16 @@ impl<'s> HoldsWork<'s> for Typing<'_, 's> {
         }
     }
     #[inline]
-    fn work(&self) -> &Writer<'s> {
-        self.writer
-    }
-    #[inline]
     fn work_mut(&mut self) -> &mut Writer<'s> {
         self.writer
-    }
-    #[inline]
-    fn state(&self) -> &State<'s> {
-        self.machine
     }
     #[inline]
     fn state_mut(&mut self) -> &mut State<'s> {
         self.machine
     }
     #[inline]
-    fn entries(&self) -> &Entries {
-        self.entries
-    }
-    #[inline]
     fn entries_mut(&mut self) -> &mut Entries {
         self.entries
-    }
-    #[inline]
-    fn work_kept(&self) -> &WorkKept<'s> {
-        self.work
     }
     #[inline]
     fn work_kept_mut(&mut self) -> &mut WorkKept<'s> {
@@ -521,30 +493,6 @@ impl<'s> HoldsTyping<'s> for Typing<'_, 's> {
     }
 }
 
-impl<'s> std::ops::Deref for TypingLayer<'s> {
-    type Target = CountLayer<'s>;
-
-    fn deref(&self) -> &CountLayer<'s> {
-        &self.below
-    }
-}
-
-impl<'s> std::ops::DerefMut for TypingLayer<'s> {
-    fn deref_mut(&mut self) -> &mut CountLayer<'s> {
-        &mut self.below
-    }
-}
-
-impl<'s> Layer<'s> for TypingLayer<'s> {
-    fn steps(&mut self) -> Steps<'_, 's> {
-        self.below.steps()
-    }
-
-    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.below.walk_stack()
-    }
-}
-
 impl<'s> Layer<'s> for Typing<'_, 's> {
     fn steps(&mut self) -> Steps<'_, 's> {
         luminus_work::layer::steps_of(self.machine)
@@ -555,47 +503,34 @@ impl<'s> Layer<'s> for Typing<'_, 's> {
     }
 }
 
-impl<'s> luminus_conversion::layer::HoldsConverting<'s> for TypingLayer<'s> {
-    #[inline]
-    fn converting(&mut self) -> Converting<'_, 's> {
-        self.below.converting()
-    }
-}
-
 impl<'s> luminus_conversion::layer::HoldsConverting<'s> for Typing<'_, 's> {
     #[inline]
     fn converting(&mut self) -> Converting<'_, 's> {
-        let parts = ConversionParts {
-            working: Working {
+        luminus_conversion::layer::converting_of(
+            Working {
                 writer: self.writer,
                 machine: self.machine,
                 entries: self.entries,
                 kept: self.work,
             },
-            kept: self.conversion,
-        };
-        luminus_conversion::layer::converting_of(parts)
-    }
-}
-
-impl<'s> luminus_count::layer::HoldsCounting<'s> for TypingLayer<'s> {
-    #[inline]
-    fn counting(&mut self) -> Counting<'_, 's> {
-        self.below.counting()
+            self.conversion,
+        )
     }
 }
 
 impl<'s> luminus_count::layer::HoldsCounting<'s> for Typing<'_, 's> {
     #[inline]
     fn counting(&mut self) -> Counting<'_, 's> {
-        luminus_count::layer::counting_of(self.count_parts())
-    }
-}
-
-impl luminus_count::layer::ReadsCountKept for TypingLayer<'_> {
-    #[inline]
-    fn count_kept(&self) -> &CountKept {
-        self.below.count_kept()
+        luminus_count::layer::counting_of(
+            Working {
+                writer: self.writer,
+                machine: self.machine,
+                entries: self.entries,
+                kept: self.work,
+            },
+            self.conversion,
+            self.count,
+        )
     }
 }
 
@@ -606,26 +541,10 @@ impl luminus_count::layer::ReadsCountKept for Typing<'_, '_> {
     }
 }
 
-impl luminus_count::layer::HoldsCountKept for TypingLayer<'_> {
-    #[inline]
-    fn count_kept_mut(&mut self) -> &mut CountKept {
-        self.below.count_kept_mut()
-    }
-}
-
 impl luminus_count::layer::HoldsCountKept for Typing<'_, '_> {
     #[inline]
     fn count_kept_mut(&mut self) -> &mut CountKept {
         self.count
-    }
-}
-
-impl<'s> luminus_work::layer::Ends<'s> for TypingLayer<'s> {
-    type Beneath = CountLayer<'s>;
-
-    /// Ends the check and gives back the layer of the count.
-    fn into_beneath(self) -> CountLayer<'s> {
-        self.below
     }
 }
 

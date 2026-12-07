@@ -85,7 +85,7 @@ use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
-use luminus_rules::Reads;
+use luminus_rules::TypingReads;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{StandsFor, Value};
 use luminus_structures::{Integer, Rational};

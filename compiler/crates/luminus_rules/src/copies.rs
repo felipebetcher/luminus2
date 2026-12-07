@@ -254,7 +254,7 @@ impl<'s> Check<'s> {
                 .converting()
                 .settled_head(layout)
                 .map_err(Refusal::where_nothing_waits)?
-                .member_applied(self.state().region())
+                .member_applied(self.machine.region())
                 .map(|rigid| RigidNode::new(rigid.mention(), None)),
             None => None,
         };
@@ -342,8 +342,8 @@ impl<'s> Check<'s> {
         let instance = copy.mention.reading();
         // A copy of a declared function is how it crosses there.
         if let Some((_, _, variadic, _, _, _)) = self
-            .state()
-            .declaration(self.work(), copy.mention.global())
+            .machine
+            .declaration(&self.writer, copy.mention.global())
             .and_then(Declaration::external)
         {
             return self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed);
@@ -411,7 +411,8 @@ impl<'s> Check<'s> {
         {
             return Ok(Some(fails));
         }
-        let Some((_, _, inside)) = self.state().form(self.work(), instance, body).function() else {
+        let Some((_, _, inside)) = self.machine.form(&self.writer, instance, body).function()
+        else {
             return Err(Wrong::malformed().into());
         };
         let mut parts = vec![Part2 {
@@ -460,7 +461,7 @@ impl<'s> Check<'s> {
         self.state_mut().step()?;
         let Part2 { term, environment } = part;
         let at = |term| Part2 { term, environment };
-        match self.state().form(self.work(), instance, term) {
+        match self.machine.form(&self.writer, instance, term) {
             Form::Variable(_)
             | Form::Mention(..)
             | Form::Sort(..)
@@ -620,8 +621,8 @@ impl<'s> Check<'s> {
             self.converting().bind(&mut telescope)?;
         }
         let Some((_, _, body)) = self
-            .state()
-            .form(self.work(), instance, part.term)
+            .machine
+            .form(&self.writer, instance, part.term)
             .function()
         else {
             return Err(Wrong::malformed().into());
@@ -653,7 +654,7 @@ impl<'s> Check<'s> {
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let at = |term| Part2 { term, environment };
-        if !match self.state().form(self.work(), instance, function) {
+        if !match self.machine.form(&self.writer, instance, function) {
             Form::Mention(..) | Form::Variable(..) => true,
             Form::Sort(..)
             | Form::FunctionType { .. }
@@ -688,7 +689,7 @@ impl<'s> Check<'s> {
         // below, as every head that is no function.
         let weak = self.converting().weak_head(head)?.as_it_stands();
         let mention = named.or(weak
-            .application(self.state().region())
+            .application(self.machine.region())
             .map(|node| node.mention()));
         let telescope = match weak.value() {
             Value::Function(closure) => Some(self.converting().telescope_of(closure)?),
@@ -787,7 +788,7 @@ impl<'s> Check<'s> {
         let Some(mention) = mention else {
             return Ok(None);
         };
-        match self.state().declaration(self.work(), mention.global()) {
+        match self.machine.declaration(&self.writer, mention.global()) {
             Some(Declaration::Definition { .. }) => {
                 if let Some(copy) = self.counting().demanded(head, &values)? {
                     work.push(copy);
@@ -848,7 +849,7 @@ impl<'s> Check<'s> {
         let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
         crossed.push(Crossed {
-            block: self.state().block_of(global).cloned(),
+            block: self.machine.block_of(global).cloned(),
             member: global.member(),
             prototype: crossing.map(|crossing| crossing.prototype),
         });
@@ -866,7 +867,7 @@ impl<'s> Check<'s> {
         scrutinee_type: Option<Value>,
         constructor: Option<luminus_terms::ConstructorNumber>,
     ) -> Rule<Environment> {
-        let form = self.state().branch_form(self.work(), instance, branch);
+        let form = self.machine.branch_form(&self.writer, instance, branch);
         let names = form.names.len();
         let fields = names - form.hypotheses.len();
         if names == 0 {
@@ -877,11 +878,11 @@ impl<'s> Check<'s> {
             && let Some(former) = self
                 .converting()
                 .settled_head(type_)?
-                .member_applied(self.state().region())
+                .member_applied(self.machine.region())
         {
             let mentions = self
-                .state()
-                .constructor_mentions(self.work(), former.mention());
+                .machine
+                .constructor_mentions(&self.writer, former.mention());
             if let Some(&mention) = number.item(&mentions)
                 && let (Some(mut telescope), _) = self.converting().fields_of(former, mention)?
             {
@@ -1076,7 +1077,7 @@ impl<'s> Check<'s> {
                 let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
                 for field in 0..fields {
                     let value = self
-                        .state()
+                        .machine
                         .region()
                         .argument(of_fields, field)
                         .ok_or(Wrong::malformed())?;
@@ -1125,7 +1126,10 @@ impl<'s> Check<'s> {
                 for &(number, branch) in arms {
                     let environment =
                         self.under_new_fields(instance, inside, branch, type_, Some(number))?;
-                    let body = self.state().branch_form(self.work(), instance, branch).body;
+                    let body = self
+                        .machine
+                        .branch_form(&self.writer, instance, branch)
+                        .body;
                     parts.push(Part2 {
                         term: body,
                         environment,
@@ -1134,7 +1138,10 @@ impl<'s> Check<'s> {
                 if let Some(branch) = default {
                     let environment =
                         self.under_new_fields(instance, inside, branch, None, None)?;
-                    let body = self.state().branch_form(self.work(), instance, branch).body;
+                    let body = self
+                        .machine
+                        .branch_form(&self.writer, instance, branch)
+                        .body;
                     parts.push(Part2 {
                         term: body,
                         environment,

@@ -38,7 +38,6 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::LayoutForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::{Class, Kind};
-use luminus_work::layer::HoldsWork;
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
@@ -146,7 +145,7 @@ impl<'s> Check<'s> {
         let Some(layout) = self
             .converting()
             .settled_head(layout)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };

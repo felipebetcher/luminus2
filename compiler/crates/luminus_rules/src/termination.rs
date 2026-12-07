@@ -12,7 +12,6 @@ use luminus_terms::Member;
 use luminus_terms::Read;
 use luminus_typing::termination::arguments::goes_down;
 use luminus_typing::termination::recursion::CycleMention;
-use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 impl<'s> Check<'s> {
@@ -40,7 +39,7 @@ impl<'s> Check<'s> {
         member: Member,
         mentions: &[CycleMention],
     ) -> Result<(), Wrong> {
-        let root = &self.work();
+        let root = &&self.writer;
         let Some(_) = root.declaration(member).and_then(Declaration::definition) else {
             return Ok(());
         };

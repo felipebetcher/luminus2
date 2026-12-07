@@ -36,7 +36,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
-use luminus_rules::Reads;
+use luminus_rules::TypingReads;
 use luminus_rules::enumerations::DecisionForm;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Local, ProofCase, ProofPart, ProofStep, Value};

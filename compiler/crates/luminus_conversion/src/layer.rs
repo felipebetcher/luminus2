@@ -1,30 +1,30 @@
-//! The check at the layer of conversion: the ring the layers above still
-//! hold (`ConversionLayer`), which is the layer of work beneath and what
-//! conversion keeps (`kept.rs`), and the view every operation of
-//! conversion is a method of (`Converting`): a borrow of exactly the parts
-//! conversion reads, made by whoever holds them (`HoldsConverting`).
+//! Conversion as a part and a view: what conversion keeps (`kept.rs`) is
+//! a field of the check (`luminus_rules`, `Check`), side by side with
+//! the parts of work, and every operation of conversion is a method of
+//! the view (`Converting`): a borrow of exactly the parts conversion
+//! reads, made by whoever holds them (`HoldsConverting`).
 //!
 //! The view holds the writer, the machine, the open entries (read only),
-//! what the layer of work keeps and what conversion keeps, each a field,
-//! so a rule of conversion reaches two parts at once by their fields. A
-//! rule that only the rules above may run is a method of a trait of its
-//! module that `luminus_rules` does not re-export (`TelescopeForRules`
-//! and the like), its body written there once; a rule whoever drives the
-//! rules may run is a public method of the view.
+//! what work keeps and what conversion keeps, each a field, so a rule of
+//! conversion reaches two parts at once by their fields. A rule that
+//! only the rules above may run is a method of a trait of its module
+//! that `luminus_rules` does not re-export (`TelescopeForRules` and the
+//! like), its body written there once; a rule whoever drives the rules
+//! may run is a public method of the view.
 //!
-//! A checkpoint marks the region here, since the answers that follow it
-//! are this layer's (`Follows`), and takes back what was kept since.
+//! An attempt marks the region with what conversion keeps, since the
+//! answers that follow it are conversion's (`Follows`), and takes back
+//! what was kept since (`ConversionKept::mark`).
 //!
 //! Time: a view is made in O(1); a mark costs the depth of the
 //! comparisons and of the walks in work; a rollback what was kept since.
 //! Space: the answers kept.
 
 use crate::rules_only::TelescopeForRules;
-use luminus_levels::Keeping;
 use luminus_work::builder::Writer;
 use luminus_work::entries::Entries;
 use luminus_work::kept::WorkKept;
-use luminus_work::layer::{HoldsWork, Layer, Levels, Steps, Work, WorkMark, Working};
+use luminus_work::layer::{Layer, Levels, Steps, Working};
 use luminus_work::run::Wrong;
 
 use crate::comparison::machine::Comparisons;
@@ -36,15 +36,6 @@ use crate::types::class::Answered;
 use crate::types::walk::Walking;
 use crate::value::{Local, Value};
 use luminus_structures::Part;
-
-/// The check at the layer of conversion, as the layers above hold it.
-// tidy(layer): the second layer of the rules, which reaches `Work`
-pub struct ConversionLayer<'s> {
-    below: Work<'s>,
-    /// What conversion, the walk of a type and the facts about levels
-    /// keep (`kept.rs`).
-    kept: ConversionKept<'s>,
-}
 
 /// Conversion at work: the parts of the check it reads and writes, and
 /// no other. Made by whoever holds them (`HoldsConverting`), in O(1), and
@@ -70,61 +61,21 @@ pub trait HoldsConverting<'s> {
     fn converting(&mut self) -> Converting<'_, 's>;
 }
 
-/// What the layer of conversion lends the layers of the rules above it
-/// and no one else: what conversion keeps, for a read or a write that
-/// names that part alone. `luminus_rules` does not re-export it. O(1).
-pub trait HoldsConversionKept<'s> {
-    /// What conversion keeps, read.
-    fn conversion_kept(&self) -> &ConversionKept<'s>;
-    /// What conversion keeps.
-    fn conversion_kept_mut(&mut self) -> &mut ConversionKept<'s>;
-    /// The parts of work, lent apart, and what conversion keeps, for a
-    /// view of a layer above that holds them all (`converting_of`).
-    fn conversion_parts(&mut self) -> ConversionParts<'_, 's>;
-}
-
-impl<'s> HoldsConversionKept<'s> for ConversionLayer<'s> {
-    #[inline]
-    fn conversion_kept(&self) -> &ConversionKept<'s> {
-        &self.kept
-    }
-    #[inline]
-    fn conversion_kept_mut(&mut self) -> &mut ConversionKept<'s> {
-        &mut self.kept
-    }
-    #[inline]
-    fn conversion_parts(&mut self) -> ConversionParts<'_, 's> {
-        ConversionParts {
-            working: self.below.working(),
-            kept: &mut self.kept,
-        }
-    }
-}
-
-/// The parts of the layer of conversion, lent apart: those of work and
-/// what conversion keeps. A view of a layer above holds them, and lends
-/// the view of conversion (`converting_of`) and marks them
-/// (`CheckpointPart`) from them. O(1) to make.
-pub struct ConversionParts<'c, 's> {
-    pub working: Working<'c, 's>,
-    pub kept: &'c mut ConversionKept<'s>,
-}
-
-/// The view of conversion over the parts a view of a layer above holds,
-/// lent again. Whoever drives the rules cannot name this crate, nor
-/// reach the parts. O(1).
+/// The view of conversion over the parts of work and what conversion
+/// keeps, lent by whoever holds them: the check, or a view of the rules
+/// above. Whoever drives the rules cannot name this crate, nor reach the
+/// parts. O(1).
 #[inline]
-pub fn converting_of<'c, 's>(parts: ConversionParts<'c, 's>) -> Converting<'c, 's> {
-    let ConversionParts {
-        working:
-            Working {
-                writer,
-                machine,
-                entries,
-                kept: work,
-            },
-        kept,
-    } = parts;
+pub fn converting_of<'c, 's>(
+    working: Working<'c, 's>,
+    kept: &'c mut ConversionKept<'s>,
+) -> Converting<'c, 's> {
+    let Working {
+        writer,
+        machine,
+        entries,
+        kept: work,
+    } = working;
     Converting {
         writer,
         machine,
@@ -134,57 +85,14 @@ pub fn converting_of<'c, 's>(parts: ConversionParts<'c, 's>) -> Converting<'c, '
     }
 }
 
-/// What a checkpoint holds of the layer of conversion.
-pub struct ConvertingMark<'s> {
-    below: WorkMark<'s>,
+/// Where what conversion keeps stood at a mark, with the region beside
+/// it (`ConversionKept::mark`).
+pub struct ConversionMark {
     values: ValuesBesideMark,
     comparisons: Comparisons,
     comparing: Option<Comparing>,
     walking: Walking,
     levels: LevelsMark,
-}
-
-/// The layer of conversion over the layer of work, which keeps the facts
-/// about levels the rules ask where `keeping` is given. A function, not a
-/// method of the layer: whoever drives the rules cannot name it.
-#[must_use]
-pub fn new_conversion<'s>(
-    below: Work<'s>,
-    keeping: Option<Box<Keeping<'s>>>,
-) -> ConversionLayer<'s> {
-    ConversionLayer {
-        below,
-        kept: ConversionKept::new(keeping),
-    }
-}
-
-impl ConversionParts<'_, '_> {
-    /// The region of values with the answers beside it, as one part.
-    fn values_beside(&mut self) -> ValuesBeside<'_> {
-        ValuesBeside {
-            region: self.working.machine.values(),
-            memos: &mut self.kept.memos,
-        }
-    }
-}
-
-impl<'s> HoldsConverting<'s> for ConversionLayer<'s> {
-    #[inline]
-    fn converting(&mut self) -> Converting<'_, 's> {
-        let Working {
-            writer,
-            machine,
-            entries,
-            kept: work,
-        } = self.below.working();
-        Converting {
-            writer,
-            machine,
-            entries,
-            work,
-            kept: &mut self.kept,
-        }
-    }
 }
 
 /// A view lends itself again, for code generic over what holds the parts
@@ -199,30 +107,6 @@ impl<'s> HoldsConverting<'s> for Converting<'_, 's> {
             work: self.work,
             kept: self.kept,
         }
-    }
-}
-
-impl<'s> std::ops::Deref for ConversionLayer<'s> {
-    type Target = Work<'s>;
-
-    fn deref(&self) -> &Work<'s> {
-        &self.below
-    }
-}
-
-impl<'s> std::ops::DerefMut for ConversionLayer<'s> {
-    fn deref_mut(&mut self) -> &mut Work<'s> {
-        &mut self.below
-    }
-}
-
-impl<'s> Layer<'s> for ConversionLayer<'s> {
-    fn steps(&mut self) -> Steps<'_, 's> {
-        self.below.steps()
-    }
-
-    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.below.walk_stack()
     }
 }
 
@@ -452,48 +336,54 @@ pub enum Gives<T> {
 
 impl<'s, L: HoldsConverting<'s>> Aside<'s> for L {}
 
-impl<'s> luminus_work::layer::CheckpointPart<'s> for ConversionParts<'_, 's> {
-    type Mark = ConvertingMark<'s>;
-
-    /// Marks this layer and the ones beneath. Every field is named here.
-    /// O(the depth of the comparisons and walks in work).
-    fn checkpoint_mark(&mut self) -> ConvertingMark<'s> {
-        let below = self.working.checkpoint_mark();
-        let values = self.values_beside().mark();
-        let kept = &mut self.kept;
-        ConvertingMark {
-            below,
+/// What conversion keeps marks itself with the region beside it, the
+/// answers kept beside the values being marked with the values
+/// (`ValuesBeside`): one piece of the mark of the whole check
+/// (`luminus_typing`, `Typing::mark_whole`), which names every part.
+/// Whoever drives the rules cannot name this crate. Every field is named
+/// here. O(the depth of the comparisons and walks in work) to mark.
+impl<'s> ConversionKept<'s> {
+    /// Marks what conversion keeps and the region, to come back to with
+    /// `back`.
+    pub fn mark(&mut self, machine: &mut State<'s>) -> ConversionMark {
+        let values = ValuesBeside {
+            region: machine.values(),
+            memos: &mut self.memos,
+        }
+        .mark();
+        ConversionMark {
             values,
-            comparisons: kept.comparisons.clone(),
-            comparing: kept.comparing,
-            walking: kept.walking.clone(),
-            levels: kept.levels_mark_whole(),
+            comparisons: self.comparisons.clone(),
+            comparing: self.comparing,
+            walking: self.walking.clone(),
+            levels: self.levels_mark_whole(),
         }
     }
 
-    /// Gives up what this layer and the ones beneath did since a mark;
-    /// the facts about levels kept since stay where `levels` says.
-    fn checkpoint_back(&mut self, mark: ConvertingMark<'s>, levels: Levels) {
-        let ConvertingMark {
-            below,
+    /// Gives up what conversion and the region did since a mark; the
+    /// facts about levels kept since stay where `levels` says.
+    pub fn back(&mut self, machine: &mut State<'s>, mark: ConversionMark, levels: Levels) {
+        let ConversionMark {
             values,
             comparisons,
             comparing,
             walking,
             levels: facts,
         } = mark;
-        self.values_beside().back(values);
-        self.kept.comparisons = comparisons;
-        self.kept.comparing = comparing;
-        self.kept.walking = walking;
-        self.kept.levels_back(facts, levels);
-        self.working.checkpoint_back(below, levels);
+        ValuesBeside {
+            region: machine.values(),
+            memos: &mut self.memos,
+        }
+        .back(values);
+        self.comparisons = comparisons;
+        self.comparing = comparing;
+        self.walking = walking;
+        self.levels_back(facts, levels);
     }
 
-    /// Keeps what this layer and the ones beneath did since a mark.
-    fn checkpoint_kept(&mut self, mark: ConvertingMark<'s>) {
-        let ConvertingMark {
-            below,
+    /// Keeps what conversion and the region did since a mark.
+    pub fn keep(&mut self, machine: &mut State<'s>, mark: ConversionMark) {
+        let ConversionMark {
             values,
             // What nests is as the walk left it.
             comparisons: _,
@@ -501,34 +391,12 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for ConversionParts<'_, 's> {
             walking: _,
             levels,
         } = mark;
-        self.values_beside().keep(values);
-        self.kept.levels_kept(levels);
-        self.working.checkpoint_kept(below);
-    }
-}
-
-impl<'s> luminus_work::layer::CheckpointPart<'s> for ConversionLayer<'s> {
-    type Mark = ConvertingMark<'s>;
-
-    fn checkpoint_mark(&mut self) -> ConvertingMark<'s> {
-        self.conversion_parts().checkpoint_mark()
-    }
-
-    fn checkpoint_back(&mut self, mark: ConvertingMark<'s>, levels: Levels) {
-        self.conversion_parts().checkpoint_back(mark, levels);
-    }
-
-    fn checkpoint_kept(&mut self, mark: ConvertingMark<'s>) {
-        self.conversion_parts().checkpoint_kept(mark);
-    }
-}
-
-impl<'s> luminus_work::layer::Ends<'s> for ConversionLayer<'s> {
-    type Beneath = Work<'s>;
-
-    /// Ends the check and gives back the layer of work.
-    fn into_beneath(self) -> Work<'s> {
-        self.below
+        ValuesBeside {
+            region: machine.values(),
+            memos: &mut self.memos,
+        }
+        .keep(values);
+        self.levels_kept(levels);
     }
 }
 

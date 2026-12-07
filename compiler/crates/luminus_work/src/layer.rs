@@ -1,48 +1,28 @@
-//! The check at the layer of work: the block in work and what every rule
-//! shares, which each layer above holds beneath its own state
-//! (`Converting`, `Counting`, `Typing`, `Writing`, `Check`). A layer
-//! reaches the one below by dereference, so a rule of a layer calls the
-//! rules beneath it as its own, and reads no field of a layer above.
+//! The parts of work: the writer of the block in work, the machine of
+//! evaluation, the open entries and what work keeps beside them
+//! (`kept.rs`), each a field of the check (`luminus_rules`, `Check`),
+//! side by side with the parts of the rules above. The rules reach them
+//! through `HoldsWork`, each apart or all at once (`Working`); whoever
+//! drives the rules reaches none of them.
 //!
-//! The layer is four parts: the writer of the block in work, the machine
-//! of evaluation, the open entries and what it keeps beside them
-//! (`kept.rs`). The rules above reach them through `HoldsWork`, each
-//! apart or all at once (`Working`), and whoever drives the rules
-//! through the few public methods of `Work` alone.
-//!
-//! What a checkpoint takes back of this layer: the attempts, the limits,
+//! What an attempt takes back of these parts: the attempts, the limits,
 //! the machine's own marks and the open entries, and where the writer
-//! stood (`CheckpointPart`).
+//! stood (`Working::mark`, one piece of the mark of the whole check).
 //!
 //! Time: a mark costs the depth of the machine's walk; a rollback O(1)
 //! for each entry made or given since. Space: the state of the machine
 //! and the region (`luminus_values`).
 
 use luminus_structures::{Part, deeper};
-use luminus_terms::{Depth, Site, Term, TermBuilder};
+use luminus_terms::{Depth, Term, TermBuilder};
 
 use crate::builder::Writer;
 use crate::entries::{Entries, EntriesMark};
 use crate::evaluate::{State, StateMark};
 use crate::kept::{WorkKept, WorkKeptMark};
 use crate::rules_in_force::InForceForBlock;
-use crate::run::{Limits, Spot, Wrong};
+use crate::run::{Limits, Wrong};
 use crate::value::{Environment, Region, Value};
-
-/// The check at the layer of work: the block in work, the machine of
-/// evaluation, the open entries and what the layer keeps beside them,
-/// each a part of its own, lent apart by `HoldsWork`.
-// tidy(layer): the lowest layer of the rules, the block in work
-pub struct Work<'s> {
-    /// The block in work: the writer of a block with unknowns.
-    writer: Writer<'s>,
-    /// The machine of evaluation and the region.
-    machine: State<'s>,
-    /// The open entries of the block in work (`entries.rs`).
-    entries: Entries,
-    /// The attempts, the limits and what else the layer keeps (`kept.rs`).
-    kept: WorkKept<'s>,
-}
 
 /// The block in work with its open entries, one part: giving back an
 /// entry takes its value back through the writer (`Entries::back`), and
@@ -99,67 +79,31 @@ pub enum Levels {
     Kept,
 }
 
-/// What a checkpoint holds of the layer of work (`CheckpointPart`).
+/// Where the parts of work stood at a mark (`Working::mark`).
 pub struct WorkMark<'s> {
     kept: WorkKeptMark,
     block: BlockMark,
     state: StateMark<'s>,
 }
 
-/// The layer of work of a new block, that uses the memory of a region,
-/// emptied first. A function, not a method of `Work`: whoever drives the
-/// rules reaches `Work` but not this crate, so only the rules make one.
+/// The parts of work of a new block: the writer over `builder`, the
+/// machine over a region, emptied first, the open entries, and what work
+/// keeps, the machine and the limits within the same `limits`. A
+/// function, not a method of a part: whoever drives the rules cannot
+/// name this crate, so only the rules make the parts (`Check::over`).
 #[must_use]
-pub fn new_work<'s>(region: Region, limits: Limits, in_force: InForceForBlock<'s>) -> Work<'s> {
-    work_over(TermBuilder::new(), region, limits, in_force)
-}
-
-/// The layer of work over a block written by hand, as the rules' tests
-/// write one.
-#[must_use]
-pub fn work_over<'s>(
+pub fn new_work<'s>(
     builder: TermBuilder<'s>,
     region: Region,
     limits: Limits,
     in_force: InForceForBlock<'s>,
-) -> Work<'s> {
-    Work {
-        writer: Writer::over(builder),
-        machine: State::new(region, limits.bounds()),
-        entries: Entries::new(),
-        kept: WorkKept::new(limits, in_force),
-    }
-}
-
-impl<'s> Work<'s> {
-    /// The value of a term of the block in work.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
-        self.working().evaluate(term, environment)
-    }
-
-    /// Each site of the block in work the rules made, with the spot the
-    /// driver stood at when it was made, in the order made.
-    #[must_use]
-    pub fn sites_made(&self) -> &[(Site, Spot)] {
-        self.kept.sites_made()
-    }
-
-    /// The limits of the definition in work: each budget of the run, or
-    /// `n` times each under `budget(n)`.
-    #[must_use]
-    pub fn limits(&self) -> Limits {
-        self.kept.limits()
-    }
-
-    /// From here on, the check spends within `limits`, each budget whole
-    /// again: whoever drives it calls this as each definition begins.
-    pub fn within(&mut self, limits: Limits) {
-        self.working().within(limits);
-    }
+) -> (Writer<'s>, State<'s>, Entries, WorkKept<'s>) {
+    (
+        Writer::over(builder),
+        State::new(region, limits.bounds()),
+        Entries::new(),
+        WorkKept::new(limits, in_force),
+    )
 }
 
 /// The layer of work at work: each of its parts, lent apart, so that a
@@ -192,7 +136,7 @@ impl<'s> Working<'_, 's> {
 
     /// From here on, the check spends within `limits`, each budget whole
     /// again, with the tuning it had.
-    fn within(&mut self, limits: Limits) {
+    pub fn within(&mut self, limits: Limits) {
         self.kept.within(limits);
         self.machine.within(limits.bounds());
     }
@@ -206,32 +150,37 @@ impl<'s> Working<'_, 's> {
     }
 }
 
-/// What the layer of work lends the layers of the rules above it and no
-/// one else: each of its parts, read or written, and all of them apart
-/// (`working`). It forwards no operation: an operation of the layer is a
-/// method of the part it reads (`WorkKept`, `State`, `Writer`,
-/// `Entries`) or, where it reads several, of the view (`Working`).
-/// `luminus_rules` does not re-export this trait, so whoever drives the
-/// rules, which depends on `luminus_rules` alone, cannot name it. Each
-/// method is O(1).
-pub trait HoldsWork<'s> {
-    /// Its parts, lent apart.
-    fn working(&mut self) -> Working<'_, 's>;
+/// What holds the parts of work lends to be read, to the rules alone:
+/// each part by a shared borrow. `luminus_rules` does not re-export this
+/// trait, so whoever drives the rules, which depends on `luminus_rules`
+/// alone, cannot name it. Each method is O(1).
+pub trait ReadsWork<'s> {
     /// The writer of the block in work, read.
     fn work(&self) -> &Writer<'s>;
-    /// The writer of the block in work.
-    fn work_mut(&mut self) -> &mut Writer<'s>;
     /// The machine of evaluation and the region, read.
     fn state(&self) -> &State<'s>;
-    /// The machine of evaluation and the region.
-    fn state_mut(&mut self) -> &mut State<'s>;
     /// The open entries of the block in work, read.
     fn entries(&self) -> &Entries;
+    /// What work keeps beside them, read.
+    fn work_kept(&self) -> &WorkKept<'s>;
+}
+
+/// What holds the parts of work lends the rules and no one else: each
+/// part, written, and all of them apart (`working`). It forwards no
+/// operation: an operation of work is a method of the part it reads
+/// (`WorkKept`, `State`, `Writer`, `Entries`) or, where it reads
+/// several, of the view (`Working`). `luminus_rules` does not re-export
+/// this trait. Each method is O(1).
+pub trait HoldsWork<'s>: ReadsWork<'s> {
+    /// Its parts, lent apart.
+    fn working(&mut self) -> Working<'_, 's>;
+    /// The writer of the block in work.
+    fn work_mut(&mut self) -> &mut Writer<'s>;
+    /// The machine of evaluation and the region.
+    fn state_mut(&mut self) -> &mut State<'s>;
     /// The open entries of the block in work.
     fn entries_mut(&mut self) -> &mut Entries;
-    /// What the layer keeps beside them, read.
-    fn work_kept(&self) -> &WorkKept<'s>;
-    /// What the layer keeps beside them.
+    /// What work keeps beside them.
     fn work_kept_mut(&mut self) -> &mut WorkKept<'s>;
 
     /// Asks the machine of evaluation with the block in work it reads,
@@ -239,50 +188,6 @@ pub trait HoldsWork<'s> {
     fn evaluating<T>(&mut self, ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T) -> T {
         let working = self.working();
         ask(working.machine, working.writer)
-    }
-}
-
-impl<'s> HoldsWork<'s> for Work<'s> {
-    #[inline]
-    fn working(&mut self) -> Working<'_, 's> {
-        Working {
-            writer: &mut self.writer,
-            machine: &mut self.machine,
-            entries: &mut self.entries,
-            kept: &mut self.kept,
-        }
-    }
-    #[inline]
-    fn work(&self) -> &Writer<'s> {
-        &self.writer
-    }
-    #[inline]
-    fn work_mut(&mut self) -> &mut Writer<'s> {
-        &mut self.writer
-    }
-    #[inline]
-    fn state(&self) -> &State<'s> {
-        &self.machine
-    }
-    #[inline]
-    fn state_mut(&mut self) -> &mut State<'s> {
-        &mut self.machine
-    }
-    #[inline]
-    fn entries(&self) -> &Entries {
-        &self.entries
-    }
-    #[inline]
-    fn entries_mut(&mut self) -> &mut Entries {
-        &mut self.entries
-    }
-    #[inline]
-    fn work_kept(&self) -> &WorkKept<'s> {
-        &self.kept
-    }
-    #[inline]
-    fn work_kept_mut(&mut self) -> &mut WorkKept<'s> {
-        &mut self.kept
     }
 }
 
@@ -309,49 +214,6 @@ pub struct Steps<'a, 's>(&'a mut State<'s>);
 /// the machine and not the layer (`Layer::steps`). O(1).
 pub fn steps_of<'a, 's>(machine: &'a mut State<'s>) -> Steps<'a, 's> {
     Steps(machine)
-}
-
-impl<'s> Layer<'s> for Work<'s> {
-    fn steps(&mut self) -> Steps<'_, 's> {
-        Steps(&mut self.machine)
-    }
-
-    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.machine.stack()
-    }
-}
-
-/// The mark a layer of the check holds: its own parts with the mark of
-/// the layer beneath, made as an attempt opens and taken back or kept as
-/// it ends (`Typing::mark_whole`, which marks `Work`, `Converting` and
-/// `Counting`). Each layer says its mark through this one trait, so no
-/// method of a layer is taken for another's of the same name. It is not
-/// `Part`, which a driver can name: `luminus_rules` does not re-export
-/// it, so whoever drives the rules marks the check only through the
-/// rules' brackets. O(the fields of the layers) to mark, and O(what
-/// changed) to take back or keep.
-pub trait CheckpointPart<'s> {
-    /// Where the layer and those beneath stood as the checkpoint was made.
-    type Mark;
-
-    fn checkpoint_mark(&mut self) -> Self::Mark;
-
-    /// Takes back what changed since the mark; the facts about levels
-    /// kept since stay where `levels` says.
-    fn checkpoint_back(&mut self, mark: Self::Mark, levels: Levels);
-
-    /// Keeps what changed since the mark.
-    fn checkpoint_kept(&mut self, mark: Self::Mark);
-}
-
-/// A layer of the check once its check ended: it gives back what is
-/// beneath it, the layer below, and at the bottom the writer of the
-/// block and its region (`Check::finish`). Not re-exported by the
-/// rules, as `CheckpointPart`. O(1).
-pub trait Ends<'s> {
-    type Beneath;
-
-    fn into_beneath(self) -> Self::Beneath;
 }
 
 /// What any layer runs on the layer of work beneath it, with code of its
@@ -413,16 +275,16 @@ impl<'s> Working<'_, 's> {
     }
 }
 
-/// The parts of the layer of work mark themselves, so that whoever holds
-/// them lent apart (a view of a layer above) marks them as the layer
-/// would.
-impl<'s> crate::layer::CheckpointPart<'s> for Working<'_, 's> {
-    type Mark = WorkMark<'s>;
-
-    /// Marks this layer, to come back to with `back`. Every field is
-    /// named here, so one added does not compile until it says how it
+/// The parts of work mark themselves, as one piece of the mark of the
+/// whole check (`luminus_typing`, `Typing::mark_whole`), which names
+/// every part. Not `Part`, which a driver can name: whoever drives the
+/// rules reaches no `Working`, so it marks the check only through the
+/// rules' brackets.
+impl<'s> Working<'_, 's> {
+    /// Marks the parts of work, to come back to with `back`. Every field
+    /// is named here, so one added does not compile until it says how it
     /// comes back. O(the depth of the machine's walk).
-    fn checkpoint_mark(&mut self) -> WorkMark<'s> {
+    pub fn mark(&mut self) -> WorkMark<'s> {
         let block = self.block().mark();
         let Self {
             // Marked as one part (`Block`).
@@ -438,48 +300,22 @@ impl<'s> crate::layer::CheckpointPart<'s> for Working<'_, 's> {
         }
     }
 
-    /// Gives up what this layer did since a mark: the attempt, the
+    /// Gives up what the parts of work did since a mark: the attempt, the
     /// limits, the machine, the entries made or given since, the members
     /// reserved since that no rule declared, and where the writer stood.
-    fn checkpoint_back(&mut self, mark: WorkMark<'s>, _: Levels) {
+    pub fn back(&mut self, mark: WorkMark<'s>) {
         let WorkMark { kept, block, state } = mark;
         self.kept.back(kept);
         self.machine.back(state);
         self.block().back(block);
     }
 
-    /// Keeps what this layer did since a mark. The region's own mark is
-    /// the layer of conversion's, which keeps it.
-    fn checkpoint_kept(&mut self, mark: WorkMark<'s>) {
+    /// Keeps what the parts of work did since a mark. The region's own
+    /// mark is conversion's, which keeps it.
+    pub fn keep(&mut self, mark: WorkMark<'s>) {
         let WorkMark { kept, block, state } = mark;
         self.kept.keep(kept);
         self.machine.keep(state);
         self.block().keep(block);
-    }
-}
-
-impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
-    type Mark = WorkMark<'s>;
-
-    fn checkpoint_mark(&mut self) -> WorkMark<'s> {
-        self.working().checkpoint_mark()
-    }
-
-    fn checkpoint_back(&mut self, mark: WorkMark<'s>, levels: Levels) {
-        self.working().checkpoint_back(mark, levels);
-    }
-
-    fn checkpoint_kept(&mut self, mark: WorkMark<'s>) {
-        self.working().checkpoint_kept(mark);
-    }
-}
-
-impl<'s> crate::layer::Ends<'s> for Work<'s> {
-    type Beneath = (Writer<'s>, Region);
-
-    /// Ends the check and gives back the block in work and the region,
-    /// for the next check.
-    fn into_beneath(self) -> (Writer<'s>, Region) {
-        (self.writer, self.machine.into_region())
     }
 }

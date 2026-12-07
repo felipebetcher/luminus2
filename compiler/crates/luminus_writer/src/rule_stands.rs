@@ -95,7 +95,7 @@ use luminus_values::enumerations::ListForm;
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
-use crate::layer::{HoldsWriting, Writing};
+use crate::layer::Writing;
 use crate::value::{Environment, Instance, Local, Region, Value};
 use luminus_conversion::undecided::Conversion;
 use luminus_structures::Map;
@@ -184,11 +184,26 @@ pub fn rule_stands(
         rules: InForce::new(&with, Some(beyond)),
         rows: luminus_work::stated::RowsInForce::default(),
     };
-    let mut layer = crate::layer::new_writing(
-        luminus_work::layer::new_work(Region::new(), limits, in_force),
-        None,
+    let (mut writer, mut machine, mut entries, mut work) = luminus_work::layer::new_work(
+        luminus_terms::TermBuilder::new(),
+        Region::new(),
+        limits,
+        in_force,
     );
-    let mut check = layer.writing();
+    let mut conversion = luminus_conversion::kept::ConversionKept::new(None);
+    let mut count = luminus_count::log::CountKept::new();
+    let mut typing = luminus_typing::layer::TypingKept::new();
+    let mut check = crate::layer::writing_of(
+        luminus_work::layer::Working {
+            writer: &mut writer,
+            machine: &mut machine,
+            entries: &mut entries,
+            kept: &mut work,
+        },
+        &mut conversion,
+        &mut count,
+        &mut typing,
+    );
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
     if !rule.read_by_conversion() {

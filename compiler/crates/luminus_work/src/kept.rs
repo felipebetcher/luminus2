@@ -287,7 +287,7 @@ impl<'s> WorkKept<'s> {
     /// Each site of the block in work the rules made, with the spot the
     /// driver stood at when it was made, in the order made.
     #[must_use]
-    pub(crate) fn sites_made(&self) -> &[(Site, Spot)] {
+    pub fn sites_made(&self) -> &[(Site, Spot)] {
         &self.sites_made
     }
 

@@ -41,7 +41,6 @@
 //! statements reserved it reaches (`leaned_actions`); and what each
 //! judgment costs, once for the block. Space: the logs of the block.
 
-use luminus_conversion::layer::HoldsConversionKept;
 use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::EquationForRules;
 use luminus_conversion::rules_only::JudgmentForRules;
@@ -71,9 +70,8 @@ use luminus_terms::{Block, Class, Declaration, Holds, Member, Read, Site, Term, 
 use crate::admission::admitted::{Admissions, Refused, Shown};
 use crate::admission::check::Check;
 use crate::copies::{CopiesWalked, Cycles};
-use crate::value::{Environment, Local, Region, Value};
+use crate::value::{Environment, Region, Value};
 use luminus_conversion::class::TypeClass;
-use luminus_conversion::telescope::Telescope;
 use luminus_count::action::Reason;
 use luminus_count::log::Fault;
 use luminus_typing::declarations::Defined;
@@ -416,10 +414,10 @@ impl<'s> Check<'s> {
         // A call that leans on a member not decided yet, bound nowhere,
         // is owed where the statement stands: the end of the block
         // refuses it where that member is an action.
-        let spot = self.work_kept().driver_spot();
+        let spot = self.work.driver_spot();
         self.count_kept_mut().statement_leans(spot);
         // A `type` it declared ends whole and judged.
-        if !self.state().former_whole_all() || self.typing_kept().judging().is_some() {
+        if !self.machine.former_whole_all() || self.typing_kept().judging().is_some() {
             return Err(Wrong::malformed());
         }
         let typing = self.typing_kept().first_body();
@@ -428,7 +426,7 @@ impl<'s> Check<'s> {
         for defined in bodies {
             let member = defined.member();
             let own = Some(member) == typing || member.index() >= before;
-            match self.work().declaration(member) {
+            match self.writer.declaration(member) {
                 Some(Declaration::Declared { .. }) if own => {}
                 Some(Declaration::Definition { .. }) if own => rewritten.push(member),
                 _ => return Err(Wrong::malformed()),
@@ -526,7 +524,7 @@ impl<'s> Check<'s> {
     pub fn member_ends_owed(&mut self, owed: MemberOwed) -> Result<MemberEnd, Wrong> {
         let member = owed.member();
         let Some(type_) = self
-            .work()
+            .writer
             .declaration(member)
             .and_then(Declaration::declared)
         else {
@@ -535,14 +533,14 @@ impl<'s> Check<'s> {
         if member.index() < self.ended.members_before {
             return Err(Wrong::malformed());
         }
-        if self.work_kept().may_take_back(member) {
+        if self.work.may_take_back(member) {
             return Ok(MemberEnd::Owed(MemberOwed {
                 reads: None,
                 ..owed
             }));
         }
         if !self.counting().all_found() {
-            let builder = &self.work().builder;
+            let builder = &self.writer.builder;
             if owed.reads.is_some_and(|entry| builder.is_unsolved(entry)) {
                 return Ok(MemberEnd::Owed(owed));
             }
@@ -593,7 +591,7 @@ impl<'s> Check<'s> {
         self.typing().take_asked();
         let _ = self.typing().take_mentions();
         let left: Vec<Member> = self
-            .work()
+            .writer
             .members()
             .skip(self.ended.members_before)
             .collect();
@@ -638,12 +636,12 @@ impl<'s> Check<'s> {
     /// (`luminus_conversion`, `equation.rs`), which the rules read.
     fn statement_closes(&mut self) {
         let members: Vec<Member> = self
-            .work()
+            .writer
             .members()
             .skip(self.ended.members_before)
             .collect();
         for &member in &members {
-            let Some(declaration) = self.work().declaration(member) else {
+            let Some(declaration) = self.writer.declaration(member) else {
                 continue;
             };
             let Ok(type_) = self.evaluate(declaration.type_(), Environment::EMPTY) else {
@@ -682,10 +680,10 @@ impl<'s> Check<'s> {
             }
         }
         let own: Vec<Member> = self
-            .work()
+            .writer
             .members()
             .filter(|&member| {
-                self.work()
+                self.writer
                     .declaration(member)
                     .and_then(Declaration::former)
                     .is_some()
@@ -777,14 +775,14 @@ impl<'s> Judged<'s> {
         // check is no word of this one.
         let refused = match check.count_kept().bracket_open() {
             true => refused(Wrong::LeftOpen),
-            false if said.check != check.work_kept().identity() => refused(Wrong::Misplaced),
+            false if said.check != check.work.identity() => refused(Wrong::Misplaced),
             false if said.errors > 0 => refused(Wrong::Failed),
             false => end.refused(),
         };
-        let levels = check.conversion_kept_mut().take_levels();
+        let levels = check.conversion.take_levels();
         check.take_rows_asked();
         let asked: Vec<StatedRow> = check.ended.rows_asked.iter().copied().collect();
-        let rows = *check.work_kept().rows_stated();
+        let rows = *check.work.rows_stated();
         if refused.is_some() || levels.is_none() {
             check.give_up_open();
         }
@@ -839,13 +837,13 @@ impl<'s> Check<'s> {
         before: &[(&[Member], &Arc<Block>)],
         admissions: &mut Admissions,
     ) -> Option<(Shown, Vec<Option<Site>>)> {
-        let (block, sites, reached) = self.work().freeze_group(group, before).ok()?;
+        let (block, sites, reached) = self.writer.freeze_group(group, before).ok()?;
         let former = *group.first()?;
         let shown = match admissions.held_shape(&block) {
             Some(held) => held,
             None => {
                 let judged = self.shape_judged(former);
-                match (judged, self.conversion_kept_mut().levels_set_apart()) {
+                match (judged, self.conversion.levels_set_apart()) {
                     (Ok(()), Some(levels)) => {
                         admissions.admit_shape(block, levels, (&sites, &reached))
                     }
@@ -862,7 +860,7 @@ impl<'s> Check<'s> {
                 }
             }
         };
-        self.conversion_kept_mut().close_sorts(&sites);
+        self.conversion.close_sorts(&sites);
         Some((shown, sites))
     }
 
@@ -910,7 +908,7 @@ impl<'s> Check<'s> {
                 reason: Wrong::InstanceGrows(growing.map_or(Spot::default(), |(_, at)| at)),
             });
         }
-        let members: Vec<Member> = self.work().members().collect();
+        let members: Vec<Member> = self.writer.members().collect();
         let refused = |member| {
             move |reason| Refused {
                 member: Some(member),
@@ -918,11 +916,11 @@ impl<'s> Check<'s> {
             }
         };
         for member in members {
-            if self.work().failed().contains(&member) {
+            if self.writer.failed().contains(&member) {
                 return Err(refused(member)(Wrong::Failed));
             }
             let Some((type_, _)) = self
-                .work()
+                .writer
                 .declaration(member)
                 .and_then(Declaration::definition)
             else {
@@ -971,8 +969,8 @@ impl Check<'_> {
         leans
             .into_iter()
             .filter(|&(leaned, _)| {
-                self.entries().leaned_decided(leaned, |member| {
-                    self.work().acts(member).map(luminus_terms::Acts::is_action)
+                self.entries.leaned_decided(leaned, |member| {
+                    self.writer.acts(member).map(luminus_terms::Acts::is_action)
                 }) == Some(true)
             })
             .map(|(_, spot)| spot)
@@ -1013,17 +1011,9 @@ fn instances_grow(mentions: &[CycleMention]) -> bool {
 /// before its block is frozen.
 // tidy(mirror): what a check in work and one that ended (`Judged`) are read by, to say what the
 // rules refused
-pub trait Reads<'s> {
+pub trait Reads<'s>: luminus_typing::reads::TypingReads<'s> {
     /// The writer of the block, to read.
     fn writer(&self) -> &Writer<'s>;
-    /// The type of a local (`Check::local_type`).
-    fn local_type(&self, local: Local) -> Value;
-    /// The names of the binders of a telescope (`Check::telescope_names`).
-    ///
-    /// # Errors
-    ///
-    /// As `Check::telescope_names`.
-    fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong>;
     /// The site whose level was refused (`Check::level_blamed`).
     fn level_blamed(&self) -> Option<Site>;
     /// The sites made, each with its spot (`Check::sites_made`).
@@ -1033,10 +1023,6 @@ pub trait Reads<'s> {
     /// Whether the walk of the statement in work logged an error where it
     /// stood (`Counting::logged_an_error`).
     fn logged_an_error(&self) -> bool;
-    /// The depth of the scope of an unknown (`Check::scope_depth`).
-    fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth>;
-    /// A local of the scope of an unknown (`Check::scope_local`).
-    fn scope_local(&self, unknown: Unknown, level: luminus_terms::BinderLevel) -> Option<Local>;
     /// The entries made since last asked (`Check::take_made`).
     fn take_made(&mut self) -> Vec<Made>;
     /// A value written as a term for a message (`quote_settled`).
@@ -1076,11 +1062,6 @@ pub trait Reads<'s> {
     fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong>;
 }
 
-/// The layer of work beneath a check, read through the layers above it.
-fn work_of<'c, 's>(check: &'c Check<'s>) -> &'c luminus_work::layer::Work<'s> {
-    check
-}
-
 /// Each read of `Reads`, of the check a path reaches.
 macro_rules! reads_of {
     ($check:ident => $shared:expr, $unique:expr) => {
@@ -1088,21 +1069,13 @@ macro_rules! reads_of {
             let $check = self;
             Check::writer($shared)
         }
-        fn local_type(&self, local: Local) -> Value {
-            let $check = self;
-            luminus_typing::reads::TypingReads::local_type(work_of($shared), local)
-        }
-        fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
-            let $check = self;
-            luminus_typing::reads::TypingReads::telescope_names(work_of($shared), telescope)
-        }
         fn level_blamed(&self) -> Option<Site> {
             let $check = self;
-            <luminus_conversion::layer::ConversionLayer as luminus_conversion::layer::HoldsConversionKept>::conversion_kept($shared).level_blamed()
+            ($shared).conversion.level_blamed()
         }
         fn sites_made(&self) -> &[(Site, Spot)] {
             let $check = self;
-            luminus_work::layer::Work::sites_made($shared)
+            Check::sites_made($shared)
         }
         fn standing_spot(&self) -> Spot {
             let $check = self;
@@ -1112,25 +1085,17 @@ macro_rules! reads_of {
             let $check = self;
             luminus_count::layer::ReadsCountKept::count_kept($shared).logged_an_error()
         }
-        fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
-            let $check = self;
-            luminus_typing::reads::TypingReads::scope_depth(work_of($shared), unknown)
-        }
-        fn scope_local(
-            &self,
-            unknown: Unknown,
-            level: luminus_terms::BinderLevel,
-        ) -> Option<Local> {
-            let $check = self;
-            luminus_typing::reads::TypingReads::scope_local(work_of($shared), unknown, level)
-        }
         fn take_made(&mut self) -> Vec<Made> {
             let $check = self;
             luminus_typing::layer::HoldsTyping::typing($unique).take_made()
         }
         fn quote_settled(&mut self, value: Value, target: Target) -> Result<Term, Escape> {
             let $check = self;
-            luminus_typing::quote::quote_settled(&mut luminus_typing::layer::HoldsTyping::typing($unique), value, target)
+            luminus_typing::quote::quote_settled(
+                &mut luminus_typing::layer::HoldsTyping::typing($unique),
+                value,
+                target,
+            )
         }
         fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
             let $check = self;
@@ -1147,7 +1112,8 @@ macro_rules! reads_of {
             field: u32,
         ) -> Result<(Option<Class>, Value), Refusal> {
             let $check = self;
-            luminus_count::layer::HoldsCounting::counting($unique).field_type(value_type, whole, field)
+            luminus_count::layer::HoldsCounting::counting($unique)
+                .field_type(value_type, whole, field)
         }
         fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
             let $check = self;
@@ -1159,6 +1125,24 @@ macro_rules! reads_of {
 impl<'s> Reads<'s> for Check<'s> {
     reads_of!(check => check, check);
 }
+
+/// A check that ended is read as the check it holds.
+impl<'s> luminus_work::layer::ReadsWork<'s> for Judged<'s> {
+    fn work(&self) -> &Writer<'s> {
+        &self.check.writer
+    }
+    fn state(&self) -> &crate::evaluate::State<'s> {
+        &self.check.machine
+    }
+    fn entries(&self) -> &luminus_work::entries::Entries {
+        &self.check.entries
+    }
+    fn work_kept(&self) -> &luminus_work::kept::WorkKept<'s> {
+        &self.check.work
+    }
+}
+
+impl<'s> luminus_typing::reads::TypingReads<'s> for Judged<'s> {}
 
 impl<'s> Reads<'s> for Judged<'s> {
     reads_of!(judged => &judged.check, &mut judged.check);
