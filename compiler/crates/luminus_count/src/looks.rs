@@ -122,8 +122,8 @@ impl Counting<'_, '_> {
                     };
                     read.push((at, field));
                     at = match (node.of(), node.head()) {
-                        (Some(of), _) => Value::Neutral(of),
-                        (None, Head::Local(local)) => Value::Local(local),
+                        (Some(of), _) => Value::neutral(of),
+                        (None, Head::Local(local)) => Value::local(local),
                         _ => return Ok(None),
                     };
                 }
@@ -133,7 +133,7 @@ impl Counting<'_, '_> {
             }
         };
         read.reverse();
-        let mut whole = Value::Local(local);
+        let mut whole = Value::local(local);
         let mut whole_type = self.machine.region()[local].type_();
         let mut parts = Vec::with_capacity(read.len());
         for (value, field) in read {

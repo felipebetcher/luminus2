@@ -105,6 +105,7 @@ use luminus_conversion::rules_only::ConstructorsForRules;
 use luminus_conversion::rules_only::MentionsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::{Branch, ConstructorNumber, Declaration, Member, Polarity, Target};
+use luminus_values::value::ValueForm;
 use luminus_work::layer::HoldsWork;
 
 use crate::admission::check::Check;
@@ -324,18 +325,18 @@ impl<'s> Check<'s> {
             if let Some(node) = type_.as_it_stands().application(check.machine.region()) {
                 return check.strictly_applied(reading, type_, node);
             }
-            match type_ {
-                Value::Sort(..) => Ok(true),
-                Value::Unknown(flexible) => {
+            match type_.as_it_stands() {
+                ValueForm::Sort(..) => Ok(true),
+                ValueForm::Unknown(flexible) => {
                     Err(Refusal::Stuck(check.machine.region()[flexible].unknown()))
                 }
-                Value::Local(local) => match check.machine.region()[local].value() {
+                ValueForm::Local(local) => match check.machine.region()[local].value() {
                     Some(value) => check.strictly(reading, value),
                     None => Ok(true),
                 },
                 // A function is read as a function type: what a definition
                 // gives may be a family of types, which a call applies.
-                Value::FunctionType(closure) | Value::Function(closure) => {
+                ValueForm::FunctionType(closure) | ValueForm::Function(closure) => {
                     let mut telescope = check.converting().telescope_of(closure)?;
                     let stopped = check.over_binders(&mut telescope, |check, _, binder| {
                         Ok::<_, Refusal>(match check.occurs(reading, binder, false)? {
@@ -349,7 +350,7 @@ impl<'s> Check<'s> {
                     let result = check.converting().result(&telescope)?;
                     check.strictly(reading, result)
                 }
-                Value::TupleType(closure) => {
+                ValueForm::TupleType(closure) => {
                     let mut telescope = check.converting().telescope_of(closure)?;
                     let not_strict = check.over_binders(&mut telescope, |check, _, field| {
                         Ok::<_, Refusal>(match check.strictly(reading, field)? {
@@ -361,7 +362,7 @@ impl<'s> Check<'s> {
                 }
                 // A tuple is read field by field: what a definition gives may
                 // be a record of types, of which a projection takes one.
-                Value::Tuple(tuple) => {
+                ValueForm::Tuple(tuple) => {
                     let fields = check.machine.region()[tuple].fields();
                     for position in 0..fields.count() {
                         let field = check.machine.region().argument(fields, position);
@@ -371,13 +372,13 @@ impl<'s> Check<'s> {
                     }
                     Ok(true)
                 }
-                Value::Neutral(neutral) => check.strictly_waiting(reading, neutral),
+                ValueForm::Neutral(neutral) => check.strictly_waiting(reading, neutral),
                 // A member applied is read above.
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => Ok(!check.occurs(reading, type_, false)?),
+                ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => Ok(!check.occurs(reading, type_, false)?),
             }
         })
     }
@@ -447,7 +448,7 @@ impl<'s> Check<'s> {
     /// A value that waits: a call of a definition, a `match`, or a
     /// variable under what eliminates it.
     fn strictly_waiting(&mut self, reading: &mut Reading, neutral: Neutral) -> Rule<bool> {
-        let whole = Value::Neutral(neutral);
+        let whole = Value::neutral(neutral);
         // The eliminations, from the head outward, each with the neutral
         // it ends.
         let mut chain = Vec::new();
@@ -486,12 +487,12 @@ impl<'s> Check<'s> {
                 {
                     return self.strictly(reading, opened);
                 }
-                self.strictly_on_chain(reading, whole, &chain, Some(Value::Local(local)))
+                self.strictly_on_chain(reading, whole, &chain, Some(Value::local(local)))
             }
             // What a declared function gives, which nothing opens: a
             // `match` on it waits as one on a variable does.
             Head::Member(rigid) => {
-                self.strictly_on_chain(reading, whole, &chain, Some(Value::Rigid(rigid)))
+                self.strictly_on_chain(reading, whole, &chain, Some(Value::rigid(rigid)))
             }
         }
     }
@@ -506,7 +507,7 @@ impl<'s> Check<'s> {
         chain: &[(Neutral, Option<Elimination>)],
         callee: Itself,
     ) -> Rule<bool> {
-        let whole = Value::Neutral(neutral);
+        let whole = Value::neutral(neutral);
         let key = self.key(callee);
         let inside = reading
             .opened
@@ -667,7 +668,7 @@ impl<'s> Check<'s> {
             .position(|(_, elimination)| elimination.and_then(Elimination::case).is_some());
         let scrutinee = match first {
             Some(0) => alone,
-            Some(first) => Some(Value::Neutral(chain[first - 1].0)),
+            Some(first) => Some(Value::neutral(chain[first - 1].0)),
             None => None,
         };
         let (Some(first), Some(scrutinee)) = (first, scrutinee) else {

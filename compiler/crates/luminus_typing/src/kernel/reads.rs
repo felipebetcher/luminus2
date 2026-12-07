@@ -124,11 +124,11 @@ pub trait TypingReads<'s>: ReadsWork<'s> {
         let region = self.state().region();
         match region[literal] {
             LiteralNode::Natural { of, magnitude } => LiteralShape::Natural {
-                of: Value::Rigid(of),
+                of: Value::rigid(of),
                 words: region.words(magnitude).to_vec(),
             },
             LiteralNode::Offset { of, by, rest } => LiteralShape::Offset {
-                of: Value::Rigid(of),
+                of: Value::rigid(of),
                 by: region.words(by).to_vec(),
                 rest,
             },
@@ -142,7 +142,7 @@ pub trait TypingReads<'s>: ReadsWork<'s> {
                 words: region.words(magnitude).to_vec(),
             },
             LiteralNode::List { of, items } => LiteralShape::List {
-                of: Value::Rigid(of),
+                of: Value::rigid(of),
                 items: match items {
                     ListItems::Each(items) => ListShape::Each(items),
                     ListItems::Repeated { item, count } => ListShape::Repeated {
@@ -181,7 +181,7 @@ pub trait TypingReads<'s>: ReadsWork<'s> {
                         seen: cast.seen(),
                     }
                 }
-                Head::Member(rigid) => HeadShape::Member(Value::Rigid(rigid)),
+                Head::Member(rigid) => HeadShape::Member(Value::rigid(rigid)),
                 Head::Join(sequence, cursor) => HeadShape::Join { sequence, cursor },
                 Head::Decided(closure) => HeadShape::Decided(closure),
                 Head::Unopened(closure) => HeadShape::Unopened(closure),

@@ -38,6 +38,7 @@ use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_structures::Integer;
 use luminus_terms::arithmetic::Form;
 use luminus_terms::{Class, Known, Table};
+use luminus_values::value::ValueForm;
 
 use crate::layout::{CType, Laid, Laying, Words, laid_empty, laid_node, laid_number, stuck_on};
 use crate::layout_node::LayoutNode;
@@ -334,8 +335,8 @@ fn holds_in_work(
     let mut work = vec![type_];
     while let Some(at) = work.pop() {
         check.state_mut().step()?;
-        match check.weak_head(at)? {
-            Value::Rigid(rigid) => {
+        match check.weak_head(at)?.as_it_stands() {
+            ValueForm::Rigid(rigid) => {
                 let node = check.state().region()[rigid];
                 let global = node.global();
                 if in_work
@@ -364,7 +365,7 @@ fn holds_in_work(
                     );
                 }
             }
-            Value::TupleType(closure) => {
+            ValueForm::TupleType(closure) => {
                 let mut telescope = check.telescope_of(closure)?;
                 work.extend(
                     check
@@ -373,17 +374,17 @@ fn holds_in_work(
                         .map(|(type_, _)| type_),
                 );
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => {}
+            ValueForm::Sort(..)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => {}
         }
     }
     Ok(false)

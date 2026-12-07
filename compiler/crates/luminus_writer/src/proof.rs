@@ -24,6 +24,7 @@ use luminus_typing::rules_only::ShapeForRules;
 use luminus_typing::rules_only::TypedPartsForRules;
 use luminus_typing::rules_only::TypesForRules;
 use luminus_typing::rules_only::WalkForRules;
+use luminus_values::value::ValueForm;
 use luminus_work::layer::HoldsWork;
 
 use crate::layer::Writing;
@@ -271,7 +272,7 @@ impl<'s> Writing<'_, 's> {
         for (position, local) in (0u32..).zip(given) {
             self.machine
                 .values()
-                .give_in_frame(frame, position, Value::Local(local));
+                .give_in_frame(frame, position, Value::local(local));
         }
         let over_environment = Environment::of(environment, frame, binders as u32);
         let over = self.working().evaluate(abstracted, over_environment)?;
@@ -304,8 +305,8 @@ impl<'s> Writing<'_, 's> {
         // The value of a proof found, as written.
         let mention = match value.as_it_stands().application(self.machine.region()) {
             Some(node) => node.mention(),
-            None => match value {
-                Value::Neutral(neutral) => {
+            None => match value.as_it_stands() {
+                ValueForm::Neutral(neutral) => {
                     let head = self.machine.region()[neutral].head();
                     match self.machine.region().member_called(head) {
                         Some(mention) => mention,
@@ -313,18 +314,18 @@ impl<'s> Writing<'_, 's> {
                     }
                 }
                 // A member applied is read above.
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(None),
+                ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => return Ok(None),
             },
         };
         Ok(Some(self.machine.declared_type(self.writer, mention)?))
@@ -450,7 +451,7 @@ impl<'s> Writing<'_, 's> {
             kinds.push(self.converting().telescope_kind(&telescope)?);
             for &(local, _, _) in group {
                 self.converting()
-                    .give(&mut telescope, Value::Local(local))?;
+                    .give(&mut telescope, Value::local(local))?;
             }
             type_ = self.converting().result(&telescope)?;
         }
@@ -594,7 +595,7 @@ impl<'s> Writing<'_, 's> {
                 let taken = *scrutinee;
                 let scrutinee = self.inferred_part(
                     unknown,
-                    &ProofPart::Value(Value::Local(taken)),
+                    &ProofPart::Value(Value::local(taken)),
                     naming,
                     steps,
                 )?;
@@ -611,7 +612,7 @@ impl<'s> Writing<'_, 's> {
                     let environment = self.writer.environment_now();
                     let Some(probe) = self.typing().probe(
                         type_,
-                        Value::Local(taken),
+                        Value::local(taken),
                         case.number,
                         environment,
                     )?
@@ -713,7 +714,7 @@ impl<'s> Writing<'_, 's> {
             let environment = self.writer.environment_now();
             let Some(probe) =
                 self.typing()
-                    .probe(type_, Value::Local(taken), case.number, environment)?
+                    .probe(type_, Value::local(taken), case.number, environment)?
             else {
                 return Err(Wrong::malformed().into());
             };

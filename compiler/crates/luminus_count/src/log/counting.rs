@@ -9,6 +9,7 @@
 //! events it logs.
 
 use super::*;
+use luminus_values::value::ValueForm;
 
 impl<'s> Counting<'_, 's> {
     /// Says where a field of the branch entered last stands in the source,
@@ -148,18 +149,18 @@ impl<'s> Counting<'_, 's> {
         let mut work: ValuesTyped = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
             let value = self.machine.force(self.writer, value)?;
-            match value {
-                Value::Local(local) => {
+            match value.as_it_stands() {
+                ValueForm::Local(local) => {
                     if !self.in_hand(local)? {
                         return Ok(false);
                     }
                 }
                 // A function, and a type, which holds no cell.
-                Value::Function(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::TupleType(_) => {}
-                Value::Literal(literal) => {
+                ValueForm::Function(_)
+                | ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::TupleType(_) => {}
+                ValueForm::Literal(literal) => {
                     if let Some((of, items)) = self.machine.region()[literal].list() {
                         let element = self.machine.region()[of]
                             .arguments()
@@ -176,7 +177,7 @@ impl<'s> Counting<'_, 's> {
                         }
                     }
                 }
-                Value::Tuple(tuple) => {
+                ValueForm::Tuple(tuple) => {
                     let Some(closure) = self.converting().settled_head(type_)?.tuple_type() else {
                         return Ok(false);
                     };
@@ -184,7 +185,7 @@ impl<'s> Counting<'_, 's> {
                     let fields = self.machine.region()[tuple].fields();
                     self.fields_in_hand(telescope, fields, &mut work)?;
                 }
-                Value::Rigid(_) | Value::Constructed(_) => {
+                ValueForm::Rigid(_) | ValueForm::Constructed(_) => {
                     // A former applied is a type. A constructor holds the
                     // parameters of its former, then its fields. A call of
                     // a member with no body, as a `ghost` external, is none
@@ -219,7 +220,7 @@ impl<'s> Counting<'_, 's> {
                     };
                     self.fields_in_hand(telescope, node.fields(), &mut work)?;
                 }
-                Value::Neutral(neutral) => {
+                ValueForm::Neutral(neutral) => {
                     let node = self.machine.region()[neutral];
                     let Some(_) = node
                         .elimination()
@@ -232,8 +233,8 @@ impl<'s> Counting<'_, 's> {
                         return Ok(false);
                     }
                     let of = match (node.of(), node.head()) {
-                        (Some(of), _) => Value::Neutral(of),
-                        (None, crate::value::Head::Local(local)) => Value::Local(local),
+                        (Some(of), _) => Value::neutral(of),
+                        (None, crate::value::Head::Local(local)) => Value::local(local),
                         _ => return Ok(false),
                     };
                     let Some(of_type) = self.converting().type_of_waiting(of)? else {
@@ -241,7 +242,9 @@ impl<'s> Counting<'_, 's> {
                     };
                     work.push((of, of_type));
                 }
-                Value::Unknown(_) | Value::Suspended(_) | Value::Over(_) => return Ok(false),
+                ValueForm::Unknown(_) | ValueForm::Suspended(_) | ValueForm::Over(_) => {
+                    return Ok(false);
+                }
             }
         }
         Ok(true)

@@ -171,7 +171,9 @@ fn solved(check: &mut Check<'_>, terms: &Terms, blocked: Blocked) -> Conversion 
             .headed()
             .and_then(|(_, _, other)| terms.get(&other).copied());
         match (pair.headed(), solution) {
-            (Some((unknown, Value::Unknown(_), _)), Some(solution)) => {
+            (Some((unknown, value, _)), Some(solution))
+                if value.as_it_stands().unknown().is_some() =>
+            {
                 check.typing().give_checked(unknown, solution).unwrap();
             }
             _ => left.push(pair),

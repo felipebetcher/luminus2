@@ -66,6 +66,7 @@ use luminus_count::layer::{HoldsCountKept, HoldsCounting};
 use luminus_count::rules_only::CompiledForRules;
 use luminus_count::rules_only::ConstantForRules;
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
+use luminus_values::value::ValueForm;
 use luminus_work::layer::HoldsWork;
 
 use crate::admission::check::Check;
@@ -694,23 +695,23 @@ impl<'s> Check<'s> {
         let mention = named.or(weak
             .application(self.machine.region())
             .map(|node| node.mention()));
-        let telescope = match weak.value() {
-            Value::Function(closure) => Some(self.converting().telescope_of(closure)?),
-            other @ (Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => {
+        let telescope = match weak {
+            ValueForm::Function(closure) => Some(self.converting().telescope_of(closure)?),
+            other @ (ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_)) => {
                 let type_ = match mention {
                     Some(mention) => Some(self.machine.declared_type(&self.writer, mention)?),
-                    None => self.converting().type_of_waiting(other)?,
+                    None => self.converting().type_of_waiting(Value::from(other))?,
                 };
                 match type_ {
                     Some(type_) => match self.converting().telescope(type_) {

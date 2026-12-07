@@ -97,15 +97,16 @@ impl<'s> Counting<'_, 's> {
     #[must_use]
     // tidy(decides origin_constant): a match that names every origin, asking which a field was
     // bound from
+    // tidy(as_it_stands): the value a local was taken from, written by the rule that took it, read
+    // as the local it is where it is one
     pub(crate) fn logged(&self, at: u32) -> LoggedEvent {
         match self.count.events()[at as usize] {
             Event::Use { local, place } => LoggedEvent::Use { local, place },
             Event::Bind { local, field, .. } => {
                 let of = match self.machine.region()[local].origin() {
-                    Origin::Field {
-                        from: Value::Local(of),
-                        ..
-                    } => Some(of),
+                    Origin::Field { from, .. } if let Some(of) = from.as_it_stands().local() => {
+                        Some(of)
+                    }
                     Origin::Made
                     | Origin::Allocated
                     | Origin::Bound(_)

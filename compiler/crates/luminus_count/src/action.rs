@@ -53,6 +53,7 @@ use luminus_conversion::layer::HoldsConverting;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::rules_only::WalkForRules;
 use luminus_terms::{Acts, Declaration, Member, Read, Term};
+use luminus_values::value::ValueForm;
 
 use crate::layer::Counting;
 use crate::log::Raised;
@@ -174,6 +175,8 @@ impl<'s> Counting<'_, 's> {
     /// value is held `ghost` where the value is, at any depth of
     /// patterns: O(that depth).
     // tidy(decides origin_constant): how a variable is held, for the verdict of a call through it
+    // tidy(as_it_stands): the value a local was taken from, written by the rule that took it, read
+    // as the local it is where it is one
     fn variable_known(&mut self, local: Local) -> Rule<Verdict> {
         let node = self.machine.region()[local];
         if self.count.memos().called_through(local) {
@@ -207,23 +210,23 @@ impl<'s> Counting<'_, 's> {
         // (`language/syntax.md`, Taking a value apart). The value is read
         // as it was written, before what a branch learned of it.
         if !ghost && let Origin::Field { from, .. } = node.origin() {
-            ghost = match from {
-                Value::Local(outer) if outer != local => {
+            ghost = match from.as_it_stands() {
+                ValueForm::Local(outer) if outer != local => {
                     self.nested(|check| check.variable_known(outer))? == Verdict::Term
                 }
-                Value::Neutral(neutral) => self.field_held_ghost(neutral)?,
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => false,
+                ValueForm::Neutral(neutral) => self.field_held_ghost(neutral)?,
+                ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => false,
             };
         }
         Ok(if ghost {
@@ -257,7 +260,7 @@ impl<'s> Counting<'_, 's> {
             return Ok(true);
         }
         let mut type_ = self.machine.region()[local].type_();
-        let mut value = Value::Local(local);
+        let mut value = Value::local(local);
         while let Some(field) = fields.pop() {
             let Some(record) = self.converting().record(type_)? else {
                 return Ok(false);
@@ -354,23 +357,23 @@ impl<'s> ActionForRules<'s> for Counting<'_, 's> {
                 };
                 return self.all_known(arguments, members);
             }
-            match value {
-                Value::Function(closure) => return Ok(self.ran_by(closure, members)),
+            match value.as_it_stands() {
+                ValueForm::Function(closure) => return Ok(self.ran_by(closure, members)),
                 // A member applied is read above.
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::TupleType(_)
-                | Value::Over(_) => {
+                ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Over(_) => {
                     return Ok(Verdict::Term);
                 }
-                Value::Tuple(tuple) => {
+                ValueForm::Tuple(tuple) => {
                     let fields = self.machine.region()[tuple].fields();
                     return self.all_known(fields, members);
                 }
                 // A number holds no function; a list holds its values.
-                Value::Literal(literal) => match self.machine.region()[literal].list() {
+                ValueForm::Literal(literal) => match self.machine.region()[literal].list() {
                     Some((_, ListItems::Each(items))) => return self.all_known(items, members),
                     // One item taken many times is known as the item is.
                     Some((_, ListItems::Repeated { item, .. })) => {
@@ -378,13 +381,13 @@ impl<'s> ActionForRules<'s> for Counting<'_, 's> {
                     }
                     None => return Ok(Verdict::Term),
                 },
-                Value::Local(local) => match self.machine.opened_local(local) {
+                ValueForm::Local(local) => match self.machine.opened_local(local) {
                     Some(bound) => {
                         value = self.machine.force(self.writer, bound)?;
                     }
                     None => return self.variable_known(local),
                 },
-                Value::Neutral(neutral) => {
+                ValueForm::Neutral(neutral) => {
                     let node = self.machine.region()[neutral];
                     if let (Some(mention), None) = (node.head().definition(), node.elimination()) {
                         let global = mention.global();
@@ -408,7 +411,7 @@ impl<'s> ActionForRules<'s> for Counting<'_, 's> {
                         }
                     }
                 }
-                Value::Unknown(_) | Value::Suspended(_) => return Ok(Verdict::NoTerm),
+                ValueForm::Unknown(_) | ValueForm::Suspended(_) => return Ok(Verdict::NoTerm),
             }
         }
     }

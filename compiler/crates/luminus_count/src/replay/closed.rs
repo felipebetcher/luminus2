@@ -241,7 +241,7 @@ impl<'s> Analysis<'s> for Closed {
             // it (`Computes::Meeting`).
             let kind = match computes {
                 Some(Computes::Meeting) => {
-                    match check.stuck_where_paths_meet(Value::Local(using.local), None)? {
+                    match check.stuck_where_paths_meet(Value::local(using.local), None)? {
                         Some(StuckAt::Path(_)) => FaultKind::UndecidedPath,
                         _ => FaultKind::NotClosed,
                     }

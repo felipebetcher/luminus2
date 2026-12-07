@@ -55,6 +55,7 @@ use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Term;
+use luminus_values::value::ValueForm;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Refusal;
 use luminus_work::run::Spot;
@@ -252,10 +253,11 @@ impl<'s> Counting<'_, 's> {
     /// a call that does not unfold, a former or a tuple type, and names
     /// one. O(the value).
     // tidy(decides spine_step): whether the head of a value a copy computes is a constant
+    // tidy(as_it_stands): unlisted before `Value` was closed
     fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
-        Ok(match self.converting().weak_head(value)? {
-            Value::Local(local) => self.is_constant(local),
-            Value::Neutral(neutral) => {
+        Ok(match self.converting().weak_head(value)?.as_it_stands() {
+            ValueForm::Local(local) => self.is_constant(local),
+            ValueForm::Neutral(neutral) => {
                 let mut at = neutral;
                 while let Some(of) = self.machine.region()[at].of() {
                     at = of;
@@ -274,17 +276,17 @@ impl<'s> Counting<'_, 's> {
             // A former at arguments that are not known, as a fixed
             // integer of a sign that is a key, and a tuple type whose
             // fields are.
-            Value::Rigid(_) | Value::Constructed(_) | Value::TupleType(_) => {
+            ValueForm::Rigid(_) | ValueForm::Constructed(_) | ValueForm::TupleType(_) => {
                 self.names_a_constant(value)?
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => false,
         })
     }
 

@@ -480,7 +480,7 @@ impl Closing for OfTupleType {
         // the lowest level for none.
         let level = check.machine.values().highest(&levels);
         Ok(
-            check.typed(node, Value::Sort(None, level), None, |builder| {
+            check.typed(node, Value::sort_at(None, level), None, |builder| {
                 builder.tuple_type(&written_binders(&written)).term()
             }),
         )
@@ -584,7 +584,7 @@ impl<'s> InAttempt<AskingResult> {
         let level = check.machine.values().highest(&parts);
         let result = check.here(&result);
         let written_kind = kind;
-        let typed = check.typed(node, Value::Sort(None, level), None, |builder| {
+        let typed = check.typed(node, Value::sort_at(None, level), None, |builder| {
             builder
                 .function_type(written_kind, &written_binders(&written), result)
                 .term()

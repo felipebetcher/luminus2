@@ -52,6 +52,7 @@ use luminus_typing::layer::HoldsTyping;
 use luminus_typing::rules_only::TypesForRules;
 use luminus_typing::rules_only::WalkForRules;
 use luminus_typing::rules_only::WritesForRules;
+use luminus_values::value::ValueForm;
 
 use crate::layer::Writing;
 use crate::value::Value;
@@ -438,6 +439,8 @@ impl<'s> Writing<'_, 's> {
         Ok(self.converting().give(telescope, value)?)
     }
 
+    // tidy(as_it_stands): a value read for a tuple or a type: every other form, an unknown among
+    // them, is fitted by the rules below (`type_fitted`, `written_fitted`), which wait on it
     fn fitted_waiting(
         &mut self,
         value: Value,
@@ -445,30 +448,30 @@ impl<'s> Writing<'_, 's> {
         waits: &mut Waits,
     ) -> Result<(), Refusal> {
         let forced = self.converting().force(value)?;
-        match forced {
+        match forced.as_it_stands() {
             // A tuple nests as deep as its fields do: a level of the stack
             // for each.
-            Value::Tuple(_) => {
+            ValueForm::Tuple(_) => {
                 return self.nested(|check| check.tuple_fitted(forced, binder, waits));
             }
             // A type fits a binder of a sort, and only one: a binder whose
             // type is not known yet waits on it.
-            Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => {
+            ValueForm::FunctionType(_) | ValueForm::TupleType(_) | ValueForm::Over(_) => {
                 let settled = self.converting().settled_head(binder)?;
                 return match settled.sort_parts() {
                     Some(_) => Ok(()),
                     None => self.unfitted(forced, settled.value()),
                 };
             }
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Literal(_) => {}
+            ValueForm::Sort(..)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Literal(_) => {}
         }
         match self.typing().type_of_value(forced)? {
             Some(found) => self.typing().type_fitted(value, found, binder, waits),

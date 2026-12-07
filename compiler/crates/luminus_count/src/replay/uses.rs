@@ -867,7 +867,7 @@ impl Uses {
             let (local, held) = (binder.local, binder.held);
             let type_ = check.machine.region()[local].type_();
             if self
-                .unused(check, root, type_, Value::Local(local), held)?
+                .unused(check, root, type_, Value::local(local), held)?
                 .is_none()
             {
                 whole.push(root);
@@ -923,7 +923,7 @@ impl Uses {
             }
             let node = self.slots[binder as usize];
             let type_ = check.machine.region()[local].type_();
-            if let Some(path) = self.unused(check, node, type_, Value::Local(local), held)? {
+            if let Some(path) = self.unused(check, node, type_, Value::local(local), held)? {
                 check.count.faults_mut().push(Fault {
                     kind: FaultKind::NeverUsed,
                     local: Some(local),

@@ -30,6 +30,7 @@ use luminus_conversion::weak_head::SettledHead;
 use luminus_count::layer::HoldsCountKept;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
+use luminus_values::value::ValueForm;
 use std::sync::Arc;
 
 use luminus_terms::{
@@ -689,8 +690,8 @@ impl<'s> Typing<'_, 's> {
                 .is_none()
                 .then(|| mentioned(self.machine, node.mention())));
         }
-        Ok(match value {
-            Value::Neutral(neutral) => {
+        Ok(match value.as_it_stands() {
+            ValueForm::Neutral(neutral) => {
                 let node = self.machine.region()[neutral];
                 match (node.head(), node.of(), node.elimination()) {
                     (crate::value::Head::Definition(mention), None, None) => {
@@ -700,18 +701,18 @@ impl<'s> Typing<'_, 's> {
                 }
             }
             // A member applied is read above.
-            Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => None,
         })
     }
 
@@ -734,15 +735,15 @@ impl<'s> Typing<'_, 's> {
             let shape = Shape::Rigid(mentioned(self.machine, node.mention()), node.arguments());
             return Ok((shape, value));
         }
-        let shape = match value {
-            Value::Sort(class, level) => Shape::Sort(class, level),
+        let shape = match value.as_it_stands() {
+            ValueForm::Sort(class, level) => Shape::Sort(class, level),
             // A row type is read as the function type it is.
-            Value::FunctionType(_) | Value::Over(_) => Shape::FunctionType,
-            Value::Function(_) => Shape::Function,
-            Value::TupleType(_) => Shape::TupleType,
-            Value::Tuple(tuple) => Shape::Tuple(self.machine.region()[tuple].fields()),
-            Value::Local(local) => Shape::Local(local),
-            Value::Unknown(flexible) => {
+            ValueForm::FunctionType(_) | ValueForm::Over(_) => Shape::FunctionType,
+            ValueForm::Function(_) => Shape::Function,
+            ValueForm::TupleType(_) => Shape::TupleType,
+            ValueForm::Tuple(tuple) => Shape::Tuple(self.machine.region()[tuple].fields()),
+            ValueForm::Local(local) => Shape::Local(local),
+            ValueForm::Unknown(flexible) => {
                 let flexible = self.machine.region()[flexible];
                 let (unknown, environment) = (flexible.unknown(), flexible.environment());
                 Shape::Unknown {
@@ -750,10 +751,10 @@ impl<'s> Typing<'_, 's> {
                     environment,
                 }
             }
-            Value::Neutral(neutral) => Shape::Neutral(neutral),
-            Value::Literal(literal) => Shape::Literal(literal),
+            ValueForm::Neutral(neutral) => Shape::Neutral(neutral),
+            ValueForm::Literal(literal) => Shape::Literal(literal),
             // A member applied is read above.
-            Value::Rigid(_) | Value::Constructed(_) | Value::Suspended(_) => {
+            ValueForm::Rigid(_) | ValueForm::Constructed(_) | ValueForm::Suspended(_) => {
                 return Err(Wrong::malformed());
             }
         };
@@ -994,8 +995,8 @@ impl<'s> Typing<'_, 's> {
                 let alone = self.machine.member_at(self.writer, node.at(None))?;
                 (alone, arguments)
             }
-            None => match forced {
-                Value::Neutral(neutral) => {
+            None => match forced.as_it_stands() {
+                ValueForm::Neutral(neutral) => {
                     let node = self.machine.region()[neutral];
                     let Some(arguments) = node
                         .elimination()
@@ -1014,18 +1015,18 @@ impl<'s> Typing<'_, 's> {
                     (function, arguments)
                 }
                 // A member applied is read above.
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(None),
+                ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => return Ok(None),
             },
         };
         let values = (0..arguments.count())
@@ -1245,27 +1246,27 @@ impl<'s> Typing<'_, 's> {
         let Some(index) = self.machine.form(self.writer, instance, term).variable() else {
             return Ok(None);
         };
-        let value = match self.machine.lookup(environment, index)? {
-            Value::Local(local) => {
-                let head = self.converting().weak_head(Value::Local(local))?;
+        let value = match self.machine.lookup(environment, index)?.as_it_stands() {
+            ValueForm::Local(local) => {
+                let head = self.converting().weak_head(Value::local(local))?;
                 return Ok(self
                     .machine
                     .taken(self.writer, head)?
                     .is_some()
                     .then_some(index));
             }
-            value @ (Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => value,
+            value @ (ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_)) => Value::from(value),
         };
         // A value of a constructor is taken apart as it stands.
         let head = self.converting().weak_head(value)?;

@@ -367,7 +367,7 @@ fn level_in(
     environment: Environment,
 ) -> Option<BinderLevel> {
     let level = machine.region()[local].level()?;
-    (machine.region().at_level(environment, level) == Some(Value::Local(local))).then_some(level)
+    (machine.region().at_level(environment, level) == Some(Value::local(local))).then_some(level)
 }
 
 /// The type, the environment and the refinement of an open entry that

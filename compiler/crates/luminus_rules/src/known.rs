@@ -891,7 +891,7 @@ impl<'s> Check<'s> {
             Ok(check.machine.same_global(of, natural).then_some(sum))
         };
         let of = self.state_mut().bare(natural)?;
-        let type_ = Value::Rigid(of);
+        let type_ = Value::rigid(of);
         let of = self.machine.region()[of];
         let function = self.state_mut().defined(global)?;
         let zero = {

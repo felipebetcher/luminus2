@@ -120,7 +120,7 @@ fn layout_of(
         return Ok(None);
     };
     let layout = check.companion(rep.global(), layout)?;
-    let layout = Value::Rigid(check.state_mut().bare(layout)?);
+    let layout = Value::rigid(check.state_mut().bare(layout)?);
     let arguments = check.state_mut().run_of(&[type_]);
     let (writer, machine) = check.work_and_state();
     let call = machine.eliminate_value(writer, layout, Elimination::Apply(arguments))?;

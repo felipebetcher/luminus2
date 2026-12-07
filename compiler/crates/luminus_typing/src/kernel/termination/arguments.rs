@@ -15,6 +15,7 @@ use luminus_conversion::rules_only::MentionsForRules;
 use luminus_conversion::rules_only::QuestionsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_terms::Measure;
+use luminus_values::value::ValueForm;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -55,8 +56,8 @@ impl<'s> Typing<'_, 's> {
         loop {
             self.machine.step()?;
             value = self.machine.force(self.writer, value)?;
-            match value {
-                Value::Local(local) => {
+            match value.as_it_stands() {
+                ValueForm::Local(local) => {
                     if let Some(position) = parameters.iter().position(|own| *own == local) {
                         let position = position as u32;
                         return Ok(match (applied, strict) {
@@ -107,7 +108,7 @@ impl<'s> Typing<'_, 's> {
                         return Ok(Passed::Other);
                     }
                 }
-                Value::Neutral(neutral) => {
+                ValueForm::Neutral(neutral) => {
                     if let Some(opened) = self.machine.unfolded(self.writer, neutral)? {
                         value = opened;
                     } else if let Some(cast) = self.cast_of(neutral) {
@@ -122,12 +123,12 @@ impl<'s> Typing<'_, 's> {
                         } else {
                             applied = true;
                         }
-                        value = Value::Local(local);
+                        value = Value::local(local);
                     } else {
                         return Ok(Passed::Other);
                     }
                 }
-                Value::Rigid(_) => {
+                ValueForm::Rigid(_) => {
                     let read = self.converting().weak_head(value)?.as_it_stands();
                     return match self
                         .converting()
@@ -143,16 +144,16 @@ impl<'s> Typing<'_, 's> {
                         _ => Ok(Passed::Other),
                     };
                 }
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(Passed::Other),
+                ValueForm::Sort(..)
+                | ValueForm::Constructed(_)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => return Ok(Passed::Other),
             }
         }
     }
@@ -266,12 +267,12 @@ impl<'s> Typing<'_, 's> {
         loop {
             self.machine.step()?;
             value = self.machine.force(self.writer, value)?;
-            match value {
-                Value::Neutral(neutral) => match self.cast_of(neutral) {
+            match value.as_it_stands() {
+                ValueForm::Neutral(neutral) => match self.cast_of(neutral) {
                     Some(cast) => value = cast,
                     None => return Ok(Passed::Other),
                 },
-                Value::Rigid(_) => {
+                ValueForm::Rigid(_) => {
                     let read = self.converting().weak_head(value)?.as_it_stands();
                     return match self
                         .converting()
@@ -284,17 +285,17 @@ impl<'s> Typing<'_, 's> {
                         _ => Ok(Passed::Other),
                     };
                 }
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(Passed::Other),
+                ValueForm::Sort(..)
+                | ValueForm::Constructed(_)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => return Ok(Passed::Other),
             }
         }
     }
@@ -304,7 +305,7 @@ impl<'s> Typing<'_, 's> {
     /// projection. O(the eliminations).
     // tidy(decides spine_step): the variable a piece is made of, the head of its spine
     fn made_of(&self, neutral: Neutral) -> Option<(Local, bool)> {
-        let local = self.machine.region().piece_of(Value::Neutral(neutral))?;
+        let local = self.machine.region().piece_of(Value::neutral(neutral))?;
         let mut at = neutral;
         while let Some(of) = self.machine.region()[at].of() {
             at = of;

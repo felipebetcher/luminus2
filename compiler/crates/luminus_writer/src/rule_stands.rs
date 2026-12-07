@@ -1233,7 +1233,7 @@ impl<'s> RuleCheck<'_, 's> {
                 former,
                 constructor,
                 type_,
-                Value::Local(local),
+                Value::local(local),
                 Environment::EMPTY,
             );
             let joined = match fits {

@@ -92,7 +92,7 @@ impl Applied {
     /// The value the term is applied to.
     fn value(self) -> Value {
         match self {
-            Applied::Local(local) => Value::Local(local),
+            Applied::Local(local) => Value::local(local),
             Applied::Call(call) => call,
         }
     }

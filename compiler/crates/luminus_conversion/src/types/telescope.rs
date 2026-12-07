@@ -533,7 +533,7 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
 
     // tidy(as_it_stands): the type the row of an equality stands for, read as the equality was
     fn record_read(&mut self, head: impl Into<AsItStands>) -> Result<Option<Record>, Wrong> {
-        let former = match head.into().value().as_it_stands() {
+        let former = match head.into() {
             ValueForm::TupleType(closure) => {
                 return Ok(Some(Record {
                     telescope: Some(self.telescope_of(closure)?),

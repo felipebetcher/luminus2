@@ -415,7 +415,7 @@ impl InAttempt<JoinFunction> {
                 ends: order.map_or(JoinEnds::Unbounded, |order| JoinEnds::Order(order.to_vec())),
             });
         }
-        Ok(Value::Local(binding.local))
+        Ok(Value::local(binding.local))
     }
 }
 

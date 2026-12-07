@@ -112,7 +112,7 @@ impl<'s> Counting<'_, 's> {
     /// fields before it (`field_type`). O(the fields along the path and
     /// those before each).
     fn captured_type(&mut self, local: Local, path: &[u32]) -> Rule<Value> {
-        let mut value = Value::Local(local);
+        let mut value = Value::local(local);
         let mut type_ = self.machine.region()[local].type_();
         for &field in path {
             let (_, field_type) = self.field_type(type_, value, field)?;

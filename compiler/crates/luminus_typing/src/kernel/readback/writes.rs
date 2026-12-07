@@ -35,6 +35,7 @@ use luminus_count::rules_only::LogForRules;
 use luminus_terms::Target as Import;
 use luminus_terms::Term;
 use luminus_terms::Unknown;
+use luminus_values::value::ValueForm;
 use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
@@ -86,7 +87,7 @@ impl<'s> Typing<'_, 's> {
                 .ok_or(Wrong::malformed())?;
             self.machine
                 .values()
-                .give(run, position as u32, Value::Local(local));
+                .give(run, position as u32, Value::local(local));
         }
         let frame = self.machine.values().frame_over(now, run);
         Ok(Environment::of(now, frame, count))
@@ -100,7 +101,7 @@ impl<'s> Typing<'_, 's> {
         let site = self.converting().new_site()?;
         let root = self.machine.root();
         let level = self.machine.sort_level(self.writer, root, site)?;
-        Ok(Value::Sort(None, level))
+        Ok(Value::sort_at(None, level))
     }
 }
 
@@ -150,34 +151,35 @@ impl<'s> Typing<'_, 's> {
                 }
             });
         }
-        Ok(match forced {
-            Value::Sort(_, level) => {
-                Some(Value::Sort(None, self.machine.values().raised(level, 1)?))
-            }
-            Value::Unknown(flexible) => {
+        Ok(match forced.as_it_stands() {
+            ValueForm::Sort(_, level) => Some(Value::sort_at(
+                None,
+                self.machine.values().raised(level, 1)?,
+            )),
+            ValueForm::Unknown(flexible) => {
                 let unknown = self.machine.region()[flexible].unknown();
                 self.entries.type_of(unknown)
             }
-            Value::Literal(literal) => Some(match self.machine.region()[literal] {
+            ValueForm::Literal(literal) => Some(match self.machine.region()[literal] {
                 LiteralNode::Natural { of, .. }
                 | LiteralNode::Offset { of, .. }
-                | LiteralNode::List { of, .. } => Value::Rigid(of),
+                | LiteralNode::List { of, .. } => Value::rigid(of),
                 LiteralNode::Word { of, .. } => of,
             }),
             // A function, a tuple, a function type or a tuple type: its
             // type is not on its head. A function is checked against a
             // type, never inferred (`fitted`). A member applied, a local
             // and a neutral are read above (`type_of_waiting`).
-            Value::Rigid(_)
-            | Value::Neutral(_)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Suspended(_)
-            | Value::Over(_) => None,
+            ValueForm::Rigid(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_) => None,
         })
     }
 
@@ -411,6 +413,9 @@ pub trait WritesForRules<'s> {
 
 impl<'s> WritesForRules<'s> for Typing<'_, 's> {
     #[doc(hidden)]
+    // tidy(as_it_stands): the type of an entry made for a value that waits: the lowest sort of no
+    // class is raised to a sort of its own, and every other type, an unknown among them, is given
+    // as it is
     fn stated_value(
         &mut self,
         value: Value,
@@ -427,25 +432,25 @@ impl<'s> WritesForRules<'s> for Typing<'_, 's> {
                 let environment = self.environment_naming(naming)?;
                 // A type that waits is of some sort, at a level of its
                 // own: the type the entry is given raises it.
-                let type_ = match type_ {
-                    Value::Sort(None, level)
+                let type_ = match type_.as_it_stands() {
+                    ValueForm::Sort(None, level)
                         if level == luminus_conversion::level::Found::LOWEST =>
                     {
                         self.some_sort()?
                     }
-                    other @ (Value::Sort(..)
-                    | Value::FunctionType(_)
-                    | Value::Function(_)
-                    | Value::Rigid(_)
-                    | Value::Constructed(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_)) => other,
+                    other @ (ValueForm::Sort(..)
+                    | ValueForm::FunctionType(_)
+                    | ValueForm::Function(_)
+                    | ValueForm::Rigid(_)
+                    | ValueForm::Constructed(_)
+                    | ValueForm::TupleType(_)
+                    | ValueForm::Tuple(_)
+                    | ValueForm::Local(_)
+                    | ValueForm::Unknown(_)
+                    | ValueForm::Neutral(_)
+                    | ValueForm::Suspended(_)
+                    | ValueForm::Over(_)
+                    | ValueForm::Literal(_)) => Value::from(other),
                 };
                 let (entry, term) = self.unknown_in(type_, environment)?;
                 let written = self.working().evaluate(term, environment)?;

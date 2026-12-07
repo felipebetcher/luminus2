@@ -102,6 +102,7 @@ use luminus_conversion::rules_only::MentionsForRules;
 use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::rules_only::WalkForRules;
 use luminus_terms::{Declaration, Known};
+use luminus_values::value::ValueForm;
 
 use crate::faults::StuckAt;
 use crate::layer::Counting;
@@ -265,16 +266,16 @@ impl<'s> Counting<'_, 's> {
                 self.held_parts(&mut work, arguments, telescope, parameters)?;
                 continue;
             }
-            match value {
+            match value.as_it_stands() {
                 // A member applied is read above.
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::TupleType(_)
-                | Value::Over(_)
-                | Value::Function(_) => {}
-                Value::Literal(literal) => match self.machine.region()[literal].list() {
+                ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Over(_)
+                | ValueForm::Function(_) => {}
+                ValueForm::Literal(literal) => match self.machine.region()[literal].list() {
                     Some((_, ListItems::Each(items))) => {
                         for at in 0..items.count() {
                             let item = self.machine.region().argument(items, at);
@@ -284,20 +285,21 @@ impl<'s> Counting<'_, 's> {
                     Some((_, ListItems::Repeated { item, .. })) => work.push((item, None)),
                     None => {}
                 },
-                Value::Tuple(tuple) => {
+                ValueForm::Tuple(tuple) => {
                     let fields = self.machine.region()[tuple].fields();
                     let telescope = match type_
                         .map(|type_| self.converting().weak_head(type_))
                         .transpose()?
+                        .map(Value::as_it_stands)
                     {
-                        Some(Value::TupleType(closure)) => {
+                        Some(ValueForm::TupleType(closure)) => {
                             Some(self.converting().telescope_of(closure)?)
                         }
                         _ => None,
                     };
                     self.held_parts(&mut work, fields, telescope, 0)?;
                 }
-                Value::Local(local) => match self.machine.opened_local(local) {
+                ValueForm::Local(local) => match self.machine.opened_local(local) {
                     Some(bound) => work.push((bound, type_)),
                     None => {
                         // An address of the checker's memory is no value
@@ -314,10 +316,10 @@ impl<'s> Counting<'_, 's> {
                     }
                 },
                 // A float literal is a value form (`floats.rs`).
-                Value::Neutral(_) if self.converting().float_literal(value)?.is_some() => {}
+                ValueForm::Neutral(_) if self.converting().float_literal(value)?.is_some() => {}
                 // A vector literal is one where its arguments in the
                 // program are: `splat` or `insert` projected to its vector.
-                Value::Neutral(_)
+                ValueForm::Neutral(_)
                     if let Some((rigid, arguments)) = self.machine.first_of_call(value)
                         && self
                             .machine
@@ -329,7 +331,7 @@ impl<'s> Counting<'_, 's> {
                     let telescope = self.converting().telescope(type_)?;
                     self.held_parts(&mut work, arguments, Some(telescope), 0)?;
                 }
-                Value::Neutral(neutral) => {
+                ValueForm::Neutral(neutral) => {
                     // Where a written constant meets its other paths, a
                     // `match` on its spine whose subject the checker does
                     // not compute is a branch it cannot decide, whatever
@@ -338,7 +340,7 @@ impl<'s> Counting<'_, 's> {
                     let (subject, branches) = self.lowest_branch(neutral);
                     match self.neutral_stops(subject, reading.erased)? {
                         Stops::Not => {}
-                        Stops::Reads(rigid) => work.push((Value::Rigid(rigid), None)),
+                        Stops::Reads(rigid) => work.push((Value::rigid(rigid), None)),
                         Stops::At(StuckAt::Local(_) | StuckAt::Call(_))
                             if branches && reading.meets =>
                         {
@@ -347,8 +349,8 @@ impl<'s> Counting<'_, 's> {
                         Stops::At(stuck) => return Ok(Some(stuck)),
                     }
                 }
-                Value::Unknown(_) => return Ok(Some(StuckAt::Unknown)),
-                Value::Suspended(_) => {
+                ValueForm::Unknown(_) => return Ok(Some(StuckAt::Unknown)),
+                ValueForm::Suspended(_) => {
                     let forced = self.machine.force(self.writer, value)?;
                     work.push((forced, type_));
                 }
@@ -480,9 +482,9 @@ impl<'s> Counting<'_, 's> {
     /// A subject as a value: its neutral, or its head alone.
     fn subject_value(&mut self, subject: Subject) -> Value {
         match subject {
-            Subject::Node(neutral) => Value::Neutral(neutral),
-            Subject::Head(Head::Local(local)) => Value::Local(local),
-            Subject::Head(Head::Member(rigid)) => Value::Rigid(rigid),
+            Subject::Node(neutral) => Value::neutral(neutral),
+            Subject::Head(Head::Local(local)) => Value::local(local),
+            Subject::Head(Head::Member(rigid)) => Value::rigid(rigid),
             Subject::Head(head) => self.machine.values().neutral(head, None, None),
         }
     }
@@ -540,22 +542,22 @@ pub trait CountReads<'s>: luminus_work::layer::ReadsWork<'s> {
     /// names it is inside).
     #[must_use]
     // tidy(decides origin_constant): the one answer
+    // tidy(as_it_stands): the value a local was taken from, written by the rule that took it, read
+    // as the local it is where it is one
     fn is_constant(&self, local: crate::value::Local) -> bool {
         let mut at = local;
         loop {
             let node = self.state().region()[at];
-            match (node.origin(), node.value()) {
+            match (node.origin(), node.value().map(Value::as_it_stands)) {
                 (Origin::Constant, _) => return true,
-                (
-                    Origin::Field {
-                        from: Value::Local(whole),
-                        ..
-                    },
-                    _,
-                ) => at = whole,
+                (Origin::Field { from, .. }, _)
+                    if let Some(whole) = from.as_it_stands().local() =>
+                {
+                    at = whole;
+                }
                 // A name bound to a constant, as the name a default
                 // branch gives what it takes apart, is that constant.
-                (_, Some(Value::Local(bound))) => at = bound,
+                (_, Some(ValueForm::Local(bound))) => at = bound,
                 _ => return false,
             }
         }

@@ -60,6 +60,7 @@ use luminus_conversion::rules_only::TelescopeForRules;
 use luminus_conversion::rules_only::TypeOfWaitingForRules;
 use luminus_structures::natural;
 use luminus_terms::{ConstructorNumber, Declaration, Kind, Known, Table};
+use luminus_values::value::ValueForm;
 
 use crate::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::records::{Niche, declared_former, laid_choices, laid_constructor_record, laid_record};
@@ -297,7 +298,7 @@ fn erased(check: &mut Converting<'_, '_>, type_: Value) -> Result<bool, Wrong> {
 
 /// The call of `layout` at a type, as a value.
 fn layout_at(check: &mut Converting<'_, '_>, words: Words, type_: Value) -> Result<Value, Wrong> {
-    let function = Value::Rigid(check.state_mut().rigid_member(words.call.mention()));
+    let function = Value::rigid(check.state_mut().rigid_member(words.call.mention()));
     let arguments = check.state_mut().run_of(&[type_]);
     let (writer, machine) = check.work_and_state();
     Ok(machine.eliminate_value(writer, function, Elimination::Apply(arguments))?)
@@ -324,20 +325,20 @@ fn field_former(
     while telescope.given() < telescope.count() {
         if position == field {
             let type_ = check.parameter(&telescope)?;
-            return Ok(match check.weak_head(type_)? {
-                Value::Rigid(rigid) => Some(rigid),
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
+            return Ok(match check.weak_head(type_)?.as_it_stands() {
+                ValueForm::Rigid(rigid) => Some(rigid),
+                ValueForm::Sort(..)
+                | ValueForm::Constructed(_)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Neutral(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => None,
             });
         }
         check.bind(&mut telescope)?;
@@ -465,8 +466,8 @@ fn laid_here(
         Some(Answer::No) => return laid_empty(check, words, true).map(Some),
         Some(Answer::Yes) => {}
     }
-    match type_ {
-        Value::FunctionType(closure) => {
+    match type_.as_it_stands() {
+        ValueForm::FunctionType(closure) => {
             let telescope = check.telescope_of(closure)?;
             // A kind not stated is read off the function type.
             match check.telescope_kind(&telescope) {
@@ -484,21 +485,21 @@ fn laid_here(
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
             }
         }
-        Value::TupleType(closure) => {
+        ValueForm::TupleType(closure) => {
             let telescope = check.telescope_of(closure)?;
             laid_record(check, words, telescope, None, laying)
         }
-        Value::Rigid(rigid) => laid_former(check, words, type_, rigid, laying),
-        Value::Sort(..)
-        | Value::Constructed(_)
-        | Value::Function(_)
-        | Value::Tuple(_)
-        | Value::Local(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => Ok(stuck_on(laying, type_)),
+        ValueForm::Rigid(rigid) => laid_former(check, words, type_, rigid, laying),
+        ValueForm::Sort(..)
+        | ValueForm::Constructed(_)
+        | ValueForm::Function(_)
+        | ValueForm::Tuple(_)
+        | ValueForm::Local(_)
+        | ValueForm::Unknown(_)
+        | ValueForm::Neutral(_)
+        | ValueForm::Suspended(_)
+        | ValueForm::Over(_)
+        | ValueForm::Literal(_) => Ok(stuck_on(laying, type_)),
     }
 }
 

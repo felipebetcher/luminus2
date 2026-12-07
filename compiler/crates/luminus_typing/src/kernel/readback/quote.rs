@@ -83,6 +83,7 @@ use luminus_terms::{
     Inferable, JoinEnds, Kind, Primitive, Read as _, RestBound, Site, TakeBound, Target as Mention,
     Term, TermBuilder, Unknown, WrittenPrimitive,
 };
+use luminus_values::value::ValueForm;
 use luminus_work::layer::HoldsWork;
 use std::collections::BTreeMap;
 
@@ -802,7 +803,7 @@ impl Quote {
                     environment,
                 } => Ok(self.unknown(check, unknown, environment)?.term()),
                 Shape::Neutral(neutral) => {
-                    if self.escaped.contains(&Value::Neutral(neutral)) {
+                    if self.escaped.contains(&Value::neutral(neutral)) {
                         return Err(Escape::OutOfScope);
                     }
                     let (depth, bound) = (Self::builder(check).depth(), self.bound.len());
@@ -813,11 +814,11 @@ impl Quote {
                         // Where its proof of length cannot be written, it
                         // escapes.
                         Err(Escape::OutOfScope)
-                            if check.machine.sized_cells(Value::Neutral(neutral)).is_some() =>
+                            if check.machine.sized_cells(Value::neutral(neutral)).is_some() =>
                         {
                             Self::builder(check).abandon(depth);
                             self.bound.truncate(bound);
-                            self.escaped.insert(Value::Neutral(neutral));
+                            self.escaped.insert(Value::neutral(neutral));
                             Err(Escape::OutOfScope)
                         }
                         Err(Escape::OutOfScope) => {
@@ -839,7 +840,7 @@ impl Quote {
                                 None => Err(Escape::OutOfScope),
                             };
                             if let Err(Escape::OutOfScope) = opened {
-                                self.escaped.insert(Value::Neutral(neutral));
+                                self.escaped.insert(Value::neutral(neutral));
                             }
                             opened
                         }
@@ -1021,7 +1022,7 @@ impl Quote {
             };
             check
                 .converting()
-                .give(&mut telescope, Value::Local(local))?;
+                .give(&mut telescope, Value::local(local))?;
             let builder = Self::builder(check);
             let variable = builder.bind();
             self.bound.push((local, variable.level()));
@@ -1055,7 +1056,7 @@ impl Quote {
         check: &mut Typing<'_, 's>,
         neutral: Neutral,
     ) -> Result<Option<Term>, Escape> {
-        let value = Value::Neutral(neutral);
+        let value = Value::neutral(neutral);
         // Within steps of its own, so that a neutral that computes past
         // the bound is written as it stands and the rest of the term is
         // written after it.
@@ -1064,13 +1065,15 @@ impl Quote {
         };
         let Some(of) = form.of() else {
             // No number: a variable it computes to is that variable.
-            return Ok(match check.converting().weak_head(value) {
-                Ok(now @ Value::Local(_)) => Some(self.value(check, now)?),
-                _ => None,
-            });
+            return Ok(
+                match check.converting().weak_head(value).map(Value::as_it_stands) {
+                    Ok(now @ ValueForm::Local(_)) => Some(self.value(check, Value::from(now))?),
+                    _ => None,
+                },
+            );
         };
         let zero = form.closed().iter().all(|&word| word == 0);
-        let type_ = self.value(check, Value::Rigid(of))?;
+        let type_ = self.value(check, Value::rigid(of))?;
         Ok(match form.rest() {
             None => Some(
                 Self::builder(check)
@@ -1777,7 +1780,7 @@ impl Quote {
         let abstracted = match (shape.of, self.abstracted) {
             (Some(of), Some((scrutinee, level))) => check
                 .converting()
-                .occurs_as(Value::Neutral(of), scrutinee)?
+                .occurs_as(Value::neutral(of), scrutinee)?
                 .then_some(level),
             _ => None,
         };
@@ -1791,7 +1794,7 @@ impl Quote {
             // anywhere: `x(n)` over `x`.
             None if let (Some(local), Some((scrutinee, level))) =
                 (shape.head.local(), self.abstracted)
-                && Value::Local(local) == scrutinee =>
+                && Value::local(local) == scrutinee =>
             {
                 self.occurred = true;
                 Self::builder(check).at(level).term()
