@@ -9,10 +9,10 @@
 # commit that moves them writes the file again. No run of `main` is made
 # to compare with: the file is what `main` says.
 #
-# matching 45 s, tokens 3 min, memory 10 min. Most of memory's time is
-# `an_address_moved_back_to_its_own_number.lus`, whose meetings cost 50
-# to 100 s each (`failing.md`, The cost of a check with no shortcut) and
-# none of which fails: the run asks to leave it out.
+# matching 45 s, tokens 3 min, memory 4.5 min. The run leaves out
+# `an_address_moved_back_to_its_own_number.lus` (`except=`), whose
+# meetings cost 50 to 100 s each (`failing.md`, The cost of a check with
+# no shortcut) and none of which fails: with it, memory takes 10 min.
 set -eu
 folder=$1
 here=$(cd "$(dirname "$0")" && pwd)

@@ -122,8 +122,9 @@ pub(crate) fn kept_out(program: &str, filters: &[String]) -> bool {
 
 /// The programs under `tests/`, and the files of the library and the
 /// examples, whose path holds one of the filters, or all of them with no
-/// filter, in the order of their paths.
-pub(crate) fn programs(filters: &[String]) -> Vec<(String, PathBuf)> {
+/// filter, and none of the parts `except` holds, in the order of their
+/// paths.
+pub(crate) fn programs(filters: &[String], except: &[String]) -> Vec<(String, PathBuf)> {
     let mut programs = Vec::new();
     collect(&tests(), "", &mut programs);
     for (folder, directory) in BESIDE.into_iter().zip([library(), examples()]) {
@@ -140,7 +141,8 @@ pub(crate) fn programs(filters: &[String]) -> Vec<(String, PathBuf)> {
     }
     programs.sort();
     programs.retain(|(name, _)| {
-        filters.is_empty() || filters.iter().any(|filter| name.contains(filter.as_str()))
+        (filters.is_empty() || filters.iter().any(|filter| name.contains(filter.as_str())))
+            && !except.iter().any(|part| name.contains(part.as_str()))
     });
     programs
 }

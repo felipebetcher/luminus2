@@ -2,7 +2,7 @@
 //! over one check of each program.
 //!
 //! ```text
-//! cargo test -p luminus_cli --test programs -- [net=NAME]... [FILTER]... [OPTION]...
+//! cargo test -p luminus_cli --test programs -- [net=NAME]... [FILTER]... [except=PART]... [OPTION]...
 //! ```
 //!
 //! - `programs`: what the compiler says of each program is what its marks
@@ -13,7 +13,8 @@
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs but those `runner::OWED`
-//! keeps out, which a run takes where a filter names them.
+//! keeps out, which a run takes where a filter names them. `except=PART`
+//! leaves out each program whose path holds `PART`.
 //! `tunings=none` and `tunings=all` are of the net of programs
 //! (`runner::Tunings`): none is the quick run, each program as written
 //! and nothing else; all is every tuning on every program and on the
@@ -215,7 +216,12 @@ fn main() -> ExitCode {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let mut named = Nets::default();
     let mut unknown = None;
+    let mut except = Vec::new();
     arguments.retain(|argument| {
+        if let Some(part) = argument.strip_prefix("except=") {
+            except.push(part.to_owned());
+            return false;
+        }
         let Some(net) = argument.strip_prefix("net=") else {
             return true;
         };
@@ -239,6 +245,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let filters = arguments;
+    let every = filters.is_empty() && except.is_empty();
     let asked = Nets {
         programs: taken != Tunings::Commit,
         meetings: meetings.asked(),
@@ -251,17 +258,17 @@ fn main() -> ExitCode {
             meetings: true,
         });
     if nets.meetings
-        && let Err(how) = meetings.settle(&filters)
+        && let Err(how) = meetings.settle(every)
     {
         eprintln!("{how}");
         return ExitCode::FAILURE;
     }
-    let mut programs = programs(&filters);
+    let mut programs = programs(&filters, &except);
     // A line of `OWED` no program has, which a run of every program finds.
     let unknown_owed: Vec<&str> = runner::OWED
         .iter()
         .map(|(name, _, _)| *name)
-        .filter(|owed| filters.is_empty() && !programs.iter().any(|(name, _)| name == owed))
+        .filter(|owed| every && !programs.iter().any(|(name, _)| name == owed))
         .collect();
     programs.retain(|(name, _)| !runner::kept_out(name, &filters));
     if programs.is_empty() {

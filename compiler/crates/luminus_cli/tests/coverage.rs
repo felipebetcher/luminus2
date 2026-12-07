@@ -275,7 +275,7 @@ fn rules_marked(line: &str) -> impl Iterator<Item = &str> {
 impl Marks {
     fn read() -> Result<Self, String> {
         let mut marks = Self::default();
-        for (name, path) in programs(&[]) {
+        for (name, path) in programs(&[], &[]) {
             let program = Program::new(&name, &path)?;
             for file in &program.files {
                 let text = runner::read_text(file)?;
@@ -570,7 +570,7 @@ fn sections_have_refusals() {
     let language = Language::read();
     // The files of the library and the examples are written for no rule,
     // and a program kept out is left out here as in every run.
-    let mut all = programs(&[]);
+    let mut all = programs(&[], &[]);
     all.retain(|(name, _)| !runner::beside(name) && !runner::kept_out(name, &[]));
     let outcomes = in_parallel(&all, available_threads(), |(name, path)| {
         Program::new(name, path).and_then(|program| reported(&program))

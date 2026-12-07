@@ -53,7 +53,8 @@ cargo test -p luminus_cli --test programs
 cargo test -p luminus_cli --test programs -- tunings=all pairs=all
 ```
 
-A filter is a part of a path. What to run when:
+A filter is a part of a path. `except=PART` leaves out each program
+whose path holds `PART`. What to run when:
 
 - While you work: the program or the folder you work on, the first two
   lines, a second to a few.
@@ -66,7 +67,7 @@ A filter is a part of a path. What to run when:
 - Once, when a task that reaches the search for tokens, the count or
   a check that compares the two is whole: every meeting of the folders
   it reaches, `scratchpad/structure/pairs.sh matching` (45 s), `tokens`
-  (3 min), `memory` (10 min). It compares with the failures of `main`
+  (3 min), `memory` (4.5 min, its costliest program left out). It compares with the failures of `main`
   held in `scratchpad/structure/pairs/`, so no run of `main` is made
   beside it. A whole run makes one meeting in seventy.
 - A commit that changes no behaviour (a move, a visibility, a comment)

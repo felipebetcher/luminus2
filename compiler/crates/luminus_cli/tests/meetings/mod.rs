@@ -116,9 +116,9 @@ impl Options {
         !self.named.is_empty() || self.pairs || self.brief || self.write_table
     }
 
-    /// Settles what the run takes, once its filters are known, and reads
-    /// the waits.
-    pub(crate) fn settle(&mut self, filters: &[String]) -> Result<(), String> {
+    /// Settles what the run takes, once its filters are known (`every`:
+    /// the run takes every program), and reads the waits.
+    pub(crate) fn settle(&mut self, every: bool) -> Result<(), String> {
         let named = &self.named;
         self.rewrites = Rewrite::ALL
             .into_iter()
@@ -129,7 +129,7 @@ impl Options {
         if self.rewrites.is_empty() {
             return Err("no rewrite matches".to_owned());
         }
-        self.whole = filters.is_empty() && self.named.is_empty();
+        self.whole = every && self.named.is_empty();
         self.pairs |= self.whole;
         self.waits = Waits::read()?;
         Ok(())
