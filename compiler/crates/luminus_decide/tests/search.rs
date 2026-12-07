@@ -544,3 +544,85 @@ fn a_remainder_of_an_aligned_number_is_refuted_whatever_its_bound() {
     assert!(at_64 <= 2_000, "{at_64} operations at 2^64");
     assert!(at_128 <= 2_000, "{at_128} operations at 2^128");
 }
+
+/// The first search of `mutex.lock` (`library/mutex.lus`), made smaller
+/// while branch and bound alone still walks it, over words of `bits`:
+/// `w = 2^bits`. Unknowns: `low = n - w·high` (0, 1, 2), `t` (3), `v`
+/// and its quotient `p` (4, 5), `next >= n + 1` (6), `d =
+/// truncated_difference(next, v)` (7), `m` (8), `s` and its quotient
+/// `c` (9, 10), with `t >= w·v - w²·p + d`, `s >= w·c`, `c >= m`,
+/// `s >= t`, `s < w²`, `v >= w·p`, `low = m`, and `low = m` giving `n =
+/// v`. The goal is `n = v`.
+fn ticket_words(bits: u32) -> Problem {
+    let w = power_of_two(bits);
+    let square = w.times(&w);
+    let of = |constant: Integer, terms: &[(u32, Integer)]| Form::of(constant, terms.to_vec());
+    let one = Integer::ONE;
+    let minus = Integer::from(-1);
+    Problem {
+        unknowns: 11,
+        facts: vec![
+            of(
+                Integer::ZERO,
+                &[(0, minus.clone()), (1, one.clone()), (2, w.negated())],
+            ),
+            of(
+                Integer::ZERO,
+                &[(0, one.clone()), (1, minus.clone()), (2, w.clone())],
+            ),
+            of(Integer::ZERO, &[(4, one.clone()), (5, w.negated())]),
+            of(
+                Integer::ZERO,
+                &[
+                    (3, one.clone()),
+                    (4, w.negated()),
+                    (5, square.clone()),
+                    (7, minus.clone()),
+                ],
+            ),
+            of(Integer::ZERO, &[(9, one.clone()), (10, w.negated())]),
+            of(Integer::ZERO, &[(8, minus.clone()), (10, one.clone())]),
+            of(minus.clone(), &[(1, minus.clone()), (6, one.clone())]),
+            of(square.minus(&one), &[(9, minus.clone())]),
+            of(Integer::ZERO, &[(3, minus.clone()), (9, one.clone())]),
+            of(Integer::ZERO, &[(0, one.clone()), (8, minus.clone())]),
+            of(Integer::ZERO, &[(0, minus.clone()), (8, one.clone())]),
+        ],
+        differences: vec![form(0, &[(1, -1), (4, 1)])],
+        guarded: vec![
+            Guarded {
+                guards: vec![form(0, &[(4, -1), (6, 1)])],
+                terms: vec![
+                    form(0, &[(4, 1), (6, -1), (7, 1)]),
+                    form(0, &[(4, -1), (6, 1), (7, -1)]),
+                ],
+            },
+            Guarded {
+                guards: vec![
+                    of(
+                        Integer::ZERO,
+                        &[(1, one.clone()), (2, w.negated()), (8, minus.clone())],
+                    ),
+                    of(
+                        Integer::ZERO,
+                        &[(1, minus.clone()), (2, w.clone()), (8, one.clone())],
+                    ),
+                ],
+                terms: vec![form(0, &[(1, 1), (4, -1)]), form(0, &[(1, -1), (4, 1)])],
+            },
+        ],
+        ..Problem::default()
+    }
+}
+
+#[test]
+fn the_words_of_a_ticket_are_cut_and_not_walked() {
+    // Branch and bound splits on `next`, one value of its 2^bits at a
+    // time; the defining bounds of the values found cut the range at
+    // once (`cuts.rs`): some thousands of operations at each width,
+    // where the walk passes a hundred million at 2^8.
+    for bits in [16, 32, 64] {
+        let operations = refuted_in_operations(&ticket_words(bits));
+        assert!(operations <= 20_000, "{operations} operations at 2^{bits}");
+    }
+}

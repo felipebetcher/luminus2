@@ -3,17 +3,25 @@
 //!
 //! The facts are bounds of the simplex (`simplex.rs`). Above it, the
 //! search splits as SMT solvers do (Dutertre and de Moura 2006; Lean's
-//! `omega` splits the same way, lazily): where the values the simplex
-//! found are not whole, first where the equalities in force cut them
-//! (`bounded.rs`, `on_the_equalities`), then on a direction the facts
-//! bound whose value is not (branch and bound, on the directions of
-//! `bounded.rs`, which make it end); where they are whole, or `bounded.rs` gives a whole point, on a
-//! difference that is zero there, or on a guard of a guarded fact whose
-//! terms they break; and where they break nothing, they are the
-//! counterexample. A branch whose bounds conflict ends at the sum
-//! of the facts of the conflict. The branches are a loop over a stack,
-//! and the tableau is shared by all of them: a branch takes back only
-//! the bounds it set.
+//! `omega` splits the same way, lazily). First the atoms, at the values
+//! the simplex found, as DPLL(T) decides them before the theory branches
+//! on the integers: a difference that is zero there, then a guard of a
+//! guarded fact whose terms they break. Then, where the values are not
+//! whole, where the equalities in force cut them (`bounded.rs`,
+//! `on_the_equalities`), else on a direction the facts bound whose value
+//! is not (branch and bound, on the directions of `bounded.rs`, which make
+//! it end). A split on a direction a split above it on the path was
+//! already made on walks its range a value at a time: in its place the
+//! nonbasic variables go to their bounds, so the values are a vertex
+//! (`Tableau::move_to_bounds`), and the bounds that define the vertex give a
+//! cut where they have no whole solution (`cuts.rs`, cuts from proofs).
+//! The split is made where they give none, and a cut is made only after a
+//! split, so a path has no more cuts than splits. Where the values are
+//! whole, or `bounded.rs` gives a whole point, the atoms are read at
+//! those; where they break nothing, they are the counterexample. A branch
+//! whose bounds conflict ends at the sum of the facts of the conflict.
+//! The branches are a loop over a stack, and the tableau is shared by all
+//! of them: a branch takes back only the bounds it set.
 //!
 //! **Back to the split the conflict read** (conflict-directed
 //! backjumping: Prosser, "Hybrid algorithms for the constraint
@@ -32,28 +40,32 @@
 //! its own fact, the second alone.
 //!
 //! The certificate is written as the search goes, in preorder: a split
-//! where it is made, and at the end of a branch the steps that divide
-//! the facts its sum needs divided, the sum and its end. A split one of
-//! whose branches alone refutes what is above it is then that branch,
-//! the steps that read the split's fact going with it (`unsplit`), and
-//! the steps no end reads are cut (`cut`).
+//! where it is made, a cut as the sum of its facts and its division, and
+//! at the end of a branch the steps that divide the facts its sum needs
+//! divided, the sum and its end. A split one of whose branches alone
+//! refutes what is above it is then that branch, the steps that read the
+//! split's fact going with it (`unsplit`), and the steps no end reads are
+//! cut (`cut`).
 //!
 //! Time: each node of the tree is a `check` of the simplex; the nodes are
 //! at most two for each difference and guard on a path that a conflict
 //! below it reads, and one for each other, times the branches on
-//! directions that are not whole, finite since each is bounded, and the
-//! cuts of the equalities, at most one for each bound and set of
-//! equalities on a path, each with one side refuted at once; at each
+//! directions that are not whole, finite since each is bounded, the cuts
+//! of the equalities, at most one for each bound and set of equalities on
+//! a path, each with one side refuted at once, and the cuts of the
+//! defining bounds, at most one after each split, each costing what
+//! `cuts.rs` says. A cut leaves no branch: it is one more bound. At each
 //! conflict the union of the splits its facts read, O(the facts times
 //! the depth). `budget` bounds the operations of the simplex, and
 //! passing it is `Stopped`, never an answer. Space: the tableau, the
-//! facts derived on the path with the splits each rests on, and the
-//! certificate.
+//! facts derived on the path with the splits each rests on, the forms
+//! cut on the path, and the certificate.
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Certificate, FactRef, Form, Problem, Step};
 
 use crate::bounded::{Reduced, on_the_equalities, reduced};
+use crate::cuts::{Cut, defining_cut};
 use crate::simplex::{Checked, Reason, Tableau};
 
 /// What the search found.
@@ -103,6 +115,9 @@ enum Next {
 enum Whole {
     Values(Vec<Rational>),
     Split(Form, Integer),
+    Cut(Cut),
+    /// The values moved: they are checked again.
+    Again,
     Stopped,
 }
 
@@ -148,6 +163,7 @@ fn searched(problem: &Problem, budget: u64, guards: &[u32]) -> (Answer, u64) {
         guards,
         problem,
         tableau: Tableau::new(problem.unknowns, &problem.rational),
+        cuts: Vec::new(),
         derived: Vec::new(),
         reads: Vec::new(),
         unsplit: Vec::new(),
@@ -210,6 +226,7 @@ fn run(search: &mut Search<'_>, budget: u64) -> Answer {
                     search.tableau.back_to(open.mark);
                     search.derived.truncate(open.derived);
                     search.reads.truncate(open.derived);
+                    search.cuts.retain(|(at, _)| (*at as usize) < open.derived);
                     search.open.push(open);
                     pending = search.derive(second, vec![depth]);
                     break;
@@ -244,6 +261,9 @@ struct Search<'p> {
     /// The divisor of each product of a guard, the last guarded facts.
     guards: &'p [u32],
     tableau: Tableau,
+    /// The fact each cut on the path derived, and its form, its gcd
+    /// taken out (`cuts.rs`).
+    cuts: Vec<(u32, Vec<(u32, Integer)>)>,
     /// The facts derived on the path, as the certificate numbers them.
     derived: Vec<Form>,
     /// The splits on the path whose facts each derived fact rests on,
@@ -264,36 +284,72 @@ struct Search<'p> {
 impl Search<'_> {
     /// The next split or use where the bounds hold, made.
     fn next(&mut self) -> Next {
+        // The differences and the guarded facts first, at the values as
+        // they are: a case of each is decided before the values are made
+        // whole, as DPLL(T) decides the atoms before the theory branches
+        // on the integers.
+        // The values at an infinitesimal small enough for every bound, so
+        // a strict bound is not read as met with equality.
+        let concrete = self.tableau.concrete();
+        if let Some(next) = self.differs(&concrete) {
+            return next;
+        }
+        if let Some(next) = self.guarded(&concrete) {
+            return next;
+        }
         let values = match self.whole_values() {
             Whole::Values(values) => values,
             Whole::Split(form, at) => return self.split(form, at),
+            Whole::Cut(cut) => return self.cut(cut),
+            Whole::Again => return Next::Made,
             Whole::Stopped => return Next::Stopped,
         };
+        if let Some(next) = self.differs(&values) {
+            return next;
+        }
+        if let Some(next) = self.guarded(&values) {
+            return next;
+        }
+        Next::Found(values)
+    }
+
+    /// The split on the first difference that is zero at the values;
+    /// none where none is.
+    fn differs(&mut self, values: &[Rational]) -> Option<Next> {
         for (index, difference) in self.problem.differences.iter().enumerate() {
-            if difference.value_at(&values).is_zero() {
+            if difference.value_at(values).is_zero() {
                 self.steps.push(Step::Differ {
                     difference: index as u32,
                 });
                 // A whole difference that is not zero is one away from it;
                 // a rational one above or below it, strictly.
                 if self.problem.of_rationals(difference) {
-                    return self.branch((difference.clone(), true), (difference.negated(), true));
+                    return Some(
+                        self.branch((difference.clone(), true), (difference.negated(), true)),
+                    );
                 }
                 let minus_one = Form::constant(Integer::from(-1));
                 let first = difference.plus(&minus_one);
                 let second = difference.negated().plus(&minus_one);
-                return self.branch((first, false), (second, false));
+                return Some(self.branch((first, false), (second, false)));
             }
         }
+        None
+    }
+
+    /// The use of the first guarded fact whose guards the values meet and
+    /// whose terms they break, or the split on a guard of it that no fact
+    /// in hand gives; none where they break none.
+    fn guarded(&mut self, values: &[Rational]) -> Option<Next> {
         for (index, guarded) in self.problem.guarded.iter().enumerate() {
             let guards_hold = guarded
                 .guards
                 .iter()
-                .all(|guard| !guard.value_at(&values).is_negative());
+                .all(|guard| !guard.value_at(values).is_negative());
             let terms_hold = guarded
                 .terms
                 .iter()
-                .all(|term| !term.value_at(&values).is_negative());
+                .all(|term| !term.value_at(values).is_negative());
             if !guards_hold || terms_hold {
                 continue;
             }
@@ -309,7 +365,7 @@ impl Search<'_> {
                             terms: guard.terms.clone(),
                         };
                         let at = guard.constant.negated().minus(&Integer::ONE);
-                        return self.split(terms, at);
+                        return Some(self.split(terms, at));
                     }
                 }
             }
@@ -321,7 +377,7 @@ impl Search<'_> {
                 given.as_slice(),
                 guarded.terms.as_slice(),
             ) {
-                return self.guard_times(*fact, &guarded.guards[0], divisor, term);
+                return Some(self.guard_times(*fact, &guarded.guards[0], divisor, term));
             }
             let read = self.reads_of_facts(&given);
             self.steps.push(Step::Use {
@@ -335,12 +391,12 @@ impl Search<'_> {
             for (offset, term) in guarded.terms.iter().enumerate() {
                 let reason = FactRef::Derived((first + offset) as u32);
                 if let Some(conflict) = self.tableau.assert(term, reason, false, false) {
-                    return Next::Conflict(conflict);
+                    return Some(Next::Conflict(conflict));
                 }
             }
-            return Next::Made;
+            return Some(Next::Made);
         }
-        Next::Found(values)
+        None
     }
 
     /// The values of the unknowns where they are whole. Where one is
@@ -382,36 +438,80 @@ impl Search<'_> {
         if let Some((form, at)) = on_the_equalities(unknowns, &bounds, &point) {
             return Whole::Split(form, at);
         }
-        if let Some(&unknown) = not_whole
+        let split = match not_whole
             .iter()
             .find(|&&unknown| self.tableau.bounded_above(unknown))
         {
-            return Whole::Split(Form::unknown(unknown), point[unknown as usize].floor());
+            Some(&unknown) => (Form::unknown(unknown), point[unknown as usize].floor()),
+            None => {
+                let budget = self.budget.saturating_sub(self.tableau.operations);
+                match reduced(
+                    unknowns,
+                    &self.problem.rational,
+                    &bounds,
+                    &point,
+                    budget,
+                    &mut self.spent,
+                ) {
+                    Reduced::Split(form, at) => (form, at),
+                    Reduced::Point(values) => {
+                        return Whole::Values(
+                            values
+                                .into_iter()
+                                .enumerate()
+                                .map(|(unknown, value)| {
+                                    match self.problem.is_rational(unknown as u32) {
+                                        true => concrete[unknown].clone(),
+                                        false => Rational::whole(value),
+                                    }
+                                })
+                                .collect(),
+                        );
+                    }
+                    Reduced::Stopped => return Whole::Stopped,
+                }
+            }
+        };
+        // A split on a form already split on above it on the path walks
+        // its range a value at a time: the defining bounds are cut in its
+        // place where they give a cut (`cuts.rs`).
+        if self.split_on_path(&split.0) {
+            // The defining bounds of a point that is no vertex have a
+            // whole solution: the nonbasic variables go to their bounds,
+            // and the values are found again.
+            if self.tableau.move_to_bounds() {
+                return Whole::Again;
+            }
+            if let Some(cut) = self.defining_cut(&bounds, &point) {
+                return Whole::Cut(cut);
+            }
         }
-        let budget = self.budget.saturating_sub(self.tableau.operations);
-        match reduced(
-            unknowns,
-            &self.problem.rational,
-            &bounds,
-            &point,
-            budget,
-            &mut self.spent,
-        ) {
-            Reduced::Split(form, at) => Whole::Split(form, at),
-            Reduced::Point(values) => Whole::Values(
-                values
-                    .into_iter()
-                    .enumerate()
-                    .map(
-                        |(unknown, value)| match self.problem.is_rational(unknown as u32) {
-                            true => concrete[unknown].clone(),
-                            false => Rational::whole(value),
-                        },
-                    )
-                    .collect(),
-            ),
-            Reduced::Stopped => Whole::Stopped,
+        Whole::Split(split.0, split.1)
+    }
+
+    /// Whether a split on the path is on these terms.
+    fn split_on_path(&self, form: &Form) -> bool {
+        self.open.iter().any(|open| {
+            matches!(&self.steps[open.step], Step::Split { form: above, .. } if above.terms == form.terms)
+        })
+    }
+
+    /// The cut the defining bounds of the values found give (`cuts.rs`),
+    /// none where the last fact derived on the path since its last split
+    /// is a cut: a cut follows a split, so a path makes no more cuts than
+    /// splits, and its splits are finitely many.
+    fn defining_cut(&self, bounds: &[crate::simplex::Bounded], point: &[Rational]) -> Option<Cut> {
+        let since = self.open.last().map_or(0, |open| open.derived);
+        if self
+            .cuts
+            .last()
+            .is_some_and(|(at, _)| *at as usize >= since)
+        {
+            return None;
         }
+        let fresh =
+            |form: &[(u32, Integer)]| self.cuts.iter().all(|(_, cut)| cut.as_slice() != form);
+        defining_cut(self.problem.unknowns, bounds, point, fresh)
     }
 
     /// The product of a guard and a divisor, where the guard holds: the
@@ -467,6 +567,61 @@ impl Search<'_> {
         }
         let index = self.problem.facts.iter().position(at_least)?;
         Some(FactRef::Problem(index as u32))
+    }
+
+    /// A cut of the values found, derived and asserted: the fact of each
+    /// defining bound, their sum, and the sum divided (`cuts.rs`). It
+    /// rests on the splits its facts rest on.
+    fn cut(&mut self, cut: Cut) -> Next {
+        let normal = cut.normal();
+        let facts: Vec<FactRef> = cut.parts.iter().map(|(reason, _)| reason.fact).collect();
+        let read = self.reads_of_facts(&facts);
+        let mut parts = Vec::with_capacity(cut.parts.len());
+        for (reason, multiplier) in &cut.parts {
+            parts.push((self.fact_of(reason, &read), multiplier.clone()));
+        }
+        self.steps.push(Step::Add { parts });
+        self.derived.push(Form::default());
+        self.reads.push(read.clone());
+        let sum = FactRef::Derived(self.derived.len() as u32 - 1);
+        self.steps.push(Step::Divide {
+            fact: sum,
+            by: cut.by,
+        });
+        let terms = cut
+            .terms
+            .iter()
+            .map(|(unknown, coefficient)| (*unknown, coefficient.negated()))
+            .collect();
+        let fact = Form::of(cut.at, terms);
+        let at = self.derived.len() as u32;
+        self.cuts.push((at, normal));
+        self.derived.push(fact.clone());
+        self.reads.push(read);
+        match self
+            .tableau
+            .assert(&fact, FactRef::Derived(at), false, false)
+        {
+            Some(conflict) => Next::Conflict(conflict),
+            None => Next::Made,
+        }
+    }
+
+    /// The fact a bound comes from in the certificate: the fact its reason
+    /// names, divided where the bound divides it, which rests on `read`.
+    fn fact_of(&mut self, reason: &Reason, read: &[u32]) -> FactRef {
+        match &reason.divided_by {
+            None => reason.fact,
+            Some(by) => {
+                self.steps.push(Step::Divide {
+                    fact: reason.fact,
+                    by: by.clone(),
+                });
+                self.derived.push(Form::default());
+                self.reads.push(read.to_vec());
+                FactRef::Derived(self.derived.len() as u32 - 1)
+            }
+        }
     }
 
     /// Splits on `form <= at` and `form >= at + 1`.
@@ -563,18 +718,7 @@ impl Search<'_> {
             let whole = multiplier
                 .numerator()
                 .times(&scale.floor_divided(multiplier.denominator()).0);
-            let fact = match &reason.divided_by {
-                None => reason.fact,
-                Some(by) => {
-                    self.steps.push(Step::Divide {
-                        fact: reason.fact,
-                        by: by.clone(),
-                    });
-                    self.derived.push(Form::default());
-                    self.reads.push(Vec::new());
-                    FactRef::Derived(self.derived.len() as u32 - 1)
-                }
-            };
+            let fact = self.fact_of(reason, &[]);
             parts.push((fact, whole));
         }
         if let [(fact, _)] = parts.as_slice() {

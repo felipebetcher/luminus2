@@ -115,14 +115,21 @@ struct Bound {
 }
 
 /// A variable with a bound in force: its form over the unknowns, whole
-/// coefficients with no common factor, the real part of each of its
-/// bounds that is, and whether the two are one value: an equality in
-/// force. A bound of the integer sort is whole.
+/// coefficients with no common factor, each of its bounds that is, and
+/// whether the two are one value: an equality in force. A bound of the
+/// integer sort is whole.
 pub(crate) struct Bounded {
     pub(crate) form: Vec<(u32, Integer)>,
-    pub(crate) lower: Option<Rational>,
-    pub(crate) upper: Option<Rational>,
+    pub(crate) lower: Option<Side>,
+    pub(crate) upper: Option<Side>,
     pub(crate) fixed: bool,
+}
+
+/// A bound in force: the real part of its value, and the fact it comes
+/// from.
+pub(crate) struct Side {
+    pub(crate) value: Rational,
+    pub(crate) reason: Reason,
 }
 
 /// A bound set, and the one it replaced.
@@ -356,10 +363,14 @@ impl Tableau {
                 (Some(lower), Some(upper)) => lower.value == upper.value,
                 _ => false,
             };
+            let side = |bound: &Bound| Side {
+                value: bound.value.real.clone(),
+                reason: bound.reason.clone(),
+            };
             found.push(Bounded {
                 form,
-                lower: lower.as_ref().map(|bound| bound.value.real.clone()),
-                upper: upper.as_ref().map(|bound| bound.value.real.clone()),
+                lower: lower.as_ref().map(side),
+                upper: upper.as_ref().map(side),
                 fixed,
             });
         }
@@ -494,6 +505,48 @@ impl Tableau {
             }
         }
         None
+    }
+
+    /// Brings the values to a vertex of the bounds: each nonbasic
+    /// variable strictly inside its bounds is set to one of them, its
+    /// lower where it has one; each with no bound is made basic in the
+    /// row of a basic variable that has one, which leaves at that bound.
+    /// Whether a value moved: `check` then brings the basic variables back
+    /// within their bounds, and a variable with no bound, being basic,
+    /// breaks none and stays basic (Z3, `move_non_basic_columns_to_bounds`
+    /// before its cuts; the artificial branches of the comment of
+    /// `hnf_cutter.cpp` where the values are no vertex). O(the variables
+    /// times the rows), and a pivot for each variable with no bound.
+    pub(crate) fn move_to_bounds(&mut self) -> bool {
+        let mut moved = false;
+        for variable in 0..self.values.len() {
+            if self.row_of[variable].is_some() {
+                continue;
+            }
+            let value = &self.values[variable];
+            let lower = self.lower[variable].as_ref().map(|bound| &bound.value);
+            let upper = self.upper[variable].as_ref().map(|bound| &bound.value);
+            if lower == Some(value) || upper == Some(value) {
+                continue;
+            }
+            if let Some(target) = lower.or(upper).cloned() {
+                self.operations += self.rows.len() as u64;
+                self.update(variable, target);
+                moved = true;
+                continue;
+            }
+            // A row whose basic variable has a bound and holds this one.
+            let leaving = self.rows.iter().find_map(|row| {
+                let (_, coefficient) = row.terms.iter().find(|(of, _)| *of == variable)?;
+                let bound = (self.lower[row.basic].as_ref()).or(self.upper[row.basic].as_ref())?;
+                Some((row.basic, bound.value.clone(), coefficient.clone()))
+            });
+            if let Some((basic, target, coefficient)) = leaving {
+                self.pivot_and_update(basic, target, variable, &coefficient);
+                moved = true;
+            }
+        }
+        moved
     }
 
     /// Sets a nonbasic variable to a value, and each basic one with it.

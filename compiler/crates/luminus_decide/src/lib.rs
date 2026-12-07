@@ -11,6 +11,7 @@
 
 mod bounded;
 pub mod closure;
+mod cuts;
 mod products;
 mod search;
 mod simplex;

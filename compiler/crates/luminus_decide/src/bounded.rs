@@ -209,9 +209,9 @@ pub(crate) fn on_the_equalities(
         // A bound `b` of `left` that cuts the values found, `b` not whole:
         // the split is `left <= ⌊b⌋` or `left >= ⌊b⌋ + 1`.
         let of_left = |bound: &Rational| bound.minus(&fixed).divided(&common);
-        let lower = (bounded.lower.as_ref().map(of_left))
+        let lower = (bounded.lower.as_ref().map(|side| of_left(&side.value)))
             .filter(|lower| left_at < Rational::whole(lower.ceiling()));
-        let upper = (bounded.upper.as_ref().map(of_left))
+        let upper = (bounded.upper.as_ref().map(|side| of_left(&side.value)))
             .filter(|upper| left_at > Rational::whole(upper.floor()));
         if let Some(bound) = lower.or(upper) {
             return Some((sparse(&left), bound.floor()));
