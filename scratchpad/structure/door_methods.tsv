@@ -1,4 +1,4 @@
-# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on 683b20a7e. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
+# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on 096770fd8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
 package	layer	method	module	exported	calling_crates	calling
 luminus_rules	admission::check::Check	errors_said	admission::check	yes	1	luminus_checker
 luminus_rules	admission::check::Check	new	admission::check	yes	1	luminus_checker
@@ -277,7 +277,7 @@ luminus_conversion	layer::Converting	refinement	types::constructors	yes	5	luminu
 luminus_conversion	layer::Converting	equal_sides	types::equality	yes	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens
 luminus_conversion	layer::Converting	found_in_scope	types::equality	yes	3	luminus_checker_asking,luminus_checker_search,luminus_checker_tokens
 luminus_conversion	layer::Converting	is_fact	types::equality	yes	1	luminus_checker_asking
-luminus_conversion	layer::Converting	is_proposition	types::equality	yes	6	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_typing,luminus_writer
+luminus_conversion	layer::Converting	is_proposition	types::equality	yes	5	luminus_checker,luminus_checker_search,luminus_checker_tokens,luminus_typing,luminus_writer
 luminus_conversion	layer::Converting	proof_fields	types::equality	yes	1	luminus_checker
 luminus_conversion	layer::Converting	argument_at	types::goals	yes	7	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_typing
 luminus_conversion	layer::Converting	differing	types::goals	yes	1	luminus_checker_asking
@@ -303,14 +303,12 @@ luminus_conversion	layer::Converting	known_applied	types::known	yes	6	luminus_ch
 luminus_conversion	layer::Converting	known_head	types::known	yes	4	luminus_checker_asking,luminus_checker_search,luminus_rules,luminus_typing
 luminus_conversion	layer::Converting	known_head_of	types::known	yes	2	luminus_checker_asking,luminus_typing
 luminus_conversion	layer::Converting	known_member_of	types::known	yes	1	luminus_typing
-luminus_conversion	layer::Converting	compared_unknown	types::mentions	yes	1	luminus_typing
-luminus_conversion	layer::Converting	holds_compared_unknown	types::mentions	yes	1	luminus_checker_tokens
-luminus_conversion	layer::Converting	holds_unknown	types::mentions	yes	3	luminus_checker_search,luminus_checker_state,luminus_checker_tokens
 luminus_conversion	layer::Converting	is_closed	types::mentions	yes	1	luminus_checker_asking
 luminus_conversion	layer::Converting	names_any_through	types::mentions	yes	4	luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_typing
 luminus_conversion	layer::Converting	names_local	types::mentions	yes	6	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_typing
-luminus_conversion	layer::Converting	unknown_held	types::mentions	yes	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens
-luminus_conversion	layer::Converting	unknowns_held	types::mentions	yes	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens
+luminus_conversion	layer::Converting	unknown_left	types::mentions	yes	3	luminus_checker,luminus_checker_state,luminus_checker_tokens
+luminus_conversion	layer::Converting	unknown_read	types::mentions	yes	4	luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_typing
+luminus_conversion	layer::Converting	unknowns_left	types::mentions	yes	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens
 luminus_conversion	layer::Converting	bind	types::telescope	yes	7	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_rules,luminus_typing,luminus_writer
 luminus_conversion	layer::Converting	inside	types::telescope	yes	2	luminus_rules,luminus_typing
 luminus_conversion	layer::Converting	one_value	types::telescope	yes	2	luminus_checker_search,luminus_checker_tokens

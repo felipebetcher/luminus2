@@ -1,4 +1,4 @@
-# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on 683b20a7e. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on 096770fd8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 upper	lower	view	item	kind	through	owners	sites
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::operands::Operand	enum	luminus_checker_asking	91	576
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::heads::Handed	struct	luminus_checker_asking	46	161
@@ -950,8 +950,8 @@ luminus_checker	luminus_conversion	source	luminus_conversion::types::goals::Goal
 luminus_checker	luminus_conversion	source	luminus_conversion::types::goals::GoalHead::Waits	variant	luminus_rules	1	3
 luminus_checker	luminus_conversion	source	luminus_conversion::types::judgment::<impl layer::Converting<'s>>::judgment_at	method	-	1	3
 luminus_checker	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::names_local	method	-	1	3
-luminus_checker	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_held	method	-	1	3
-luminus_checker	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknowns_held	method	-	1	3
+luminus_checker	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_left	method	-	1	3
+luminus_checker	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknowns_left	method	-	1	3
 luminus_checker	luminus_count	source	luminus_count::log::<impl layer::Counting<'s>>::subject	method	-	37	125
 luminus_checker	luminus_count	source	luminus_count::log::<impl layer::Counting<'s>>::position_here	method	-	33	100
 luminus_checker	luminus_count	source	luminus_count::log::Subject	struct	luminus_rules	28	86
@@ -2426,7 +2426,7 @@ luminus_checker_asking	luminus_checker_report	source	luminus_checker_report::cop
 luminus_checker_asking	luminus_checker_report	source	luminus_checker_report::printer::printed	function	luminus_checker_report	2	6
 luminus_checker_asking	luminus_checker_report	source	luminus_checker_report::printer::field_signs	function	luminus_checker_report	1	2
 luminus_checker_asking	luminus_checker_report	source	luminus_checker_report::written::text	function	luminus_checker_report	1	2
-luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Stopping	type_alias	luminus_checker_state	177	389
+luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Stopping	type_alias	luminus_checker_state	175	385
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Checker::state	field	luminus_checker_state	37	114
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::checker::Stop	enum	luminus_checker_state	31	98
 luminus_checker_asking	luminus_checker_state	source	luminus_checker_state::layer::layer	macro	luminus_checker_state	14	19
@@ -2635,8 +2635,8 @@ luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::goal
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::telescope	method	-	6	12
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::count	method	luminus_rules	6	16
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::given	method	luminus_rules	6	12
+luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_read	method	-	5	12
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::parameter	method	-	5	12
-luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::kinds::<impl layer::Converting<'s>>::entry_type	method	-	4	10
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::known::<impl layer::Converting<'s>>::known_head_of	method	-	4	8
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::comparison::questions::AsItStands	enum	luminus_rules	3	13
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::comparison::undecided::Conversion::Apart	variant	luminus_rules	3	6
@@ -2649,6 +2649,7 @@ luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::clas
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'s>>::local_value	method	-	3	6
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::goals::GoalHead	enum	luminus_rules	3	10
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::judgment::<impl layer::Converting<'s>>::judgment_goal	method	-	3	8
+luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::kinds::<impl layer::Converting<'s>>::entry_type	method	-	3	8
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::bind	method	-	3	8
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::result	method	-	3	6
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::arithmetic::number_layers::<impl layer::Converting<'s>>::closed_natural	method	-	2	4
@@ -2670,7 +2671,6 @@ luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::goal
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::goals::GoalHead::Stopped	variant	luminus_rules	2	4
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::known::<impl layer::Converting<'s>>::known_applied	method	-	2	4
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::known::<impl layer::Converting<'s>>::known_head	method	-	2	4
-luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknowns_held	method	-	2	6
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::telescope::Telescope	struct	luminus_rules	2	4
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::type_of_waiting	method	-	2	4
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::arithmetic::numbers::<impl layer::Converting<'s>>::numeric	method	-	1	2
@@ -2707,7 +2707,6 @@ luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::clas
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::class::TypeClass::proposition	field	luminus_rules	1	2
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::equality::<impl layer::Converting<'s>>::equal_sides	method	-	1	2
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::equality::<impl layer::Converting<'s>>::is_fact	method	-	1	2
-luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::equality::<impl layer::Converting<'s>>::is_proposition	method	-	1	2
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::goals::<impl layer::Converting<'s>>::signature	method	-	1	2
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::goals::Differs::home	field	-	1	2
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::goals::Differs::level	field	-	1	2
@@ -2720,7 +2719,7 @@ luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::judg
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::is_closed	method	-	1	2
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::names_any_through	method	-	1	2
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::names_local	method	-	1	2
-luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_held	method	-	1	2
+luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknowns_left	method	-	1	4
 luminus_checker_asking	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::family_head	method	-	1	2
 luminus_checker_asking	luminus_count	source	luminus_count::action::Reason	enum	luminus_rules	2	6
 luminus_checker_asking	luminus_count	source	luminus_count::action::Reason::Member	variant	luminus_rules	1	2
@@ -2845,7 +2844,7 @@ luminus_checker_asking	luminus_structures	source	luminus_structures::trailed::Tr
 luminus_checker_asking	luminus_structures	source	luminus_structures::trailed::TrailedRows::<T, C>::mark	method	luminus_structures	1	3
 luminus_checker_asking	luminus_structures	source	luminus_structures::trailed::TrailedRows::<T, C>::push	method	luminus_structures	1	3
 luminus_checker_asking	luminus_structures	source	luminus_structures::trailed::Undo	trait	luminus_structures	1	2
-luminus_checker_asking	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_rules	50	117
+luminus_checker_asking	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_rules	49	115
 luminus_checker_asking	luminus_terms	source	luminus_terms::handles::Member	struct	luminus_rules	10	24
 luminus_checker_asking	luminus_terms	source	luminus_terms::known::Known	enum	luminus_rules	10	35
 luminus_checker_asking	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_rules	7	14
@@ -3086,7 +3085,7 @@ luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::types::<imp
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::types::<impl kernel::layer::Typing<'s>>::parameter_expected	method	luminus_rules	1	2
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::types::Fields::count	field	luminus_rules	1	2
 luminus_checker_asking	luminus_typing	source	luminus_typing::kernel::types::Fields::telescope	field	luminus_rules	1	2
-luminus_checker_asking	luminus_values	source	luminus_values::value::Value	enum	luminus_rules	177	615
+luminus_checker_asking	luminus_values	source	luminus_values::value::Value	enum	luminus_rules	175	611
 luminus_checker_asking	luminus_values	source	luminus_values::nodes::Local	struct	luminus_rules	46	123
 luminus_checker_asking	luminus_values	source	luminus_values::environment::Arguments::count	method	luminus_rules	13	36
 luminus_checker_asking	luminus_values	source	luminus_values::environment::Environment	struct	luminus_rules	9	28
@@ -3972,6 +3971,7 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node
 luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::LayoutNode	enum	luminus_rules	5	42
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::equality::<impl layer::Converting<'s>>::is_proposition	method	-	5	10
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::goals::GoalHead	enum	luminus_rules	5	28
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_read	method	-	5	12
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::held_reading::HeldReading::reading	method	luminus_rules	4	18
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric	enum	luminus_rules	4	14
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::reader::Reading	struct	luminus_rules	4	9
@@ -3990,7 +3990,6 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node
 luminus_checker_search	luminus_conversion	source	luminus_conversion::layout_node::ScalarKind	enum	luminus_rules	3	20
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::rules_of_computation::Matched::values	field	luminus_rules	3	10
 luminus_checker_search	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'s>>::settled_forced	method	-	3	6
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::holds_unknown	method	-	3	6
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::numbers::<impl layer::Converting<'s>>::numeric	method	-	2	4
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::propositions::<impl layer::Converting<'s>>::relation	method	-	2	4
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::propositions::Related::left	field	-	2	6
@@ -4028,7 +4027,6 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::types::judg
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::judgment::FactRead	enum	luminus_rules	2	6
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::judgment::JudgedFacts	enum	luminus_rules	2	4
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::judgment::Premises	enum	luminus_rules	2	4
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_held	method	-	2	6
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::held_reading::<impl layer::Converting<'s>>::held_goal	method	-	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::held_reading::<impl layer::Converting<'s>>::read_held_goal	method	-	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::arithmetic::held_reading::<impl layer::Converting<'s>>::read_held_hypothesis	method	-	1	3
@@ -4116,7 +4114,7 @@ luminus_checker_search	luminus_conversion	source	luminus_conversion::types::judg
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::kinds::<impl layer::Converting<'s>>::telescope_kind	method	-	1	3
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::known::<impl layer::Converting<'s>>::known_head	method	-	1	2
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::names_local	method	-	1	2
-luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknowns_held	method	-	1	2
+luminus_checker_search	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknowns_left	method	-	1	2
 luminus_checker_search	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::matched_type	method	-	1	2
 luminus_checker_search	luminus_count	source	luminus_count::log::<impl layer::Counting<'s>>::in_hand	method	-	2	4
 luminus_checker_search	luminus_count	source	luminus_count::log::<impl layer::Counting<'s>>::in_hand_value	method	-	2	4
@@ -4654,7 +4652,7 @@ luminus_checker_search	luminus_writer	source	luminus_writer::writes::ClosedGoal:
 luminus_checker_state	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric	enum	luminus_rules	2	26
 luminus_checker_state	luminus_conversion	source	luminus_conversion::comparison::undecided::Comparison	struct	luminus_rules	2	5
 luminus_checker_state	luminus_conversion	source	luminus_conversion::types::goals::Asked	enum	luminus_rules	2	4
-luminus_checker_state	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::holds_unknown	method	-	2	4
+luminus_checker_state	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_left	method	-	2	4
 luminus_checker_state	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric::Fixed	variant	luminus_rules	1	3
 luminus_checker_state	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric::Float	variant	luminus_rules	1	3
 luminus_checker_state	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric::Integer	variant	luminus_rules	1	3
@@ -5628,10 +5626,10 @@ luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::tele
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::goals::Sign	struct	luminus_rules	9	18
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'s>>::waits_on	method	-	8	19
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::class::Held	enum	luminus_rules	8	29
+luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_read	method	-	7	19
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::bind	method	-	7	11
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::given	method	luminus_rules	6	9
-luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::holds_unknown	method	-	5	11
-luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknowns_held	method	-	5	7
+luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknowns_left	method	-	5	7
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::telescope::Telescope::count	method	luminus_rules	5	7
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::reduction::weak_head::<impl layer::Converting<'s>>::settled_head	method	-	4	10
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::class::<impl layer::Converting<'s>>::held	method	-	4	9
@@ -5659,7 +5657,6 @@ luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::goal
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::goals::Asked	enum	luminus_rules	2	4
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::goals::Sign::name	field	luminus_rules	2	4
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::judgment::<impl layer::Converting<'s>>::one_value_type	method	-	2	4
-luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_held	method	-	2	6
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::telescope::<impl layer::Converting<'s>>::one_value	method	-	2	4
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::arithmetic::numbers::<impl layer::Converting<'s>>::numeric	method	-	1	4
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::arithmetic::numbers::Numeric	enum	luminus_rules	1	10
@@ -5693,9 +5690,9 @@ luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::know
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::known::FieldInstance::field	field	-	1	2
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::known::FieldInstance::record	field	-	1	2
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::known::FieldInstance::type_	field	-	1	2
-luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::holds_compared_unknown	method	-	1	4
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::names_any_through	method	-	1	4
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::names_local	method	-	1	1
+luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_left	method	-	1	2
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::family_head	method	-	1	2
 luminus_checker_tokens	luminus_conversion	source	luminus_conversion::types::type_of_waiting::<impl layer::Converting<'s>>::matched_type	method	-	1	2
 luminus_checker_tokens	luminus_count	source	luminus_count::log::<impl layer::Counting<'s>>::began	method	-	17	35
@@ -6843,7 +6840,7 @@ luminus_conversion	luminus_structures	source	luminus_structures::natural::from_w
 luminus_conversion	luminus_structures	source	luminus_structures::stack::GrowingStack	struct	luminus_structures	1	3
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known	enum	luminus_terms	94	793
 luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_terms	50	236
-luminus_conversion	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_terms	45	162
+luminus_conversion	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_terms	45	166
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class	enum	luminus_terms	44	390
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration	enum	luminus_terms	44	167
 luminus_conversion	luminus_terms	source	luminus_terms::arithmetic::Form	struct	luminus_terms	39	261
@@ -7152,8 +7149,8 @@ luminus_conversion	luminus_terms	source	luminus_terms::scope::Inside::outside	me
 luminus_conversion	luminus_terms	source	luminus_terms::scope::Inside::solution	method	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::scope::Inside::under	method	luminus_terms	1	4
 luminus_conversion	luminus_terms	source	luminus_terms::statements::CaseAt::<'t>::motive	method	luminus_terms	1	4
-luminus_conversion	luminus_values	source	luminus_values::value::Value	enum	luminus_values	598	5720
-luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::region	method	luminus_values	224	1670
+luminus_conversion	luminus_values	source	luminus_values::value::Value	enum	luminus_values	596	5712
+luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::region	method	luminus_values	224	1674
 luminus_conversion	luminus_values	source	luminus_values::value::Value::as_it_stands	method	luminus_values	143	845
 luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode	struct	luminus_values	108	420
 luminus_conversion	luminus_values	source	luminus_values::nodes::RigidNode::global	method	luminus_values	97	560
@@ -7199,8 +7196,8 @@ luminus_conversion	luminus_values	source	luminus_values::environment::Mention	st
 luminus_conversion	luminus_values	source	luminus_values::environment::Mention::global	method	luminus_values	25	108
 luminus_conversion	luminus_values	source	luminus_values::numbers::<impl evaluate::state::State<'s>>::run_of	method	luminus_values	23	117
 luminus_conversion	luminus_values	source	luminus_values::evaluate::state::State::<'s>::step	method	luminus_values	21	80
+luminus_conversion	luminus_values	source	luminus_values::nodes::ClosureNode	struct	luminus_values	21	84
 luminus_conversion	luminus_values	source	luminus_values::evaluate::opening::<impl evaluate::state::State<'s>>::flexible	method	luminus_values	20	92
-luminus_conversion	luminus_values	source	luminus_values::nodes::ClosureNode	struct	luminus_values	20	81
 luminus_conversion	luminus_values	source	luminus_values::region::Values::<'_>::local	method	luminus_values	20	86
 luminus_conversion	luminus_values	source	luminus_values::environment::Global::member	method	luminus_values	18	83
 luminus_conversion	luminus_values	source	luminus_values::evaluate::eliminate::<impl evaluate::state::State<'s>>::member_at	method	luminus_values	18	70
@@ -7270,6 +7267,7 @@ luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::sort
 luminus_conversion	luminus_values	source	luminus_values::value::Blocking	enum	luminus_values	7	98
 luminus_conversion	luminus_values	source	luminus_values::environment::Arguments::NONE	assoc_constant	luminus_values	6	33
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::former_of	method	luminus_values	6	24
+luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::same_term	method	luminus_values	6	28
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::Kinding	enum	luminus_values	6	52
 luminus_conversion	luminus_values	source	luminus_values::nodes::Elimination::case	method	luminus_values	6	32
 luminus_conversion	luminus_values	source	luminus_values::nodes::Head::Ap	variant	luminus_values	6	28
@@ -7280,7 +7278,6 @@ luminus_conversion	luminus_values	source	luminus_values::readings::<impl region:
 luminus_conversion	luminus_values	source	luminus_values::shape::Shapes	struct	luminus_values	6	24
 luminus_conversion	luminus_values	source	luminus_values::environment::Global::source	method	luminus_values	5	24
 luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::only_when_closed	method	luminus_values	5	20
-luminus_conversion	luminus_values	source	luminus_values::evaluate::program::<impl evaluate::state::State<'s>>::same_term	method	luminus_values	5	24
 luminus_conversion	luminus_values	source	luminus_values::nodes::Addressed	enum	luminus_values	5	54
 luminus_conversion	luminus_values	source	luminus_values::nodes::Cast	struct	luminus_values	5	23
 luminus_conversion	luminus_values	source	luminus_values::nodes::CastNode::from	method	luminus_values	5	24
@@ -7616,8 +7613,8 @@ luminus_conversion	luminus_values	source	luminus_values::shape::Shapes::truncate
 luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::over	method	luminus_values	1	8
 luminus_conversion	luminus_values	source	luminus_values::value::AsItStands::value	method	luminus_values	1	4
 luminus_conversion	luminus_values	source	luminus_values::value::Value::has_node	method	luminus_values	1	8
-luminus_conversion	luminus_work	source	luminus_work::run::Wrong	enum	luminus_work	459	2368
-luminus_conversion	luminus_work	source	luminus_work::for_rules::WorkForRules::state	trait_method	luminus_work	282	2520
+luminus_conversion	luminus_work	source	luminus_work::run::Wrong	enum	luminus_work	457	2360
+luminus_conversion	luminus_work	source	luminus_work::for_rules::WorkForRules::state	trait_method	luminus_work	283	2528
 luminus_conversion	luminus_work	source	luminus_work::for_rules::WorkForRules::evaluating	trait_method	luminus_work	168	1013
 luminus_conversion	luminus_work	source	luminus_work::run::Rule	type_alias	luminus_work	160	596
 luminus_conversion	luminus_work	source	luminus_work::for_rules::WorkForRules::state_mut	trait_method	luminus_work	122	776
@@ -11013,7 +11010,7 @@ luminus_typing	luminus_conversion	source	luminus_conversion::types::judgment::Fa
 luminus_typing	luminus_conversion	source	luminus_conversion::types::judgment::FactRead::Fact::place	field	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::types::known::<impl layer::Converting<'s>>::known_head	method	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::types::known::<impl layer::Converting<'s>>::known_head_of	method	luminus_conversion	1	4
-luminus_typing	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::compared_unknown	method	luminus_conversion	1	4
+luminus_typing	luminus_conversion	source	luminus_conversion::types::mentions::<impl layer::Converting<'s>>::unknown_read	method	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::types::mentions::Mentions::Somewhere	variant	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::types::mentions::Mentions::Waits	variant	luminus_conversion	1	4
 luminus_typing	luminus_conversion	source	luminus_conversion::types::telescope::Record::binder_of_field	method	luminus_conversion	1	5

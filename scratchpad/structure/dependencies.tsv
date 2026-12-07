@@ -1,4 +1,4 @@
-# Each dependency a package declares: how many of its owners write a name of it (any path, a macro called, a `use`), how many distinct items they name through it, source and tests apart, and a verdict: `unused`, `tests only` (a normal dependency only tests name), `thin` (at most 5 items named by the source, listed). Measured on 683b20a7e. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each dependency a package declares: how many of its owners write a name of it (any path, a macro called, a `use`), how many distinct items they name through it, source and tests apart, and a verdict: `unused`, `tests only` (a normal dependency only tests name), `thin` (at most 5 items named by the source, listed). Measured on 096770fd8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 package	dependency	kind	workspace	source_owners	source_items	test_owners	test_items	verdict	thin_items
 luminus_checker	luminus_levels	normal	1	1	2	0	0	thin	luminus_levels::ranks::LeastRanks; luminus_levels::ranks::LeastRanks::new
 luminus_cli	luminus_checker	normal	1	3	3	1	1	thin	luminus_checker::definitions::block::check_block; luminus_checker_report::printer::dump_core; luminus_checker_state::main_of_build::MAIN
@@ -18,7 +18,7 @@ luminus_checker	luminus_reduced	normal	1	560	312	6	4
 luminus_checker	luminus_rules	normal	1	407	590	10	139		
 luminus_checker	luminus_structures	normal	1	143	50	2	4		
 luminus_checker_asking	luminus_checker_report	normal	1	19	10	0	0		
-luminus_checker_asking	luminus_checker_state	normal	1	245	202	0	0		
+luminus_checker_asking	luminus_checker_state	normal	1	243	202	0	0		
 luminus_checker_asking	luminus_diagnostics	normal	1	10	13	0	0		
 luminus_checker_asking	luminus_names	normal	1	43	32	0	0		
 luminus_checker_asking	luminus_reduced	normal	1	25	27	0	0		
@@ -62,8 +62,8 @@ luminus_cli	luminus_syntax	normal	1	3	8	76	247
 luminus_conversion	luminus_levels	normal	1	29	15	0	0		
 luminus_conversion	luminus_structures	normal	1	120	59	0	0		
 luminus_conversion	luminus_terms	normal	1	404	311	0	0		
-luminus_conversion	luminus_values	normal	1	859	464	0	0		
-luminus_conversion	luminus_work	normal	1	705	109	0	0		
+luminus_conversion	luminus_values	normal	1	858	464	0	0		
+luminus_conversion	luminus_work	normal	1	704	109	0	0		
 luminus_count	luminus_conversion	normal	1	113	112	0	0		
 luminus_count	luminus_structures	normal	1	72	29	0	0		
 luminus_count	luminus_terms	normal	1	120	47	0	0		

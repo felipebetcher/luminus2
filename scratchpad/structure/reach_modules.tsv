@@ -1,4 +1,4 @@
-# The reach of a change, module by module across the workspace: how many modules a change to this one can affect (VFI, itself included) and how many can affect it (VFO), as counts and shares, its kind against the Core (Baldwin et al. 2014), the lines of its files, and the fixes that landed in it. Measured on 683b20a7e. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Reach is exact for these edges: a dependency is any name or MIR use, whether or not a change would in fact pass through it, so the reach is an upper bound on what a change affects. `fixes`: the 179 fix commits of `history.md` (the classes that fix a defect of the compiler) that changed code in the module, by `history.py`; 59 files they changed are no module at 683b20a7e.
+# The reach of a change, module by module across the workspace: how many modules a change to this one can affect (VFI, itself included) and how many can affect it (VFO), as counts and shares, its kind against the Core (Baldwin et al. 2014), the lines of its files, and the fixes that landed in it. Measured on 096770fd8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Reach is exact for these edges: a dependency is any name or MIR use, whether or not a change would in fact pass through it, so the reach is an upper bound on what a change affects. `fixes`: the 179 fix commits of `history.md` (the classes that fix a defect of the compiler) that changed code in the module, by `history.py`; 59 files they changed are no module at 096770fd8.
 module	package	affects	affects_percent	affected_by	affected_by_percent	kind	lines	fixes
 luminus_structures::marks	luminus_structures	377	79.7	1	0.2	shared	104	0
 luminus_structures::id	luminus_structures	376	79.5	2	0.4	shared	178	0
@@ -81,7 +81,7 @@ luminus_conversion::comparison::literals	luminus_conversion	298	63.0	120	25.4	sh
 luminus_conversion::comparison::machine	luminus_conversion	298	63.0	120	25.4	shared	1477	0
 luminus_conversion::comparison::matches	luminus_conversion	298	63.0	120	25.4	shared	311	0
 luminus_conversion::comparison::one_value	luminus_conversion	298	63.0	120	25.4	shared	235	0
-luminus_conversion::comparison::opened	luminus_conversion	298	63.0	120	25.4	shared	405	0
+luminus_conversion::comparison::opened	luminus_conversion	298	63.0	120	25.4	shared	406	0
 luminus_conversion::comparison::questions	luminus_conversion	298	63.0	120	25.4	shared	351	0
 luminus_conversion::comparison::readings	luminus_conversion	298	63.0	120	25.4	shared	319	0
 luminus_conversion::comparison::spines	luminus_conversion	298	63.0	120	25.4	shared	285	0
@@ -116,10 +116,10 @@ luminus_conversion::types::goals	luminus_conversion	298	63.0	120	25.4	shared	345
 luminus_conversion::types::judgment	luminus_conversion	298	63.0	120	25.4	shared	1625	0
 luminus_conversion::types::kinds	luminus_conversion	298	63.0	120	25.4	shared	107	0
 luminus_conversion::types::known	luminus_conversion	298	63.0	120	25.4	shared	730	0
-luminus_conversion::types::mentions	luminus_conversion	298	63.0	120	25.4	shared	656	0
+luminus_conversion::types::mentions	luminus_conversion	298	63.0	120	25.4	shared	659	0
 luminus_conversion::types::telescope	luminus_conversion	298	63.0	120	25.4	shared	585	0
 luminus_conversion::types::type_of_waiting	luminus_conversion	298	63.0	120	25.4	shared	415	0
-luminus_conversion::types::walk	luminus_conversion	298	63.0	120	25.4	shared	1408	0
+luminus_conversion::types::walk	luminus_conversion	298	63.0	120	25.4	shared	1438	0
 luminus_structures::trailed	luminus_structures	243	51.4	3	0.6	shared	295	0
 luminus_count::paths::skeleton	luminus_count	242	51.2	1	0.2	shared	189	0
 luminus_conversion::for_rules	luminus_conversion	242	51.2	121	25.6	shared	604	5
@@ -230,7 +230,7 @@ luminus_names::marks	luminus_names	153	32.3	159	33.6	shared	125	0
 luminus_names::outside	luminus_names	153	32.3	224	47.4	shared	184	0
 luminus_checker_state::attributes	luminus_checker_state	152	32.1	238	50.3	shared	692	1
 luminus_checker_state::checker	luminus_checker_state	152	32.1	238	50.3	shared	2451	7
-luminus_checker_state::dependents	luminus_checker_state	152	32.1	238	50.3	shared	211	0
+luminus_checker_state::dependents	luminus_checker_state	152	32.1	238	50.3	shared	216	0
 luminus_checker_state::layer	luminus_checker_state	152	32.1	238	50.3	shared	0	0
 luminus_checker_state::logs	luminus_checker_state	152	32.1	238	50.3	shared	220	2
 luminus_checker_state::path_index	luminus_checker_state	152	32.1	238	50.3	shared	158	8
@@ -258,7 +258,7 @@ luminus_checker_asking::layer	luminus_checker_asking	135	28.5	262	55.4	shared	82
 luminus_checker_asking::library	luminus_checker_asking	135	28.5	262	55.4	shared	265	0
 luminus_checker_asking::log_entries	luminus_checker_asking	135	28.5	262	55.4	shared	544	2
 luminus_checker_asking::shapes	luminus_checker_asking	135	28.5	262	55.4	shared	222	0
-luminus_checker_asking::token_requests	luminus_checker_asking	135	28.5	262	55.4	shared	790	4
+luminus_checker_asking::token_requests	luminus_checker_asking	135	28.5	262	55.4	shared	764	4
 luminus_checker_asking::unify	luminus_checker_asking	135	28.5	262	55.4	shared	2473	11
 luminus_checker_asking::views	luminus_checker_asking	135	28.5	262	55.4	shared	157	0
 luminus_checker_asking::woken	luminus_checker_asking	135	28.5	262	55.4	shared	85	1
@@ -270,8 +270,8 @@ luminus_decide::search	luminus_decide	121	25.6	28	5.9	shared	967	0
 luminus_checker_search::cases	luminus_checker_search	120	25.4	280	59.2	shared	1203	3
 luminus_checker_search::conditional	luminus_checker_search	120	25.4	280	59.2	shared	698	4
 luminus_checker_search::contents	luminus_checker_search	120	25.4	280	59.2	shared	776	3
-luminus_checker_search::decided	luminus_checker_search	120	25.4	280	59.2	shared	901	4
-luminus_checker_search::deciders	luminus_checker_search	120	25.4	280	59.2	shared	2348	9
+luminus_checker_search::decided	luminus_checker_search	120	25.4	280	59.2	shared	902	4
+luminus_checker_search::deciders	luminus_checker_search	120	25.4	280	59.2	shared	2350	9
 luminus_checker_search::decisions	luminus_checker_search	120	25.4	280	59.2	shared	791	2
 luminus_checker_search::disjunction	luminus_checker_search	120	25.4	280	59.2	shared	473	1
 luminus_checker_search::equality	luminus_checker_search	120	25.4	280	59.2	shared	4717	6
@@ -281,9 +281,9 @@ luminus_checker_search::layer	luminus_checker_search	120	25.4	280	59.2	shared	31
 luminus_checker_search::token_facts	luminus_checker_search	120	25.4	280	59.2	shared	572	2
 luminus_checker_search::valid	luminus_checker_search	120	25.4	280	59.2	shared	1914	4
 luminus_checker_asking::parts	luminus_checker_asking	108	22.8	263	55.6	shared	57	0
-luminus_checker_tokens	luminus_checker_tokens	107	22.6	306	64.7	shared	1789	13
+luminus_checker_tokens	luminus_checker_tokens	107	22.6	306	64.7	shared	1790	13
 luminus_checker_tokens::address	luminus_checker_tokens	107	22.6	306	64.7	shared	1136	9
-luminus_checker_tokens::called	luminus_checker_tokens	107	22.6	306	64.7	shared	931	9
+luminus_checker_tokens::called	luminus_checker_tokens	107	22.6	306	64.7	shared	933	9
 luminus_checker_tokens::cases	luminus_checker_tokens	107	22.6	306	64.7	shared	660	3
 luminus_checker_tokens::checked	luminus_checker_tokens	107	22.6	306	64.7	shared	682	5
 luminus_checker_tokens::divided	luminus_checker_tokens	107	22.6	306	64.7	shared	260	0
@@ -297,7 +297,7 @@ luminus_checker_tokens::mend	luminus_checker_tokens	107	22.6	306	64.7	shared	635
 luminus_checker_tokens::motives	luminus_checker_tokens	107	22.6	306	64.7	shared	262	2
 luminus_checker_tokens::moves	luminus_checker_tokens	107	22.6	306	64.7	shared	998	5
 luminus_checker_tokens::pieces	luminus_checker_tokens	107	22.6	306	64.7	shared	1057	10
-luminus_checker_tokens::proof_casts	luminus_checker_tokens	107	22.6	306	64.7	shared	887	9
+luminus_checker_tokens::proof_casts	luminus_checker_tokens	107	22.6	306	64.7	shared	891	9
 luminus_checker_tokens::reinterpreted	luminus_checker_tokens	107	22.6	306	64.7	shared	495	2
 luminus_checker_tokens::relation	luminus_checker_tokens	107	22.6	306	64.7	shared	594	2
 luminus_checker_tokens::request	luminus_checker_tokens	107	22.6	306	64.7	shared	596	6
