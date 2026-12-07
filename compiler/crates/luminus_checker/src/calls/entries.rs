@@ -50,7 +50,7 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Reading as _, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_state::waited::{AnswerOrWait, Waited};
+use luminus_checker_state::waited::Waited;
 use luminus_checker_tokens::call::called::{left_out, one_token};
 use luminus_checker_tokens::call::checked::Answer;
 use luminus_checker_tokens::view::HoldsTokens;
@@ -58,7 +58,7 @@ use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
-use luminus_rules::terms::{Class, Unknown};
+use luminus_rules::terms::Class;
 use luminus_rules::{Asked, Expected, Held, Parameter, Sign, Standing, Typed};
 use luminus_structures::Map;
 
@@ -404,15 +404,15 @@ pub(crate) fn argument(
 /// erased position or is given to a binder that does not run; a place the
 /// search fills, where it is given to a token; refused where a value of
 /// the program is asked (`language/syntax.md`, Holes). `expected` is its
-/// type, where one is known. Where the class of its type waits on an
-/// unknown, that unknown and the type: the `_` waits for it, since a
-/// tracked class makes it a request.
+/// type, where one is known.
+// tidy(waits answered_now): a solution that makes the class of the `_` tracked: it was then a
+// request to the search, and stays a hole
 pub(crate) fn hole(
     check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     statement_walk: &mut crate::walk::statement::StatementWalk<'_>,
     node: Node,
     expected: Option<Expected>,
-) -> Stopping<Result<Typed, (Unknown, Expected)>> {
+) -> Stopping<Typed> {
     // A `_` of a signature is the binder made for it.
     let of_signature = statement_walk
         .signature_holes()
@@ -428,9 +428,8 @@ pub(crate) fn hole(
                 node,
                 typed,
                 expected,
-            )
-            .map(Ok),
-            None => Ok(Ok(typed)),
+            ),
+            None => Ok(typed),
         };
     }
     let expected = match expected {
@@ -457,15 +456,10 @@ pub(crate) fn hole(
             .counting()
             .value_held_here(expected.type_()),
     };
-    // A class that waits on an unknown decides nothing yet: the `_`
-    // waits for it.
-    let held = match Waited::keeping(held.decided()) {
-        Ok(AnswerOrWait::Answer(held)) => held,
-        Ok(AnswerOrWait::Waits(on)) => return Ok(Err((on, expected))),
-        Err(ended) => return Err(ended.into()),
-    };
-    let role = match held {
-        Ok(Held::Tracked) => Purpose::Token {
+    // A class that waits on an unknown asks a value: a hole, which waits
+    // as any other where its statement ends.
+    let role = match held.decided().answered_now()? {
+        Some(Ok(Held::Tracked)) => Purpose::Token {
             name: None,
             later: luminus_checker_state::path_index::later(check.checker),
             default: None,
@@ -479,15 +473,9 @@ pub(crate) fn hole(
             },
             moves: None,
         },
-        Ok(Held::Free | Held::Linear | Held::Ghost) => Purpose::Hole,
-        Err(refused) => return Err(refused.wrong().into()),
+        Some(Ok(Held::Free | Held::Linear | Held::Ghost)) | None => Purpose::Hole,
+        Some(Err(refused)) => return Err(refused.wrong().into()),
     };
     let found = (role, luminus_rules::FoundFor::Hole);
-    Ok(Ok(luminus_checker_asking::unify::found_at(
-        check.checker(),
-        expected,
-        at_node(node),
-        found,
-    )?
-    .1))
+    Ok(luminus_checker_asking::unify::found_at(check.checker(), expected, at_node(node), found)?.1)
 }
