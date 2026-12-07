@@ -820,13 +820,13 @@ pub(crate) fn kind_asked(
     node: Node,
     kind: Option<Kind>,
     expected: Expected,
-) -> Stopping<luminus_checker_state::here::CheckAsked> {
+) -> Stopping<luminus_checker_state::checker::CheckAsked> {
     let section = match (kind, expected_kind(check, expected)?) {
         (Some(stated), Some(asked)) if stated != asked => Some("theory.md#where-marks-are-written"),
         (Some(_) | None, _) => None,
     };
     let place = check.checker.here.place(at_node(node));
-    Ok(luminus_checker_state::here::CheckAsked(
+    Ok(luminus_checker_state::checker::CheckAsked(
         section.map(|section| (place, section)),
     ))
 }

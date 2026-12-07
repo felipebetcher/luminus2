@@ -6,7 +6,7 @@
 //! (`StandingAt`, a setting, `luminus_structures`, `setting.rs`), the
 //! mark of a part walked later, for the one search answered there
 //! (`luminus_checker_tokens`, `stages.rs`, `token`), which each question
-//! passes to the count; where a part that failed stood (`Point`), asked
+//! passes to the count; where a part that failed stood (`said.rs`, `Point`), asked
 //! of as a use there, so that what a search answers rests on it only
 //! where it stands on the path to the search (`unknowns.rs`,
 //! `a_part_failed`); and the mark of a part walked later (`later`).
@@ -23,6 +23,7 @@ use luminus_rules::ReadsCountKept;
 use luminus_rules::{Later, Local, Spot};
 
 use crate::checker::{Checker, Stopping};
+use crate::said::Point;
 
 use luminus_rules::paths::index::Order;
 
@@ -100,17 +101,6 @@ pub fn opened_into_names(check: &mut Checker<'_>, local: Local, path: &[u32]) ->
 pub fn on_the_path(check: &mut Checker<'_>, at: u32) -> bool {
     let standing = check.standing_at;
     check.rules.counting().claim_on_the_path(at, standing)
-}
-
-/// Where the walk stands on the log, kept for a part that failed there
-/// (`checker.rs`, `failing`): the record it writes, and the last event
-/// of that record before it, none at the record's start. A point is no
-/// event: what comes after it on the log is logged after its part was
-/// taken back.
-#[derive(Clone, Copy, Debug)]
-pub struct Point {
-    record: u32,
-    after: Option<u32>,
 }
 
 /// Where the walk stands on the log now. O(1).

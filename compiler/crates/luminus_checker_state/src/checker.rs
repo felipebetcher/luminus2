@@ -1208,3 +1208,28 @@ pub fn escaped(escape: Escape) -> Stop {
         Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::malformed().into(),
     }
 }
+
+luminus_structures::field_setting!(
+    /// The definition in work ends (`luminus_checker`, `ends.rs`,
+    /// `finish`), for the extent of a walk (`luminus_structures`, `setting.rs`): what is still
+    /// open there is open for good, so a rule that refuses for an unknown
+    /// says it cannot be inferred (`luminus_checker_report`, `blame.rs`),
+    /// and not past it.
+    pub Finishing(bool) for ['s, L: HoldsChecker<'s>] L,
+    |check| check.checker().here.finishing()
+);
+
+luminus_structures::field_setting!(
+    /// The rule that asks a check of a part of its own, a comparison or
+    /// that a block gives a value, for the extent of that check
+    /// (`luminus_structures`, `setting.rs`): the place of the part and the
+    /// section of the rule. A diagnostic names the rule that asked the
+    /// check (`language/errors.md`, top), so a refusal of that check said
+    /// at that place names that section, and one said anywhere else,
+    /// inside the part, names its own (`luminus_checker_report`,
+    /// `blame.rs`). A comparison owed keeps it, and is asked again under
+    /// it (`unknowns.rs`, `Waits::Owed`), and so does the proof of a cast
+    /// it wrote (`luminus_checker_search`, `deciders.rs`, `Failing`).
+    pub CheckAsked(Option<(Place, &'static str)>) for ['s, L: HoldsChecker<'s>] L,
+    |check| check.checker().here.check_asked()
+);

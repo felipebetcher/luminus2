@@ -43,7 +43,7 @@ pub struct Own {
 
 /// What the field of an instance holds, once read: the member, and
 /// whether it gives a tuple, an operation of the machine.
-pub type Held<'s> = (&'s Arc<Block>, Member, bool);
+type Held<'s> = (&'s Arc<Block>, Member, bool);
 
 /// A change made in place to the table of the block's types, as what
 /// undoes it.
@@ -242,7 +242,7 @@ impl<'s> Members<'s> {
     }
 
     /// The roles the block in work plays, in the order declared.
-    pub fn roles_in_work(&self) -> &[(Role, Member)] {
+    pub(crate) fn roles_in_work(&self) -> &[(Role, Member)] {
         &self.roles_in_work
     }
 
@@ -260,7 +260,7 @@ impl<'s> Members<'s> {
     }
 
     /// The instances the block in work declares, by their slot.
-    pub fn instances_in_work(&self) -> &[(Slot, Member)] {
+    pub(crate) fn instances_in_work(&self) -> &[(Slot, Member)] {
         &self.instances_in_work
     }
 
@@ -276,7 +276,7 @@ impl<'s> Members<'s> {
 
     /// The instances of the block in work whose type failed, by name and
     /// statement.
-    pub fn instances_failed(&self) -> &[(&'s str, u32)] {
+    pub(crate) fn instances_failed(&self) -> &[(&'s str, u32)] {
         &self.instances_failed
     }
 

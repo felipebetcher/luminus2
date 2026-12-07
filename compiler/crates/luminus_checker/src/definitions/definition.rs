@@ -23,8 +23,8 @@ use crate::walk::entries::{check_against, infer};
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
+use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
-use luminus_checker_state::here::CheckAsked;
 use luminus_checker_tokens::checked::{checked, stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::marks::{Marking, marking};
@@ -559,7 +559,7 @@ fn against_declared(
 ) -> Stopping<Typed> {
     let at = at_node(value);
     let place = check.checker.here.place(at);
-    let asked = luminus_checker_state::here::CheckAsked(Some((place, "syntax.md#definitions")));
+    let asked = luminus_checker_state::checker::CheckAsked(Some((place, "syntax.md#definitions")));
     luminus_structures::setting::with(check, asked, |check| {
         checked(&mut check.tokens(), value, written, expected)
             .map_err(|stop| blame(&mut check.checker, stop, at))

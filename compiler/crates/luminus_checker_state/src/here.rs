@@ -1,8 +1,9 @@
 //! The statement in work, a part of the checker (`checker.rs`,
 //! `Checker::here`): which statement of the file the walk stands in, what
-//! the state read of it (`StatementFacts`), and the two settings a walk
-//! puts for its extent, that the definition ends (`Finishing`) and the
-//! rule that asked the check in work (`CheckAsked`). A place is read in
+//! the state read of it (`StatementFacts`), and what two settings of the
+//! checker put for the extent of a walk (`checker.rs`): that the
+//! definition ends (`Finishing`) and the rule that asked the check in
+//! work (`CheckAsked`). A place is read in
 //! its own statement through this part (`written`), and a part of the
 //! statement in work is placed by it (`place`).
 //!
@@ -16,8 +17,6 @@
 use luminus_names::names::{At, Failure, Place, WrittenAt};
 use luminus_reduced::{Node, Statement};
 use luminus_structures::Part;
-
-use crate::holder::HoldsChecker;
 
 /// Which statement the walk stands in, and what the state read of it.
 pub struct StatementInWork<'s> {
@@ -142,18 +141,18 @@ impl<'s> StatementInWork<'s> {
     }
 
     /// The statement is written `#[budget(n)]`.
-    pub fn set_budget(&mut self, factor: std::num::NonZeroU64) {
+    pub(crate) fn set_budget(&mut self, factor: std::num::NonZeroU64) {
         self.facts.budget = Some(factor);
     }
 
     /// The statement is written `#[unfolds_only_when_closed]`.
-    pub fn set_only_when_closed(&mut self) {
+    pub(crate) fn set_only_when_closed(&mut self) {
         self.facts.only_when_closed = true;
     }
 
     /// The definition in work mentions a name with no type, failed where
     /// `failure` says when that is another block: the first one is kept.
-    pub fn mentions(&mut self, written: &'s str, failure: Option<&Failure>) {
+    pub(crate) fn mentions(&mut self, written: &'s str, failure: Option<&Failure>) {
         self.facts
             .mentions_untyped
             .get_or_insert_with(|| (written, failure.cloned()));
@@ -169,6 +168,18 @@ impl<'s> StatementInWork<'s> {
     pub fn check_asked_at(&self, place: Place) -> Option<&'static str> {
         self.check_asked
             .and_then(|(asked, section)| (asked == place).then_some(section))
+    }
+
+    /// Whether the definition in work ends, which the setting puts and
+    /// puts back (`checker.rs`, `Finishing`).
+    pub(crate) fn finishing(&mut self) -> &mut bool {
+        &mut self.finishing
+    }
+
+    /// The rule that asked the check in work, which the setting puts and
+    /// puts back (`checker.rs`, `CheckAsked`).
+    pub(crate) fn check_asked(&mut self) -> &mut Option<(Place, &'static str)> {
+        &mut self.check_asked
     }
 
     /// Stands in another statement of the file, for what is said there.
@@ -229,28 +240,3 @@ impl<'s> Part for StatementInWork<'s> {
         self.finishing = mark.finishing;
     }
 }
-
-luminus_structures::field_setting!(
-    /// The definition in work ends (`luminus_checker`, `ends.rs`,
-    /// `finish`), for the extent of a walk (`luminus_structures`, `setting.rs`): what is still
-    /// open there is open for good, so a rule that refuses for an unknown
-    /// says it cannot be inferred (`luminus_checker_report`, `blame.rs`),
-    /// and not past it.
-    pub Finishing(bool) for ['s, L: HoldsChecker<'s>] L,
-    |check| &mut check.checker().here.finishing
-);
-
-luminus_structures::field_setting!(
-    /// The rule that asks a check of a part of its own, a comparison or
-    /// that a block gives a value, for the extent of that check
-    /// (`luminus_structures`, `setting.rs`): the place of the part and the
-    /// section of the rule. A diagnostic names the rule that asked the
-    /// check (`language/errors.md`, top), so a refusal of that check said
-    /// at that place names that section, and one said anywhere else,
-    /// inside the part, names its own (`luminus_checker_report`,
-    /// `blame.rs`). A comparison owed keeps it, and is asked again under
-    /// it (`unknowns.rs`, `Waits::Owed`), and so does the proof of a cast
-    /// it wrote (`luminus_checker_search`, `deciders.rs`, `Failing`).
-    pub CheckAsked(Option<(Place, &'static str)>) for ['s, L: HoldsChecker<'s>] L,
-    |check| &mut check.checker().here.check_asked
-);

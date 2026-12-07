@@ -10,8 +10,8 @@
 use crate::unify::{at_an_end, compare, owed_compared};
 use crate::view::Asking;
 use luminus_checker_report::blame::blame;
+use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::here::CheckAsked;
 use luminus_checker_state::unknowns::{TakenUpBy, Waits};
 use luminus_rules::HoldsCounting;
 use luminus_rules::Value;

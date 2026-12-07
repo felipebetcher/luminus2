@@ -80,8 +80,6 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_search", 3,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("files_over_1500_lines", "luminus_checker_state", 1,
-     "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_tokens", 2,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_conversion", 3,
@@ -134,7 +132,7 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_state", 10,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_checker_tokens", 25,
+    ("modules_in_cycles", "luminus_checker_tokens", 24,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_cli", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
@@ -180,8 +178,9 @@ PINS = [
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_checker_search", 2,
      "two fields the field_setting! macro of luminus_structures writes"),
-    ("pub_items_only_own_crate", "luminus_checker_state", 1,
-     "what rustc asks to be public: `Point`, in the interface of the public trait `OnThePath`"),
+    ("pub_items_only_own_crate", "luminus_checker_state", 5,
+     "what rustc asks to be public: `Point`, in the interface of the public trait `OnThePath`, "
+     "and the mark of each part, the `Mark` of its `Part`"),
     ("pub_items_only_own_crate", "luminus_checker_tokens", 1,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_conversion", 10,
@@ -196,7 +195,7 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_typing", 13,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
      "field a checker crate's pattern of the whole tuple reads"),
-    ("pub_items_only_own_crate", "luminus_values", 5,
+    ("pub_items_only_own_crate", "luminus_values", 3,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
      "method the enumeration! macro writes"),
     ("pub_items_only_own_crate", "luminus_work", 1,

@@ -883,7 +883,8 @@ pub fn ask_at_last(check: &mut Tokens<'_, '_>, kept: Vec<usize>, blames: bool) -
             continue;
         };
         let place = waiting.place;
-        let asked = luminus_checker_state::here::CheckAsked(asked.map(|section| (place, section)));
+        let asked =
+            luminus_checker_state::checker::CheckAsked(asked.map(|section| (place, section)));
         let comparison = owed.comparison();
         let (found, expected) = (comparison.found(), comparison.expected());
         // Kept where the rules discharge it; what any other answer did is

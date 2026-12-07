@@ -1,7 +1,8 @@
 //! What the block said, a part of the checker (`checker.rs`,
 //! `Checker::said`): the diagnostics in order, those that rest on an
 //! error said before them, the parts that failed and what each said, and
-//! the rules' note of the errors said. Every diagnostic of the block is
+//! the rules' note of the errors said. Where a part that failed stood
+//! on the log is a `Point`, which `path_index.rs` makes and reads. Every diagnostic of the block is
 //! written through one door, `say`; `Checker::error` and
 //! `Checker::error_found_by` make one at a place of the statement in work
 //! and say it.
@@ -36,7 +37,7 @@ pub struct Said {
 /// among those said, and where on the log it stood.
 struct FailedPart {
     said: std::ops::Range<usize>,
-    at: crate::path_index::Point,
+    at: Point,
 }
 
 /// Where what was said stood as an attempt began.
@@ -86,7 +87,7 @@ impl Said {
     /// an error stopped its statement, or was said where the walk went
     /// on past it, at no point kept. O(the parts that failed in the
     /// block in work since its last statement ended).
-    pub(crate) fn failed_at(&self, said: usize) -> Option<crate::path_index::Point> {
+    pub(crate) fn failed_at(&self, said: usize) -> Option<Point> {
         self.failed
             .iter()
             .rev()
@@ -96,7 +97,7 @@ impl Said {
 
     /// A part that failed stood at `at` on the log, and said the
     /// diagnostics since the first `from`.
-    pub(crate) fn failed(&mut self, from: usize, at: crate::path_index::Point) {
+    pub(crate) fn failed(&mut self, from: usize, at: Point) {
         let said = from..self.diagnostics.len();
         self.failed.push(FailedPart { said, at });
     }
@@ -175,4 +176,15 @@ impl Part for Said {
         self.failed.back(mark.failed);
         self.errors_said.back(mark.errors_said);
     }
+}
+
+/// Where the walk stands on the log, kept for a part that failed there
+/// (`checker.rs`, `failing`): the record it writes, and the last event
+/// of that record before it, none at the record's start. A point is no
+/// event: what comes after it on the log is logged after its part was
+/// taken back.
+#[derive(Clone, Copy, Debug)]
+pub struct Point {
+    pub(crate) record: u32,
+    pub(crate) after: Option<u32>,
 }

@@ -80,7 +80,7 @@ pub(crate) fn bind_written(
     value: Node,
 ) -> Stopping<luminus_rules::Local> {
     let place = check.checker.here.place(at_node(value));
-    let asked = luminus_checker_state::here::CheckAsked(Some((place, "syntax.md#blocks")));
+    let asked = luminus_checker_state::checker::CheckAsked(Some((place, "syntax.md#blocks")));
     luminus_structures::setting::with(check, asked, |check| {
         bind(
             check,
