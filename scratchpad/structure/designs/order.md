@@ -705,7 +705,7 @@ type before the scrutinee, is LUS2001 at `f: u64 = c`, and
 
 A dependence on the order written exists, and is shown:
 
-- **Row 9.** `scratchpad/structure/order/two_entries_packed.lus`:
+- **Row 9.** `tests/elaboration/read_where_it_stands.lus` and `read_where_it_stands_refused.lus`:
   `same(a = x, b = y)`, with `x: Counted(count = .Zero)` and `y` of the
   some-type `Counted`, is LUS2001. The first entry fixes `T` to the full
   type, and the some-type is then no value of it. `same(a = y, b = x)` is

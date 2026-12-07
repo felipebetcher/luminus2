@@ -1,0 +1,10 @@
+//~ RULE syntax.md#application/read-where-it-stands
+// The call of `read_where_it_stands.lus` with its entries the other way:
+// the value of the full type comes first and fixes `T` to that type, and
+// the value of the some-type is no value of it.
+Count = type { Zero, More(less: Self) };
+Counted = type (count: Count) { (first: u32, second: u8) };
+external same: ghost function (T: Type = _, a: T, b: T) -> Unit;
+full_first = ghost function (x: Counted(count = .Zero), y: Counted) -> Unit {
+    same(a = x, b = y) //~ ERROR LUS2001
+};

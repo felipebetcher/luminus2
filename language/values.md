@@ -267,9 +267,10 @@ For every `Q` that `decide` reaches, the checker reads
 erased: no value of these is in the program. A word where a `Natural` is
 expected is read by `natural`, and where an `Integer` is by `integer`,
 wherever it stands: an operand, an argument, the length of an `Array`, the
-count of `[v; n]`. With `capacity: u64`, `Pointer(Array(T, capacity))` is
-`Pointer(Array(T, natural(capacity)))`. A signed word where a `Natural` is
-expected is LUS2001. A part has no `-` and no `%`, since the table gives it no
+count of `[v; n]`, as the type expected stands where the word is read
+([Application](syntax.md#application)). With `capacity: u64`,
+`Pointer(Array(T, capacity))` is `Pointer(Array(T, natural(capacity)))`. A
+signed word where a `Natural` is expected is LUS2001. A part has no `-` and no `%`, since the table gives it no
 instance of either.
 
 **A name standing unapplied.** Where a function is expected, a name of a

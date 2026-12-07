@@ -1,0 +1,12 @@
+//~ RULE syntax.md#application/read-where-it-stands
+// The entries of a call are read in the order written, each against its
+// type as it stands there. Two entries meet at one `T`, a value of a
+// some-type and one of its full type: the first fixes `T` to the
+// some-type, and the value of the full type is then packed.
+// `read_where_it_stands_refused.lus` is the same call the other way.
+Count = type { Zero, More(less: Self) };
+Counted = type (count: Count) { (first: u32, second: u8) };
+external same: ghost function (T: Type = _, a: T, b: T) -> Unit;
+some_first = ghost function (x: Counted(count = .Zero), y: Counted) -> Unit {
+    same(a = y, b = x)
+};

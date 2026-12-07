@@ -337,6 +337,20 @@ out or given by name, `name = e`, at its place among them. An entry that
 stands before one declared earlier is LUS2058, whose fix puts the entries in
 order.
 
+**Read where it stands.** The parts of a statement are read in the order
+written. A part that waits on an unknown is read once the unknown is fixed,
+and parts that wait are read, once fixed, in the order written. A part is
+read against its expected type as that type stands where the part is read,
+and where that type is not known there, the part's own type fixes it. So a
+value is packed where a some-type is expected, a word is read as a number
+where a number is, a `T` is its `.Initialized` where a `Content(T)` is, and a
+`_` is a request to the search where a token is, only where that type is
+known as the part is read. A later part does not read an earlier one again.
+With `same = ghost function (T: Type = _, a: T, b: T) -> Unit`, a value `x`
+of `Counted(count = .Zero)` and `y` of the some-type `Counted`,
+`same(a = x, b = y)` is LUS2001: `a` fixes `T` to the full type, and `y` is no
+value of it. `same(a = y, b = x)` packs `x`.
+
 **Names at a callee that runs.** At a counted callee each written binder is
 given under its name: `name = e`, or the bare `name` where the value is a
 variable of that name. An entry with no name there is LUS2059. Its fix
@@ -527,7 +541,8 @@ A some-type is written only as a former with its parameters left out. It is
 a tuple of the parameters left out, as erased fields in order, then the
 value, and a tuple pattern takes it apart ([Tuple types](#tuple-types)). With
 no parameter left out it is the type itself. A value of the full type is packed
-where the some-type is expected. A path, a pattern, a constructor or the cut of
+where the some-type is expected, as that type stands where the value is read
+(Read where it stands, above). A path, a pattern, a constructor or the cut of
 an access goes through a some-type to its value, and a parameter left out is
 reached by its name, `held.items` ([Inductive types](#inductive-types)). A
 `Pointer` over a some-type points to the value only. Where an access to the
@@ -608,9 +623,11 @@ an error, which the type written at the binding mends.
 is, and LUS2002 where nothing fills it. It stands only where the value given
 is not in the program, as a binder left out that does not run; elsewhere it
 is LUS2021, whatever fills it and before LUS2002, whose message gives the
-value unification would: "write `head` here". `_` in the place of a token is no hole (above). What a
-hole decides by its type alone, as a type of one value or a function type
-into a goal, is in [Decided holes](proofs.md#decided-holes).
+value unification would: "write `head` here". `_` in the place of a token
+is no hole (above): its type says so as it stands where the `_` is read
+([Application](#application)). What a hole decides by its type alone, as a
+type of one value or a function type into a goal, is in
+[Decided holes](proofs.md#decided-holes).
 
 ## Inductive types
 
@@ -1393,9 +1410,9 @@ entry of a loop, each call of its name and each exit are one
   where it stands, does not wait on a part of a loop's head: it keeps it
   ([`loop`](values.md#loop), The carried type).
 - **What waits.** A decision read where paths meet that waits on an unknown
-  is not proved there: a part whose sameness waits is opened, and a path
-  whose hypotheses wait to contradict is reached, and asked what every path
-  is asked.
+  is not proved there, whatever a later part fixes: a part whose sameness
+  waits is opened, and a path whose hypotheses wait to contradict is
+  reached, and asked what every path is asked.
 - **What only a path has.** A token whose type names what only one path has,
   where no part opens it, a type that is no former called on arguments, does
   not leave: "give it in the value" (LUS4023).

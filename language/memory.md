@@ -82,6 +82,8 @@ public Content = ghost type (T: Type) { public Uninitialized, public Initialized
 
 A `T` where a `Content(T)` is expected is its `.Initialized`, and so is a
 constructor of `T` or a call whose type only that place fixes, taken at `T`.
+The type expected is read as it stands where the value is
+([Application](syntax.md#application)).
 `.Uninitialized` stands in types, in `[.Uninitialized; n]` and for a field
 written into a cell (below), never as a value in the program, where it is no
 constructor of the type expected ([Application](syntax.md#application)). A
