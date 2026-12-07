@@ -135,7 +135,7 @@ pub type Order = (u32, u32);
 
 /// The search's index of the log (the top of the module).
 #[derive(Default)]
-pub struct Index {
+pub(crate) struct Index {
     /// How many events it read, and the stamp of the last.
     read: u32,
     stamp: u32,
@@ -192,11 +192,11 @@ pub struct Index {
 /// the stamp of the last event logged then, and whether the slot of the
 /// local at the path was spent, with where.
 #[derive(Clone, Debug)]
-pub struct Answer {
-    pub stamp: u32,
-    pub local: Local,
-    pub path: Vec<u32>,
-    pub spent: Option<Spot>,
+pub(crate) struct Answer {
+    pub(crate) stamp: u32,
+    pub(crate) local: Local,
+    pub(crate) path: Vec<u32>,
+    pub(crate) spent: Option<Spot>,
 }
 
 /// Where control gets in one record: the count's fold, the branches of
@@ -505,7 +505,7 @@ impl Index {
                 None
             }
             LoggedEvent::Use { .. }
-            | LoggedEvent::Front { .. }
+            | LoggedEvent::Front
             | LoggedEvent::FrontEnd
             | LoggedEvent::Projected { .. }
             | LoggedEvent::Opened { .. }
@@ -607,7 +607,7 @@ impl Index {
                 Some(open) => Undo::Ended(open),
                 None => return,
             },
-            LoggedEvent::Front { .. }
+            LoggedEvent::Front
             | LoggedEvent::FrontEnd
             | LoggedEvent::Projected { .. }
             | LoggedEvent::Opened { .. }
@@ -796,7 +796,7 @@ impl Index {
                     | LoggedEvent::JoinCalled { .. }
                     | LoggedEvent::Function
                     | LoggedEvent::FunctionEnd
-                    | LoggedEvent::Front { .. }
+                    | LoggedEvent::Front
                     | LoggedEvent::FrontEnd
                     | LoggedEvent::Placed { .. }
                     | LoggedEvent::Other => break,
@@ -822,7 +822,7 @@ fn reads_reach(event: LoggedEvent) -> bool {
     !matches!(
         event,
         LoggedEvent::Use { .. }
-            | LoggedEvent::Front { .. }
+            | LoggedEvent::Front
             | LoggedEvent::FrontEnd
             | LoggedEvent::Projected { .. }
             | LoggedEvent::Opened { .. }

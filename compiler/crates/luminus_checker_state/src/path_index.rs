@@ -21,7 +21,7 @@ use luminus_rules::{Later, Local, Spot};
 
 use crate::checker::{Checker, Stopping};
 
-pub use luminus_rules::paths::index::Order;
+use luminus_rules::paths::index::Order;
 
 /// Where the path to where the search stands used `local`, or a part of
 /// it that holds the field path `path` (`Counting::path_spent`).

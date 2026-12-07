@@ -18,7 +18,7 @@ pub mod frames;
 pub mod here;
 pub mod layer;
 pub mod log;
-pub mod logged;
+pub(crate) mod logged;
 pub mod looks;
 pub mod matching;
 pub mod memos;

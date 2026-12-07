@@ -23,7 +23,7 @@
 
 /// Where control gets, as the steps so far read it.
 #[derive(Default)]
-pub struct Skeleton {
+pub(crate) struct Skeleton {
     never: bool,
     /// For each function around, whether control never got to it.
     functions: Vec<bool>,
@@ -34,7 +34,7 @@ pub struct Skeleton {
 
 /// A `match` whose branches are read.
 #[derive(Clone, Copy, Debug)]
-pub struct MatchReach {
+pub(crate) struct MatchReach {
     /// Whether control never got to the `match`.
     never: bool,
     /// The branches so far that return.
@@ -44,14 +44,14 @@ pub struct MatchReach {
 impl MatchReach {
     /// How many of its branches return.
     #[must_use]
-    pub fn returning(self) -> u32 {
+    pub(crate) fn returning(self) -> u32 {
         self.returning
     }
 }
 
 /// One event, as where control gets reads it.
 #[derive(Clone, Copy, Debug)]
-pub enum Step {
+pub(crate) enum Step {
     /// Control never gets past here (the top of the module).
     Ended,
     Function,
@@ -64,7 +64,7 @@ pub enum Step {
 
 /// What a step changed, to take it back.
 #[derive(Clone, Copy, Debug)]
-pub enum Undone {
+pub(crate) enum Undone {
     /// Control never got past the point, where before it did or not.
     Never(bool),
     FunctionBegan,
@@ -89,27 +89,27 @@ pub enum Undone {
 impl Skeleton {
     /// Whether control never gets past the point.
     #[must_use]
-    pub fn never(&self) -> bool {
+    pub(crate) fn never(&self) -> bool {
         self.never
     }
 
     /// Whether a join point whose function ended last is one no path of
     /// whose function gets to its end: a call of it ends its path.
     #[must_use]
-    pub fn join_never_ends(&self) -> bool {
+    pub(crate) fn join_never_ends(&self) -> bool {
         self.function_never_returned
     }
 
     /// The innermost `match` whose branches are read.
     #[must_use]
-    pub fn innermost(&self) -> Option<MatchReach> {
+    pub(crate) fn innermost(&self) -> Option<MatchReach> {
         self.matches.last().copied()
     }
 
     /// Reads one step; none where it changed nothing, as the end of a
     /// function or of a branch with none open, which no log the walk
     /// writes holds.
-    pub fn step(&mut self, step: Step) -> Option<Undone> {
+    pub(crate) fn step(&mut self, step: Step) -> Option<Undone> {
         Some(match step {
             Step::Ended => Undone::Never(std::mem::replace(&mut self.never, true)),
             Step::Function => {
@@ -154,7 +154,7 @@ impl Skeleton {
     }
 
     /// Takes back what a step changed, the last step first.
-    pub fn undo(&mut self, undone: Undone) {
+    pub(crate) fn undo(&mut self, undone: Undone) {
         match undone {
             Undone::Never(never) => self.never = never,
             Undone::FunctionBegan => {

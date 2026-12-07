@@ -30,7 +30,7 @@ use luminus_work::run::Spot;
 
 /// What a reader outside the rules read of an event.
 #[derive(Clone, Copy, Debug)]
-pub enum LoggedEvent {
+pub(crate) enum LoggedEvent {
     /// A use of a local.
     Use {
         local: Local,
@@ -63,11 +63,8 @@ pub enum LoggedEvent {
     /// own.
     Function,
     FunctionEnd,
-    /// A statement in front of the statement that began at the event
-    /// `began` begins, and it ends.
-    Front {
-        began: u32,
-    },
+    /// A statement in front of another begins, and it ends.
+    Front,
     FrontEnd,
     /// A subject read through a field of it, with the type and the
     /// mark of the field, which say how the field is held inside it, and
@@ -94,13 +91,13 @@ pub enum LoggedEvent {
 impl<'s> Counting<'s> {
     /// How many events the log holds.
     #[must_use]
-    pub fn log_length(&self) -> u32 {
+    pub(crate) fn log_length(&self) -> u32 {
         self.count.events.len() as u32
     }
 
     /// The stamp of the event at `at`.
     #[must_use]
-    pub fn log_stamp(&self, at: u32) -> u32 {
+    pub(crate) fn log_stamp(&self, at: u32) -> u32 {
         self.count.stamps[at as usize]
     }
 
@@ -109,7 +106,7 @@ impl<'s> Counting<'s> {
     /// cut and what was logged since have none at most `stamp`. O(log of
     /// the events).
     #[must_use]
-    pub fn log_kept_through(&self, stamp: u32) -> u32 {
+    pub(crate) fn log_kept_through(&self, stamp: u32) -> u32 {
         self.count.stamps.partition_point(|&kept| kept <= stamp) as u32
     }
 
@@ -117,7 +114,7 @@ impl<'s> Counting<'s> {
     #[must_use]
     // tidy(decides origin_constant): a match that names every origin, asking which a field was
     // bound from
-    pub fn logged(&self, at: u32) -> LoggedEvent {
+    pub(crate) fn logged(&self, at: u32) -> LoggedEvent {
         match self.count.events[at as usize] {
             Event::Use { local, place } => LoggedEvent::Use { local, place },
             Event::Bind { local, field, .. } => {
@@ -144,7 +141,7 @@ impl<'s> Counting<'s> {
             Event::JoinCalled { local } => LoggedEvent::JoinCalled { local },
             Event::Function { .. } => LoggedEvent::Function,
             Event::EndFunction { .. } => LoggedEvent::FunctionEnd,
-            Event::Front { began } => LoggedEvent::Front { began },
+            Event::Front { .. } => LoggedEvent::Front,
             Event::EndFront => LoggedEvent::FrontEnd,
             Event::EnterSubject {
                 kind:
@@ -184,14 +181,14 @@ impl<'s> Counting<'s> {
 
     /// The event before `at` in its record, none for its first.
     #[must_use]
-    pub fn logged_before(&self, at: u32) -> Option<u32> {
+    pub(crate) fn logged_before(&self, at: u32) -> Option<u32> {
         let before = self.count.before[at as usize];
         (before != NONE).then_some(before)
     }
 
     /// The event after `at` in its record, none for its last.
     #[must_use]
-    pub fn logged_after(&self, at: u32) -> Option<u32> {
+    pub(crate) fn logged_after(&self, at: u32) -> Option<u32> {
         let after = self.count.next[at as usize];
         (after != NONE).then_some(after)
     }
@@ -199,13 +196,13 @@ impl<'s> Counting<'s> {
     /// Whether the walk of a record is in work, or waits to be taken up:
     /// where its path gets at its end is not said yet.
     #[must_use]
-    pub fn record_open(&self, record: u32) -> bool {
+    pub(crate) fn record_open(&self, record: u32) -> bool {
         self.count.records[record as usize].open
     }
 
     /// The record the event at `at` is in.
     #[must_use]
-    pub fn logged_in(&self, at: u32) -> u32 {
+    pub(crate) fn logged_in(&self, at: u32) -> u32 {
         self.count.owner[at as usize]
     }
 
@@ -219,7 +216,7 @@ impl<'s> Counting<'s> {
     /// Whether what a record holds is counted on a path: it is neither
     /// placed nowhere nor placed where nothing is counted.
     #[must_use]
-    pub fn record_counted(&self, record: u32) -> bool {
+    pub(crate) fn record_counted(&self, record: u32) -> bool {
         match self.count.placed_at(record) {
             Some(part) => !matches!(
                 self.count.events[part as usize],
@@ -231,7 +228,7 @@ impl<'s> Counting<'s> {
 
     /// The record a record was opened inside, none for the member's.
     #[must_use]
-    pub fn record_within(&self, record: u32) -> Option<u32> {
+    pub(crate) fn record_within(&self, record: u32) -> Option<u32> {
         (record != 0).then(|| self.count.records[record as usize].within)
     }
 
@@ -243,7 +240,7 @@ impl<'s> Counting<'s> {
 
     /// The first event of a record, none where it holds none yet.
     #[must_use]
-    pub fn record_first(&self, record: u32) -> Option<u32> {
+    pub(crate) fn record_first(&self, record: u32) -> Option<u32> {
         let first = self.count.records[record as usize].first;
         (first != NONE).then_some(first)
     }

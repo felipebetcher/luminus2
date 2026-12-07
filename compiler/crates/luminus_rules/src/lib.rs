@@ -72,7 +72,6 @@ pub use luminus_count::log::{
     Began, Fault, FoundFor, MarkInside, Nowhere, StatementDepth, StuckAt, Subject, WalkGave,
     WalkHeld,
 };
-pub use luminus_count::logged::LoggedEvent;
 pub use luminus_count::paths;
 pub use luminus_structures::Stacks;
 pub use luminus_typing::binders::{BindersStep, Closing, FunctionStep};

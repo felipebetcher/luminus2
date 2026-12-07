@@ -34,7 +34,7 @@
 //! record. Space: nothing.
 
 pub mod index;
-pub mod skeleton;
+pub(crate) mod skeleton;
 
 use crate::layer::Counting;
 use crate::log::Event;
@@ -63,7 +63,7 @@ impl<'s> Counting<'s> {
     /// refinement in force where it was bound: none where its type waits
     /// on an unknown, and false where `built` refuses otherwise, as the
     /// replay reads it, and for an event that binds nothing.
-    pub fn binding_ends_logged(&mut self, at: u32) -> Option<bool> {
+    pub(crate) fn binding_ends_logged(&mut self, at: u32) -> Option<bool> {
         let Event::Bind { local, refined, .. } = self.count.events[at as usize] else {
             return Some(false);
         };
@@ -88,7 +88,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// What `held` refuses.
-    pub fn held_through(
+    pub(crate) fn held_through(
         &mut self,
         whole: Held,
         read: &[(u32, Value, Option<Class>)],
@@ -106,7 +106,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// What reading the record of the type refuses.
-    pub fn opening_uses(&mut self, type_: Value) -> Rule<bool> {
+    pub(crate) fn opening_uses(&mut self, type_: Value) -> Rule<bool> {
         Ok(self
             .record(type_)?
             .is_some_and(|record| record.fields() == 0))
@@ -116,7 +116,7 @@ impl<'s> Counting<'s> {
 /// Whether a use that holds what it read so fills its slot, which no
 /// other use on its path may fill: it holds it once.
 #[must_use]
-pub fn fills(held: Held) -> bool {
+pub(crate) fn fills(held: Held) -> bool {
     held.once()
 }
 
@@ -129,7 +129,7 @@ pub fn fills(held: Held) -> bool {
 /// # Errors
 ///
 /// What `held` refuses.
-pub fn spends(
+pub(crate) fn spends(
     read: &[(u32, Value, Option<Class>)],
     path: &[u32],
     held: impl FnOnce(&[(u32, Value, Option<Class>)]) -> Rule<Held>,

@@ -140,8 +140,10 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_conversion", 56,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_count", 18,
-     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_count", 21,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG. The search's "
+     "index is held in the count beside the log it reads (`Count::paths`), and `paths` is the "
+     "reading the replay and the index share, so both stand in the cycle of the log and its layer"),
     ("modules_in_cycles", "luminus_names", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_reduced", 4,
@@ -168,12 +170,12 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_checker_asking", 13, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_checker_report", 5, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_checker_search", 8, "not narrowed yet to what other crates name"),
-    ("pub_items_only_own_crate", "luminus_checker_state", 14, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_checker_state", 13, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_checker_tokens", 14, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_conversion", 10,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and "
      "two fields the field_setting! macro writes"),
-    ("pub_items_only_own_crate", "luminus_count", 102, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_count", 101, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_levels", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_names", 6, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_structures", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
@@ -185,7 +187,8 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_values", 5,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
      "method the enumeration! macro writes"),
-    ("reexports_no_source_names", "luminus_rules", 5, "re-exports only tests name"),
+    ("reexports_no_source_names", "luminus_rules", 6,
+     "re-exports only tests name: the tunings the runner sets, `Certified` among them"),
 ]
 
 

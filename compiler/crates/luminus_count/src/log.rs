@@ -1112,7 +1112,7 @@ pub struct Count {
     /// statement that fails says them, before what rests on them
     /// (`Check::statement_fails`), and one that stands says them with
     /// what its replay finds, among `faults`.
-    pub logged: Vec<Fault>,
+    pub(crate) logged: Vec<Fault>,
     /// Each statement bound in front in work, innermost last
     /// (`Check::in_front`): the event its statement began at, and its own
     /// `Event::Front`. The positions entered between the two are set
