@@ -78,8 +78,8 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_report", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("files_over_1500_lines", "luminus_checker_tokens", 2,
-     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_checker_tokens", 0,
+     "the modules are in folders by concept, and `lib.rs` holds none"),
     ("files_over_1500_lines", "luminus_conversion", 3,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_count", 1,
@@ -101,8 +101,11 @@ PINS = [
      "the reading of decided equality (`equality/reading.rs`): a value's node is made of the nodes "
      "of its arguments, its fields and its indices, each read by the same interning. The search's "
      "own recursion, a decider asking the driver, goes through the door (`goal.rs`, `DriverAbove`)"),
-    ("item_knot", "luminus_checker_tokens", 102,
-     "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_checker_tokens", 17,
+     "the search through its mends, which is the theory's recursion: a token found inside another, "
+     "cut or mended to the request, is found again (`search.rs`, `find`, `chosen`; `moves/mend/`). "
+     "The call driver and the driver of stages reach the search through the door (`view.rs`, "
+     "`SearchAbove`)"),
     ("item_knot", "luminus_cli", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_conversion", None,
      "the theory's own recursion (`luminus_conversion/CLAUDE.md`): a rule added grows it, so it is "
@@ -135,8 +138,11 @@ PINS = [
      "while every module takes the view. The crates of the search cut it (`plan.md`)"),
     ("modules_in_cycles", "luminus_checker_state", 10,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_checker_tokens", 24,
-     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_checker_tokens", 28,
+     "every module of the crate but `lib.rs`, which holds none: the 24 of before, with `lib.rs` now "
+     "`call`, `search`, `contradiction`, `opened` and `stage`. Each module takes the view, whose "
+     "door names the stages' types, and the waits write the moves they found (`waiting.rs`). Two "
+     "crates would cut it (`verify-search.md`, part 7)"),
     ("modules_in_cycles", "luminus_cli", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_conversion", 58,

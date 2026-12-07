@@ -1,4 +1,4 @@
-# Each item component: its least cut (places and edges), how many shared edges, removed one by one, leave no component of more than half its items (for components of 10 items or more), the sizes left then, and the modules it spans. Measured on 2e5f33c00+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges as in `function_cycles.tsv`. The cut is exact where the column says so. The unravelling is greedy: each step takes the edge most cycles of a cover share (Falleri et al.'s cover, CycleTable's shared edge, OZONE's choice), not the fewest edges that halve the component.
+# Each item component: its least cut (places and edges), how many shared edges, removed one by one, leave no component of more than half its items (for components of 10 items or more), the sizes left then, and the modules it spans. Measured on 30a6688a9. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges as in `function_cycles.tsv`. The cut is exact where the column says so. The unravelling is greedy: each step takes the edge most cycles of a cover share (Falleri et al.'s cover, CycleTable's shared edge, OZONE's choice), not the fewest edges that halve the component.
 unit	component	items	edges	cut	cut_is	lower_bound	cut_edges	edges_to_halve	sizes_left	modules
 luminus_checker	1	279	588	19	exact	19	6	3	8,6,2	places::place:22,places::cells:13,termination::order:11,definitions::local:10,statement_end::ends:10,functions::function:9
 luminus_checker_asking	1	22	24	2	exact	2	1	1		unify:10,heads:6,shapes:3,woken:3
@@ -8,9 +8,13 @@ luminus_checker_search	2	7	10	2	exact	2	1			cases:5,driver:2
 luminus_checker_search	3	4	5	3	exact	3	1			valid::reading:4
 luminus_checker_search	4	3	3	2	exact	2	1			view:2,goal:1
 luminus_checker_search	5	2	2	3	exact	3	1			goal:2
-luminus_checker_tokens	1	102	187	15	exact	15	8	2	17,6,5,5	stages:15,sliced:13,checked:11,address:10,called:10,(root):10
-luminus_checker_tokens	2	2	2	2	exact	2	1			divided:2
-luminus_checker_tokens	3	2	2	2	exact	2	1			proof_casts:2
+luminus_checker_tokens	1	17	24	8	exact	8	3	1	3	moves::mend:4,search:4,moves::mend::pieces:2,moves::reinterpreted:2,moves::sliced:2,search::address:2
+luminus_checker_tokens	2	6	7	3	exact	3	1			call::checked:4,call::proof_casts:2
+luminus_checker_tokens	3	5	6	3	exact	3	1			call::called:5
+luminus_checker_tokens	4	5	5	3	exact	3	1			waits::stages:5
+luminus_checker_tokens	5	3	3	2	exact	2	1			view:3
+luminus_checker_tokens	6	2	2	3	exact	3	1			call::proof_casts:2
+luminus_checker_tokens	7	2	2	3	exact	3	1			moves::divided:2
 luminus_cli	1	2	2	3	exact	3	1			parallel:2
 luminus_conversion	1	258	580	64	exact	64	19	2	104,26,6,4,3	types::equality:23,reduction::equation:20,layout:17,types::walk:17,comparison::machine:15,arithmetic::atom_keys:12
 luminus_conversion	2	4	6	3	exact	3	3			types::mentions:4

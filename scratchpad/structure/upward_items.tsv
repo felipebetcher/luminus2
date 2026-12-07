@@ -1,4 +1,4 @@
-# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 2e5f33c00+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
+# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 30a6688a9. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
 unit	rank	item	module	role	pairs	covered_percent	one_type	through_a_type	separate	way	other_modules
 luminus_checker	1	luminus_checker::walk::root::Walking	walk::root	names up	12	6.8	0	0	12	move up, or hand it what it needs (escalation, callback)	definitions::local:2,blocks::binding:1,definitions::block:1,definitions::expected_types:1
 luminus_checker	2	luminus_checker::walk::root::Walking::<'s>::new	walk::root	names up	12	13.6	0	0	12	move up, or hand it what it needs (escalation, callback)	definitions::local:2,blocks::binding:1,definitions::block:1,definitions::expected_types:1
@@ -95,46 +95,43 @@ luminus_checker_state	9	luminus_checker_state::termination::walks_again	terminat
 luminus_checker_state	10	luminus_checker_state::path_index::here	path_index	named from below	1	94.3	0	0	1	move down (demotion)	checker:1
 luminus_checker_state	11	luminus_checker_state::members::Own	members	names up	1	97.1	0	0	1	move up, or hand it what it needs (escalation, callback)	attributes:1
 luminus_checker_state	12	luminus_checker_state::holder::HoldsChecker::set_aside	holder	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	checker:1
-luminus_checker_tokens	1	luminus_checker_tokens::waiting::TokensStep	waiting	named from below	14	11.6	0	0	14	move down (demotion)	checked:6,in_front:5,view:3
-luminus_checker_tokens	2	luminus_checker_tokens::request::by_arguments	request	names up	14	23.1	0	0	14	move up, or hand it what it needs (escalation, callback)	(root):7,moves:5,address:2
-luminus_checker_tokens	3	luminus_checker_tokens::find_among	(root)	names up	6	28.1	0	0	6	move up, or hand it what it needs (escalation, callback)	stages:3,waiting:2,facts:1
-luminus_checker_tokens	4	luminus_checker_tokens::view		names up	5	32.2	0	1	4	move up, or hand it what it needs (escalation, callback)	in_front:3,(root):1,fuel:1
-luminus_checker_tokens	5	luminus_checker_tokens::view::TokenFrame	view	names up	5	36.4	0	1	4	move up, or hand it what it needs (escalation, callback)	in_front:3,(root):1,fuel:1
-luminus_checker_tokens	6	luminus_checker_tokens::cases::under_each_case	cases	names up	5	40.5	0	0	5	move up, or hand it what it needs (escalation, callback)	address:5
-luminus_checker_tokens	7	luminus_checker_tokens::address::cast_to	address	named from below	5	44.6	0	0	5	move down (demotion)	moves:3,sliced:2
-luminus_checker_tokens	8	luminus_checker_tokens::waiting::Postponed	waiting	named from below	4	47.9	0	0	4	move down (demotion)	view:4
-luminus_checker_tokens	9	luminus_checker_tokens::stages::value_open::ValueOpen	stages::value_open	named from below	4	51.2	0	0	4	move down (demotion)	stages:4
-luminus_checker_tokens	10	luminus_checker_tokens::pieces::record_of_cell	pieces	names up	4	54.5	0	0	4	move up, or hand it what it needs (escalation, callback)	mend:2,(root):1,stages:1
-luminus_checker_tokens	11	luminus_checker_tokens::waiting::Claim	waiting	named from below	3	57.0	0	0	3	move down (demotion)	view:3
-luminus_checker_tokens	12	luminus_checker_tokens::moves::moved_through	moves	names up	3	59.5	0	0	3	move up, or hand it what it needs (escalation, callback)	called:3
-luminus_checker_tokens	13	luminus_checker_tokens::Spent	(root)	named from below	3	62.0	0	0	3	move down (demotion)	request:3
-luminus_checker_tokens	14	luminus_checker_tokens::in_front::Reached	in_front	named from below	3	64.5	0	0	3	move down (demotion)	view:3
-luminus_checker_tokens	15	luminus_checker_tokens::frozen::Thawed	frozen	named from below	3	66.9	0	0	3	move down (demotion)	view:3
-luminus_checker_tokens	16	luminus_checker_tokens::waiting::deferred	waiting	named from below	2	68.6	0	0	2	move down (demotion)	(root):2
-luminus_checker_tokens	17	luminus_checker_tokens::waiting::postpone	waiting	named from below	2	70.2	0	0	2	move down (demotion)	checked:1,in_front:1
-luminus_checker_tokens	18	luminus_checker_tokens::proof_casts::solved_beside	proof_casts	named from below	2	71.9	0	0	2	move down (demotion)	checked:2
-luminus_checker_tokens	19	luminus_checker_tokens::moves::content_taken	moves	names up	2	73.6	0	0	2	move up, or hand it what it needs (escalation, callback)	sliced:2
-luminus_checker_tokens	20	luminus_checker_tokens::answer	(root)	names up	2	75.2	0	0	2	move up, or hand it what it needs (escalation, callback)	stages:2
-luminus_checker_tokens	21	luminus_checker_tokens::fuel::Fuel	fuel	named from below	2	76.9	0	0	2	move down (demotion)	view:2
-luminus_checker_tokens	22	luminus_checker_tokens::checked::viewed	checked	names up	2	78.5	0	0	2	move up, or hand it what it needs (escalation, callback)	address:1,pieces:1
-luminus_checker_tokens	23	luminus_checker_tokens::checked::steps	checked	names up	2	80.2	0	0	2	move up, or hand it what it needs (escalation, callback)	(root):2
-luminus_checker_tokens	24	luminus_checker_tokens::checked::meeting	checked	names up	2	81.8	0	0	2	move up, or hand it what it needs (escalation, callback)	(root):2
-luminus_checker_tokens	25	luminus_checker_tokens::address::cast_in_front	address	named from below	2	83.5	0	0	2	move down (demotion)	reinterpreted:1,sliced:1
-luminus_checker_tokens	26	luminus_checker_tokens::address::cut_down	address	named from below	2	85.1	0	0	2	move down (demotion)	(root):1,frozen:1
-luminus_checker_tokens	27	luminus_checker_tokens::address::mended_below	address	named from below	2	86.8	0	0	2	move down (demotion)	reinterpreted:1,sliced:1
-luminus_checker_tokens	28	luminus_checker_tokens::waiting::TokensStep::waits_still	waiting	named from below	1	87.6	0	0	1	move down (demotion)	view:1
-luminus_checker_tokens	29	luminus_checker_tokens::waiting::claimed	waiting	named from below	1	88.4	0	0	1	move down (demotion)	request:1
-luminus_checker_tokens	30	luminus_checker_tokens::waiting::claim_waits_on	waiting	named from below	1	89.3	0	0	1	move down (demotion)	(root):1
-luminus_checker_tokens	31	luminus_checker_tokens::waiting::moves_answered	waiting	names up	1	90.1	0	0	1	move up, or hand it what it needs (escalation, callback)	called:1
-luminus_checker_tokens	32	luminus_checker_tokens::waiting::left_to_a_default	waiting	named from below	1	90.9	0	0	1	move down (demotion)	(root):1
-luminus_checker_tokens	33	luminus_checker_tokens::waiting::deferred_typed	waiting	named from below	1	91.7	0	0	1	move down (demotion)	(root):1
-luminus_checker_tokens	34	luminus_checker_tokens::viewed::viewed_back	viewed	names up	1	92.6	0	0	1	move up, or hand it what it needs (escalation, callback)	mend:1
-luminus_checker_tokens	35	luminus_checker_tokens::stages::answered_where_it_stands	stages	named from below	1	93.4	0	0	1	move down (demotion)	called:1
-luminus_checker_tokens	36	luminus_checker_tokens::stages::part_ends	stages	named from below	1	94.2	0	0	1	move down (demotion)	checked:1
-luminus_checker_tokens	37	luminus_checker_tokens::stages::staged	stages	names up	1	95.0	0	0	1	move up, or hand it what it needs (escalation, callback)	stages::value_open:1
-luminus_checker_tokens	38	luminus_checker_tokens::sliced::forgotten_at	sliced	named from below	1	95.9	0	0	1	move down (demotion)	(root):1
-luminus_checker_tokens	39	luminus_checker_tokens::sliced::cut_by	sliced	names up	1	96.7	0	0	1	move up, or hand it what it needs (escalation, callback)	address:1
-luminus_checker_tokens	40	luminus_checker_tokens::request::compared_same	request	names up	1	97.5	0	0	1	move up, or hand it what it needs (escalation, callback)	(root):1
+luminus_checker_tokens	1	luminus_checker_tokens::waits::waiting::TokensStep	waits::waiting	named from below	14	13.3	0	3	11	move down (demotion)	call::checked:6,in_front:5,view:3
+luminus_checker_tokens	2	luminus_checker_tokens::search::request::by_arguments	search::request	names up	13	25.7	0	0	13	move up, or hand it what it needs (escalation, callback)	search:6,moves:5,search::address:2
+luminus_checker_tokens	3	luminus_checker_tokens::view		names up	5	30.5	0	1	4	move up, or hand it what it needs (escalation, callback)	in_front:3,call:1,call::fuel:1
+luminus_checker_tokens	4	luminus_checker_tokens::view::TokenFrame	view	names up	5	35.2	0	1	4	move up, or hand it what it needs (escalation, callback)	in_front:3,call:1,call::fuel:1
+luminus_checker_tokens	5	luminus_checker_tokens::search::address::cast_to	search::address	named from below	5	40.0	0	0	5	move down (demotion)	moves:3,moves::sliced:2
+luminus_checker_tokens	6	luminus_checker_tokens::moves::cases::under_each_case	moves::cases	names up	5	44.8	0	0	5	move up, or hand it what it needs (escalation, callback)	search::address:5
+luminus_checker_tokens	7	luminus_checker_tokens::waits::waiting::Postponed	waits::waiting	named from below	4	48.6	0	4	0	move down (demotion)	view:4
+luminus_checker_tokens	8	luminus_checker_tokens::waits::stages::value_open::ValueOpen	waits::stages::value_open	named from below	4	52.4	0	0	4	move down (demotion)	waits::stages:4
+luminus_checker_tokens	9	luminus_checker_tokens::waits::waiting::Claim	waits::waiting	named from below	3	55.2	0	3	0	move down (demotion)	view:3
+luminus_checker_tokens	10	luminus_checker_tokens::view::SearchAbove	view	names up	3	58.1	0	0	3	move up, or hand it what it needs (escalation, callback)	waits::stages:3
+luminus_checker_tokens	11	luminus_checker_tokens::moves::mend::pieces::record_of_cell	moves::mend::pieces	names up	3	61.0	0	0	3	move up, or hand it what it needs (escalation, callback)	moves::mend:2,search:1
+luminus_checker_tokens	12	luminus_checker_tokens::moves::frozen::Thawed	moves::frozen	named from below	3	63.8	0	1	2	move down (demotion)	view:3
+luminus_checker_tokens	13	luminus_checker_tokens::moves::moved_through	moves	names up	3	66.7	0	0	3	move up, or hand it what it needs (escalation, callback)	call::called:3
+luminus_checker_tokens	14	luminus_checker_tokens::in_front::Reached	in_front	named from below	3	69.5	0	1	2	move down (demotion)	view:3
+luminus_checker_tokens	15	luminus_checker_tokens::waits::waiting::moves_answered	waits::waiting	names up	2	71.4	0	0	2	move up, or hand it what it needs (escalation, callback)	call::called:1,search:1
+luminus_checker_tokens	16	luminus_checker_tokens::waits::waiting::postpone	waits::waiting	named from below	2	73.3	0	0	2	move down (demotion)	call::checked:1,in_front:1
+luminus_checker_tokens	17	luminus_checker_tokens::search::address::cast_in_front	search::address	named from below	2	75.2	0	0	2	move down (demotion)	moves::reinterpreted:1,moves::sliced:1
+luminus_checker_tokens	18	luminus_checker_tokens::search::address::cut_down	search::address	named from below	2	77.1	0	0	2	move down (demotion)	moves::frozen:1,search:1
+luminus_checker_tokens	19	luminus_checker_tokens::search::address::mended_below	search::address	named from below	2	79.0	0	0	2	move down (demotion)	moves::reinterpreted:1,moves::sliced:1
+luminus_checker_tokens	20	luminus_checker_tokens::moves::content_taken	moves	names up	2	81.0	0	0	2	move up, or hand it what it needs (escalation, callback)	moves::sliced:2
+luminus_checker_tokens	21	luminus_checker_tokens::call::proof_casts::solved_beside	call::proof_casts	named from below	2	82.9	0	0	2	move down (demotion)	call::checked:2
+luminus_checker_tokens	22	luminus_checker_tokens::call::fuel::Fuel	call::fuel	named from below	2	84.8	0	2	0	move down (demotion)	view:2
+luminus_checker_tokens	23	luminus_checker_tokens::call::checked::viewed	call::checked	names up	2	86.7	0	0	2	move up, or hand it what it needs (escalation, callback)	moves::mend::pieces:1,search::address:1
+luminus_checker_tokens	24	luminus_checker_tokens::waits::waiting::TokensStep::waits_still	waits::waiting	named from below	1	87.6	0	1	0	move down (demotion)	view:1
+luminus_checker_tokens	25	luminus_checker_tokens::waits::waiting::claimed	waits::waiting	named from below	1	88.6	0	0	1	move down (demotion)	search::request:1
+luminus_checker_tokens	26	luminus_checker_tokens::waits::stages::part_ends	waits::stages	named from below	1	89.5	0	0	1	move down (demotion)	call::checked:1
+luminus_checker_tokens	27	luminus_checker_tokens::waits::stages::hypothesis	waits::stages	names up	1	90.5	0	0	1	move up, or hand it what it needs (escalation, callback)	search::facts:1
+luminus_checker_tokens	28	luminus_checker_tokens::waits::stages::staged	waits::stages	names up	1	91.4	0	0	1	move up, or hand it what it needs (escalation, callback)	waits::stages::value_open:1
+luminus_checker_tokens	29	luminus_checker_tokens::search::stage::token	search::stage	named from below	1	92.4	0	0	1	move down (demotion)	search:1
+luminus_checker_tokens	30	luminus_checker_tokens::search::facts::facts_answering	search::facts	named from below	1	93.3	0	0	1	move down (demotion)	search:1
+luminus_checker_tokens	31	luminus_checker_tokens::search::facts::fact_found	search::facts	named from below	1	94.3	0	0	1	move down (demotion)	search:1
+luminus_checker_tokens	32	luminus_checker_tokens::search::address::in_doubt	search::address	named from below	1	95.2	0	0	1	move down (demotion)	moves::sliced:1
+luminus_checker_tokens	33	luminus_checker_tokens::search::address::by_address	search::address	named from below	1	96.2	0	0	1	move down (demotion)	search:1
+luminus_checker_tokens	34	luminus_checker_tokens::search::same_token	search	named from below	1	97.1	0	0	1	move down (demotion)	call:1
+luminus_checker_tokens	35	luminus_checker_tokens::moves::sliced::windows_mended	moves::sliced	names up	1	98.1	0	0	1	move up, or hand it what it needs (escalation, callback)	moves::mend:1
+luminus_checker_tokens	36	luminus_checker_tokens::moves::mend::viewed::viewed_back	moves::mend::viewed	named from below	1	99.0	0	0	1	move down (demotion)	moves::mend:1
+luminus_checker_tokens	37	luminus_checker_tokens::call::proof_casts::cast_where_equal	call::proof_casts	named from below	1	100.0	0	0	1	move down (demotion)	call::checked:1
 luminus_cli	1	luminus_cli::sources::Loader::<'_>::load_wave	sources	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	check:1
 luminus_conversion	1	luminus_conversion::comparison::machine::Answer	comparison::machine	named from below	48	19.8	0	47	1	move down (demotion)	comparison::arguments:12,comparison::matches:6,comparison::waiting:6,comparison::opened:5
 luminus_conversion	2	luminus_conversion::comparison::stack::Rest	comparison::stack	names up	10	23.9	0	0	10	move up, or hand it what it needs (escalation, callback)	comparison::arguments:3,comparison::matches:3,comparison::machine:2,comparison::spines:1

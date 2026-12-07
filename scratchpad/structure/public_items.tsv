@@ -1,4 +1,4 @@
-# Every item and field more visible than its module, by who names or uses it: nobody, only its module (with the modules under it), only its crate, one other crate, several; and what it could be. `could_be` is `private`, `pub(crate)`, `pub(crate) but for tests` (integration tests or other crates' tests name it), `move to <crate>` (named by that crate alone) or `unused` (a module no path names could be private). `unwritten_only` is `yes` where only a use no name writes keeps it visible outside its crate. `leans_on`, for an item that could move: the items of its own crate it and its impls name, and how many of them are not `pub`. A name in a `use` counts: a re-export needs what it re-exports visible where it is. Measured on 2e5f33c00+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
+# Every item and field more visible than its module, by who names or uses it: nobody, only its module (with the modules under it), only its crate, one other crate, several; and what it could be. `could_be` is `private`, `pub(crate)`, `pub(crate) but for tests` (integration tests or other crates' tests name it), `move to <crate>` (named by that crate alone) or `unused` (a module no path names could be private). `unwritten_only` is `yes` where only a use no name writes keeps it visible outside its crate. `leans_on`, for an item that could move: the items of its own crate it and its impls name, and how many of them are not `pub`. A name in a `use` counts: a re-export needs what it re-exports visible where it is. Measured on 30a6688a9. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
 package	item	kind	visibility	exported	who	could_be	users_in_module	users_in_crate	other_crates	tests_outside	unwritten_only	leans_on	key
 luminus_cache	luminus_cache::store::DELETE	constant	pub(crate)	0	module	private	1	0					crates/luminus_cache/src/store.rs:113:17
 luminus_checker	luminus_checker::walk::root::Mark	struct	pub(crate)	0	module	private	4	0					crates/luminus_checker/src/walk/root.rs:102:18
@@ -7,7 +7,28 @@ luminus_checker_asking	luminus_checker_asking::heads::Body	struct	pub	1	module	p
 luminus_checker_asking	luminus_checker_asking::token_requests::Rooted	enum	pub	1	module	private	5	0					crates/luminus_checker_asking/src/token_requests.rs:611:9
 luminus_checker_report	luminus_checker_report::printer::NamesRead	struct	pub	1	module	private	12	0					crates/luminus_checker_report/src/printer.rs:1040:11
 luminus_checker_search	luminus_checker_search::answer::GivenUp	enum	pub(crate)	0	module	private	6	0					crates/luminus_checker_search/src/answer.rs:316:16
-luminus_checker_tokens	luminus_checker_tokens::waiting::Moves	struct	pub	1	module	private	7	0					crates/luminus_checker_tokens/src/waiting.rs:164:11
+luminus_checker_tokens	luminus_checker_tokens::call::CallInWork::asked	field	pub(crate)	0	module	private	3	0					crates/luminus_checker_tokens/src/call.rs:81:15
+luminus_checker_tokens	luminus_checker_tokens::call::CallInWork::entries	field	pub(crate)	0	module	private	3	0					crates/luminus_checker_tokens/src/call.rs:80:15
+luminus_checker_tokens	luminus_checker_tokens::call::CallInWork::last	field	pub(crate)	0	module	private	2	0					crates/luminus_checker_tokens/src/call.rs:69:15
+luminus_checker_tokens	luminus_checker_tokens::call::CallInWork::left_out	field	pub(crate)	0	module	private	3	0					crates/luminus_checker_tokens/src/call.rs:76:15
+luminus_checker_tokens	luminus_checker_tokens::call::CallInWork::new	method	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/call.rs:90:18
+luminus_checker_tokens	luminus_checker_tokens::call::asked_empty	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/call.rs:270:14
+luminus_checker_tokens	luminus_checker_tokens::call::asked_last	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/call.rs:232:14
+luminus_checker_tokens	luminus_checker_tokens::call::made_for_left_out	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/call.rs:251:14
+luminus_checker_tokens	luminus_checker_tokens::call::stands_for	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/call.rs:166:14
+luminus_checker_tokens	luminus_checker_tokens::moves::Instance::<'s>::trait_at	method	pub(crate)	0	module	private	3	0					crates/luminus_checker_tokens/src/moves.rs:75:18
+luminus_checker_tokens	luminus_checker_tokens::moves::Instance::<'s>::trait_mentioned	method	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/moves.rs:87:18
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::held_value	function	pub(crate)	0	module	private	4	0					crates/luminus_checker_tokens/src/moves/mend.rs:502:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::token_in_field	function	pub(crate)	0	module	private	3	0					crates/luminus_checker_tokens/src/moves/mend.rs:471:14
+luminus_checker_tokens	luminus_checker_tokens::moves::move_binder	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/moves.rs:981:14
+luminus_checker_tokens	luminus_checker_tokens::moves::moved_through	function	pub(crate)	0	module	private	15	0					crates/luminus_checker_tokens/src/moves.rs:884:14
+luminus_checker_tokens	luminus_checker_tokens::moves::pointed	function	pub(crate)	0	module	private	5	0					crates/luminus_checker_tokens/src/moves.rs:789:14
+luminus_checker_tokens	luminus_checker_tokens::moves::token_operand	function	pub(crate)	0	module	private	13	0					crates/luminus_checker_tokens/src/moves.rs:828:14
+luminus_checker_tokens	luminus_checker_tokens::search::AnswerAtEnd	enum	pub(crate)	0	module	private	3	0					crates/luminus_checker_tokens/src/search.rs:536:16
+luminus_checker_tokens	luminus_checker_tokens::search::answer_at_end	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/search.rs:549:14
+luminus_checker_tokens	luminus_checker_tokens::search::find_among	function	pub(crate)	0	module	private	3	0					crates/luminus_checker_tokens/src/search.rs:728:14
+luminus_checker_tokens	luminus_checker_tokens::search::halved	function	pub(crate)	0	module	private	2	0					crates/luminus_checker_tokens/src/search.rs:477:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Moves	struct	pub	1	module	private	7	0					crates/luminus_checker_tokens/src/waits/waiting.rs:174:11
 luminus_conversion	luminus_conversion::kept::ConversionKept::<'s>::levels_back	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/kept.rs:210:18
 luminus_conversion	luminus_conversion::kept::ConversionKept::<'s>::levels_kept	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/kept.rs:221:18
 luminus_conversion	luminus_conversion::kept::ConversionKept::<'s>::levels_mark_whole	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/kept.rs:200:18
@@ -355,26 +376,26 @@ luminus_checker_state	luminus_checker_state::termination::bodies_written	functio
 luminus_checker_state	luminus_checker_state::termination::join_order	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			7 (6 not pub)	crates/luminus_checker_state/src/termination.rs:429:7
 luminus_checker_state	luminus_checker_state::unknowns::clear_ready	function	pub	1	one other crate	move to luminus_checker_asking	0	0	luminus_checker_asking			5 (2 not pub)	crates/luminus_checker_state/src/unknowns.rs:773:7
 luminus_checker_state	luminus_checker_state::unknowns::steps	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			5 (2 not pub)	crates/luminus_checker_state/src/unknowns.rs:747:7
-luminus_checker_tokens	luminus_checker_tokens::address::access_address	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			1 (1 not pub)	crates/luminus_checker_tokens/src/address.rs:1178:7
-luminus_checker_tokens	luminus_checker_tokens::address::access_holding	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			1 (1 not pub)	crates/luminus_checker_tokens/src/address.rs:1120:7
-luminus_checker_tokens	luminus_checker_tokens::address::access_part_at	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (0 not pub)	crates/luminus_checker_tokens/src/address.rs:1067:7
-luminus_checker_tokens	luminus_checker_tokens::address::stated_constructor	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (0 not pub)	crates/luminus_checker_tokens/src/address.rs:1086:7
-luminus_checker_tokens	luminus_checker_tokens::address::token_of_field	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			20 (17 not pub)	crates/luminus_checker_tokens/src/address.rs:953:7
-luminus_checker_tokens	luminus_checker_tokens::answer	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			11 (7 not pub)	crates/luminus_checker_tokens/src/lib.rs:1206:7
-luminus_checker_tokens	luminus_checker_tokens::called::one_token	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			0 (0 not pub)	crates/luminus_checker_tokens/src/called.rs:507:7
-luminus_checker_tokens	luminus_checker_tokens::checked::path_mentioned	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (0 not pub)	crates/luminus_checker_tokens/src/checked.rs:174:7
-luminus_checker_tokens	luminus_checker_tokens::contradicts_where_paths_meet	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (0 not pub)	crates/luminus_checker_tokens/src/lib.rs:1613:7
-luminus_checker_tokens	luminus_checker_tokens::found	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			26 (24 not pub)	crates/luminus_checker_tokens/src/lib.rs:1256:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::one_token	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			0 (0 not pub)	crates/luminus_checker_tokens/src/call/called.rs:510:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::path_mentioned	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (0 not pub)	crates/luminus_checker_tokens/src/call/checked.rs:174:7
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::cast_along	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			3 (2 not pub)	crates/luminus_checker_tokens/src/call/proof_casts.rs:761:7
 luminus_checker_tokens	luminus_checker_tokens::in_front::bound	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			7 (2 not pub)	crates/luminus_checker_tokens/src/in_front.rs:422:7
 luminus_checker_tokens	luminus_checker_tokens::in_front::bound_ghost	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			7 (1 not pub)	crates/luminus_checker_tokens/src/in_front.rs:447:7
 luminus_checker_tokens	luminus_checker_tokens::in_front::in_sequence	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			6 (0 not pub)	crates/luminus_checker_tokens/src/in_front.rs:59:7
-luminus_checker_tokens	luminus_checker_tokens::moves::whole_part	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (2 not pub)	crates/luminus_checker_tokens/src/moves.rs:448:7
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::cast_along	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			3 (2 not pub)	crates/luminus_checker_tokens/src/proof_casts.rs:761:7
-luminus_checker_tokens	luminus_checker_tokens::stages::decided_for_the_block	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			6 (2 not pub)	crates/luminus_checker_tokens/src/stages.rs:1027:7
-luminus_checker_tokens	luminus_checker_tokens::stages::pattern_asks	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			5 (2 not pub)	crates/luminus_checker_tokens/src/stages.rs:1041:7
-luminus_checker_tokens	luminus_checker_tokens::stages::propositions_with_unknowns	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			5 (2 not pub)	crates/luminus_checker_tokens/src/stages.rs:658:7
-luminus_checker_tokens	luminus_checker_tokens::stages::settled_in_scope	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			4 (1 not pub)	crates/luminus_checker_tokens/src/stages.rs:838:7
-luminus_checker_tokens	luminus_checker_tokens::waiting::place_written	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			16 (8 not pub)	crates/luminus_checker_tokens/src/waiting.rs:426:7
+luminus_checker_tokens	luminus_checker_tokens::moves::whole_part	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (2 not pub)	crates/luminus_checker_tokens/src/moves.rs:466:7
+luminus_checker_tokens	luminus_checker_tokens::search::address::access_address	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			1 (1 not pub)	crates/luminus_checker_tokens/src/search/address.rs:1225:7
+luminus_checker_tokens	luminus_checker_tokens::search::address::access_holding	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			1 (1 not pub)	crates/luminus_checker_tokens/src/search/address.rs:1167:7
+luminus_checker_tokens	luminus_checker_tokens::search::address::access_part_at	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (0 not pub)	crates/luminus_checker_tokens/src/search/address.rs:1114:7
+luminus_checker_tokens	luminus_checker_tokens::search::address::stated_constructor	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (0 not pub)	crates/luminus_checker_tokens/src/search/address.rs:1133:7
+luminus_checker_tokens	luminus_checker_tokens::search::address::token_of_field	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			23 (17 not pub)	crates/luminus_checker_tokens/src/search/address.rs:1000:7
+luminus_checker_tokens	luminus_checker_tokens::search::answer	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			12 (7 not pub)	crates/luminus_checker_tokens/src/search.rs:574:7
+luminus_checker_tokens	luminus_checker_tokens::search::contradiction::contradicts_where_paths_meet	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (0 not pub)	crates/luminus_checker_tokens/src/search/contradiction.rs:126:7
+luminus_checker_tokens	luminus_checker_tokens::search::found	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			26 (24 not pub)	crates/luminus_checker_tokens/src/search.rs:624:7
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::decided_for_the_block	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			6 (2 not pub)	crates/luminus_checker_tokens/src/waits/stages.rs:807:7
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::pattern_asks	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			5 (2 not pub)	crates/luminus_checker_tokens/src/waits/stages.rs:821:7
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::propositions_with_unknowns	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			5 (2 not pub)	crates/luminus_checker_tokens/src/waits/stages.rs:438:7
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::settled_in_scope	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			4 (1 not pub)	crates/luminus_checker_tokens/src/waits/stages.rs:618:7
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::place_written	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			17 (8 not pub)	crates/luminus_checker_tokens/src/waits/waiting.rs:440:7
 luminus_names	luminus_names::blocks::uses	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			9 (8 not pub)	crates/luminus_names/src/blocks.rs:393:7
 luminus_names	luminus_names::blocks::walk_from	function	pub	1	one other crate	move to luminus_checker	0	0	luminus_checker			2 (1 not pub)	crates/luminus_names/src/blocks.rs:382:7
 luminus_names	luminus_names::outside::constructors	function	pub	1	one other crate	move to luminus_checker_state	0	0	luminus_checker_state			7 (2 not pub)	crates/luminus_names/src/outside.rs:128:7
@@ -460,26 +481,26 @@ luminus_checker	luminus_checker::blocks::statement::taken_apart	function	pub(cra
 luminus_checker	luminus_checker::calls::call	module	pub(crate)	0	crate		0	9					crates/luminus_checker/src/calls.rs:7:15
 luminus_checker	luminus_checker::calls::call::builds	function	pub(crate)	0	crate		0	6					crates/luminus_checker/src/calls/call.rs:34:14
 luminus_checker	luminus_checker::calls::call::call	function	pub(crate)	0	crate		0	5					crates/luminus_checker/src/calls/call.rs:59:14
-luminus_checker	luminus_checker::calls::call::callee_of	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/calls/call.rs:308:14
-luminus_checker	luminus_checker::calls::call::walked	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/calls/call.rs:290:14
+luminus_checker	luminus_checker::calls::call::callee_of	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/calls/call.rs:313:14
+luminus_checker	luminus_checker::calls::call::walked	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/calls/call.rs:295:14
 luminus_checker	luminus_checker::calls::entries	module	pub(crate)	0	crate		0	11					crates/luminus_checker/src/calls.rs:8:15
 luminus_checker	luminus_checker::calls::entries::Callee	enum	pub(crate)	0	crate		1	24					crates/luminus_checker/src/calls/entries.rs:68:16
 luminus_checker	luminus_checker::calls::entries::Entries	enum	pub(crate)	0	crate		6	14					crates/luminus_checker/src/calls/entries.rs:80:16
 luminus_checker	luminus_checker::calls::entries::One	enum	pub(crate)	0	crate		1	14					crates/luminus_checker/src/calls/entries.rs:98:16
 luminus_checker	luminus_checker::calls::entries::argument	function	pub(crate)	0	crate		0	11					crates/luminus_checker/src/calls/entries.rs:363:14
-luminus_checker	luminus_checker::calls::entries::hole	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/calls/entries.rs:407:14
+luminus_checker	luminus_checker::calls::entries::hole	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/calls/entries.rs:411:14
 luminus_checker	luminus_checker::calls::entries::read_entries	function	pub(crate)	0	crate		0	14					crates/luminus_checker/src/calls/entries.rs:123:14
 luminus_checker	luminus_checker::calls::written	module	pub(crate)	0	crate		0	24					crates/luminus_checker/src/calls.rs:9:15
 luminus_checker	luminus_checker::calls::written::call_with	function	pub(crate)	0	crate		0	18					crates/luminus_checker/src/calls/written.rs:50:14
 luminus_checker	luminus_checker::calls::written::call_written	function	pub(crate)	0	crate		0	33					crates/luminus_checker/src/calls/written.rs:24:14
-luminus_checker	luminus_checker::calls::written::given_back	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/calls/written.rs:139:14
+luminus_checker	luminus_checker::calls::written::given_back	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/calls/written.rs:140:14
 luminus_checker	luminus_checker::construction::constructors	module	pub(crate)	0	crate		0	11					crates/luminus_checker/src/construction.rs:7:15
 luminus_checker	luminus_checker::construction::constructors::construct	function	pub(crate)	0	crate		2	5					crates/luminus_checker/src/construction/constructors.rs:77:14
-luminus_checker	luminus_checker::construction::constructors::construct_called	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/construction/constructors.rs:311:14
-luminus_checker	luminus_checker::construction::constructors::construct_numbered	function	pub(crate)	0	crate		0	7					crates/luminus_checker/src/construction/constructors.rs:177:14
+luminus_checker	luminus_checker::construction::constructors::construct_called	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/construction/constructors.rs:319:14
+luminus_checker	luminus_checker::construction::constructors::construct_numbered	function	pub(crate)	0	crate		0	7					crates/luminus_checker/src/construction/constructors.rs:185:14
 luminus_checker	luminus_checker::construction::constructors::former_applied	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/construction/constructors.rs:34:14
-luminus_checker	luminus_checker::construction::constructors::marked_type	function	pub(crate)	0	crate		0	7					crates/luminus_checker/src/construction/constructors.rs:304:14
-luminus_checker	luminus_checker::construction::constructors::record_of	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/construction/constructors.rs:244:14
+luminus_checker	luminus_checker::construction::constructors::marked_type	function	pub(crate)	0	crate		0	7					crates/luminus_checker/src/construction/constructors.rs:312:14
+luminus_checker	luminus_checker::construction::constructors::record_of	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/construction/constructors.rs:252:14
 luminus_checker	luminus_checker::construction::some	module	pub(crate)	0	crate		0	5					crates/luminus_checker/src/construction.rs:8:15
 luminus_checker	luminus_checker::construction::some::formed	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/construction/some.rs:65:14
 luminus_checker	luminus_checker::construction::some::of_cell	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/construction/some.rs:348:14
@@ -561,7 +582,7 @@ luminus_checker	luminus_checker::definitions::roles::state_role	function	pub(in 
 luminus_checker	luminus_checker::definitions::root_module	module	pub(crate)	0	crate		0	8					crates/luminus_checker/src/definitions.rs:20:15
 luminus_checker	luminus_checker::definitions::root_module::defined	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/definitions/root_module.rs:60:14
 luminus_checker	luminus_checker::definitions::root_module::entered	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/definitions/root_module.rs:217:14
-luminus_checker	luminus_checker::definitions::root_module::leaves_main	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/definitions/root_module.rs:590:14
+luminus_checker	luminus_checker::definitions::root_module::leaves_main	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/definitions/root_module.rs:593:14
 luminus_checker	luminus_checker::definitions::root_module::left	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/definitions/root_module.rs:524:14
 luminus_checker	luminus_checker::definitions::root_module::mentioned	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/definitions/root_module.rs:112:14
 luminus_checker	luminus_checker::definitions::root_module::named_inside	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/definitions/root_module.rs:146:14
@@ -583,19 +604,19 @@ luminus_checker	luminus_checker::dispatch::forms::infer_form	function	pub(crate)
 luminus_checker	luminus_checker::dispatch::taken_up	module	pub(crate)	0	crate		0	1					crates/luminus_checker/src/dispatch.rs:7:15
 luminus_checker	luminus_checker::dispatch::taken_up::in_its_place	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/dispatch/taken_up.rs:32:14
 luminus_checker	luminus_checker::front::bound_in_front	module	pub(crate)	0	crate		0	22					crates/luminus_checker/src/front.rs:7:15
-luminus_checker	luminus_checker::front::bound_in_front::bound_constant	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/front/bound_in_front.rs:301:14
-luminus_checker	luminus_checker::front::bound_in_front::bound_named	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/front/bound_in_front.rs:220:14
+luminus_checker	luminus_checker::front::bound_in_front::bound_constant	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/front/bound_in_front.rs:305:14
+luminus_checker	luminus_checker::front::bound_in_front::bound_named	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/front/bound_in_front.rs:224:14
 luminus_checker	luminus_checker::front::bound_in_front::closed	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/front/bound_in_front.rs:68:14
-luminus_checker	luminus_checker::front::bound_in_front::constant	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/front/bound_in_front.rs:271:14
-luminus_checker	luminus_checker::front::bound_in_front::constant_in_front	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/front/bound_in_front.rs:259:14
+luminus_checker	luminus_checker::front::bound_in_front::constant	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/front/bound_in_front.rs:275:14
+luminus_checker	luminus_checker::front::bound_in_front::constant_in_front	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/front/bound_in_front.rs:263:14
 luminus_checker	luminus_checker::front::bound_in_front::named	function	pub(crate)	0	crate		0	9					crates/luminus_checker/src/front/bound_in_front.rs:79:14
 luminus_checker	luminus_checker::front::bound_in_front::named_in_front	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/front/bound_in_front.rs:90:14
 luminus_checker	luminus_checker::front::bound_in_front::named_with_its_type	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/front/bound_in_front.rs:109:14
-luminus_checker	luminus_checker::front::bound_in_front::no_statement_takes	function	pub(crate)	0	crate		0	7					crates/luminus_checker/src/front/bound_in_front.rs:199:14
-luminus_checker	luminus_checker::front::bound_in_front::settle	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/front/bound_in_front.rs:331:14
+luminus_checker	luminus_checker::front::bound_in_front::no_statement_takes	function	pub(crate)	0	crate		0	7					crates/luminus_checker/src/front/bound_in_front.rs:203:14
+luminus_checker	luminus_checker::front::bound_in_front::settle	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/front/bound_in_front.rs:335:14
 luminus_checker	luminus_checker::front::refreezing	module	pub(crate)	0	crate		1	4					crates/luminus_checker/src/front.rs:8:15
 luminus_checker	luminus_checker::front::refreezing::frozen_again	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/front/refreezing.rs:25:14
-luminus_checker	luminus_checker::front::refreezing::frozen_in_front	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/front/refreezing.rs:67:14
+luminus_checker	luminus_checker::front::refreezing::frozen_in_front	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/front/refreezing.rs:70:14
 luminus_checker	luminus_checker::functions::environment	module	pub(crate)	0	crate		0	4					crates/luminus_checker/src/functions.rs:7:15
 luminus_checker	luminus_checker::functions::environment::awaited	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/functions/environment.rs:151:14
 luminus_checker	luminus_checker::functions::environment::binder	function	pub(in functions)	0	crate		0	2					crates/luminus_checker/src/functions/environment.rs:73:14
@@ -644,26 +665,26 @@ luminus_checker	luminus_checker::loops::calls::call_loop	function	pub(in loops)	
 luminus_checker	luminus_checker::loops::calls::call_on_path	function	pub(in loops)	0	crate		1	2					crates/luminus_checker/src/loops/calls.rs:286:14
 luminus_checker	luminus_checker::loops::calls::opened_operand	function	pub(in loops)	0	crate		1	2					crates/luminus_checker/src/loops/calls.rs:255:14
 luminus_checker	luminus_checker::loops::calls::turned	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/loops/calls.rs:274:14
-luminus_checker	luminus_checker::loops::entry::Entry	struct	pub(in loops)	0	crate		1	6					crates/luminus_checker/src/loops/entry.rs:254:18
-luminus_checker	luminus_checker::loops::entry::Entry::found	field	pub(in loops)	0	crate		1	2					crates/luminus_checker/src/loops/entry.rs:257:15
-luminus_checker	luminus_checker::loops::entry::Entry::shape	field	pub(in loops)	0	crate		1	1					crates/luminus_checker/src/loops/entry.rs:255:15
-luminus_checker	luminus_checker::loops::entry::Entry::whole	field	pub(in loops)	0	crate		1	1					crates/luminus_checker/src/loops/entry.rs:256:15
-luminus_checker	luminus_checker::loops::entry::call_loop_at_entry	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:384:14
+luminus_checker	luminus_checker::loops::entry::Entry	struct	pub(in loops)	0	crate		1	6					crates/luminus_checker/src/loops/entry.rs:257:18
+luminus_checker	luminus_checker::loops::entry::Entry::found	field	pub(in loops)	0	crate		1	2					crates/luminus_checker/src/loops/entry.rs:260:15
+luminus_checker	luminus_checker::loops::entry::Entry::shape	field	pub(in loops)	0	crate		1	1					crates/luminus_checker/src/loops/entry.rs:258:15
+luminus_checker	luminus_checker::loops::entry::Entry::whole	field	pub(in loops)	0	crate		1	1					crates/luminus_checker/src/loops/entry.rs:259:15
+luminus_checker	luminus_checker::loops::entry::call_loop_at_entry	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:387:14
 luminus_checker	luminus_checker::loops::entry::entry_invariants	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:51:14
-luminus_checker	luminus_checker::loops::entry::handed_operands	function	pub(in loops)	0	crate		1	2					crates/luminus_checker/src/loops/entry.rs:312:14
-luminus_checker	luminus_checker::loops::entry::invariant_type	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:264:14
-luminus_checker	luminus_checker::loops::entry::opened_at_entry	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:510:14
+luminus_checker	luminus_checker::loops::entry::handed_operands	function	pub(in loops)	0	crate		1	2					crates/luminus_checker/src/loops/entry.rs:315:14
+luminus_checker	luminus_checker::loops::entry::invariant_type	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:267:14
+luminus_checker	luminus_checker::loops::entry::opened_at_entry	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:513:14
 luminus_checker	luminus_checker::loops::entry::owed_at_entry	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:175:14
-luminus_checker	luminus_checker::loops::entry::with_cells	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:452:14
+luminus_checker	luminus_checker::loops::entry::with_cells	function	pub(in loops)	0	crate		0	2					crates/luminus_checker/src/loops/entry.rs:455:14
 luminus_checker	luminus_checker::loops::handed	module	pub(crate)	0	crate		0	8					crates/luminus_checker/src/loops.rs:83:15
-luminus_checker	luminus_checker::loops::handed::carried	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/loops/handed.rs:124:14
-luminus_checker	luminus_checker::loops::handed::current_standing	function	pub(crate)	0	crate		0	5					crates/luminus_checker/src/loops/handed.rs:71:14
-luminus_checker	luminus_checker::loops::handed::handed_locals	function	pub(crate)	0	crate		2	4					crates/luminus_checker/src/loops/handed.rs:169:14
-luminus_checker	luminus_checker::loops::handed::handed_type	function	pub(crate)	0	crate		0	4					crates/luminus_checker/src/loops/handed.rs:85:14
-luminus_checker	luminus_checker::loops::handed::named_in	function	pub(in loops)	0	crate		1	2					crates/luminus_checker/src/loops/handed.rs:136:14
+luminus_checker	luminus_checker::loops::handed::carried	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/loops/handed.rs:125:14
+luminus_checker	luminus_checker::loops::handed::current_standing	function	pub(crate)	0	crate		0	5					crates/luminus_checker/src/loops/handed.rs:72:14
+luminus_checker	luminus_checker::loops::handed::handed_locals	function	pub(crate)	0	crate		2	4					crates/luminus_checker/src/loops/handed.rs:170:14
+luminus_checker	luminus_checker::loops::handed::handed_type	function	pub(crate)	0	crate		0	4					crates/luminus_checker/src/loops/handed.rs:86:14
+luminus_checker	luminus_checker::loops::handed::named_in	function	pub(in loops)	0	crate		1	2					crates/luminus_checker/src/loops/handed.rs:137:14
 luminus_checker	luminus_checker::loops::handed::of_a_cell	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/loops/handed.rs:28:14
-luminus_checker	luminus_checker::loops::handed::used_once	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/loops/handed.rs:50:14
-luminus_checker	luminus_checker::loops::handed::used_once_in_rest	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/loops/handed.rs:279:14
+luminus_checker	luminus_checker::loops::handed::used_once	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/loops/handed.rs:51:14
+luminus_checker	luminus_checker::loops::handed::used_once_in_rest	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/loops/handed.rs:280:14
 luminus_checker	luminus_checker::loops::in_work	module	pub(crate)	0	crate		0	14					crates/luminus_checker/src/loops.rs:84:15
 luminus_checker	luminus_checker::loops::in_work::InWork	struct	pub(crate)	0	crate		4	26					crates/luminus_checker/src/loops/in_work.rs:12:18
 luminus_checker	luminus_checker::loops::in_work::InWork::<'_>::depth	method	pub(crate)	0	crate		0	1					crates/luminus_checker/src/loops/in_work.rs:31:18
@@ -680,7 +701,7 @@ luminus_checker	luminus_checker::loops::in_work::calls_a_loop	function	pub(crate
 luminus_checker	luminus_checker::loops::in_work::loop_named	function	pub(crate)	0	crate		1	4					crates/luminus_checker/src/loops/in_work.rs:50:14
 luminus_checker	luminus_checker::loops::in_work::parent_of	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/loops/in_work.rs:43:14
 luminus_checker	luminus_checker::loops::join_point	module	pub(crate)	0	crate		1	4					crates/luminus_checker/src/loops.rs:85:15
-luminus_checker	luminus_checker::loops::join_point::join_ended	function	pub(crate)	0	crate		1	3					crates/luminus_checker/src/loops/join_point.rs:520:14
+luminus_checker	luminus_checker::loops::join_point::join_ended	function	pub(crate)	0	crate		1	3					crates/luminus_checker/src/loops/join_point.rs:528:14
 luminus_checker	luminus_checker::loops::join_point::loop_	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/loops/join_point.rs:48:14
 luminus_checker	luminus_checker::loops::jumps	module	pub(crate)	0	crate		0	7					crates/luminus_checker/src/loops.rs:86:15
 luminus_checker	luminus_checker::loops::jumps::Jump	struct	pub(crate)	0	crate		4	3					crates/luminus_checker/src/loops/jumps.rs:40:18
@@ -723,8 +744,8 @@ luminus_checker	luminus_checker::loops::signature::signature	function	pub(in loo
 luminus_checker	luminus_checker::meetings::crossing::answered	function	pub(in meetings)	0	crate		0	2					crates/luminus_checker/src/meetings/crossing.rs:257:14
 luminus_checker	luminus_checker::meetings::crossing::entries_left	function	pub(in meetings)	0	crate		0	2					crates/luminus_checker/src/meetings/crossing.rs:214:14
 luminus_checker	luminus_checker::meetings::crossing::fixed	function	pub(in meetings)	0	crate		0	2					crates/luminus_checker/src/meetings/crossing.rs:71:14
-luminus_checker	luminus_checker::meetings::crossing::inside	function	pub(in meetings)	0	crate		2	2					crates/luminus_checker/src/meetings/crossing.rs:520:14
-luminus_checker	luminus_checker::meetings::crossing::names_inside	function	pub(in meetings)	0	crate		2	2					crates/luminus_checker/src/meetings/crossing.rs:551:14
+luminus_checker	luminus_checker::meetings::crossing::inside	function	pub(in meetings)	0	crate		2	2					crates/luminus_checker/src/meetings/crossing.rs:524:14
+luminus_checker	luminus_checker::meetings::crossing::names_inside	function	pub(in meetings)	0	crate		2	2					crates/luminus_checker/src/meetings/crossing.rs:555:14
 luminus_checker	luminus_checker::meetings::decided_early	module	pub(crate)	0	crate		0	9					crates/luminus_checker/src/meetings.rs:16:15
 luminus_checker	luminus_checker::meetings::decided_early::decided_before	function	pub(crate)	0	crate		1	5					crates/luminus_checker/src/meetings/decided_early.rs:26:14
 luminus_checker	luminus_checker::meetings::decided_early::decided_if_read	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/meetings/decided_early.rs:121:14
@@ -795,7 +816,7 @@ luminus_checker	luminus_checker::meetings::meeting::begin	function	pub(crate)	0	
 luminus_checker	luminus_checker::meetings::meeting::broken	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/meetings/meeting.rs:555:14
 luminus_checker	luminus_checker::meetings::meeting::end	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/meetings/meeting.rs:382:14
 luminus_checker	luminus_checker::meetings::meeting::paths_begin	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/meetings/meeting.rs:359:14
-luminus_checker	luminus_checker::meetings::meeting::pressed	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/meetings/meeting.rs:652:14
+luminus_checker	luminus_checker::meetings::meeting::pressed	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/meetings/meeting.rs:654:14
 luminus_checker	luminus_checker::meetings::opened	module	pub(crate)	0	crate		0	5					crates/luminus_checker/src/meetings.rs:19:15
 luminus_checker	luminus_checker::meetings::opened::opened_at	function	pub(in meetings)	0	crate		1	5					crates/luminus_checker/src/meetings/opened.rs:117:14
 luminus_checker	luminus_checker::meetings::opened::opened_type	function	pub(in meetings)	0	crate		0	4					crates/luminus_checker/src/meetings/opened.rs:157:14
@@ -806,11 +827,11 @@ luminus_checker	luminus_checker::meetings::read_back	module	pub(crate)	0	crate		
 luminus_checker	luminus_checker::meetings::read_back::constructor_here	function	pub(in meetings)	0	crate		0	2					crates/luminus_checker/src/meetings/read_back.rs:47:14
 luminus_checker	luminus_checker::meetings::read_back::over	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/meetings/read_back.rs:29:14
 luminus_checker	luminus_checker::meetings::read_back::read_back	function	pub(in meetings)	0	crate		0	2					crates/luminus_checker/src/meetings/read_back.rs:94:14
-luminus_checker	luminus_checker::names::mention	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/names.rs:250:14
+luminus_checker	luminus_checker::names::mention	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/names.rs:251:14
 luminus_checker	luminus_checker::names::named_member	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/names.rs:50:14
 luminus_checker	luminus_checker::names::self_with_closed	function	pub(crate)	0	crate		1	4					crates/luminus_checker/src/names.rs:37:14
 luminus_checker	luminus_checker::names::unapplied	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/names.rs:100:14
-luminus_checker	luminus_checker::names::unknown_name	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/names.rs:362:14
+luminus_checker	luminus_checker::names::unknown_name	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/names.rs:363:14
 luminus_checker	luminus_checker::operators::called	module	pub(crate)	0	crate		0	4					crates/luminus_checker/src/operators.rs:9:15
 luminus_checker	luminus_checker::operators::called::function_called	function	pub(in operators)	0	crate		0	4					crates/luminus_checker/src/operators/called.rs:33:14
 luminus_checker	luminus_checker::operators::called::operation_called	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/operators/called.rs:57:14
@@ -823,13 +844,13 @@ luminus_checker	luminus_checker::operators::decide	module	pub(crate)	0	crate		0	
 luminus_checker	luminus_checker::operators::decide::decided	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/operators/decide.rs:37:14
 luminus_checker	luminus_checker::operators::decide::decided_of	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/operators/decide.rs:50:14
 luminus_checker	luminus_checker::operators::literals	module	pub(crate)	0	crate		0	5					crates/luminus_checker/src/operators.rs:12:15
-luminus_checker	luminus_checker::operators::literals::VectorItems	enum	pub(crate)	0	crate		1	1					crates/luminus_checker/src/operators/literals.rs:561:16
-luminus_checker	luminus_checker::operators::literals::constant_address	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/operators/literals.rs:781:14
-luminus_checker	luminus_checker::operators::literals::list	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/operators/literals.rs:519:14
-luminus_checker	luminus_checker::operators::literals::literal	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/operators/literals.rs:219:14
-luminus_checker	luminus_checker::operators::literals::number	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/operators/literals.rs:235:14
-luminus_checker	luminus_checker::operators::literals::repeated	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/operators/literals.rs:536:14
-luminus_checker	luminus_checker::operators::literals::vector	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/operators/literals.rs:572:14
+luminus_checker	luminus_checker::operators::literals::VectorItems	enum	pub(crate)	0	crate		1	1					crates/luminus_checker/src/operators/literals.rs:577:16
+luminus_checker	luminus_checker::operators::literals::constant_address	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/operators/literals.rs:798:14
+luminus_checker	luminus_checker::operators::literals::list	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/operators/literals.rs:535:14
+luminus_checker	luminus_checker::operators::literals::literal	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/operators/literals.rs:224:14
+luminus_checker	luminus_checker::operators::literals::number	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/operators/literals.rs:240:14
+luminus_checker	luminus_checker::operators::literals::repeated	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/operators/literals.rs:552:14
+luminus_checker	luminus_checker::operators::literals::vector	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/operators/literals.rs:588:14
 luminus_checker	luminus_checker::operators::operation	module	pub(crate)	0	crate		0	12					crates/luminus_checker/src/operators.rs:13:15
 luminus_checker	luminus_checker::operators::operation::Callee	enum	pub(in operators)	0	crate		5	2					crates/luminus_checker/src/operators/operation.rs:158:16
 luminus_checker	luminus_checker::operators::operation::Callee::<'s>::typed	method	pub(in operators)	0	crate		1	1					crates/luminus_checker/src/operators/operation.rs:179:18
@@ -855,14 +876,14 @@ luminus_checker	luminus_checker::operators::waiting	module	pub(crate)	0	crate		0
 luminus_checker	luminus_checker::operators::waiting::Operated	enum	pub(crate)	0	crate		2	7					crates/luminus_checker/src/operators/waiting.rs:36:16
 luminus_checker	luminus_checker::operators::waiting::an_operand_waits	function	pub(in operators)	0	crate		0	4					crates/luminus_checker/src/operators/waiting.rs:57:14
 luminus_checker	luminus_checker::operators::waiting::code_waits	function	pub(in operators)	0	crate		0	4					crates/luminus_checker/src/operators/waiting.rs:81:14
-luminus_checker	luminus_checker::operators::waiting::taken_up	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/operators/waiting.rs:115:14
+luminus_checker	luminus_checker::operators::waiting::taken_up	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/operators/waiting.rs:116:14
 luminus_checker	luminus_checker::operators::waiting::waits	function	pub(in operators)	0	crate		0	4					crates/luminus_checker/src/operators/waiting.rs:92:14
 luminus_checker	luminus_checker::paths::labels	module	pub(crate)	0	crate		0	5					crates/luminus_checker/src/paths.rs:6:15
 luminus_checker	luminus_checker::paths::labels::jumps_out	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/paths/labels.rs:81:14
 luminus_checker	luminus_checker::paths::labels::label	function	pub(crate)	0	crate		0	5					crates/luminus_checker/src/paths/labels.rs:145:14
 luminus_checker	luminus_checker::paths::labels::label_bound	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/paths/labels.rs:46:14
 luminus_checker	luminus_checker::paths::labels::label_ended	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/paths/labels.rs:62:14
-luminus_checker	luminus_checker::paths::labels::label_join	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/paths/labels.rs:309:14
+luminus_checker	luminus_checker::paths::labels::label_join	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/paths/labels.rs:314:14
 luminus_checker	luminus_checker::paths::path_end	module	pub(crate)	0	crate		0	8					crates/luminus_checker/src/paths.rs:7:15
 luminus_checker	luminus_checker::paths::path_end::Closed	struct	pub(crate)	0	crate		5	4					crates/luminus_checker/src/paths/path_end.rs:225:18
 luminus_checker	luminus_checker::paths::path_end::Closed::given	method	pub(crate)	0	crate		1	3					crates/luminus_checker/src/paths/path_end.rs:231:18
@@ -911,30 +932,30 @@ luminus_checker	luminus_checker::patterns::rows::Rows::alias_bound_first	method	
 luminus_checker	luminus_checker::patterns::rows::Rows::bind_place	method	pub(in patterns)	0	crate		1	2					crates/luminus_checker/src/patterns/rows.rs:551:18
 luminus_checker	luminus_checker::patterns::rows::Rows::blamed	method	pub(in patterns)	0	crate		3	2					crates/luminus_checker/src/patterns/rows.rs:721:18
 luminus_checker	luminus_checker::patterns::rows::Rows::block	field	pub(in patterns)	0	crate		3	1					crates/luminus_checker/src/patterns/rows.rs:234:15
-luminus_checker	luminus_checker::patterns::rows::Rows::constructors	method	pub(in patterns)	0	crate		1	1					crates/luminus_checker/src/patterns/rows.rs:777:18
+luminus_checker	luminus_checker::patterns::rows::Rows::constructors	method	pub(in patterns)	0	crate		1	1					crates/luminus_checker/src/patterns/rows.rs:778:18
 luminus_checker	luminus_checker::patterns::rows::Rows::dead	field	pub(in patterns)	0	crate		1	2					crates/luminus_checker/src/patterns/rows.rs:229:15
 luminus_checker	luminus_checker::patterns::rows::Rows::ends	method	pub(in patterns)	0	crate		0	5					crates/luminus_checker/src/patterns/rows.rs:450:18
-luminus_checker	luminus_checker::patterns::rows::Rows::enter_fields	method	pub(in patterns)	0	crate		0	1					crates/luminus_checker/src/patterns/rows.rs:1046:18
-luminus_checker	luminus_checker::patterns::rows::Rows::field_names	method	pub(in patterns)	0	crate		2	1					crates/luminus_checker/src/patterns/rows.rs:929:18
+luminus_checker	luminus_checker::patterns::rows::Rows::enter_fields	method	pub(in patterns)	0	crate		0	1					crates/luminus_checker/src/patterns/rows.rs:1047:18
+luminus_checker	luminus_checker::patterns::rows::Rows::field_names	method	pub(in patterns)	0	crate		2	1					crates/luminus_checker/src/patterns/rows.rs:930:18
 luminus_checker	luminus_checker::patterns::rows::Rows::from	field	pub(in patterns)	0	crate		4	2					crates/luminus_checker/src/patterns/rows.rs:217:15
 luminus_checker	luminus_checker::patterns::rows::Rows::joins	field	pub(in patterns)	0	crate		1	2					crates/luminus_checker/src/patterns/rows.rs:223:15
 luminus_checker	luminus_checker::patterns::rows::Rows::kind	method	pub(in patterns)	0	crate		0	2					crates/luminus_checker/src/patterns/rows.rs:729:18
 luminus_checker	luminus_checker::patterns::rows::Rows::mention	method	pub(in patterns)	0	crate		2	2					crates/luminus_checker/src/patterns/rows.rs:461:18
 luminus_checker	luminus_checker::patterns::rows::Rows::mentioned_again	method	pub(in patterns)	0	crate		1	1					crates/luminus_checker/src/patterns/rows.rs:680:18
 luminus_checker	luminus_checker::patterns::rows::Rows::node	field	pub(in patterns)	0	crate		4	9					crates/luminus_checker/src/patterns/rows.rs:198:15
-luminus_checker	luminus_checker::patterns::rows::Rows::open	method	pub(in patterns)	0	crate		0	2					crates/luminus_checker/src/patterns/rows.rs:953:18
+luminus_checker	luminus_checker::patterns::rows::Rows::open	method	pub(in patterns)	0	crate		0	2					crates/luminus_checker/src/patterns/rows.rs:954:18
 luminus_checker	luminus_checker::patterns::rows::Rows::paths_begin	method	pub(in patterns)	0	crate		4	1					crates/luminus_checker/src/patterns/rows.rs:622:18
 luminus_checker	luminus_checker::patterns::rows::Rows::placed	method	pub(in patterns)	0	crate		1	1					crates/luminus_checker/src/patterns/rows.rs:529:18
 luminus_checker	luminus_checker::patterns::rows::Rows::places	field	pub(in patterns)	0	crate		12	12					crates/luminus_checker/src/patterns/rows.rs:196:15
-luminus_checker	luminus_checker::patterns::rows::Rows::read	method	pub(in patterns)	0	crate		0	2					crates/luminus_checker/src/patterns/rows.rs:811:18
+luminus_checker	luminus_checker::patterns::rows::Rows::read	method	pub(in patterns)	0	crate		0	2					crates/luminus_checker/src/patterns/rows.rs:812:18
 luminus_checker	luminus_checker::patterns::rows::Rows::rest	field	pub(in patterns)	0	crate		1	2					crates/luminus_checker/src/patterns/rows.rs:226:15
 luminus_checker	luminus_checker::patterns::rows::Rows::root	field	pub(in patterns)	0	crate		3	1					crates/luminus_checker/src/patterns/rows.rs:209:15
 luminus_checker	luminus_checker::patterns::rows::Rows::root_is	field	pub(in patterns)	0	crate		2	1					crates/luminus_checker/src/patterns/rows.rs:212:15
 luminus_checker	luminus_checker::patterns::rows::Rows::scrutinee	field	pub(in patterns)	0	crate		3	1					crates/luminus_checker/src/patterns/rows.rs:203:15
 luminus_checker	luminus_checker::patterns::rows::Rows::section	field	pub(in patterns)	0	crate		1	2					crates/luminus_checker/src/patterns/rows.rs:201:15
-luminus_checker	luminus_checker::patterns::rows::Rows::split	method	pub(in patterns)	0	crate		2	2					crates/luminus_checker/src/patterns/rows.rs:900:18
+luminus_checker	luminus_checker::patterns::rows::Rows::split	method	pub(in patterns)	0	crate		2	2					crates/luminus_checker/src/patterns/rows.rs:901:18
 luminus_checker	luminus_checker::patterns::rows::Rows::taken	field	pub(in patterns)	0	crate		3	3					crates/luminus_checker/src/patterns/rows.rs:219:15
-luminus_checker	luminus_checker::patterns::rows::Rows::through	method	pub(in patterns)	0	crate		0	2					crates/luminus_checker/src/patterns/rows.rs:1001:18
+luminus_checker	luminus_checker::patterns::rows::Rows::through	method	pub(in patterns)	0	crate		0	2					crates/luminus_checker/src/patterns/rows.rs:1002:18
 luminus_checker	luminus_checker::patterns::rows::Rows::untaken	field	pub(in patterns)	0	crate		3	2					crates/luminus_checker/src/patterns/rows.rs:205:15
 luminus_checker	luminus_checker::patterns::rows::Stands	enum	pub(in patterns)	0	crate		10	8					crates/luminus_checker/src/patterns/rows.rs:129:16
 luminus_checker	luminus_checker::patterns::rows::Taken	enum	pub(in patterns)	0	crate		4	5					crates/luminus_checker/src/patterns/rows.rs:281:16
@@ -944,7 +965,7 @@ luminus_checker	luminus_checker::patterns::rows::Test::place	field	pub(in patter
 luminus_checker	luminus_checker::patterns::rows::Toward	enum	pub(in patterns)	0	crate		1	4					crates/luminus_checker/src/patterns/rows.rs:306:16
 luminus_checker	luminus_checker::patterns::rows::branches	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/patterns/rows.rs:168:14
 luminus_checker	luminus_checker::patterns::rows::in_block	function	pub(crate)	0	crate		1	6					crates/luminus_checker/src/patterns/rows.rs:424:14
-luminus_checker	luminus_checker::patterns::rows::opens	function	pub(in patterns)	0	crate		1	2					crates/luminus_checker/src/patterns/rows.rs:1111:14
+luminus_checker	luminus_checker::patterns::rows::opens	function	pub(in patterns)	0	crate		1	2					crates/luminus_checker/src/patterns/rows.rs:1112:14
 luminus_checker	luminus_checker::patterns::rows::written	function	pub(in patterns)	0	crate		0	1					crates/luminus_checker/src/patterns/rows.rs:321:14
 luminus_checker	luminus_checker::patterns::shared_bodies::<impl patterns::rows::Rows>::join_rows	method	pub(in patterns)	0	crate		0	1					crates/luminus_checker/src/patterns/shared_bodies.rs:85:18
 luminus_checker	luminus_checker::patterns::shared_bodies::<impl patterns::rows::Rows>::join_signature	method	pub(in patterns)	0	crate		1	1					crates/luminus_checker/src/patterns/shared_bodies.rs:315:18
@@ -988,28 +1009,28 @@ luminus_checker	luminus_checker::places::cells::Cell::held	field	pub(crate)	0	cr
 luminus_checker	luminus_checker::places::cells::Cell::of_statement	field	pub(crate)	0	crate		1	1					crates/luminus_checker/src/places/cells.rs:96:15
 luminus_checker	luminus_checker::places::cells::Cells	struct	pub(crate)	0	crate		7	24					crates/luminus_checker/src/places/cells.rs:81:22
 luminus_checker	luminus_checker::places::cells::CellsMark	struct	pub(crate)	0	crate		7	3			yes		crates/luminus_checker/src/places/cells.rs:81:40
-luminus_checker	luminus_checker::places::cells::Field	enum	pub(in places)	0	crate		3	2					crates/luminus_checker/src/places/cells.rs:593:16
+luminus_checker	luminus_checker::places::cells::Field	enum	pub(in places)	0	crate		3	2					crates/luminus_checker/src/places/cells.rs:599:16
 luminus_checker	luminus_checker::places::cells::bind	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/places/cells.rs:101:14
 luminus_checker	luminus_checker::places::cells::bind_empty	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:122:14
 luminus_checker	luminus_checker::places::cells::bind_for_statement	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:134:14
 luminus_checker	luminus_checker::places::cells::called_frame_array	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:186:14
 luminus_checker	luminus_checker::places::cells::cell_of	function	pub(crate)	0	crate		0	12					crates/luminus_checker/src/places/cells.rs:426:14
-luminus_checker	luminus_checker::places::cells::content_field	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:715:14
-luminus_checker	luminus_checker::places::cells::end	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:496:14
-luminus_checker	luminus_checker::places::cells::ended	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:530:14
-luminus_checker	luminus_checker::places::cells::field	function	pub(in places)	0	crate		1	1					crates/luminus_checker/src/places/cells.rs:600:14
-luminus_checker	luminus_checker::places::cells::field_address	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:573:14
-luminus_checker	luminus_checker::places::cells::field_of	function	pub(in places)	0	crate		1	1					crates/luminus_checker/src/places/cells.rs:612:14
+luminus_checker	luminus_checker::places::cells::content_field	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:721:14
+luminus_checker	luminus_checker::places::cells::end	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:502:14
+luminus_checker	luminus_checker::places::cells::ended	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:536:14
+luminus_checker	luminus_checker::places::cells::field	function	pub(in places)	0	crate		1	1					crates/luminus_checker/src/places/cells.rs:606:14
+luminus_checker	luminus_checker::places::cells::field_address	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:579:14
+luminus_checker	luminus_checker::places::cells::field_of	function	pub(in places)	0	crate		1	1					crates/luminus_checker/src/places/cells.rs:618:14
 luminus_checker	luminus_checker::places::cells::frame_array	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/places/cells.rs:155:14
 luminus_checker	luminus_checker::places::cells::frame_array_call	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/places/cells.rs:239:14
-luminus_checker	luminus_checker::places::cells::initialized	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/places/cells.rs:837:14
+luminus_checker	luminus_checker::places::cells::initialized	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/places/cells.rs:843:14
 luminus_checker	luminus_checker::places::cells::is_frame_array	function	pub(in places)	0	crate		1	1					crates/luminus_checker/src/places/cells.rs:175:14
 luminus_checker	luminus_checker::places::cells::read	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/places/cells.rs:434:14
-luminus_checker	luminus_checker::places::cells::read_at	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:782:14
-luminus_checker	luminus_checker::places::cells::role	function	pub(in places)	0	crate		3	3					crates/luminus_checker/src/places/cells.rs:549:14
-luminus_checker	luminus_checker::places::cells::walked	function	pub(crate)	0	crate		0	6					crates/luminus_checker/src/places/cells.rs:559:14
-luminus_checker	luminus_checker::places::cells::written	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:473:14
-luminus_checker	luminus_checker::places::cells::written_statement	function	pub(in places)	0	crate		1	2					crates/luminus_checker/src/places/cells.rs:537:14
+luminus_checker	luminus_checker::places::cells::read_at	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:788:14
+luminus_checker	luminus_checker::places::cells::role	function	pub(in places)	0	crate		3	3					crates/luminus_checker/src/places/cells.rs:555:14
+luminus_checker	luminus_checker::places::cells::walked	function	pub(crate)	0	crate		0	6					crates/luminus_checker/src/places/cells.rs:565:14
+luminus_checker	luminus_checker::places::cells::written	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/cells.rs:479:14
+luminus_checker	luminus_checker::places::cells::written_statement	function	pub(in places)	0	crate		1	2					crates/luminus_checker/src/places/cells.rs:543:14
 luminus_checker	luminus_checker::places::operand	module	pub(crate)	0	crate		0	5					crates/luminus_checker/src/places.rs:10:15
 luminus_checker	luminus_checker::places::operand::operand	function	pub(crate)	0	crate		0	4					crates/luminus_checker/src/places/operand.rs:41:14
 luminus_checker	luminus_checker::places::operand::project	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/places/operand.rs:462:14
@@ -1042,8 +1063,8 @@ luminus_checker	luminus_checker::places::records::any_written	function	pub(in pl
 luminus_checker	luminus_checker::places::records::field_number	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/records.rs:94:14
 luminus_checker	luminus_checker::places::records::field_read	function	pub(in places)	0	crate		2	1					crates/luminus_checker/src/places/records.rs:84:14
 luminus_checker	luminus_checker::places::records::path_written	function	pub(in places)	0	crate		0	1					crates/luminus_checker/src/places/records.rs:188:14
-luminus_checker	luminus_checker::places::records::used_whole	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/records.rs:419:14
-luminus_checker	luminus_checker::places::records::whole	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/places/records.rs:318:14
+luminus_checker	luminus_checker::places::records::used_whole	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/records.rs:423:14
+luminus_checker	luminus_checker::places::records::whole	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/places/records.rs:322:14
 luminus_checker	luminus_checker::places::starts	module	pub(crate)	0	crate		0	4					crates/luminus_checker/src/places.rs:13:15
 luminus_checker	luminus_checker::places::starts::binding	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/places/starts.rs:191:14
 luminus_checker	luminus_checker::places::starts::started	function	pub(in places)	0	crate		1	1					crates/luminus_checker/src/places/starts.rs:58:14
@@ -1059,7 +1080,7 @@ luminus_checker	luminus_checker::statement_end::ends::Unsettled::begin	method	pu
 luminus_checker	luminus_checker::statement_end::ends::Unsettled::end	method	pub(crate)	0	crate		2	3					crates/luminus_checker/src/statement_end/ends.rs:166:18
 luminus_checker	luminus_checker::statement_end::ends::Unsettled::left_open	method	pub(crate)	0	crate		0	3					crates/luminus_checker/src/statement_end/ends.rs:172:18
 luminus_checker	luminus_checker::statement_end::ends::ended	function	pub(crate)	0	crate		0	10					crates/luminus_checker/src/statement_end/ends.rs:130:14
-luminus_checker	luminus_checker::statement_end::ends::finish	function	pub(crate)	0	crate		0	10					crates/luminus_checker/src/statement_end/ends.rs:515:14
+luminus_checker	luminus_checker::statement_end::ends::finish	function	pub(crate)	0	crate		0	10					crates/luminus_checker/src/statement_end/ends.rs:519:14
 luminus_checker	luminus_checker::statement_end::ends::settled	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/statement_end/ends.rs:119:14
 luminus_checker	luminus_checker::statement_end::members_owed	module	pub(crate)	0	crate		0	8					crates/luminus_checker/src/statement_end.rs:8:15
 luminus_checker	luminus_checker::statement_end::members_owed::StatementOwed	struct	pub(crate)	0	crate		9	14					crates/luminus_checker/src/statement_end/members_owed.rs:31:22
@@ -1083,10 +1104,10 @@ luminus_checker	luminus_checker::termination::measure::ends	function	pub(crate)	
 luminus_checker	luminus_checker::termination::measure::given_up	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/termination/measure.rs:77:14
 luminus_checker	luminus_checker::termination::measure::turn_at_last_call	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/termination/measure.rs:85:14
 luminus_checker	luminus_checker::termination::order::decide	function	pub(in termination)	0	crate		0	4					crates/luminus_checker/src/termination/order.rs:75:14
-luminus_checker	luminus_checker::termination::order::fitted	function	pub(in termination)	0	crate		2	2					crates/luminus_checker/src/termination/order.rs:428:14
-luminus_checker	luminus_checker::termination::order::measured	function	pub(in termination)	0	crate		3	1					crates/luminus_checker/src/termination/order.rs:844:14
-luminus_checker	luminus_checker::termination::order::natural	function	pub(in termination)	0	crate		2	2					crates/luminus_checker/src/termination/order.rs:805:14
-luminus_checker	luminus_checker::termination::order::solve_call	function	pub(in termination)	0	crate		2	2					crates/luminus_checker/src/termination/order.rs:824:14
+luminus_checker	luminus_checker::termination::order::fitted	function	pub(in termination)	0	crate		2	2					crates/luminus_checker/src/termination/order.rs:430:14
+luminus_checker	luminus_checker::termination::order::measured	function	pub(in termination)	0	crate		3	1					crates/luminus_checker/src/termination/order.rs:846:14
+luminus_checker	luminus_checker::termination::order::natural	function	pub(in termination)	0	crate		2	2					crates/luminus_checker/src/termination/order.rs:807:14
+luminus_checker	luminus_checker::termination::order::solve_call	function	pub(in termination)	0	crate		2	2					crates/luminus_checker/src/termination/order.rs:826:14
 luminus_checker	luminus_checker::termination::servers	module	pub(crate)	0	crate		0	2					crates/luminus_checker/src/termination.rs:13:15
 luminus_checker	luminus_checker::termination::servers::Progressed	struct	pub(crate)	0	crate		4	3					crates/luminus_checker/src/termination/servers.rs:95:18
 luminus_checker	luminus_checker::termination::servers::Progressed::carried	field	pub(crate)	0	crate		1	1					crates/luminus_checker/src/termination/servers.rs:96:15
@@ -1199,7 +1220,7 @@ luminus_checker	luminus_checker::writes::Ends::value	field	pub(crate)	0	crate		6
 luminus_checker	luminus_checker::writes::Ends::written	field	pub(crate)	0	crate		5	3					crates/luminus_checker/src/writes.rs:95:15
 luminus_checker	luminus_checker::writes::NamePlaces	type_alias	pub(crate)	0	crate		1	2					crates/luminus_checker/src/writes.rs:362:16
 luminus_checker	luminus_checker::writes::begin_ends	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/writes.rs:549:14
-luminus_checker	luminus_checker::writes::carried_operand	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/writes.rs:783:14
+luminus_checker	luminus_checker::writes::carried_operand	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/writes.rs:789:14
 luminus_checker	luminus_checker::writes::current	function	pub(crate)	0	crate		1	5					crates/luminus_checker/src/writes.rs:409:14
 luminus_checker	luminus_checker::writes::current_local	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/writes.rs:420:14
 luminus_checker	luminus_checker::writes::end	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/writes.rs:356:14
@@ -1212,15 +1233,15 @@ luminus_checker	luminus_checker::writes::hand_on	function	pub(crate)	0	crate		1	
 luminus_checker	luminus_checker::writes::handed_out	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/writes.rs:297:14
 luminus_checker	luminus_checker::writes::hiding	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/writes.rs:442:14
 luminus_checker	luminus_checker::writes::mark_of	function	pub(crate)	0	crate		1	3					crates/luminus_checker/src/writes.rs:454:14
-luminus_checker	luminus_checker::writes::opened	function	pub(crate)	0	crate		1	4					crates/luminus_checker/src/writes.rs:809:14
+luminus_checker	luminus_checker::writes::opened	function	pub(crate)	0	crate		1	4					crates/luminus_checker/src/writes.rs:815:14
 luminus_checker	luminus_checker::writes::places_of	function	pub(crate)	0	crate		1	6					crates/luminus_checker/src/writes.rs:338:14
 luminus_checker	luminus_checker::writes::read_after	function	pub(crate)	0	crate		2	4					crates/luminus_checker/src/writes.rs:145:14
-luminus_checker	luminus_checker::writes::searched	function	pub(crate)	0	crate		2	1					crates/luminus_checker/src/writes.rs:797:14
-luminus_checker	luminus_checker::writes::telescoped	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/writes.rs:1116:14
+luminus_checker	luminus_checker::writes::searched	function	pub(crate)	0	crate		2	1					crates/luminus_checker/src/writes.rs:803:14
+luminus_checker	luminus_checker::writes::telescoped	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/writes.rs:1123:14
 luminus_checker	luminus_checker::writes::type_of	function	pub(crate)	0	crate		2	9					crates/luminus_checker/src/writes.rs:464:14
 luminus_checker	luminus_checker::writes::under_binders	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/writes.rs:573:14
-luminus_checker	luminus_checker::writes::write	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/writes.rs:1032:14
-luminus_checker	luminus_checker::writes::writing_part	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/writes.rs:915:14
+luminus_checker	luminus_checker::writes::write	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/writes.rs:1039:14
+luminus_checker	luminus_checker::writes::writing_part	function	pub(crate)	0	crate		0	2					crates/luminus_checker/src/writes.rs:921:14
 luminus_checker	luminus_checker::writes::written_by	function	pub(crate)	0	crate		1	2					crates/luminus_checker/src/writes.rs:366:14
 luminus_checker	luminus_checker::writes::written_locals	function	pub(crate)	0	crate		1	4					crates/luminus_checker/src/writes.rs:388:14
 luminus_checker_asking	luminus_checker_asking::actions	module	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/lib.rs:17:8
@@ -2230,121 +2251,113 @@ luminus_checker_state	luminus_checker_state::unknowns::failed_before	function	pu
 luminus_checker_state	luminus_checker_state::unknowns::next_ready	function	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:761:7
 luminus_checker_state	luminus_checker_state::unknowns::told	function	pub(crate)	0	crate		4	1					crates/luminus_checker_state/src/unknowns.rs:655:14
 luminus_checker_state	luminus_checker_state::unknowns::woken_so_far	function	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:754:7
-luminus_checker_tokens	luminus_checker_tokens::address	module	pub	1	one other crate		0	4	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:208:8
-luminus_checker_tokens	luminus_checker_tokens::address::Undecided	struct	pub(crate)	0	crate		7	1					crates/luminus_checker_tokens/src/address.rs:386:18
-luminus_checker_tokens	luminus_checker_tokens::address::Undecided::waits	field	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/address.rs:388:15
-luminus_checker_tokens	luminus_checker_tokens::address::Undecided::why	field	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/address.rs:387:15
-luminus_checker_tokens	luminus_checker_tokens::address::at_address	function	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/address.rs:1006:7
-luminus_checker_tokens	luminus_checker_tokens::address::by_address	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/address.rs:57:14
-luminus_checker_tokens	luminus_checker_tokens::address::cast_fit	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/address.rs:848:14
-luminus_checker_tokens	luminus_checker_tokens::address::cast_in_front	function	pub(crate)	0	crate		2	3					crates/luminus_checker_tokens/src/address.rs:910:14
-luminus_checker_tokens	luminus_checker_tokens::address::cast_to	function	pub(crate)	0	crate		1	5					crates/luminus_checker_tokens/src/address.rs:828:14
-luminus_checker_tokens	luminus_checker_tokens::address::compare	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/address.rs:521:14
-luminus_checker_tokens	luminus_checker_tokens::address::cut_down	function	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/address.rs:601:14
-luminus_checker_tokens	luminus_checker_tokens::address::held_at	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/address.rs:1055:7
-luminus_checker_tokens	luminus_checker_tokens::address::in_doubt	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/address.rs:401:14
-luminus_checker_tokens	luminus_checker_tokens::address::mended_below	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/address.rs:345:14
-luminus_checker_tokens	luminus_checker_tokens::address::taken	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/address.rs:433:14
-luminus_checker_tokens	luminus_checker_tokens::called	module	pub	1	one other crate		1	5	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:209:8
-luminus_checker_tokens	luminus_checker_tokens::called::Constructing	struct	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:922:11
-luminus_checker_tokens	luminus_checker_tokens::called::Constructing::count	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:926:8
-luminus_checker_tokens	luminus_checker_tokens::called::Constructing::head	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:924:8
-luminus_checker_tokens	luminus_checker_tokens::called::Constructing::parameters	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:928:8
-luminus_checker_tokens	luminus_checker_tokens::called::Which	enum	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:912:9
-luminus_checker_tokens	luminus_checker_tokens::called::binder_names	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:168:7
-luminus_checker_tokens	luminus_checker_tokens::called::built	function	pub	1	one other crate		1	2	luminus_checker				crates/luminus_checker_tokens/src/called.rs:941:7
-luminus_checker_tokens	luminus_checker_tokens::called::call_written	function	pub	1	one other crate		0	2	luminus_checker				crates/luminus_checker_tokens/src/called.rs:88:7
-luminus_checker_tokens	luminus_checker_tokens::called::call_written_under	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/called.rs:144:14
-luminus_checker_tokens	luminus_checker_tokens::called::constructed	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:981:7
-luminus_checker_tokens	luminus_checker_tokens::called::constructing	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:656:7
-luminus_checker_tokens	luminus_checker_tokens::called::contradiction_answers	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/called.rs:530:14
-luminus_checker_tokens	luminus_checker_tokens::called::entries_left_out	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:358:7
-luminus_checker_tokens	luminus_checker_tokens::called::entries_waiting	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:380:7
-luminus_checker_tokens	luminus_checker_tokens::called::entry_left_out	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:352:7
-luminus_checker_tokens	luminus_checker_tokens::called::fill_and_call	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:227:7
-luminus_checker_tokens	luminus_checker_tokens::called::fill_and_tuple	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:195:7
-luminus_checker_tokens	luminus_checker_tokens::called::left_out	function	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:393:7
-luminus_checker_tokens	luminus_checker_tokens::called::no_entry	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/called.rs:78:14
-luminus_checker_tokens	luminus_checker_tokens::called::no_value	function	pub	1	one other crate		2	1	luminus_checker				crates/luminus_checker_tokens/src/called.rs:894:7
-luminus_checker_tokens	luminus_checker_tokens::called::operand_answer	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:299:7
-luminus_checker_tokens	luminus_checker_tokens::called::refuted_body	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:835:7
-luminus_checker_tokens	luminus_checker_tokens::called::through	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:800:7
-luminus_checker_tokens	luminus_checker_tokens::called::unknown_constructor	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:749:7
-luminus_checker_tokens	luminus_checker_tokens::called::unknown_constructor_of	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/called.rs:761:7
-luminus_checker_tokens	luminus_checker_tokens::cases::Cased	enum	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/cases.rs:77:16
-luminus_checker_tokens	luminus_checker_tokens::cases::under_each_case	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/cases.rs:128:14
-luminus_checker_tokens	luminus_checker_tokens::checked	module	pub	1	one other crate		3	32	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:211:8
-luminus_checker_tokens	luminus_checker_tokens::checked::Answer	enum	pub	1	one other crate		7	13	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:737:9
-luminus_checker_tokens	luminus_checker_tokens::checked::by_rule	function	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/checked.rs:121:14
-luminus_checker_tokens	luminus_checker_tokens::checked::called	function	pub	1	one other crate		1	2	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:271:7
-luminus_checker_tokens	luminus_checker_tokens::checked::checked	function	pub	1	one other crate		1	12	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:99:7
-luminus_checker_tokens	luminus_checker_tokens::checked::driven	function	pub	1	one other crate		2	3	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:226:7
-luminus_checker_tokens	luminus_checker_tokens::checked::field_written	function	pub	1	one other crate		0	2	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:196:7
-luminus_checker_tokens	luminus_checker_tokens::checked::field_written_under	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/checked.rs:204:14
-luminus_checker_tokens	luminus_checker_tokens::checked::inferred_here	function	pub	1	one other crate		3	9	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:161:7
-luminus_checker_tokens	luminus_checker_tokens::checked::meeting	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:254:7
-luminus_checker_tokens	luminus_checker_tokens::checked::placeholder_at	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/checked.rs:58:14
-luminus_checker_tokens	luminus_checker_tokens::checked::sized	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:549:7
-luminus_checker_tokens	luminus_checker_tokens::checked::sort	function	pub	1	one other crate		0	2	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:138:7
-luminus_checker_tokens	luminus_checker_tokens::checked::stand_at	function	pub	1	one other crate		0	12	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:85:7
-luminus_checker_tokens	luminus_checker_tokens::checked::tupled	function	pub	1	one other crate		0	4	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:289:7
-luminus_checker_tokens	luminus_checker_tokens::checked::unknown_type	function	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:72:7
-luminus_checker_tokens	luminus_checker_tokens::checked::view_at	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/checked.rs:662:14
-luminus_checker_tokens	luminus_checker_tokens::checked::with_its_type	function	pub	1	one other crate		2	3	luminus_checker				crates/luminus_checker_tokens/src/checked.rs:151:7
-luminus_checker_tokens	luminus_checker_tokens::contradicts	function	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:1584:7
-luminus_checker_tokens	luminus_checker_tokens::divided::cut_shelled	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/divided.rs:93:14
-luminus_checker_tokens	luminus_checker_tokens::divided::cut_through	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/divided.rs:36:14
-luminus_checker_tokens	luminus_checker_tokens::divided::mended_through	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/divided.rs:124:14
-luminus_checker_tokens	luminus_checker_tokens::errors::budget	function	pub(crate)	0	crate		0	14					crates/luminus_checker_tokens/src/errors.rs:132:14
-luminus_checker_tokens	luminus_checker_tokens::errors::content_differs	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/errors.rs:156:14
-luminus_checker_tokens	luminus_checker_tokens::errors::missing	function	pub(crate)	0	crate		0	7					crates/luminus_checker_tokens/src/errors.rs:31:14
-luminus_checker_tokens	luminus_checker_tokens::errors::named	function	pub(crate)	0	crate		2	3					crates/luminus_checker_tokens/src/errors.rs:123:14
-luminus_checker_tokens	luminus_checker_tokens::errors::no_room	function	pub(crate)	0	crate		0	21					crates/luminus_checker_tokens/src/errors.rs:143:14
-luminus_checker_tokens	luminus_checker_tokens::errors::rests_on_a_failure	function	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/errors.rs:77:14
-luminus_checker_tokens	luminus_checker_tokens::errors::several	function	pub(crate)	0	crate		0	5					crates/luminus_checker_tokens/src/errors.rs:89:14
-luminus_checker_tokens	luminus_checker_tokens::errors::several_facts	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/errors.rs:181:14
-luminus_checker_tokens	luminus_checker_tokens::facts::fact	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/facts.rs:151:14
-luminus_checker_tokens	luminus_checker_tokens::facts::fact_found	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/facts.rs:114:14
-luminus_checker_tokens	luminus_checker_tokens::facts::facts_answering	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/facts.rs:30:14
-luminus_checker_tokens	luminus_checker_tokens::frozen::Thawed	struct	pub	1	one other crate		1	8	luminus_checker				crates/luminus_checker_tokens/src/frozen.rs:20:11
-luminus_checker_tokens	luminus_checker_tokens::frozen::Thawed::address	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/frozen.rs:21:8
-luminus_checker_tokens	luminus_checker_tokens::frozen::Thawed::former	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/frozen.rs:22:8
-luminus_checker_tokens	luminus_checker_tokens::frozen::thawed	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/frozen.rs:33:14
-luminus_checker_tokens	luminus_checker_tokens::fuel	module	pub	1	one other crate		0	5	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:217:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Call	struct	pub	1	one other crate		5	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:46:11
-luminus_checker_tokens	luminus_checker_tokens::fuel::Call::at	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:51:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Call::callee	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:53:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Call::free	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:80:11
-luminus_checker_tokens	luminus_checker_tokens::fuel::Call::fuel	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:49:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Call::passed	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:50:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Call::turn	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:55:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Callee	enum	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:38:9
-luminus_checker_tokens	luminus_checker_tokens::fuel::Candidate	struct	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:29:11
-luminus_checker_tokens	luminus_checker_tokens::fuel::Candidate::text	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:30:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Candidate::value	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:32:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Fuel	struct	pub	1	one other crate		3	8	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:106:11
-luminus_checker_tokens	luminus_checker_tokens::fuel::Fuel::current	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:108:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Fuel::members	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:107:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Made	struct	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:113:11
-luminus_checker_tokens	luminus_checker_tokens::fuel::Made::candidates	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:119:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Made::fuel_type	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:118:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Made::scope	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:115:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Measured	struct	pub	1	one other crate		6	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:86:11
-luminus_checker_tokens	luminus_checker_tokens::fuel::Measured::binder	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:97:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Measured::callee	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:87:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Measured::calls	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:99:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Measured::candidates	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:95:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Measured::fuel_type	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:93:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Measured::of	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:123:11
-luminus_checker_tokens	luminus_checker_tokens::fuel::Measured::position	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:89:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Measured::scope	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:94:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Turn	enum	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:61:9
-luminus_checker_tokens	luminus_checker_tokens::fuel::at_call	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:146:7
-luminus_checker_tokens	luminus_checker_tokens::fuel::measure_of	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:259:7
-luminus_checker_tokens	luminus_checker_tokens::fuel::type_argument	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:305:7
-luminus_checker_tokens	luminus_checker_tokens::given_last	function	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:359:7
-luminus_checker_tokens	luminus_checker_tokens::goes_last	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:436:7
-luminus_checker_tokens	luminus_checker_tokens::in_front	module	pub	1	one other crate		1	32	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:218:8
+luminus_checker_tokens	luminus_checker_tokens::call	module	pub	1	one other crate		21	37	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:179:8
+luminus_checker_tokens	luminus_checker_tokens::call::Answer	enum	pub(crate)	0	crate		3	12					crates/luminus_checker_tokens/src/call.rs:108:16
+luminus_checker_tokens	luminus_checker_tokens::call::CallInWork	struct	pub(crate)	0	crate		11	9					crates/luminus_checker_tokens/src/call.rs:68:18
+luminus_checker_tokens	luminus_checker_tokens::call::CallInWork::emptied	field	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/call.rs:84:15
+luminus_checker_tokens	luminus_checker_tokens::call::CallInWork::found	field	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/call.rs:85:15
+luminus_checker_tokens	luminus_checker_tokens::call::HowAsked	struct	pub(crate)	0	crate		2	11					crates/luminus_checker_tokens/src/call.rs:45:18
+luminus_checker_tokens	luminus_checker_tokens::call::HowAsked::<'_>::candidate	method	pub(crate)	0	crate		0	4					crates/luminus_checker_tokens/src/call.rs:54:18
+luminus_checker_tokens	luminus_checker_tokens::call::HowAsked::given	field	pub(crate)	0	crate		1	3					crates/luminus_checker_tokens/src/call.rs:47:15
+luminus_checker_tokens	luminus_checker_tokens::call::HowAsked::meeting	field	pub(crate)	0	crate		0	4					crates/luminus_checker_tokens/src/call.rs:49:15
+luminus_checker_tokens	luminus_checker_tokens::call::HowAsked::moves	field	pub(crate)	0	crate		0	6					crates/luminus_checker_tokens/src/call.rs:46:15
+luminus_checker_tokens	luminus_checker_tokens::call::HowAsked::taken	field	pub(crate)	0	crate		1	3					crates/luminus_checker_tokens/src/call.rs:48:15
+luminus_checker_tokens	luminus_checker_tokens::call::Left	enum	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/call.rs:327:16
+luminus_checker_tokens	luminus_checker_tokens::call::Spent	type_alias	pub(crate)	0	crate		0	8					crates/luminus_checker_tokens/src/call.rs:60:16
+luminus_checker_tokens	luminus_checker_tokens::call::called	module	pub	1	one other crate		1	5	luminus_checker				crates/luminus_checker_tokens/src/call.rs:26:8
+luminus_checker_tokens	luminus_checker_tokens::call::called::Constructing	struct	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:926:11
+luminus_checker_tokens	luminus_checker_tokens::call::called::Constructing::count	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:930:8
+luminus_checker_tokens	luminus_checker_tokens::call::called::Constructing::head	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:928:8
+luminus_checker_tokens	luminus_checker_tokens::call::called::Constructing::parameters	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:932:8
+luminus_checker_tokens	luminus_checker_tokens::call::called::Which	enum	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:916:9
+luminus_checker_tokens	luminus_checker_tokens::call::called::binder_names	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:168:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::built	function	pub	1	one other crate		1	2	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:945:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::call_written	function	pub	1	one other crate		0	2	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:88:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::call_written_under	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/call/called.rs:144:14
+luminus_checker_tokens	luminus_checker_tokens::call::called::constructed	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:985:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::constructing	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:660:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::contradiction_answers	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/call/called.rs:533:14
+luminus_checker_tokens	luminus_checker_tokens::call::called::entries_left_out	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:359:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::entries_waiting	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:381:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::entry_left_out	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:353:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::fill_and_call	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:227:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::fill_and_tuple	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:195:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::left_out	function	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:394:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::no_entry	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/call/called.rs:78:14
+luminus_checker_tokens	luminus_checker_tokens::call::called::no_value	function	pub	1	one other crate		2	1	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:898:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::operand_answer	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:300:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::refuted_body	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:839:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::through	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:804:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::unknown_constructor	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:753:7
+luminus_checker_tokens	luminus_checker_tokens::call::called::unknown_constructor_of	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/called.rs:765:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked	module	pub	1	one other crate		3	32	luminus_checker				crates/luminus_checker_tokens/src/call.rs:27:8
+luminus_checker_tokens	luminus_checker_tokens::call::checked::Answer	enum	pub	1	one other crate		7	13	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:744:9
+luminus_checker_tokens	luminus_checker_tokens::call::checked::by_rule	function	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/call/checked.rs:121:14
+luminus_checker_tokens	luminus_checker_tokens::call::checked::called	function	pub	1	one other crate		1	2	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:271:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::checked	function	pub	1	one other crate		1	12	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:99:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::driven	function	pub	1	one other crate		2	3	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:226:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::field_written	function	pub	1	one other crate		0	2	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:196:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::field_written_under	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/call/checked.rs:204:14
+luminus_checker_tokens	luminus_checker_tokens::call::checked::inferred_here	function	pub	1	one other crate		3	9	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:161:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::meeting	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:254:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::placeholder_at	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/call/checked.rs:58:14
+luminus_checker_tokens	luminus_checker_tokens::call::checked::sized	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:550:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::sort	function	pub	1	one other crate		0	2	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:138:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::stand_at	function	pub	1	one other crate		0	12	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:85:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::tupled	function	pub	1	one other crate		0	4	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:289:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::unknown_type	function	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:72:7
+luminus_checker_tokens	luminus_checker_tokens::call::checked::view_at	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/call/checked.rs:663:14
+luminus_checker_tokens	luminus_checker_tokens::call::checked::with_its_type	function	pub	1	one other crate		2	3	luminus_checker				crates/luminus_checker_tokens/src/call/checked.rs:151:7
+luminus_checker_tokens	luminus_checker_tokens::call::found_for_last	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/call.rs:178:14
+luminus_checker_tokens	luminus_checker_tokens::call::fuel	module	pub	1	one other crate		0	5	luminus_checker				crates/luminus_checker_tokens/src/call.rs:28:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Call	struct	pub	1	one other crate		5	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:46:11
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Call::at	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:51:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Call::callee	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:53:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Call::free	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:80:11
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Call::fuel	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:49:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Call::passed	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:50:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Call::turn	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:55:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Callee	enum	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:38:9
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Candidate	struct	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:29:11
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Candidate::text	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:30:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Candidate::value	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:32:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Fuel	struct	pub	1	one other crate		3	8	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:106:11
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Fuel::current	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:108:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Fuel::members	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:107:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Made	struct	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:113:11
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Made::candidates	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:119:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Made::fuel_type	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:118:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Made::scope	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:115:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Measured	struct	pub	1	one other crate		6	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:86:11
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Measured::binder	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:97:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Measured::callee	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:87:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Measured::calls	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:99:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Measured::candidates	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:95:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Measured::fuel_type	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:93:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Measured::of	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:123:11
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Measured::position	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:89:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Measured::scope	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:94:8
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::Turn	enum	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:61:9
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::at_call	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:146:7
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::measure_of	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:259:7
+luminus_checker_tokens	luminus_checker_tokens::call::fuel::type_argument	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call/fuel.rs:305:7
+luminus_checker_tokens	luminus_checker_tokens::call::given_last	function	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/call.rs:141:7
+luminus_checker_tokens	luminus_checker_tokens::call::goes_last	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/call.rs:218:7
+luminus_checker_tokens	luminus_checker_tokens::call::names_given_last	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/call.rs:208:14
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts	module	pub	1	one other crate		0	5	luminus_checker				crates/luminus_checker_tokens/src/call.rs:29:8
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::Proof	enum	pub(crate)	0	crate		7	1					crates/luminus_checker_tokens/src/call/proof_casts.rs:971:16
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::cast_over	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/call/proof_casts.rs:77:7
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::cast_where_equal	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/call/proof_casts.rs:612:14
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::casts_over	function	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/call/proof_casts.rs:947:14
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::decided_at_the_lists	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/call/proof_casts.rs:305:14
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::named_proofs	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/call/proof_casts.rs:732:14
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::planned_along	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/call/proof_casts.rs:773:14
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::planned_where_equal	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/call/proof_casts.rs:637:14
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::solved_beside	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/call/proof_casts.rs:804:14
+luminus_checker_tokens	luminus_checker_tokens::call::proof_casts::waiting_at_the_lists	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/call/proof_casts.rs:345:14
+luminus_checker_tokens	luminus_checker_tokens::call::requests	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/call.rs:348:14
+luminus_checker_tokens	luminus_checker_tokens::call::role_head	function	pub(crate)	0	crate		1	10					crates/luminus_checker_tokens/src/call.rs:33:14
+luminus_checker_tokens	luminus_checker_tokens::in_front	module	pub	1	one other crate		1	32	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:180:8
 luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork	struct	pub	1	one other crate		3	6	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:969:11
 luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork::binder	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:971:8
 luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork::closed	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:975:8
@@ -2398,195 +2411,252 @@ luminus_checker_tokens	luminus_checker_tokens::in_front::taken_apart	function	pu
 luminus_checker_tokens	luminus_checker_tokens::in_front::through	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:649:7
 luminus_checker_tokens	luminus_checker_tokens::in_front::with_sequence	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:102:7
 luminus_checker_tokens	luminus_checker_tokens::in_front::write_in_front	function	pub	1	one other crate		5	12	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:74:7
-luminus_checker_tokens	luminus_checker_tokens::mend::asked_content	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/mend.rs:549:14
-luminus_checker_tokens	luminus_checker_tokens::mend::held_value	function	pub(crate)	0	crate		3	1					crates/luminus_checker_tokens/src/mend.rs:475:14
-luminus_checker_tokens	luminus_checker_tokens::mend::mended_at	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/mend.rs:49:14
-luminus_checker_tokens	luminus_checker_tokens::mend::piece_at	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/mend.rs:523:14
-luminus_checker_tokens	luminus_checker_tokens::mend::token_in_field	function	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/mend.rs:444:14
-luminus_checker_tokens	luminus_checker_tokens::motives	module	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:220:8
-luminus_checker_tokens	luminus_checker_tokens::motives::abstracts	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/motives.rs:33:7
-luminus_checker_tokens	luminus_checker_tokens::motives::empty	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/motives.rs:302:7
-luminus_checker_tokens	luminus_checker_tokens::motives::equal_of	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/motives.rs:123:7
-luminus_checker_tokens	luminus_checker_tokens::motives::motive_read_off	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/motives.rs:62:7
-luminus_checker_tokens	luminus_checker_tokens::motives::stated	function	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/motives.rs:133:7
-luminus_checker_tokens	luminus_checker_tokens::moves	module	pub	1	one other crate		0	6	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:221:8
-luminus_checker_tokens	luminus_checker_tokens::moves::Applied	enum	pub	1	one other crate		3	10	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:100:9
-luminus_checker_tokens	luminus_checker_tokens::moves::Instance	struct	pub	1	one other crate		12	17	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:48:11
-luminus_checker_tokens	luminus_checker_tokens::moves::Instance::<'s>::trait_at	method	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/moves.rs:57:18
-luminus_checker_tokens	luminus_checker_tokens::moves::Instance::<'s>::trait_mentioned	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves.rs:69:18
-luminus_checker_tokens	luminus_checker_tokens::moves::Taken	enum	pub(crate)	0	crate		2	7					crates/luminus_checker_tokens/src/moves.rs:338:16
-luminus_checker_tokens	luminus_checker_tokens::moves::content_taken	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/moves.rs:509:14
-luminus_checker_tokens	luminus_checker_tokens::moves::forgotten	function	pub(crate)	0	crate		1	4					crates/luminus_checker_tokens/src/moves.rs:623:14
-luminus_checker_tokens	luminus_checker_tokens::moves::held_local	function	pub(crate)	0	crate		3	28					crates/luminus_checker_tokens/src/moves.rs:849:14
-luminus_checker_tokens	luminus_checker_tokens::moves::instance_mentioned	function	pub	1	one other crate		2	3	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:1009:7
-luminus_checker_tokens	luminus_checker_tokens::moves::instance_of	function	pub	1	one other crate		2	10	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:127:7
-luminus_checker_tokens	luminus_checker_tokens::moves::joined	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves.rs:249:14
-luminus_checker_tokens	luminus_checker_tokens::moves::move_binder	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves.rs:961:14
-luminus_checker_tokens	luminus_checker_tokens::moves::moved_through	function	pub(crate)	0	crate		3	9					crates/luminus_checker_tokens/src/moves.rs:864:14
-luminus_checker_tokens	luminus_checker_tokens::moves::part_taken	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves.rs:293:14
-luminus_checker_tokens	luminus_checker_tokens::moves::pointed	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/moves.rs:769:14
-luminus_checker_tokens	luminus_checker_tokens::moves::split	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/moves.rs:222:14
-luminus_checker_tokens	luminus_checker_tokens::moves::token_operand	function	pub(crate)	0	crate		3	8					crates/luminus_checker_tokens/src/moves.rs:808:14
-luminus_checker_tokens	luminus_checker_tokens::moves::token_walked	function	pub(crate)	0	crate		1	9					crates/luminus_checker_tokens/src/moves.rs:819:14
-luminus_checker_tokens	luminus_checker_tokens::moves::value_operand	function	pub	1	one other crate		4	12	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:830:7
-luminus_checker_tokens	luminus_checker_tokens::moves::written	function	pub	1	one other crate		1	8	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:788:7
-luminus_checker_tokens	luminus_checker_tokens::part_fixed_at_address	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:884:7
-luminus_checker_tokens	luminus_checker_tokens::pieces	module	pub	1	one other crate		4	15	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:222:8
-luminus_checker_tokens	luminus_checker_tokens::pieces::Unwritten	enum	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/pieces.rs:612:9
-luminus_checker_tokens	luminus_checker_tokens::pieces::cell_type	function	pub	1	one other crate		1	1	luminus_checker				crates/luminus_checker_tokens/src/pieces.rs:1077:7
-luminus_checker_tokens	luminus_checker_tokens::pieces::constructor_at	function	pub(crate)	0	crate		3	1					crates/luminus_checker_tokens/src/pieces.rs:75:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::content	function	pub	1	one other crate		1	7	luminus_checker				crates/luminus_checker_tokens/src/pieces.rs:100:7
-luminus_checker_tokens	luminus_checker_tokens::pieces::cut	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/pieces.rs:387:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::cut_at	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/pieces.rs:399:7
-luminus_checker_tokens	luminus_checker_tokens::pieces::cut_shelled	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/pieces.rs:419:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::every_field_given	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/pieces.rs:736:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::family_at	function	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/pieces.rs:211:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::field_address	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/pieces.rs:127:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::fields	function	pub	1	one other crate		3	4	luminus_checker				crates/luminus_checker_tokens/src/pieces.rs:1126:7
-luminus_checker_tokens	luminus_checker_tokens::pieces::mend	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/pieces.rs:539:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::packs_other_parameters	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/pieces.rs:761:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::record_of	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/pieces.rs:667:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::token_type	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/pieces.rs:254:14
-luminus_checker_tokens	luminus_checker_tokens::pieces::unwritten	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/pieces.rs:625:7
-luminus_checker_tokens	luminus_checker_tokens::pieces::view_address	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/pieces.rs:148:14
-luminus_checker_tokens	luminus_checker_tokens::proof_casts	module	pub	1	one other crate		0	5	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:223:8
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::Proof	enum	pub(crate)	0	crate		7	1					crates/luminus_checker_tokens/src/proof_casts.rs:971:16
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::cast_over	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/proof_casts.rs:77:7
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::cast_where_equal	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/proof_casts.rs:612:14
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::casts_over	function	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/proof_casts.rs:947:14
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::decided_at_the_lists	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/proof_casts.rs:305:14
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::named_proofs	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/proof_casts.rs:732:14
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::planned_along	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/proof_casts.rs:773:14
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::planned_where_equal	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/proof_casts.rs:637:14
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::solved_beside	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/proof_casts.rs:804:14
-luminus_checker_tokens	luminus_checker_tokens::proof_casts::waiting_at_the_lists	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/proof_casts.rs:345:14
-luminus_checker_tokens	luminus_checker_tokens::reinterpreted::cut_by	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/reinterpreted.rs:84:14
-luminus_checker_tokens	luminus_checker_tokens::reinterpreted::mended	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/reinterpreted.rs:176:14
-luminus_checker_tokens	luminus_checker_tokens::relation::Relation	enum	pub(crate)	0	crate		6	11					crates/luminus_checker_tokens/src/relation.rs:112:16
-luminus_checker_tokens	luminus_checker_tokens::relation::SameNumber	enum	pub(crate)	0	crate		3	4					crates/luminus_checker_tokens/src/relation.rs:67:16
-luminus_checker_tokens	luminus_checker_tokens::relation::SameNumber::is_same	method	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/relation.rs:76:18
-luminus_checker_tokens	luminus_checker_tokens::relation::difference	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/relation.rs:23:14
-luminus_checker_tokens	luminus_checker_tokens::relation::is_at	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/relation.rs:631:14
-luminus_checker_tokens	luminus_checker_tokens::relation::proved_order	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/relation.rs:42:14
-luminus_checker_tokens	luminus_checker_tokens::relation::relation	function	pub(crate)	0	crate		1	11					crates/luminus_checker_tokens/src/relation.rs:184:14
-luminus_checker_tokens	luminus_checker_tokens::relation::same_number	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/relation.rs:89:14
-luminus_checker_tokens	luminus_checker_tokens::request	module	pub	1	one other crate		0	4	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:226:8
-luminus_checker_tokens	luminus_checker_tokens::request::Fit	struct	pub(crate)	0	crate		2	3					crates/luminus_checker_tokens/src/request.rs:290:18
-luminus_checker_tokens	luminus_checker_tokens::request::Fit::held	field	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/request.rs:291:15
-luminus_checker_tokens	luminus_checker_tokens::request::Fit::logged	field	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/request.rs:293:15
-luminus_checker_tokens	luminus_checker_tokens::request::Fit::proved	field	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/request.rs:292:15
-luminus_checker_tokens	luminus_checker_tokens::request::Proved	enum	pub(crate)	0	crate		2	6					crates/luminus_checker_tokens/src/request.rs:590:16
-luminus_checker_tokens	luminus_checker_tokens::request::Same	enum	pub(crate)	0	crate		5	9					crates/luminus_checker_tokens/src/request.rs:437:16
-luminus_checker_tokens	luminus_checker_tokens::request::answering	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/request.rs:318:14
-luminus_checker_tokens	luminus_checker_tokens::request::argument_of	function	pub(crate)	0	crate		2	19					crates/luminus_checker_tokens/src/request.rs:417:14
-luminus_checker_tokens	luminus_checker_tokens::request::at_class	function	pub(crate)	0	crate		0	8					crates/luminus_checker_tokens/src/request.rs:47:14
-luminus_checker_tokens	luminus_checker_tokens::request::by_arguments	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/request.rs:207:14
-luminus_checker_tokens	luminus_checker_tokens::request::candidates	function	pub(crate)	0	crate		0	10					crates/luminus_checker_tokens/src/request.rs:35:14
-luminus_checker_tokens	luminus_checker_tokens::request::of_class	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/request.rs:69:14
-luminus_checker_tokens	luminus_checker_tokens::request::prove	function	pub(crate)	0	crate		1	6					crates/luminus_checker_tokens/src/request.rs:600:14
-luminus_checker_tokens	luminus_checker_tokens::request::same_argument	function	pub(crate)	0	crate		1	9					crates/luminus_checker_tokens/src/request.rs:458:14
-luminus_checker_tokens	luminus_checker_tokens::request::same_part	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/request.rs:525:7
-luminus_checker_tokens	luminus_checker_tokens::request::sorted	function	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/request.rs:113:14
-luminus_checker_tokens	luminus_checker_tokens::sliced::cut_by	function	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/sliced.rs:103:14
-luminus_checker_tokens	luminus_checker_tokens::sliced::forgotten_at	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/sliced.rs:1167:14
-luminus_checker_tokens	luminus_checker_tokens::sliced::gathered_whole	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/sliced.rs:777:14
-luminus_checker_tokens	luminus_checker_tokens::sliced::inside	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/sliced.rs:1225:14
-luminus_checker_tokens	luminus_checker_tokens::sliced::mended	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/sliced.rs:385:14
-luminus_checker_tokens	luminus_checker_tokens::sliced::spread_whole	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/sliced.rs:257:14
-luminus_checker_tokens	luminus_checker_tokens::stages	module	pub	1	one other crate		0	5	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:228:8
-luminus_checker_tokens	luminus_checker_tokens::stages::Boundary	struct	pub	1	one other crate		10	2	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:960:11
-luminus_checker_tokens	luminus_checker_tokens::stages::Boundary::claim_read	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/stages.rs:999:18
-luminus_checker_tokens	luminus_checker_tokens::stages::Boundary::definition_ends	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:982:11
-luminus_checker_tokens	luminus_checker_tokens::stages::Boundary::paths_meet	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:991:11
-luminus_checker_tokens	luminus_checker_tokens::stages::Boundary::statement_ends	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:975:11
-luminus_checker_tokens	luminus_checker_tokens::stages::Ending	enum	pub	1	one other crate		11	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:1240:9
-luminus_checker_tokens	luminus_checker_tokens::stages::Over	struct	pub	1	one other crate		13	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:1453:11
-luminus_checker_tokens	luminus_checker_tokens::stages::Over::made	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:1477:11
-luminus_checker_tokens	luminus_checker_tokens::stages::Over::still_open	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:1498:11
-luminus_checker_tokens	luminus_checker_tokens::stages::Over::unsettled	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:1469:11
-luminus_checker_tokens	luminus_checker_tokens::stages::answered_where_it_stands	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/stages.rs:863:14
-luminus_checker_tokens	luminus_checker_tokens::stages::ask_at_last	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:879:7
-luminus_checker_tokens	luminus_checker_tokens::stages::part_ends	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/stages.rs:83:14
-luminus_checker_tokens	luminus_checker_tokens::stages::press	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:1060:7
-luminus_checker_tokens	luminus_checker_tokens::stages::pressed	function	pub	1	one other crate		1	2	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:1168:7
-luminus_checker_tokens	luminus_checker_tokens::stages::stages	function	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:111:7
-luminus_checker_tokens	luminus_checker_tokens::stages::taken_up	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/stages.rs:47:7
-luminus_checker_tokens	luminus_checker_tokens::stages::value_open::ValueOpen	struct	pub(in stages)	0	crate		3	5					crates/luminus_checker_tokens/src/stages.rs:1353:22
-luminus_checker_tokens	luminus_checker_tokens::stages::value_open::ValueOpen::<'a>::of	method	pub(in stages)	0	crate		0	1					crates/luminus_checker_tokens/src/stages.rs:1365:22
-luminus_checker_tokens	luminus_checker_tokens::view	module	pub	1	one other crate		0	52	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:229:8
-luminus_checker_tokens	luminus_checker_tokens::view::Aside	type_alias	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:304:9
-luminus_checker_tokens	luminus_checker_tokens::view::HoldsTokens	trait	pub	1	one other crate		2	30	luminus_checker				crates/luminus_checker_tokens/src/view.rs:91:10
-luminus_checker_tokens	luminus_checker_tokens::view::Logs	struct	pub(crate)	0	crate		16	8			yes		crates/luminus_checker_tokens/src/view.rs:96:4
-luminus_checker_tokens	luminus_checker_tokens::view::LogsMark	struct	pub(crate)	0	crate		15	8					crates/luminus_checker_tokens/src/view.rs:96:10
-luminus_checker_tokens	luminus_checker_tokens::view::Mark	struct	pub	1	one other crate		8	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:124:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokenFrame	enum	pub	1	one other crate		23	21	luminus_checker		yes		crates/luminus_checker_tokens/src/view.rs:67:37
-luminus_checker_tokens	luminus_checker_tokens::view::Tokens	struct	pub	1	one other crate		18	328	luminus_checker				crates/luminus_checker_tokens/src/view.rs:60:11
-luminus_checker_tokens	luminus_checker_tokens::view::Tokens::asking	field	pub	1	one other crate		8	4	luminus_checker				crates/luminus_checker_tokens/src/view.rs:62:8
-luminus_checker_tokens	luminus_checker_tokens::view::Tokens::checker	field	pub	1	one other crate		13	191	luminus_checker				crates/luminus_checker_tokens/src/view.rs:61:8
-luminus_checker_tokens	luminus_checker_tokens::view::Tokens::searching	field	pub	1	one other crate		5	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:63:8
-luminus_checker_tokens	luminus_checker_tokens::view::Tokens::tokens	field	pub	1	one other crate		7	52	luminus_checker				crates/luminus_checker_tokens/src/view.rs:64:8
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept	struct	pub	1	one other crate		38	58	luminus_checker				crates/luminus_checker_tokens/src/view.rs:29:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::bring_back	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:280:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::change_frame	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:227:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::change_last_frame	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:237:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::claim	method	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/view.rs:245:18
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::claims	method	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/view.rs:250:18
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::enter_unreached	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:196:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::environments	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:148:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::frozen_again	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:160:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::fuel_maker	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:170:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::fueled	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:165:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::held_late	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:176:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::is_unreached	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:191:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::keep_step	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/view.rs:255:18
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::leave_unreached	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:201:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::new	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:134:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::pop_fuel	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:219:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::push_fuel	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:213:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::reservation_closed	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:181:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::sequence_ended	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:186:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::set_aside	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:275:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::statement_starts	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:287:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::take_step	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:269:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::thawed	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:154:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::token_frames	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:206:11
-luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::waits_still	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:262:11
+luminus_checker_tokens	luminus_checker_tokens::moves	module	pub	1	one other crate		27	17	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:181:8
+luminus_checker_tokens	luminus_checker_tokens::moves::Applied	enum	pub	1	one other crate		17	0	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:118:9
+luminus_checker_tokens	luminus_checker_tokens::moves::Instance	struct	pub	1	one other crate		31	0	luminus_checker		yes		crates/luminus_checker_tokens/src/moves.rs:66:11
+luminus_checker_tokens	luminus_checker_tokens::moves::Taken	enum	pub(crate)	0	crate		3	10					crates/luminus_checker_tokens/src/moves.rs:356:16
+luminus_checker_tokens	luminus_checker_tokens::moves::cases	module	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves.rs:1108:15
+luminus_checker_tokens	luminus_checker_tokens::moves::cases::Cased	enum	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/moves/cases.rs:95:16
+luminus_checker_tokens	luminus_checker_tokens::moves::cases::under_each_case	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves/cases.rs:146:14
+luminus_checker_tokens	luminus_checker_tokens::moves::content_taken	function	pub(crate)	0	crate		0	6					crates/luminus_checker_tokens/src/moves.rs:527:14
+luminus_checker_tokens	luminus_checker_tokens::moves::divided	module	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves.rs:1109:15
+luminus_checker_tokens	luminus_checker_tokens::moves::divided::cut_shelled	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/divided.rs:101:14
+luminus_checker_tokens	luminus_checker_tokens::moves::divided::cut_through	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/divided.rs:44:14
+luminus_checker_tokens	luminus_checker_tokens::moves::divided::mended_through	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/moves/divided.rs:132:14
+luminus_checker_tokens	luminus_checker_tokens::moves::forgotten	function	pub(crate)	0	crate		6	1					crates/luminus_checker_tokens/src/moves.rs:643:14
+luminus_checker_tokens	luminus_checker_tokens::moves::frozen	module	pub	1	one other crate		0	4	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:1110:8
+luminus_checker_tokens	luminus_checker_tokens::moves::frozen::Thawed	struct	pub	1	one other crate		1	7	luminus_checker				crates/luminus_checker_tokens/src/moves/frozen.rs:29:11
+luminus_checker_tokens	luminus_checker_tokens::moves::frozen::Thawed::address	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/moves/frozen.rs:30:8
+luminus_checker_tokens	luminus_checker_tokens::moves::frozen::Thawed::former	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/moves/frozen.rs:31:8
+luminus_checker_tokens	luminus_checker_tokens::moves::frozen::thawed	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves/frozen.rs:42:14
+luminus_checker_tokens	luminus_checker_tokens::moves::held_local	function	pub(crate)	0	crate		31	9					crates/luminus_checker_tokens/src/moves.rs:869:14
+luminus_checker_tokens	luminus_checker_tokens::moves::instance_mentioned	function	pub	1	one other crate		6	0	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:1029:7
+luminus_checker_tokens	luminus_checker_tokens::moves::instance_of	function	pub	1	one other crate		16	0	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:145:7
+luminus_checker_tokens	luminus_checker_tokens::moves::joined	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves.rs:267:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend	module	pub	1	one other crate		8	16	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:1111:8
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::asked_content	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/moves/mend.rs:576:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::mended_at	function	pub(crate)	0	crate		1	4					crates/luminus_checker_tokens/src/moves/mend.rs:59:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::piece_at	function	pub(crate)	0	crate		3	1					crates/luminus_checker_tokens/src/moves/mend.rs:550:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces	module	pub	1	one other crate		4	15	luminus_checker				crates/luminus_checker_tokens/src/moves/mend.rs:721:8
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::Unwritten	enum	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/moves/mend/pieces.rs:613:9
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::cell_type	function	pub	1	one other crate		1	1	luminus_checker				crates/luminus_checker_tokens/src/moves/mend/pieces.rs:1080:7
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::constructor_at	function	pub(crate)	0	crate		3	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:76:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::content	function	pub	1	one other crate		1	7	luminus_checker				crates/luminus_checker_tokens/src/moves/mend/pieces.rs:101:7
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::cut	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:388:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::cut_at	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/moves/mend/pieces.rs:400:7
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::cut_shelled	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:420:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::every_field_given	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:737:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::family_at	function	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:212:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::field_address	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:128:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::fields	function	pub	1	one other crate		3	4	luminus_checker				crates/luminus_checker_tokens/src/moves/mend/pieces.rs:1129:7
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::mend	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:540:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::packs_other_parameters	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:764:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::record_of	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:668:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::token_type	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:255:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::unwritten	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/moves/mend/pieces.rs:626:7
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::pieces::view_address	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/mend/pieces.rs:149:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::viewed	module	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves/mend.rs:722:15
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::viewed::into_view	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves/mend/viewed.rs:39:14
+luminus_checker_tokens	luminus_checker_tokens::moves::mend::viewed::viewed_back	function	pub(crate)	0	crate		0	5					crates/luminus_checker_tokens/src/moves/mend/viewed.rs:85:14
+luminus_checker_tokens	luminus_checker_tokens::moves::part_taken	function	pub(crate)	0	crate		0	4					crates/luminus_checker_tokens/src/moves.rs:311:14
+luminus_checker_tokens	luminus_checker_tokens::moves::reinterpreted	module	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves.rs:1112:15
+luminus_checker_tokens	luminus_checker_tokens::moves::reinterpreted::cut_by	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/reinterpreted.rs:90:14
+luminus_checker_tokens	luminus_checker_tokens::moves::reinterpreted::mended	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/reinterpreted.rs:182:14
+luminus_checker_tokens	luminus_checker_tokens::moves::sliced	module	pub(crate)	0	crate		0	8					crates/luminus_checker_tokens/src/moves.rs:1113:15
+luminus_checker_tokens	luminus_checker_tokens::moves::sliced::cut_by	function	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/moves/sliced.rs:134:14
+luminus_checker_tokens	luminus_checker_tokens::moves::sliced::forgotten_at	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/sliced.rs:1209:14
+luminus_checker_tokens	luminus_checker_tokens::moves::sliced::gathered_whole	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/moves/sliced.rs:819:14
+luminus_checker_tokens	luminus_checker_tokens::moves::sliced::inside	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves/sliced.rs:1268:14
+luminus_checker_tokens	luminus_checker_tokens::moves::sliced::mended	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves/sliced.rs:416:14
+luminus_checker_tokens	luminus_checker_tokens::moves::sliced::spread_whole	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/moves/sliced.rs:288:14
+luminus_checker_tokens	luminus_checker_tokens::moves::split	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/moves.rs:240:14
+luminus_checker_tokens	luminus_checker_tokens::moves::token_walked	function	pub(crate)	0	crate		10	3					crates/luminus_checker_tokens/src/moves.rs:839:14
+luminus_checker_tokens	luminus_checker_tokens::moves::value_operand	function	pub	1	one other crate		18	0	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:850:7
+luminus_checker_tokens	luminus_checker_tokens::moves::written	function	pub	1	one other crate		7	5	luminus_checker				crates/luminus_checker_tokens/src/moves.rs:808:7
+luminus_checker_tokens	luminus_checker_tokens::search	module	pub	1	one other crate		18	28	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:182:8
+luminus_checker_tokens	luminus_checker_tokens::search::<impl view::TokensKept<'_>>::new	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/search.rs:890:11
+luminus_checker_tokens	luminus_checker_tokens::search::Found	enum	pub(crate)	0	crate		16	3					crates/luminus_checker_tokens/src/search.rs:500:16
+luminus_checker_tokens	luminus_checker_tokens::search::address	module	pub	1	one other crate		0	8	luminus_checker				crates/luminus_checker_tokens/src/search.rs:39:8
+luminus_checker_tokens	luminus_checker_tokens::search::address::Undecided	struct	pub(crate)	0	crate		7	2					crates/luminus_checker_tokens/src/search/address.rs:432:18
+luminus_checker_tokens	luminus_checker_tokens::search::address::Undecided::waits	field	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/search/address.rs:434:15
+luminus_checker_tokens	luminus_checker_tokens::search::address::Undecided::why	field	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/search/address.rs:433:15
+luminus_checker_tokens	luminus_checker_tokens::search::address::at_address	function	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/search/address.rs:1053:7
+luminus_checker_tokens	luminus_checker_tokens::search::address::by_address	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search/address.rs:103:14
+luminus_checker_tokens	luminus_checker_tokens::search::address::cast_fit	function	pub(crate)	0	crate		1	3					crates/luminus_checker_tokens/src/search/address.rs:895:14
+luminus_checker_tokens	luminus_checker_tokens::search::address::cast_in_front	function	pub(crate)	0	crate		2	7					crates/luminus_checker_tokens/src/search/address.rs:957:14
+luminus_checker_tokens	luminus_checker_tokens::search::address::cast_to	function	pub(crate)	0	crate		1	7					crates/luminus_checker_tokens/src/search/address.rs:875:14
+luminus_checker_tokens	luminus_checker_tokens::search::address::compare	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/search/address.rs:567:14
+luminus_checker_tokens	luminus_checker_tokens::search::address::cut_down	function	pub(crate)	0	crate		2	5					crates/luminus_checker_tokens/src/search/address.rs:648:14
+luminus_checker_tokens	luminus_checker_tokens::search::address::held_at	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/search/address.rs:1102:7
+luminus_checker_tokens	luminus_checker_tokens::search::address::in_doubt	function	pub(crate)	0	crate		1	3					crates/luminus_checker_tokens/src/search/address.rs:447:14
+luminus_checker_tokens	luminus_checker_tokens::search::address::mended_below	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/search/address.rs:391:14
+luminus_checker_tokens	luminus_checker_tokens::search::address::taken	function	pub(crate)	0	crate		1	3					crates/luminus_checker_tokens/src/search/address.rs:479:14
+luminus_checker_tokens	luminus_checker_tokens::search::answered	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/search.rs:390:14
+luminus_checker_tokens	luminus_checker_tokens::search::contradiction	module	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/search.rs:40:8
+luminus_checker_tokens	luminus_checker_tokens::search::contradiction::contradiction_in_front	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/search/contradiction.rs:48:14
+luminus_checker_tokens	luminus_checker_tokens::search::contradiction::contradicts	function	pub	1	one other crate		1	4	luminus_checker				crates/luminus_checker_tokens/src/search/contradiction.rs:95:7
+luminus_checker_tokens	luminus_checker_tokens::search::contradiction::refuted_arguments	function	pub(crate)	0	crate		0	5					crates/luminus_checker_tokens/src/search/contradiction.rs:146:14
+luminus_checker_tokens	luminus_checker_tokens::search::contradiction::refuted_in_front	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search/contradiction.rs:31:14
+luminus_checker_tokens	luminus_checker_tokens::search::errors	module	pub(crate)	0	crate		0	13					crates/luminus_checker_tokens/src/search.rs:41:15
+luminus_checker_tokens	luminus_checker_tokens::search::errors::budget	function	pub(crate)	0	crate		0	23					crates/luminus_checker_tokens/src/search/errors.rs:132:14
+luminus_checker_tokens	luminus_checker_tokens::search::errors::content_differs	function	pub(crate)	0	crate		0	4					crates/luminus_checker_tokens/src/search/errors.rs:156:14
+luminus_checker_tokens	luminus_checker_tokens::search::errors::missing	function	pub(crate)	0	crate		0	12					crates/luminus_checker_tokens/src/search/errors.rs:31:14
+luminus_checker_tokens	luminus_checker_tokens::search::errors::named	function	pub(crate)	0	crate		2	4					crates/luminus_checker_tokens/src/search/errors.rs:123:14
+luminus_checker_tokens	luminus_checker_tokens::search::errors::no_room	function	pub(crate)	0	crate		0	29					crates/luminus_checker_tokens/src/search/errors.rs:143:14
+luminus_checker_tokens	luminus_checker_tokens::search::errors::rests_on_a_failure	function	pub(crate)	0	crate		2	1					crates/luminus_checker_tokens/src/search/errors.rs:77:14
+luminus_checker_tokens	luminus_checker_tokens::search::errors::several	function	pub(crate)	0	crate		0	9					crates/luminus_checker_tokens/src/search/errors.rs:89:14
+luminus_checker_tokens	luminus_checker_tokens::search::errors::several_facts	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search/errors.rs:181:14
+luminus_checker_tokens	luminus_checker_tokens::search::facts	module	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search.rs:42:15
+luminus_checker_tokens	luminus_checker_tokens::search::facts::fact	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/search/facts.rs:170:14
+luminus_checker_tokens	luminus_checker_tokens::search::facts::fact_found	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search/facts.rs:133:14
+luminus_checker_tokens	luminus_checker_tokens::search::facts::facts_answering	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/search/facts.rs:49:14
+luminus_checker_tokens	luminus_checker_tokens::search::find	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/search.rs:714:14
+luminus_checker_tokens	luminus_checker_tokens::search::motives	module	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/search.rs:43:8
+luminus_checker_tokens	luminus_checker_tokens::search::motives::abstracts	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/search/motives.rs:33:7
+luminus_checker_tokens	luminus_checker_tokens::search::motives::empty	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/search/motives.rs:302:7
+luminus_checker_tokens	luminus_checker_tokens::search::motives::equal_of	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/search/motives.rs:123:7
+luminus_checker_tokens	luminus_checker_tokens::search::motives::motive_read_off	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/search/motives.rs:62:7
+luminus_checker_tokens	luminus_checker_tokens::search::motives::stated	function	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/search/motives.rs:133:7
+luminus_checker_tokens	luminus_checker_tokens::search::opened	module	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search.rs:44:15
+luminus_checker_tokens	luminus_checker_tokens::search::opened::buildable	function	pub(crate)	0	crate		0	4					crates/luminus_checker_tokens/src/search/opened.rs:215:14
+luminus_checker_tokens	luminus_checker_tokens::search::opened::held_where_hidden	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search/opened.rs:134:14
+luminus_checker_tokens	luminus_checker_tokens::search::opened::opened_alone	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search/opened.rs:98:14
+luminus_checker_tokens	luminus_checker_tokens::search::opened::opened_content	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search/opened.rs:26:14
+luminus_checker_tokens	luminus_checker_tokens::search::owed_proof	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search.rs:668:14
+luminus_checker_tokens	luminus_checker_tokens::search::part_fixed_at_address	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/search.rs:252:7
+luminus_checker_tokens	luminus_checker_tokens::search::relation	module	pub(crate)	0	crate		0	15					crates/luminus_checker_tokens/src/search.rs:45:15
+luminus_checker_tokens	luminus_checker_tokens::search::relation::Relation	enum	pub(crate)	0	crate		6	11					crates/luminus_checker_tokens/src/search/relation.rs:112:16
+luminus_checker_tokens	luminus_checker_tokens::search::relation::SameNumber	enum	pub(crate)	0	crate		3	4					crates/luminus_checker_tokens/src/search/relation.rs:67:16
+luminus_checker_tokens	luminus_checker_tokens::search::relation::SameNumber::is_same	method	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search/relation.rs:76:18
+luminus_checker_tokens	luminus_checker_tokens::search::relation::difference	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/search/relation.rs:23:14
+luminus_checker_tokens	luminus_checker_tokens::search::relation::is_at	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/search/relation.rs:633:14
+luminus_checker_tokens	luminus_checker_tokens::search::relation::proved_order	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/search/relation.rs:42:14
+luminus_checker_tokens	luminus_checker_tokens::search::relation::relation	function	pub(crate)	0	crate		1	11					crates/luminus_checker_tokens/src/search/relation.rs:184:14
+luminus_checker_tokens	luminus_checker_tokens::search::relation::same_number	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/search/relation.rs:89:14
+luminus_checker_tokens	luminus_checker_tokens::search::request	module	pub	1	one other crate		0	12	luminus_checker				crates/luminus_checker_tokens/src/search.rs:46:8
+luminus_checker_tokens	luminus_checker_tokens::search::request::Fit	struct	pub(crate)	0	crate		2	3					crates/luminus_checker_tokens/src/search/request.rs:298:18
+luminus_checker_tokens	luminus_checker_tokens::search::request::Fit::held	field	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/search/request.rs:299:15
+luminus_checker_tokens	luminus_checker_tokens::search::request::Fit::logged	field	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/search/request.rs:301:15
+luminus_checker_tokens	luminus_checker_tokens::search::request::Fit::proved	field	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/search/request.rs:300:15
+luminus_checker_tokens	luminus_checker_tokens::search::request::Proved	enum	pub(crate)	0	crate		2	10					crates/luminus_checker_tokens/src/search/request.rs:598:16
+luminus_checker_tokens	luminus_checker_tokens::search::request::Same	enum	pub(crate)	0	crate		5	15					crates/luminus_checker_tokens/src/search/request.rs:445:16
+luminus_checker_tokens	luminus_checker_tokens::search::request::answering	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/search/request.rs:326:14
+luminus_checker_tokens	luminus_checker_tokens::search::request::argument_of	function	pub(crate)	0	crate		2	27					crates/luminus_checker_tokens/src/search/request.rs:425:14
+luminus_checker_tokens	luminus_checker_tokens::search::request::at_class	function	pub(crate)	0	crate		0	15					crates/luminus_checker_tokens/src/search/request.rs:55:14
+luminus_checker_tokens	luminus_checker_tokens::search::request::by_arguments	function	pub(crate)	0	crate		0	4					crates/luminus_checker_tokens/src/search/request.rs:215:14
+luminus_checker_tokens	luminus_checker_tokens::search::request::candidates	function	pub(crate)	0	crate		0	16					crates/luminus_checker_tokens/src/search/request.rs:43:14
+luminus_checker_tokens	luminus_checker_tokens::search::request::of_class	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/search/request.rs:77:14
+luminus_checker_tokens	luminus_checker_tokens::search::request::prove	function	pub(crate)	0	crate		1	10					crates/luminus_checker_tokens/src/search/request.rs:608:14
+luminus_checker_tokens	luminus_checker_tokens::search::request::same_argument	function	pub(crate)	0	crate		1	15					crates/luminus_checker_tokens/src/search/request.rs:466:14
+luminus_checker_tokens	luminus_checker_tokens::search::request::same_part	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/search/request.rs:533:7
+luminus_checker_tokens	luminus_checker_tokens::search::request::sorted	function	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/search/request.rs:121:14
+luminus_checker_tokens	luminus_checker_tokens::search::same_token	function	pub(crate)	0	crate		2	2					crates/luminus_checker_tokens/src/search.rs:447:14
+luminus_checker_tokens	luminus_checker_tokens::search::stage	module	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/search.rs:47:15
+luminus_checker_tokens	luminus_checker_tokens::search::stage::token	function	pub(in search)	0	crate		0	1					crates/luminus_checker_tokens/src/search/stage.rs:51:14
+luminus_checker_tokens	luminus_checker_tokens::view	module	pub	1	one other crate		0	57	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:183:8
+luminus_checker_tokens	luminus_checker_tokens::view::Aside	type_alias	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:340:9
+luminus_checker_tokens	luminus_checker_tokens::view::HoldsTokens	trait	pub	1	one other crate		2	30	luminus_checker				crates/luminus_checker_tokens/src/view.rs:122:10
+luminus_checker_tokens	luminus_checker_tokens::view::Logs	struct	pub(crate)	0	crate		16	8			yes		crates/luminus_checker_tokens/src/view.rs:127:4
+luminus_checker_tokens	luminus_checker_tokens::view::LogsMark	struct	pub(crate)	0	crate		15	8					crates/luminus_checker_tokens/src/view.rs:127:10
+luminus_checker_tokens	luminus_checker_tokens::view::Mark	struct	pub	1	one other crate		8	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:155:11
+luminus_checker_tokens	luminus_checker_tokens::view::SearchAbove	struct	pub(crate)	0	crate		3	4					crates/luminus_checker_tokens/src/view.rs:72:18
+luminus_checker_tokens	luminus_checker_tokens::view::SearchAbove::call	field	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/view.rs:75:15
+luminus_checker_tokens	luminus_checker_tokens::view::SearchAbove::token	field	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/view.rs:81:15
+luminus_checker_tokens	luminus_checker_tokens::view::TokenFrame	enum	pub	1	one other crate		23	21	luminus_checker		yes		crates/luminus_checker_tokens/src/view.rs:98:37
+luminus_checker_tokens	luminus_checker_tokens::view::Tokens	struct	pub	1	one other crate		19	333	luminus_checker				crates/luminus_checker_tokens/src/view.rs:91:11
+luminus_checker_tokens	luminus_checker_tokens::view::Tokens::asking	field	pub	1	one other crate		8	4	luminus_checker				crates/luminus_checker_tokens/src/view.rs:93:8
+luminus_checker_tokens	luminus_checker_tokens::view::Tokens::checker	field	pub	1	one other crate		13	191	luminus_checker				crates/luminus_checker_tokens/src/view.rs:92:8
+luminus_checker_tokens	luminus_checker_tokens::view::Tokens::searching	field	pub	1	one other crate		5	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:94:8
+luminus_checker_tokens	luminus_checker_tokens::view::Tokens::tokens	field	pub	1	one other crate		7	54	luminus_checker				crates/luminus_checker_tokens/src/view.rs:95:8
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept	struct	pub	1	one other crate		38	63	luminus_checker				crates/luminus_checker_tokens/src/view.rs:29:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::bring_back	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:322:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::change_frame	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:269:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::change_last_frame	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:279:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::claim	method	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/view.rs:287:18
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::claims	method	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/view.rs:292:18
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::enter_unreached	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:235:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::environments	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:187:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::frozen_again	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:199:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::fuel_maker	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:209:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::fueled	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:204:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::held_late	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:215:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::is_unreached	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:230:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::keep_step	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/view.rs:297:18
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::leave_unreached	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:240:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::pop_fuel	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:261:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::push_fuel	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:252:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::reservation_closed	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:220:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::search_above	method	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/view.rs:181:18
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::sequence_ended	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:225:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::set_aside	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:317:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::statement_starts	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:329:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::take_step	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:311:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::thawed	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:193:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::token_frames	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:245:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::waits_still	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/view.rs:304:11
+luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::<'s>::with_search_above	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/view.rs:167:18
 luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::frames	field	pub(crate)	0	crate		13	21					crates/luminus_checker_tokens/src/view.rs:55:15
 luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::logs	field	pub(crate)	0	crate		11	8					crates/luminus_checker_tokens/src/view.rs:46:15
 luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::reservations_open	field	pub(crate)	0	crate		5	2					crates/luminus_checker_tokens/src/view.rs:39:15
 luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::sequences_ended	field	pub(crate)	0	crate		3	2					crates/luminus_checker_tokens/src/view.rs:33:15
 luminus_checker_tokens	luminus_checker_tokens::view::TokensKept::unreached	field	pub(crate)	0	crate		6	1					crates/luminus_checker_tokens/src/view.rs:44:15
-luminus_checker_tokens	luminus_checker_tokens::view::framed	function	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/view.rs:78:7
-luminus_checker_tokens	luminus_checker_tokens::viewed::into_view	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/viewed.rs:34:14
-luminus_checker_tokens	luminus_checker_tokens::viewed::viewed_back	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/viewed.rs:78:14
-luminus_checker_tokens	luminus_checker_tokens::waiting	module	pub	1	one other crate		0	9	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:231:8
-luminus_checker_tokens	luminus_checker_tokens::waiting::Claim	struct	pub(crate)	0	crate		11	8					crates/luminus_checker_tokens/src/waiting.rs:1222:18
-luminus_checker_tokens	luminus_checker_tokens::waiting::Place	struct	pub	1	one other crate		7	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:955:11
-luminus_checker_tokens	luminus_checker_tokens::waiting::Place::reservation	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:956:8
-luminus_checker_tokens	luminus_checker_tokens::waiting::Place::written_as	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:965:11
-luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed	struct	pub	1	one other crate		7	9	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:930:11
-luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::<S>::map	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:940:11
-luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::later	field	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:933:8
-luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::place	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:935:8
-luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::placeholder	field	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:932:8
-luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::statement	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:934:8
-luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::step	field	pub	1	one other crate		3	1	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:931:8
-luminus_checker_tokens	luminus_checker_tokens::waiting::TokensStep	enum	pub	1	one other crate		7	11	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:857:9
-luminus_checker_tokens	luminus_checker_tokens::waiting::TokensStep::go_on	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:884:11
-luminus_checker_tokens	luminus_checker_tokens::waiting::TokensStep::waits_still	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waiting.rs:912:18
-luminus_checker_tokens	luminus_checker_tokens::waiting::blocking	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/waiting.rs:715:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::claim_waits_on	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waiting.rs:684:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::claimed	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waiting.rs:696:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::claimed_by_type	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/waiting.rs:791:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::claims_wait	function	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:843:7
-luminus_checker_tokens	luminus_checker_tokens::waiting::deferred	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/waiting.rs:182:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::deferred_here	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/waiting.rs:310:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::deferred_typed	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/waiting.rs:195:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::left_to_a_default	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waiting.rs:278:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::moved_token	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/waiting.rs:349:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::postpone	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/waiting.rs:1088:14
-luminus_checker_tokens	luminus_checker_tokens::waiting::postponed	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:979:7
-luminus_checker_tokens	luminus_checker_tokens::waiting::requests_left_to	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waiting.rs:636:14
+luminus_checker_tokens	luminus_checker_tokens::view::framed	function	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/view.rs:109:7
+luminus_checker_tokens	luminus_checker_tokens::waits	module	pub	1	one other crate		1	15	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:184:8
+luminus_checker_tokens	luminus_checker_tokens::waits::stages	module	pub	1	one other crate		0	7	luminus_checker				crates/luminus_checker_tokens/src/waits.rs:6:8
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Boundary	struct	pub	1	one other crate		10	2	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:740:11
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Boundary::claim_read	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/stages.rs:779:18
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Boundary::definition_ends	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:762:11
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Boundary::paths_meet	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:771:11
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Boundary::statement_ends	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:755:11
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Ending	enum	pub	1	one other crate		10	4	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:1020:9
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Open	struct	pub(crate)	0	crate		18	4					crates/luminus_checker_tokens/src/waits/stages.rs:1109:18
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Open::place	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/stages.rs:1127:18
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Open::role	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/stages.rs:1131:18
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Open::type_	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/stages.rs:1123:18
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Open::unknown	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/stages.rs:1119:18
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Over	struct	pub	1	one other crate		13	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:1253:11
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Over::made	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:1277:11
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Over::still_open	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:1298:11
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Over::unsettled	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:1269:11
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::Staged	enum	pub(crate)	0	crate		5	4					crates/luminus_checker_tokens/src/waits/stages.rs:1092:16
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::answered_where_it_stands	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/waits/stages.rs:643:14
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::ask_at_last	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:659:7
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::part_ends	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/stages.rs:85:14
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::press	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:840:7
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::pressed	function	pub	1	one other crate		1	2	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:948:7
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::stages	function	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:113:7
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::taken_up	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/waits/stages.rs:49:7
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::used_at_binder	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/waits/stages.rs:325:14
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::value_open::ValueOpen	struct	pub(in waits::stages)	0	crate		3	5					crates/luminus_checker_tokens/src/waits/stages.rs:1153:22
+luminus_checker_tokens	luminus_checker_tokens::waits::stages::value_open::ValueOpen::<'a>::of	method	pub(in waits::stages)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/stages.rs:1165:22
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting	module	pub	1	one other crate		0	9	luminus_checker				crates/luminus_checker_tokens/src/waits.rs:7:8
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Claim	struct	pub(crate)	0	crate		11	8					crates/luminus_checker_tokens/src/waits/waiting.rs:1238:18
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Place	struct	pub	1	one other crate		7	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:970:11
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Place::reservation	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:971:8
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Place::written_as	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:980:11
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Postponed	struct	pub	1	one other crate		7	9	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:945:11
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Postponed::<S>::map	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:955:11
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Postponed::later	field	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:948:8
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Postponed::place	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:950:8
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Postponed::placeholder	field	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:947:8
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Postponed::statement	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:949:8
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::Postponed::step	field	pub	1	one other crate		3	1	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:946:8
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::TokensStep	enum	pub	1	one other crate		7	11	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:872:9
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::TokensStep::go_on	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:899:11
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::TokensStep::waits_still	method	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/waiting.rs:927:18
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::blocking	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/waits/waiting.rs:729:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::claim_waits_on	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/waiting.rs:698:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::claimed	function	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/waits/waiting.rs:710:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::claimed_by_type	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/waits/waiting.rs:806:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::claims_wait	function	pub	1	one other crate		0	2	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:858:7
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::deferred	function	pub(crate)	0	crate		1	3					crates/luminus_checker_tokens/src/waits/waiting.rs:192:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::deferred_here	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/waits/waiting.rs:320:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::deferred_typed	function	pub(crate)	0	crate		1	2					crates/luminus_checker_tokens/src/waits/waiting.rs:205:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::left_to_a_default	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/waiting.rs:288:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::moved_token	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/waits/waiting.rs:359:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::postpone	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/waits/waiting.rs:1104:14
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::postponed	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/waits/waiting.rs:994:7
+luminus_checker_tokens	luminus_checker_tokens::waits::waiting::requests_left_to	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waits/waiting.rs:650:14
 luminus_cli	luminus_cli::arguments::Check	struct	pub(crate)	0	crate		3	4					crates/luminus_cli/src/arguments.rs:57:18
 luminus_cli	luminus_cli::arguments::Check::deny_warnings	field	pub(crate)	0	crate		1	1					crates/luminus_cli/src/arguments.rs:59:15
 luminus_cli	luminus_cli::arguments::Check::fix	field	pub(crate)	0	crate		2	1					crates/luminus_cli/src/arguments.rs:67:15
