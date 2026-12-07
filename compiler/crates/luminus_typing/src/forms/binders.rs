@@ -592,7 +592,7 @@ impl<'s> InAttempt<AskingResult> {
         // The type of a constructor a rule writes: the rule of the
         // constructor reads the levels of its fields where it is declared.
         if of.builds.is_some() {
-            check.kept.keep_field_levels(typed.term, levels.clone());
+            check.kept.keep_field_levels(typed.term(), levels.clone());
         }
         Ok((typed, kind, levels))
     }

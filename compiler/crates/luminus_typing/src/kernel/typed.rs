@@ -10,6 +10,11 @@
 //! which `Thm.apply` makes from two `cterm`s), with two differences the
 //! language asks for: the rules run with unknowns, and a typed term is
 //! true where it was made, so it carries that place.
+//! The fields of `Typed` and of `Made`, and so their struct literal, are
+//! private to this module: below `pub`, Rust restricts an item only to a
+//! module that holds it. Each way a rule makes or changes a typed term
+//! is a function here that says which rule it is for, and the rest of
+//! the crate reads a part through accessors that make nothing.
 //!
 //! **Where a typed term was made** (`Made`) is four things. The
 //! environment it is read in: its value is found there, by
@@ -111,13 +116,13 @@ pub struct HoldsWhat(Option<Box<Holding>>);
 /// (`Check::inferred`, and `Check::with_its_type` of the writer).
 #[must_use]
 pub struct Typed<C = Term> {
-    pub(crate) term: C,
-    pub(super) type_: Value,
-    pub(crate) made: Made,
+    term: C,
+    type_: Value,
+    made: Made,
     /// Its value, once a rule asked it, with the count of drops of the
     /// region it was found at (`Check::value`). It is derived from the
     /// term and the environment, so it can only save work.
-    pub(super) value: std::cell::Cell<Option<(Value, u64)>>,
+    value: std::cell::Cell<Option<(Value, u64)>>,
     /// What may not end its value holds, where it is a definition that
     /// holds some, or a call or a field of one: whoever takes it says
     /// where it stands (`holds.rs`). It is given where the part is made
@@ -139,29 +144,29 @@ impl<C: std::fmt::Debug> std::fmt::Debug for Typed<C> {
 
 /// Where a typed term is true.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Made {
+struct Made {
     /// The environment its term is read in.
-    pub(super) environment: Environment,
+    environment: Environment,
     /// The binders open in the writer.
-    pub(super) depth: luminus_terms::Depth,
+    depth: luminus_terms::Depth,
     /// The position of the count of uses it was made in.
     position: Position,
     /// The events of its walk, where a driver walked it as a part
     /// (`Check::part`): the rule that takes it places them.
-    pub(super) logged: Option<Logged>,
+    logged: Option<Logged>,
     /// The check it was made in, which alone takes it.
     check: luminus_work::kept::Identity,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
     /// gave take (`Check::take`).
-    pub(crate) frame: bool,
+    frame: bool,
     /// The refinement in force where it was made: what the branches
     /// around had learned is true of it, so it is taken only where that
     /// refinement is in force (`Check::take`).
-    pub(super) refined: Option<crate::value::Refinement>,
+    refined: Option<crate::value::Refinement>,
     /// The attempt it was made in (`Attempts`): what it names was taken
     /// back where that attempt was given up, so no rule takes it then.
-    pub(crate) attempt: u32,
+    attempt: u32,
     /// The serial of the innermost binder of the scope it was made in,
     /// open or set aside, 0 at the outermost, since the builder numbers
     /// binders from 1: the scope its term is written in, which a rule
@@ -179,18 +184,21 @@ fn stood_where_nothing_counts(made: &Made) -> bool {
 impl<C: Checkable> Typed<C> {
     /// The attempt the part was made in (`Attempts`). O(1).
     #[must_use]
+    #[inline]
     pub fn attempt(&self) -> u32 {
         self.made.attempt
     }
 
     /// The refinement in force where the part was made. O(1).
     #[must_use]
+    #[inline]
     pub fn refined(&self) -> Option<crate::value::Refinement> {
         self.made.refined
     }
 
     /// The environment the part was made in. O(1).
     #[must_use]
+    #[inline]
     pub fn environment(&self) -> crate::value::Environment {
         self.made.environment
     }
@@ -204,17 +212,20 @@ impl<C: Checkable> Typed<C> {
 
     /// Its type.
     #[must_use]
+    #[inline]
     pub fn type_(&self) -> Value {
         self.type_
     }
 
     /// The binders open in the writer where it was made.
+    #[inline]
     pub fn depth(&self) -> luminus_terms::Depth {
         self.made.depth
     }
 
     /// Its term, to read. A term alone is no part of any rule.
     #[must_use]
+    #[inline]
     pub fn term(&self) -> C {
         self.term
     }
@@ -267,6 +278,28 @@ impl<C: Checkable> Typed<C> {
             return Err(self);
         }
         Ok(self)
+    }
+
+    /// The part, as the rule of a local (`Check::variable`) answers it
+    /// where the local holds the mark of a cell in the frame
+    /// (`Made::frame`): from then on only `end_cell` and the statement
+    /// that opens what `cell` gave take it. It only adds a restriction.
+    pub(crate) fn holding_a_mark(mut self) -> Self {
+        self.made.frame = true;
+        self
+    }
+
+    /// The part, as the bracket of a part walked apart (`Check::part`)
+    /// gives it on: it carries the record of the events of its walk,
+    /// which the rule that takes it places. A record it carried before
+    /// stood inside the walk (`carried_stands`).
+    pub(in crate::kernel) fn walked_apart(mut self, logged: Option<Logged>) -> Self {
+        debug_assert!(
+            self.made.logged.is_none(),
+            "a record stands before another is given"
+        );
+        self.made.logged = logged;
+        self
     }
 }
 
@@ -760,10 +793,38 @@ impl<'s> Typing<'_, 's> {
     /// walked apart, are placed here. The answer has none left to place,
     /// and is written as the solution of its unknown (`fill_unknown`).
     /// O(1).
-    pub fn taken_up(&mut self, mut part: Typed) -> Typed {
+    pub fn taken_up(&mut self, part: Typed) -> Typed {
+        self.carried_stands(part)
+    }
+
+    /// The part, with the record of a walk it carries placed here: for
+    /// a walk taken up (`taken_up`), and for the bracket of a part walked
+    /// apart, where what an inner walk gave stands inside the outer one
+    /// (`walked_apart`). O(1).
+    pub(in crate::kernel) fn carried_stands<C: Checkable>(
+        &mut self,
+        mut part: Typed<C>,
+    ) -> Typed<C> {
         if let Some(logged) = part.made.logged.take() {
             self.count_kept_mut().stands(logged);
         }
+        part
+    }
+
+    /// The part of a value written back (`Check::written_back`): a term
+    /// written at the scope now, whose value is the one it was written
+    /// from, which a comparison then meets as it stands elsewhere, and
+    /// not one evaluated again from the term. O(1).
+    pub(in crate::kernel) fn written_from(
+        &mut self,
+        term: Term,
+        type_: Value,
+        value: Value,
+    ) -> Typed {
+        let environment = self.writer.environment_now();
+        let part = self.part_now(term, type_, environment);
+        part.value
+            .set(Some((value, self.machine.region().dropped())));
         part
     }
 

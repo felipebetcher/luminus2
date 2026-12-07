@@ -298,7 +298,7 @@ impl<'s> Typing<'_, 's> {
     /// the body was made in an attempt given up, and the two types where
     /// they do not fit.
     pub fn body_at_declared(&mut self, member: Member, body: Typed) -> Result<Defined, Refusal> {
-        self.work.alive(body.made.attempt)?;
+        self.work.alive(body.attempt())?;
         let type_ = match self.writer.declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
             _ => return Err(Wrong::Undeclared.into()),
@@ -390,11 +390,11 @@ impl<'s> Typing<'_, 's> {
             None => None,
         };
         self.write_former(member, type_, parameters, tag);
-        self.former(type_.term, parameters)?;
+        self.former(type_.term(), parameters)?;
         self.count_kept_mut().declares(true);
         let waiting = match declared {
             Some(declared) => {
-                let type_ = self.working().evaluate(type_.term, Environment::EMPTY)?;
+                let type_ = self.working().evaluate(type_.term(), Environment::EMPTY)?;
                 self.stands_at_declared(member, type_, declared)?
             }
             None => Vec::new(),
@@ -712,8 +712,8 @@ impl InAttempt<Forming> {
     ) -> Result<(), Refusal> {
         let former = self.read(&*check.work)?.former;
         check.write_constructor(member, former, type_, name);
-        let levels = check.kept.field_levels_of(type_.term);
-        check.constructor(member, type_.term, former, &levels)
+        let levels = check.kept.field_levels_of(type_.term());
+        check.constructor(member, type_.term(), former, &levels)
     }
 
     /// The former has its last constructor: its class is final, and the
@@ -831,7 +831,7 @@ impl InAttempt<DefiningBody> {
     pub fn answer<'s>(self, check: &mut Typing<'_, 's>, body: Typed) -> Result<Defined, Refusal> {
         let defining = self.taken(&*check.work)?;
         let asked = check.asked_at(defining.expected)?;
-        check.work.alive(body.made.attempt)?;
+        check.work.alive(body.attempt())?;
         check.body_fits(&body, asked)?;
         check.definition_ends(defining.begun, &body)?;
         Ok(Defined {

@@ -25,8 +25,10 @@ path.
 
 **The seal.** A part a rule typed is a `Typed`, a type a rule asks a
 part at an `Expected`, and each rule that is a value has its steps.
-Their fields and their makers (`Typing::typed`, `part_now`,
-`given_back`, `expected`) are private to this crate,
+The fields of `Typed`, `Made` and `Expected`, and so their struct
+literals, are private to `kernel/typed.rs`. Their makers and those of
+the steps (`Typing::typed`, `part_now`, `given_back`, `expected`) are
+private to this crate,
 and the trait a rule goes on by (`GoesOn`) is sealed: a crate above has
 one only from a rule of this crate, and reads it through accessors
 that make nothing (`Typed::term`, `type_`, `attempt`, `refined`,

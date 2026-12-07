@@ -484,9 +484,9 @@ impl<'s> OpenEntriesForRules<'s> for Working<'_, 's> {
             // A part made under a refinement the entry was not made under
             // may be of its type only where that refinement holds.
             Shows::Part(part) => {
-                part.made.environment == environment
-                    && part.type_ == type_
-                    && self.machine.region().encloses(part.made.refined, refined)
+                part.environment() == environment
+                    && part.type_() == type_
+                    && self.machine.region().encloses(part.refined(), refined)
             }
             Shows::Type(shown) => shown == type_,
         };

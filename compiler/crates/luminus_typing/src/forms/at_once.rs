@@ -221,12 +221,14 @@ impl<'s> Typing<'_, 's> {
         let environment = self.writer.environment(node);
         self.counting().captured(local, environment);
         let holding = self.kept.local_holding(local);
-        let mut typed = self.typed(node, type_, holding, |builder| {
+        let typed = self.typed(node, type_, holding, |builder| {
             builder
                 .at(level.expect("a node to write has the level of its local"))
                 .term()
         });
-        typed.made.frame = self.counting().holds_frame(type_)?;
-        Ok(typed)
+        Ok(match self.counting().holds_frame(type_)? {
+            true => typed.holding_a_mark(),
+            false => typed,
+        })
     }
 }

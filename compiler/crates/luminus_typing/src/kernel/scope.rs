@@ -549,8 +549,8 @@ impl<'s> ScopeForRules<'s> for Typing<'_, 's> {
         under: u32,
         typed: &Typed<C>,
     ) -> Result<C, Wrong> {
-        let made = (typed.made.depth, typed.made.environment);
-        self.statement_term(at, under, typed.term, made, typed.type_)
+        let made = (typed.depth(), typed.environment());
+        self.statement_term(at, under, typed.term(), made, typed.type_())
     }
 
     fn statement_written(

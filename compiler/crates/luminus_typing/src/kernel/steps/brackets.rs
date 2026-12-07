@@ -675,17 +675,9 @@ impl<'s> Typing<'_, 's> {
         apart: Apart,
         walked: Result<Typed<C>, E>,
     ) -> Result<Typed<C>, E> {
-        let walked = walked.map(|mut typed| {
-            if let Some(inner) = typed.made.logged.take() {
-                self.count_kept_mut().stands(inner);
-            }
-            typed
-        });
+        let walked = walked.map(|typed| self.carried_stands(typed));
         let logged = self.counting().apart_ends(apart);
-        walked.map(|mut typed| {
-            typed.made.logged = logged;
-            typed
-        })
+        walked.map(|typed| typed.walked_apart(logged))
     }
 }
 

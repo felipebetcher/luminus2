@@ -332,13 +332,7 @@ impl<'s> Typing<'_, 's> {
             let environment = self.writer.environment_now();
             self.written_read(term, environment)?;
         }
-        let typed = self.written_here(term, expected.type_());
-        // The term is the value written: the rule that takes it reads the
-        // value it was written from, which a comparison then meets as it
-        // stands elsewhere, and not one evaluated again from the term.
-        typed
-            .value
-            .set(Some((value, self.machine.region().dropped())));
+        let typed = self.written_from(term, expected.type_(), value);
         Ok(Fitted::new(typed, waits, true))
     }
 }
