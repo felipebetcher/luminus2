@@ -656,6 +656,48 @@ end of a binding. There the driver reads what the walk did not
 contradict: held alone, not ending. What they cost is that of the
 other three: one entry kept, and a reading again from it.
 
+### Account 4.4: the search's driver, counted beside the index
+
+The driver is on the branch `feat/search-driver-beside-index`, not
+landed (`replay/search.rs`, about 600 lines, and about 530 changed in
+`paths/index.rs`, `replay.rs`, `replay/uses.rs` and `log/kept.rs`). It
+reads the engine in placement order onto the trail. At a question it
+goes back to the first step that no longer stands: a cut, a take-up, a
+subject said since, a record placed early that was placed since, or the
+class that waited and came out. It reads a record not placed yet at the
+end of the record it was opened in. It answers each question the index
+answers, and the index's answer is the one used. Under `ONE_ACCOUNT_44`
+each question and each answer the final count checks prints a line, and
+`one_account/account44.py` counts them.
+
+The driver reads under the refinements in force where the walk stands,
+and puts none of a branch in force. Ending a refinement and putting it
+in force again changed two verdicts (`library/arc.lus`,
+`tokens/match_address.lus`) with no event read between. A memo dropped
+at the end is read as more than a memo (`failing.md`, A refinement ended
+and put in force again). A class read inside a branch is then read
+without that branch's facts.
+
+| Count | The quick run (876 programs, 0 failed) | The 15 programs, each alone under `pairs=all` (2,209 checks, 90 failed, as without it) |
+|---|---|---|
+| Questions | 212,957 | 3,074,069 |
+| 1. The driver and the index differ | 600 (field 524, before 76); the driver does not stand there in 4,823 more | 8,387 (field 7,706, spent 681); 0 not stood |
+| 2. The index parts from the final count | 532 (Account 2's), of which the driver parts in 8 and is right in 524 | 8,290 (654 choices, the 90 checks; 7,636 others), the driver right in all |
+| 3. The driver parts from the final count | 2,180: 2,172 where it does not reach the point, as the part is placed elsewhere; 8 where a class the walk chose came out otherwise (a binding's end; the index parts there too); 0 by a cut | 0 |
+| 4. The events read | the driver 396,874, the index 232,596 | the driver 9,305,279, the index 3,892,053 |
+
+The quick run's instructions: 1,403.43 G with the account off. With
+the driver's answers used (`ONE_ACCOUNT_44=alone`, the index still asked
+beside it and every line printed), 2,055.13 G, and `loops/written_cell.lus`
+fails (LUS2001 at `again()`). There the driver and the index differ in
+90 `before` answers that the final count checks in none: the slot spent
+after a binding the driver has not read reads every use.
+
+What 4.5 needs first: the 2,172 answers the driver does not reach, read
+where the final run places the part; the answers to `before` checked,
+the reason of `written_cell`; and the cost, which reads 1.7 to 2.4 times
+the index's events and is not yet less than the index's.
+
 ### The commits, in order
 
 Each leaves `main` passing (the quick run, `pairs.sh` on the folders
