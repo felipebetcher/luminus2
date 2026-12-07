@@ -1910,3 +1910,10 @@ side, each concept is a part and a view, and nothing forwards
   `MayNotEnd` and `taken`; `compiled.rs`, `NoLayout`; `captured.rs`). A
   fault that says its place in every case would leave the replay's place
   to the events alone. `replay.rs` is 1,768 lines.
+- The checking of the laws a member states (`luminus_conversion`,
+  `arithmetic/stated_laws.rs`, 985 lines) sits above conversion's knot:
+  it reads with the reader of numbers and nothing of conversion calls
+  it back but the rules above, where a statement ends. It could leave
+  conversion for a crate of its own, as the layout did (`luminus_layout`,
+  reached through `Externals`); the verification of the design of
+  conversion found it (`scratchpad/structure/designs/verify-conversion.md`).
