@@ -75,26 +75,28 @@ and its program is refused with LUS9002. A piece of work that runs past
 the bound of its run is held by a loop that the budgets do not end in
 time: the run writes each piece still running, by program and tuning,
 and fails at once. The bound is 200 s in the quick and the whole run,
-about three times their costliest piece under the load of another
-session, and 800 s in the closing run, ten times its costliest piece
-(`programs.rs`, `hung`). Whoever runs
-a command takes one at three times its usual time as hung and does not
-wait on it: `sample <pid> 2`, then `kill <pid>`. The loop the sample
-shows is the finding.
+about three times the costliest piece of the whole run under the load
+of another session, and 800 s in the closing run, ten times its
+costliest piece (`programs.rs`, `hung`). Whoever runs a command takes
+one at three times its usual time as hung and does not wait on it:
+`sample <pid> 2`, then `kill <pid>`. The loop the sample shows is the
+finding.
 
 One run holds two nets. The first is the marks. It also checks each
-program again under each tuning of `Limits` at its extremes
+program again with each field of `Tuning` at its extremes
 (`luminus_cli/tests/runner`, `tunings`), since no answer depends on how a
-check runs. A memo or a shortcut added to the rules gets its switch in
-`Shortcuts`. The second net is the test of meetings, below. `net=`
-names one.
+check runs: the whole run puts the fields that are no values of one
+another in one check, two checks in all, and the closing run checks
+each field in a check of its own, so that a difference names its field.
+A memo or a shortcut added to the rules gets its switch in `Shortcuts`.
+The second net is the test of meetings, below. `net=` names one.
 
 The whole run tunes what each program of `tests/` writes, over the
 library as written; the closing run alone tunes the library: each file
 of `library/` and of `examples/` under every tuning, each module of the
-library a program reaches checked again under each, and a collection at
-every turn on every program, not only those of `computation/` and
-`loops/`. Where a change reaches a shortcut or the library, run
+library a program reaches checked again under each, the program a round
+of fixes makes, and a collection at every turn on every program, not
+only those of `computation/` and `loops/`. Where a change reaches a shortcut or the library, run
 `tunings=all` on the folders it reaches, `library/` among them.
 
 ## Owed

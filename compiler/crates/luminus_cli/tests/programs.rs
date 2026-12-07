@@ -620,10 +620,10 @@ impl Shared<'_> {
 
 /// How long a piece of work may run, in a run of these tunings, before
 /// the run takes it as one that does not end: about three times the
-/// costliest piece of the quick and of the whole run under the load of
-/// another session, each near 67 s, so that a hung piece fails them in a
-/// few minutes; ten times the costliest piece of the closing run, about
-/// 80 s. A loop of the check that spends a step of its budgets ends
+/// costliest piece of the whole run under the load of another session,
+/// near 75 s (the quick run's is near 30 s), so that a hung piece fails
+/// them in a few minutes; ten times the costliest piece of the closing
+/// run, about 80 s. A loop of the check that spends a step of its budgets ends
 /// there, with LUS9002 on its program; this bound is the last guard, for
 /// a loop that spends none, or whose steps grow dearer as it goes.
 fn hung(tunings: Tunings) -> Duration {
@@ -804,12 +804,21 @@ fn written(
 /// new diagnostic that has a fix of its own. Anything else is written to
 /// `how`: a fix that left its diagnostic, or a round that brought an
 /// error with no fix, which `--fix` would take back.
+///
+/// The program fixed is checked again under the tunings only in the run
+/// that closes a phase. It is a program nobody wrote, a few places off
+/// one the run tunes, as a rewrite of the meetings is, and the whole run
+/// tunes what the programs write.
 fn fixes_hold(
     program: &Program,
     before: &Checked<'_>,
     tunings: Tunings,
     how: &mut String,
 ) -> Result<(), String> {
+    let tunings = match tunings {
+        Tunings::All => Tunings::All,
+        Tunings::None | Tunings::Commit => Tunings::None,
+    };
     let checked = |texts: &Map<PathBuf, String>| {
         let Checked {
             sources, report, ..

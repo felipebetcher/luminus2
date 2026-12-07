@@ -871,13 +871,25 @@ fn about_computing(program: &str) -> bool {
 /// The limits a program is checked under beside the default, each with
 /// how a failure says it: every field of `Tuning` and of `Shortcuts` at
 /// its extremes. `Tuning` is destructured with no rest, so a field added
-/// does not compile until it is run here. The library is tuned only in
-/// the run that closes a phase: each file of it and each example, and
-/// each module of it a program reaches (`tuned_base`). A definition of
-/// the library that passes a budget runs it out at each tuning, and with
-/// nothing kept read again what the walk keeps is found again at each
-/// step, so the modules of the library cost there ten to twenty times
-/// their check as written, the most of a run.
+/// does not compile until it is run here.
+///
+/// The run that closes a phase puts each field at its extreme in a check
+/// of its own, so that a difference names its field. The whole run puts
+/// the fields of one check together where none is a value of another's:
+/// the collections, the order of what a solution wakes, when the count
+/// is replayed and the certificate in one check, the shortcuts, the
+/// stacks and the wakes held to a statement's end in another. Each
+/// extreme is then checked on every program as in the closing run, in
+/// two checks of the program where its own would take six: each check
+/// of a program beside the one as written costs about that check again,
+/// whichever fields it moves.
+///
+/// The library is tuned only in the run that closes a phase: each file
+/// of it and each example, and each module of it a program reaches
+/// (`tuned_base`). A definition of the library that passes a budget runs
+/// it out at each tuning, and with nothing kept read again what the walk
+/// keeps is found again at each step, so the modules of the library cost
+/// there ten to twenty times their check as written, the most of a run.
 pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
     let Tuning {
         collection: _,
@@ -910,6 +922,23 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         collection: Collection { during, after: 0 },
         ..Tuning::default()
     };
+    // What a solution woke is taken up the first woken first: an answer
+    // that follows the order in which unknowns are solved differs here.
+    let first_woken_first = Woken::FirstFirst;
+    // ... and only when the statement around it ends: a rule that meets
+    // an unknown waits for it, and none is spared by a wake taken up
+    // early.
+    let held_to_statement_end = Woken::AtStatementEnd;
+    // The count replayed once each definition is whole, not over each
+    // statement as it is finished: the engine reads the same events in
+    // the same order.
+    let whole = Replayed::Whole;
+    // The replay checks the answers the search's index left
+    // (`Certified`): where the two readings of the path part, the
+    // program says LUS9003 there.
+    let checked = Certified::Checked;
+    // No shortcut, no collection, and the walks on the smallest stacks,
+    // crossing to another often.
     let plain = Tuning {
         collection: Collection {
             during: usize::MAX,
@@ -920,9 +949,7 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
             ..Shortcuts::NONE
         },
         stacks: Stacks::SMALLEST,
-        woken: Woken::LastFirst,
-        replayed: Replayed::AtEachStatement,
-        certified: Certified::Unchecked,
+        ..Tuning::default()
     };
     let mut tunings = Vec::new();
     if run == Tunings::None || run == Tunings::Commit && beside(program) {
@@ -934,72 +961,82 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
     if run == Tunings::All || about_computing(program) {
         tunings.push((tuned(often(0)), "where collections run at every turn"));
     }
-    tunings.extend([
-        (tuned(often(1)), "where collections run often"),
-        // What a solution woke is taken up the first woken first: an
-        // answer that follows the order in which unknowns are solved
-        // differs here.
-        (
-            tuned(Tuning {
-                woken: Woken::FirstFirst,
-                ..Tuning::default()
-            }),
-            "where what a solution wakes is taken up the first woken first",
-        ),
-        // ... and only when the statement around it ends: a rule that
-        // meets an unknown waits for it, and none is spared by a wake
-        // taken up early.
-        (
-            tuned(Tuning {
-                woken: Woken::AtStatementEnd,
-                ..Tuning::default()
-            }),
-            "where what a solution wakes is held to the end of its statement",
-        ),
-        // The count replayed once each definition is whole, not over each
-        // statement as it is finished: the engine reads the same events
-        // in the same order.
-        (
-            tuned(Tuning {
-                replayed: Replayed::Whole,
-                ..Tuning::default()
-            }),
-            "where the count is replayed once each definition is whole",
-        ),
-        // The replay checks the answers the search's index left
-        // (`Certified`): where the two readings of the path part, the
-        // program says LUS9003 there.
-        (
-            tuned(Tuning {
-                certified: Certified::Checked,
-                ..Tuning::default()
-            }),
-            "where the replay checks the answers the search's index left",
-        ),
-        // No shortcut, no collection, and the walks on the smallest
-        // stacks, crossing to another often.
-        (
-            tuned(plain),
-            "with no shortcut, no collection and the smallest stacks",
-        ),
-        // A function computed in binary that has a definition answers by
-        // it: on the numbers the programs write, in more steps than a
-        // test waits for, so within a smaller bound. The programs that
-        // pass it pass 2^22 steps too, so a greater one would only be
-        // paid for in steps that are then not compared.
-        (
-            Limits {
-                steps: 1 << 18,
-                ..tuned(Tuning {
-                    shortcuts: Shortcuts {
-                        computing: false,
-                        ..Shortcuts::ALL
-                    },
+    if run == Tunings::All {
+        tunings.extend([
+            (tuned(often(1)), "where collections run often"),
+            (
+                tuned(Tuning {
+                    woken: first_woken_first,
                     ..Tuning::default()
-                })
-            },
-            "where a function computed in binary answers by its definition",
-        ),
-    ]);
+                }),
+                "where what a solution wakes is taken up the first woken first",
+            ),
+            (
+                tuned(Tuning {
+                    woken: held_to_statement_end,
+                    ..Tuning::default()
+                }),
+                "where what a solution wakes is held to the end of its statement",
+            ),
+            (
+                tuned(Tuning {
+                    replayed: whole,
+                    ..Tuning::default()
+                }),
+                "where the count is replayed once each definition is whole",
+            ),
+            (
+                tuned(Tuning {
+                    certified: checked,
+                    ..Tuning::default()
+                }),
+                "where the replay checks the answers the search's index left",
+            ),
+            (
+                tuned(plain),
+                "with no shortcut, no collection and the smallest stacks",
+            ),
+        ]);
+    } else {
+        tunings.extend([
+            (
+                tuned(Tuning {
+                    woken: first_woken_first,
+                    replayed: whole,
+                    certified: checked,
+                    ..often(1)
+                }),
+                "where collections run often, what a solution wakes is taken up the first \
+                 woken first, and the count is replayed once each definition is whole and \
+                 checks the answers the search's index left",
+            ),
+            (
+                tuned(Tuning {
+                    woken: held_to_statement_end,
+                    ..plain
+                }),
+                "with no shortcut, no collection and the smallest stacks, where what a \
+                 solution wakes is held to the end of its statement",
+            ),
+        ]);
+    }
+    // A function computed in binary that has a definition answers by it:
+    // on the numbers the programs write, in more steps than a test waits
+    // for, so within a smaller bound. The programs that pass it pass 2^22
+    // steps too, so a greater one would only be paid for in steps that
+    // are then not compared.
+    tunings.push((
+        Limits {
+            steps: 1 << 18,
+            ..tuned(Tuning {
+                shortcuts: Shortcuts {
+                    computing: false,
+                    ..Shortcuts::ALL
+                },
+                ..Tuning::default()
+            })
+        },
+        "where a function computed in binary answers by its definition",
+    ));
     tunings
 }
