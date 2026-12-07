@@ -133,141 +133,64 @@ impl<'t, U> Form<'t, U> {
     /// The variable a term is, by its index. O(1).
     #[must_use]
     pub fn variable(self) -> Option<crate::Index> {
-        match self {
-            Self::Variable(index) => Some(index),
-            Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Variable(index) = self {
+            Some(index)
+        } else {
+            None
         }
     }
 
     /// The member a term mentions, and the site it is read at. O(1).
     #[must_use]
     pub fn mention(self) -> Option<(Target, Option<Site>)> {
-        match self {
-            Self::Mention(target, site) => Some((target, site)),
-            Self::Variable(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Mention(target, site) = self {
+            Some((target, site))
+        } else {
+            None
         }
     }
 
     /// The kind, the binders and the result of a function type. O(1).
     #[must_use]
     pub fn function_type(self) -> Option<(Kinded<U>, Binders<'t>, Term)> {
-        match self {
-            Self::FunctionType {
-                kind,
-                binders,
-                result,
-            } => Some((kind, binders, result)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::FunctionType {
+            kind,
+            binders,
+            result,
+        } = self
+        {
+            Some((kind, binders, result))
+        } else {
+            None
         }
     }
 
     /// The kind, the binders and the body of a function. O(1).
     #[must_use]
     pub fn function(self) -> Option<(Kinded<U>, Binders<'t>, Term)> {
-        match self {
-            Self::Function {
-                kind,
-                binders,
-                body,
-            } => Some((kind, binders, body)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Function {
+            kind,
+            binders,
+            body,
+        } = self
+        {
+            Some((kind, binders, body))
+        } else {
+            None
         }
     }
 
     /// The function and the arguments of an application. O(1).
     #[must_use]
     pub fn application(self) -> Option<(Inferable, Terms<'t>)> {
-        match self {
-            Self::Application {
-                function,
-                arguments,
-            } => Some((function, arguments)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Application {
+            function,
+            arguments,
+        } = self
+        {
+            Some((function, arguments))
+        } else {
+            None
         }
     }
 
@@ -311,268 +234,110 @@ impl<'t, U> Form<'t, U> {
     /// The case of a `match`. O(1).
     #[must_use]
     pub fn case(self) -> Option<Case<'t>> {
-        match self {
-            Self::Match(case) => Some(case),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Match(case) = self {
+            Some(case)
+        } else {
+            None
         }
     }
 
     /// The statements and the result of a sequence. O(1).
     #[must_use]
     pub fn sequence(self) -> Option<(Statements<'t>, Term)> {
-        match self {
-            Self::Sequence { statements, result } => Some((statements, result)),
-            Self::Match(..)
-            | Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Sequence { statements, result } = self {
+            Some((statements, result))
+        } else {
+            None
         }
     }
 
     /// The binders of a tuple type. O(1).
     #[must_use]
     pub fn tuple_type(self) -> Option<Binders<'t>> {
-        match self {
-            Self::TupleType { binders } => Some(binders),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::TupleType { binders } = self {
+            Some(binders)
+        } else {
+            None
         }
     }
 
     /// The fields of a tuple. O(1).
     #[must_use]
     pub fn tuple(self) -> Option<Terms<'t>> {
-        match self {
-            Self::Tuple { fields } => Some(fields),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Tuple { fields } = self {
+            Some(fields)
+        } else {
+            None
         }
     }
 
     /// The value a field is read of, and the field. O(1).
     #[must_use]
     pub fn projection(self) -> Option<(Inferable, u32)> {
-        match self {
-            Self::Projection { value, field } => Some((value, field)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Projection { value, field } = self {
+            Some((value, field))
+        } else {
+            None
         }
     }
 
     /// The type and the primitive of a call of a primitive. O(1).
     #[must_use]
     pub fn primitive(self) -> Option<(Term, Primitive<Inferables<'t>, Terms<'t>>)> {
-        match self {
-            Self::Primitive { type_, primitive } => Some((type_, primitive)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Primitive { type_, primitive } = self {
+            Some((type_, primitive))
+        } else {
+            None
         }
     }
 
     /// The goal, the locals and the certificate of a decided hole. O(1).
     #[must_use]
     pub fn decided(self) -> Option<(Term, u32, &'t [u32])> {
-        match self {
-            Self::Decided {
-                goal,
-                locals,
-                certificate,
-            } => Some((goal, locals, certificate)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Decided {
+            goal,
+            locals,
+            certificate,
+        } = self
+        {
+            Some((goal, locals, certificate))
+        } else {
+            None
         }
     }
 
     /// The type, the sign and the magnitude of a number. O(1).
     #[must_use]
     pub fn number(self) -> Option<(Term, bool, &'t [u32])> {
-        match self {
-            Self::Number {
-                type_,
-                negative,
-                magnitude,
-            } => Some((type_, negative, magnitude)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::Number {
+            type_,
+            negative,
+            magnitude,
+        } = self
+        {
+            Some((type_, negative, magnitude))
+        } else {
+            None
         }
     }
 
     /// The type and the items of a list. O(1).
     #[must_use]
     pub fn list(self) -> Option<(Term, Terms<'t>)> {
-        match self {
-            Self::List { type_, items } => Some((type_, items)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::Unknown { .. } => None,
+        if let Self::List { type_, items } = self {
+            Some((type_, items))
+        } else {
+            None
         }
     }
 
     /// An unknown, and how many binders were opened since its scope. O(1).
     #[must_use]
     pub fn unknown(self) -> Option<(U, u32)> {
-        match self {
-            Self::Unknown { unknown, under } => Some((unknown, under)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. } => None,
+        if let Self::Unknown { unknown, under } = self {
+            Some((unknown, under))
+        } else {
+            None
         }
     }
 

@@ -98,93 +98,54 @@ impl<'s> Shape<'s> {
     /// is read in. O(1).
     #[must_use]
     pub fn unknown(self) -> Option<(Unknown, Environment)> {
-        match self {
-            Self::Unknown {
-                unknown,
-                environment,
-            } => Some((unknown, environment)),
-            Self::Sort(..)
-            | Self::FunctionType
-            | Self::Function
-            | Self::TupleType
-            | Self::Tuple(_)
-            | Self::Rigid(..)
-            | Self::Constructed(..)
-            | Self::Local(_)
-            | Self::Neutral(_)
-            | Self::Literal(_) => None,
+        if let Self::Unknown {
+            unknown,
+            environment,
+        } = self
+        {
+            Some((unknown, environment))
+        } else {
+            None
         }
     }
 
     /// The local a value is, as it stands. O(1).
     #[must_use]
     pub fn local(self) -> Option<Local> {
-        match self {
-            Self::Local(local) => Some(local),
-            Self::Sort(..)
-            | Self::FunctionType
-            | Self::Function
-            | Self::TupleType
-            | Self::Tuple(_)
-            | Self::Rigid(..)
-            | Self::Constructed(..)
-            | Self::Unknown { .. }
-            | Self::Neutral(_)
-            | Self::Literal(_) => None,
+        if let Self::Local(local) = self {
+            Some(local)
+        } else {
+            None
         }
     }
 
     /// The neutral a value is, as it stands. O(1).
     #[must_use]
     pub fn neutral(self) -> Option<Neutral> {
-        match self {
-            Self::Neutral(neutral) => Some(neutral),
-            Self::Sort(..)
-            | Self::FunctionType
-            | Self::Function
-            | Self::TupleType
-            | Self::Tuple(_)
-            | Self::Rigid(..)
-            | Self::Constructed(..)
-            | Self::Local(_)
-            | Self::Unknown { .. }
-            | Self::Literal(_) => None,
+        if let Self::Neutral(neutral) = self {
+            Some(neutral)
+        } else {
+            None
         }
     }
 
     /// The number or the list a value is. O(1).
     #[must_use]
     pub fn literal(self) -> Option<Literal> {
-        match self {
-            Self::Literal(literal) => Some(literal),
-            Self::Sort(..)
-            | Self::FunctionType
-            | Self::Function
-            | Self::TupleType
-            | Self::Tuple(_)
-            | Self::Rigid(..)
-            | Self::Constructed(..)
-            | Self::Local(_)
-            | Self::Unknown { .. }
-            | Self::Neutral(_) => None,
+        if let Self::Literal(literal) = self {
+            Some(literal)
+        } else {
+            None
         }
     }
 
     /// The fields of a value of a tuple type. O(1).
     #[must_use]
     pub fn tuple(self) -> Option<Arguments> {
-        match self {
-            Self::Tuple(fields) => Some(fields),
-            Self::Sort(..)
-            | Self::FunctionType
-            | Self::Function
-            | Self::TupleType
-            | Self::Rigid(..)
-            | Self::Constructed(..)
-            | Self::Local(_)
-            | Self::Unknown { .. }
-            | Self::Neutral(_)
-            | Self::Literal(_) => None,
+        if let Self::Tuple(fields) = self {
+            Some(fields)
+        } else {
+            None
         }
     }
 
@@ -216,51 +177,34 @@ impl<'s> HeadShape<'s> {
     /// read in. O(1).
     #[must_use]
     pub fn unknown(self) -> Option<(Unknown, Environment)> {
-        match self {
-            Self::Unknown {
-                unknown,
-                environment,
-            } => Some((unknown, environment)),
-            Self::Local(_)
-            | Self::Definition(_)
-            | Self::Cast { .. }
-            | Self::Member(_)
-            | Self::Unopened(_)
-            | Self::Ap { .. }
-            | Self::Join { .. }
-            | Self::Decided(_) => None,
+        if let Self::Unknown {
+            unknown,
+            environment,
+        } = self
+        {
+            Some((unknown, environment))
+        } else {
+            None
         }
     }
 
     /// The variable at the head of a neutral. O(1).
     #[must_use]
     pub fn local(self) -> Option<Local> {
-        match self {
-            Self::Local(local) => Some(local),
-            Self::Unknown { .. }
-            | Self::Definition(_)
-            | Self::Cast { .. }
-            | Self::Member(_)
-            | Self::Unopened(_)
-            | Self::Ap { .. }
-            | Self::Join { .. }
-            | Self::Decided(_) => None,
+        if let Self::Local(local) = self {
+            Some(local)
+        } else {
+            None
         }
     }
 
     /// The definition a neutral is a call of. O(1).
     #[must_use]
     pub fn definition(self) -> Option<Mentioned<'s>> {
-        match self {
-            Self::Definition(mentioned) => Some(mentioned),
-            Self::Local(_)
-            | Self::Unknown { .. }
-            | Self::Cast { .. }
-            | Self::Member(_)
-            | Self::Unopened(_)
-            | Self::Ap { .. }
-            | Self::Join { .. }
-            | Self::Decided(_) => None,
+        if let Self::Definition(mentioned) = self {
+            Some(mentioned)
+        } else {
+            None
         }
     }
 
@@ -268,16 +212,10 @@ impl<'s> HeadShape<'s> {
     /// O(1).
     #[must_use]
     pub fn member(self) -> Option<Value> {
-        match self {
-            Self::Member(member) => Some(member),
-            Self::Local(_)
-            | Self::Unknown { .. }
-            | Self::Definition(_)
-            | Self::Cast { .. }
-            | Self::Unopened(_)
-            | Self::Ap { .. }
-            | Self::Join { .. }
-            | Self::Decided(_) => None,
+        if let Self::Member(member) = self {
+            Some(member)
+        } else {
+            None
         }
     }
 }
@@ -286,27 +224,30 @@ impl EliminationShape {
     /// The arguments a neutral is applied to, where it is a call. O(1).
     #[must_use]
     pub fn arguments(self) -> Option<Arguments> {
-        match self {
-            Self::Apply(arguments) => Some(arguments),
-            Self::Case(..) | Self::Project(_) | Self::Address(..) => None,
+        if let Self::Apply(arguments) = self {
+            Some(arguments)
+        } else {
+            None
         }
     }
 
     /// The case that takes a neutral apart, its sequence and its cursor. O(1).
     #[must_use]
     pub fn case(self) -> Option<(Closure, u32)> {
-        match self {
-            Self::Case(sequence, cursor) => Some((sequence, cursor)),
-            Self::Apply(_) | Self::Project(_) | Self::Address(..) => None,
+        if let Self::Case(sequence, cursor) = self {
+            Some((sequence, cursor))
+        } else {
+            None
         }
     }
 
     /// The field a neutral is read at, where it is a projection. O(1).
     #[must_use]
     pub fn projection(self) -> Option<u32> {
-        match self {
-            Self::Project(field) => Some(field),
-            Self::Apply(_) | Self::Case(..) | Self::Address(..) => None,
+        if let Self::Project(field) = self {
+            Some(field)
+        } else {
+            None
         }
     }
 }
@@ -344,9 +285,10 @@ impl LiteralShape {
     /// The values of a list: its type and its items. O(1).
     #[must_use]
     pub fn list(self) -> Option<(Value, ListShape)> {
-        match self {
-            Self::List { of, items } => Some((of, items)),
-            Self::Natural { .. } | Self::Offset { .. } | Self::Word { .. } => None,
+        if let Self::List { of, items } = self {
+            Some((of, items))
+        } else {
+            None
         }
     }
 }

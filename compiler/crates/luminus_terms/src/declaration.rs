@@ -453,26 +453,20 @@ impl Declaration {
     /// The type of a definition whose body is not written yet. O(1).
     #[must_use]
     pub fn declared(self) -> Option<Term> {
-        match self {
-            Self::Declared { type_ } => Some(type_),
-            Self::Definition { .. }
-            | Self::External { .. }
-            | Self::StaticCell { .. }
-            | Self::Former { .. }
-            | Self::Constructor { .. } => None,
+        if let Self::Declared { type_ } = self {
+            Some(type_)
+        } else {
+            None
         }
     }
 
     /// The type and the body of a definition. O(1).
     #[must_use]
     pub fn definition(self) -> Option<(Term, Term)> {
-        match self {
-            Self::Definition { type_, body } => Some((type_, body)),
-            Self::Declared { .. }
-            | Self::External { .. }
-            | Self::StaticCell { .. }
-            | Self::Former { .. }
-            | Self::Constructor { .. } => None,
+        if let Self::Definition { type_, body } = self {
+            Some((type_, body))
+        } else {
+            None
         }
     }
 
@@ -494,20 +488,18 @@ impl Declaration {
         Option<u8>,
         bool,
     )> {
-        match self {
-            Self::External {
-                type_,
-                mark,
-                variadic,
-                polarities,
-                depth,
-                on_values,
-            } => Some((type_, mark, variadic, polarities, depth, on_values)),
-            Self::Declared { .. }
-            | Self::Definition { .. }
-            | Self::StaticCell { .. }
-            | Self::Former { .. }
-            | Self::Constructor { .. } => None,
+        if let Self::External {
+            type_,
+            mark,
+            variadic,
+            polarities,
+            depth,
+            on_values,
+        } = self
+        {
+            Some((type_, mark, variadic, polarities, depth, on_values))
+        } else {
+            None
         }
     }
 
@@ -515,13 +507,10 @@ impl Declaration {
     /// O(1).
     #[must_use]
     pub fn static_cell(self) -> Option<(Term, Term)> {
-        match self {
-            Self::StaticCell { type_, call } => Some((type_, call)),
-            Self::Declared { .. }
-            | Self::Definition { .. }
-            | Self::External { .. }
-            | Self::Former { .. }
-            | Self::Constructor { .. } => None,
+        if let Self::StaticCell { type_, call } = self {
+            Some((type_, call))
+        } else {
+            None
         }
     }
 
@@ -529,17 +518,15 @@ impl Declaration {
     /// its tag. O(1).
     #[must_use]
     pub fn former(self) -> Option<(Term, u32, Option<TagWidth>)> {
-        match self {
-            Self::Former {
-                type_,
-                parameters,
-                tag,
-            } => Some((type_, parameters, tag)),
-            Self::Declared { .. }
-            | Self::Definition { .. }
-            | Self::External { .. }
-            | Self::StaticCell { .. }
-            | Self::Constructor { .. } => None,
+        if let Self::Former {
+            type_,
+            parameters,
+            tag,
+        } = self
+        {
+            Some((type_, parameters, tag))
+        } else {
+            None
         }
     }
 
@@ -553,18 +540,16 @@ impl Declaration {
         ConstructorNumber,
         Option<luminus_structures::Name>,
     )> {
-        match self {
-            Self::Constructor {
-                type_,
-                former,
-                number,
-                name,
-            } => Some((type_, former, number, name)),
-            Self::Declared { .. }
-            | Self::Definition { .. }
-            | Self::External { .. }
-            | Self::StaticCell { .. }
-            | Self::Former { .. } => None,
+        if let Self::Constructor {
+            type_,
+            former,
+            number,
+            name,
+        } = self
+        {
+            Some((type_, former, number, name))
+        } else {
+            None
         }
     }
 

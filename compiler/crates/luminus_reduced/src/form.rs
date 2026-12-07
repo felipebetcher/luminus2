@@ -124,36 +124,29 @@ impl<'file> StatementForm<'file> {
     /// The expression a statement is, where it is one.
     #[must_use]
     pub fn expression(self) -> Option<Node> {
-        match self {
-            Self::Expression(node) => Some(node),
-            Self::Definition { .. }
-            | Self::Declaration { .. }
-            | Self::External { .. }
-            | Self::Binding { .. }
-            | Self::Write { .. }
-            | Self::Error => None,
+        if let Self::Expression(node) = self {
+            Some(node)
+        } else {
+            None
         }
     }
 
     /// The binding a statement is, where it is one.
     #[must_use]
     pub fn binding(self) -> Option<Binding<'file>> {
-        match self {
-            Self::Binding {
+        if let Self::Binding {
+            pattern,
+            value,
+            exits,
+        } = self
+        {
+            Some(Binding {
                 pattern,
                 value,
                 exits,
-            } => Some(Binding {
-                pattern,
-                value,
-                exits,
-            }),
-            Self::Definition { .. }
-            | Self::Declaration { .. }
-            | Self::External { .. }
-            | Self::Write { .. }
-            | Self::Expression(_)
-            | Self::Error => None,
+            })
+        } else {
+            None
         }
     }
 }
@@ -356,29 +349,10 @@ impl<'file> Expression<'file> {
     /// one with no name, where it is a constructor.
     #[must_use]
     pub fn constructor(self) -> Option<Option<Name>> {
-        match self {
-            Self::Constructor { name } => Some(name),
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => None,
+        if let Self::Constructor { name } = self {
+            Some(name)
+        } else {
+            None
         }
     }
 
@@ -426,37 +400,19 @@ impl<'file> Expression<'file> {
     /// The `type` an expression is, where it is one.
     #[must_use]
     pub fn inductive_type(self) -> Option<InductiveType<'file>> {
-        match self {
-            Self::Type {
-                name,
-                parameters,
-                constructors,
-            } => Some(InductiveType {
+        if let Self::Type {
+            name,
+            parameters,
+            constructors,
+        } = self
+        {
+            Some(InductiveType {
                 label: name,
                 parameters,
                 constructors,
-            }),
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => None,
+            })
+        } else {
+            None
         }
     }
 
@@ -509,155 +465,53 @@ impl<'file> Expression<'file> {
     /// writes any.
     #[must_use]
     pub fn marked(self) -> Option<Marked> {
-        match self {
-            Self::Marked {
+        if let Self::Marked {
+            mark,
+            lowest,
+            constant,
+            operand,
+        } = self
+        {
+            Some(Marked {
                 mark,
                 lowest,
                 constant,
                 operand,
-            } => Some(Marked {
-                mark,
-                lowest,
-                constant,
-                operand,
-            }),
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => None,
+            })
+        } else {
+            None
         }
     }
 
     /// The binders of a tuple type, where the expression is one.
     #[must_use]
     pub fn tuple_type(self) -> Option<Children<'file>> {
-        match self {
-            Self::TupleType { binders } => Some(binders),
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => None,
+        if let Self::TupleType { binders } = self {
+            Some(binders)
+        } else {
+            None
         }
     }
 
     /// Whether an expression is `_`.
     #[must_use]
     pub fn is_hole(self) -> bool {
-        match self {
-            Self::Hole => true,
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => false,
-        }
+        matches!(self, Self::Hole)
     }
 
     /// Whether an expression is `Type`.
     #[must_use]
     pub fn is_sort(self) -> bool {
-        match self {
-            Self::Sort => true,
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => false,
-        }
+        matches!(self, Self::Sort)
     }
 
     /// The entries of a tuple value, where the expression is one.
     #[must_use]
     pub fn tuple(self) -> Option<Children<'file>> {
-        match self {
-            Self::Tuple { entries } => Some(entries),
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => None,
+        if let Self::Tuple { entries } = self {
+            Some(entries)
+        } else {
+            None
         }
     }
 
@@ -665,90 +519,33 @@ impl<'file> Expression<'file> {
     /// expression is one.
     #[must_use]
     pub fn repeated(self) -> Option<(Node, Node)> {
-        match self {
-            Self::Array { item, count } => Some((item, count)),
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => None,
+        if let Self::Array { item, count } = self {
+            Some((item, count))
+        } else {
+            None
         }
     }
 
     /// The literal an expression is, with its kind, where it is one.
     #[must_use]
     pub fn literal(self) -> Option<(LiteralKind, Literal)> {
-        match self {
-            Self::Literal { kind, literal } => Some((kind, literal)),
-            Self::Name(_)
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => None,
+        if let Self::Literal { kind, literal } = self {
+            Some((kind, literal))
+        } else {
+            None
         }
     }
 
     /// The operation an expression is, by what its operators are.
     #[must_use]
     pub fn operation(self) -> Option<OperationForm<'file>> {
-        match self {
-            Self::Operation { level, operands } => Some(match level {
+        if let Self::Operation { level, operands } = self {
+            Some(match level {
                 Level::Product | Level::Sum => OperationForm::Arithmetic(operands),
                 Level::Comparison => OperationForm::Comparison(operands),
-            }),
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Error => None,
+            })
+        } else {
+            None
         }
     }
 
@@ -756,29 +553,10 @@ impl<'file> Expression<'file> {
     /// expression is an operand.
     #[must_use]
     pub fn operand(self) -> Option<(Node, Children<'file>)> {
-        match self {
-            Self::Operand { primary, postfixes } => Some((primary, postfixes)),
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Match { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => None,
+        if let Self::Operand { primary, postfixes } = self {
+            Some((primary, postfixes))
+        } else {
+            None
         }
     }
 }
@@ -1017,15 +795,10 @@ impl<'file> Postfix<'file> {
     /// The entries a postfix calls with, where it is a call.
     #[must_use]
     pub fn call(self) -> Option<Children<'file>> {
-        match self {
-            Self::Call(entries) => Some(entries),
-            Self::Field(_)
-            | Self::Dereference
-            | Self::Pointer
-            | Self::Break
-            | Self::Index(_)
-            | Self::Constructor
-            | Self::Error => None,
+        if let Self::Call(entries) = self {
+            Some(entries)
+        } else {
+            None
         }
     }
 }
@@ -1090,18 +863,20 @@ impl<'file> Pattern<'file> {
     /// takes it apart.
     #[must_use]
     pub fn apart(self) -> Option<(Head, Children<'file>)> {
-        match self {
-            Self::Apart { head, fields, .. } => Some((head, fields)),
-            Self::Binder { .. } | Self::Alternatives { .. } | Self::Error => None,
+        if let Self::Apart { head, fields, .. } = self {
+            Some((head, fields))
+        } else {
+            None
         }
     }
 
     /// The name a pattern that takes nothing apart binds; none for `_`.
     #[must_use]
     pub fn binder_name(self) -> Option<Name> {
-        match self {
-            Self::Binder { name, .. } => name,
-            Self::Apart { .. } | Self::Alternatives { .. } | Self::Error => None,
+        if let Self::Binder { name, .. } = self {
+            name
+        } else {
+            None
         }
     }
 
@@ -1110,30 +885,29 @@ impl<'file> Pattern<'file> {
     /// visibility).
     #[must_use]
     pub fn on_module(self) -> Option<Children<'file>> {
-        match self {
-            Self::Apart {
-                head,
-                fields,
-                alias: None,
-            } if head.is_tuple() => Some(fields),
-            Self::Binder { .. } | Self::Apart { .. } | Self::Alternatives { .. } | Self::Error => {
-                None
-            }
+        if let Self::Apart {
+            head,
+            fields,
+            alias: None,
+        } = self
+            && head.is_tuple()
+        {
+            Some(fields)
+        } else {
+            None
         }
     }
 
     /// Whether a pattern binds nothing and takes nothing apart: `_`.
     #[must_use]
     pub fn discards(self) -> bool {
-        match self {
+        matches!(
+            self,
             Self::Binder {
                 name: None,
                 alias: None,
-            } => true,
-            Self::Binder { .. } | Self::Apart { .. } | Self::Alternatives { .. } | Self::Error => {
-                false
             }
-        }
+        )
     }
 
     /// The name `as` gives the whole value.
@@ -1189,13 +963,15 @@ impl BinderForm {
     /// `name: type`; none for a name given back, `...` and an error.
     #[must_use]
     pub fn bound(self) -> Option<(Name, Node)> {
-        match self {
-            Self::Binder {
-                name,
-                declared_type,
-                ..
-            } => Some((name, declared_type)),
-            Self::Given { .. } | Self::Variadic | Self::Error => None,
+        if let Self::Binder {
+            name,
+            declared_type,
+            ..
+        } = self
+        {
+            Some((name, declared_type))
+        } else {
+            None
         }
     }
 
@@ -1221,10 +997,7 @@ impl BinderForm {
     /// Whether the binder is `...`.
     #[must_use]
     pub fn is_variadic(self) -> bool {
-        match self {
-            Self::Variadic => true,
-            Self::Binder { .. } | Self::Given { .. } | Self::Error => false,
-        }
+        matches!(self, Self::Variadic)
     }
 }
 

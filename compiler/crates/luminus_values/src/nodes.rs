@@ -613,32 +613,20 @@ impl Head {
     /// The variable a neutral waits on, where its head is one. O(1).
     #[must_use]
     pub fn local(self) -> Option<Local> {
-        match self {
-            Self::Local(local) => Some(local),
-            Self::Unknown(_)
-            | Self::Definition(_)
-            | Self::Cast(_)
-            | Self::Ap(_)
-            | Self::Decided(_)
-            | Self::Member(_)
-            | Self::Unopened(_)
-            | Self::Join(..) => None,
+        if let Self::Local(local) = self {
+            Some(local)
+        } else {
+            None
         }
     }
 
     /// The unknown a neutral waits on, where its head is one. O(1).
     #[must_use]
     pub(crate) fn unknown(self) -> Option<Flexible> {
-        match self {
-            Self::Unknown(flexible) => Some(flexible),
-            Self::Local(_)
-            | Self::Definition(_)
-            | Self::Cast(_)
-            | Self::Ap(_)
-            | Self::Decided(_)
-            | Self::Member(_)
-            | Self::Unopened(_)
-            | Self::Join(..) => None,
+        if let Self::Unknown(flexible) = self {
+            Some(flexible)
+        } else {
+            None
         }
     }
 
@@ -646,32 +634,20 @@ impl Head {
     /// O(1).
     #[must_use]
     pub fn definition(self) -> Option<Mention> {
-        match self {
-            Self::Definition(mention) => Some(mention),
-            Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Cast(_)
-            | Self::Ap(_)
-            | Self::Decided(_)
-            | Self::Member(_)
-            | Self::Unopened(_)
-            | Self::Join(..) => None,
+        if let Self::Definition(mention) = self {
+            Some(mention)
+        } else {
+            None
         }
     }
 
     /// The cast at the head of a neutral, where it is one. O(1).
     #[must_use]
     pub fn cast(self) -> Option<Cast> {
-        match self {
-            Self::Cast(cast) => Some(cast),
-            Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Definition(_)
-            | Self::Ap(_)
-            | Self::Decided(_)
-            | Self::Member(_)
-            | Self::Unopened(_)
-            | Self::Join(..) => None,
+        if let Self::Cast(cast) = self {
+            Some(cast)
+        } else {
+            None
         }
     }
 
@@ -679,16 +655,10 @@ impl Head {
     /// arguments, where it is one. O(1).
     #[must_use]
     pub fn member(self) -> Option<Rigid> {
-        match self {
-            Self::Member(rigid) => Some(rigid),
-            Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Definition(_)
-            | Self::Cast(_)
-            | Self::Ap(_)
-            | Self::Decided(_)
-            | Self::Unopened(_)
-            | Self::Join(..) => None,
+        if let Self::Member(rigid) = self {
+            Some(rigid)
+        } else {
+            None
         }
     }
 
@@ -696,16 +666,10 @@ impl Head {
     /// environment, where it is one. O(1).
     #[must_use]
     pub fn unopened(self) -> Option<Closure> {
-        match self {
-            Self::Unopened(closure) => Some(closure),
-            Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Definition(_)
-            | Self::Cast(_)
-            | Self::Ap(_)
-            | Self::Decided(_)
-            | Self::Member(_)
-            | Self::Join(..) => None,
+        if let Self::Unopened(closure) = self {
+            Some(closure)
+        } else {
+            None
         }
     }
 
@@ -713,16 +677,10 @@ impl Head {
     /// cursor, where it is one. O(1).
     #[must_use]
     pub(crate) fn join(self) -> Option<(Closure, u32)> {
-        match self {
-            Self::Join(sequence, cursor) => Some((sequence, cursor)),
-            Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Definition(_)
-            | Self::Cast(_)
-            | Self::Ap(_)
-            | Self::Decided(_)
-            | Self::Member(_)
-            | Self::Unopened(_) => None,
+        if let Self::Join(sequence, cursor) = self {
+            Some((sequence, cursor))
+        } else {
+            None
         }
     }
 }
@@ -742,9 +700,10 @@ impl Elimination {
     /// The arguments a neutral is applied to, where it is a call. O(1).
     #[must_use]
     pub fn arguments(self) -> Option<Arguments> {
-        match self {
-            Self::Apply(arguments) => Some(arguments),
-            Self::Case(..) | Self::Project(_) | Self::Address(..) => None,
+        if let Self::Apply(arguments) = self {
+            Some(arguments)
+        } else {
+            None
         }
     }
 
@@ -752,9 +711,10 @@ impl Elimination {
     /// where it is one. O(1).
     #[must_use]
     pub fn case(self) -> Option<(Closure, u32)> {
-        match self {
-            Self::Case(sequence, cursor) => Some((sequence, cursor)),
-            Self::Apply(_) | Self::Project(_) | Self::Address(..) => None,
+        if let Self::Case(sequence, cursor) = self {
+            Some((sequence, cursor))
+        } else {
+            None
         }
     }
 
@@ -762,9 +722,10 @@ impl Elimination {
     /// projection. O(1).
     #[must_use]
     pub fn projection(self) -> Option<u32> {
-        match self {
-            Self::Project(field) => Some(field),
-            Self::Apply(_) | Self::Case(..) | Self::Address(..) => None,
+        if let Self::Project(field) = self {
+            Some(field)
+        } else {
+            None
         }
     }
 
@@ -772,9 +733,10 @@ impl Elimination {
     /// step, where it is one. O(1).
     #[must_use]
     pub fn address(self) -> Option<(Closure, Addressed)> {
-        match self {
-            Self::Address(type_, step) => Some((type_, step)),
-            Self::Apply(_) | Self::Case(..) | Self::Project(_) => None,
+        if let Self::Address(type_, step) = self {
+            Some((type_, step))
+        } else {
+            None
         }
     }
 }
@@ -859,31 +821,35 @@ impl LiteralNode {
     /// A number above another: its type, by how much, and the rest. O(1).
     #[must_use]
     pub(crate) fn offset(self) -> Option<(Rigid, Magnitude, Value)> {
-        match self {
-            Self::Offset { of, by, rest } => Some((of, by, rest)),
-            Self::Natural { .. } | Self::Word { .. } | Self::List { .. } => None,
+        if let Self::Offset { of, by, rest } = self {
+            Some((of, by, rest))
+        } else {
+            None
         }
     }
 
     /// An integer of a fixed type: its type, its sign and its magnitude. O(1).
     #[must_use]
     pub fn word(self) -> Option<(Value, bool, Magnitude)> {
-        match self {
-            Self::Word {
-                of,
-                negative,
-                magnitude,
-            } => Some((of, negative, magnitude)),
-            Self::Natural { .. } | Self::Offset { .. } | Self::List { .. } => None,
+        if let Self::Word {
+            of,
+            negative,
+            magnitude,
+        } = self
+        {
+            Some((of, negative, magnitude))
+        } else {
+            None
         }
     }
 
     /// The values of a list: its type and its items. O(1).
     #[must_use]
     pub fn list(self) -> Option<(Rigid, ListItems)> {
-        match self {
-            Self::List { of, items } => Some((of, items)),
-            Self::Natural { .. } | Self::Offset { .. } | Self::Word { .. } => None,
+        if let Self::List { of, items } = self {
+            Some((of, items))
+        } else {
+            None
         }
     }
 }

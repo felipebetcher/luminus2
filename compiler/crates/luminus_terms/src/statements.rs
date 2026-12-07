@@ -378,15 +378,17 @@ impl<'t> SequenceStatement<'t> {
     )]
     #[must_use]
     pub fn bind(self) -> Option<(Term, Option<Name>, Option<Class>, bool, Term)> {
-        match self {
-            Self::Bind {
-                type_,
-                name,
-                mark,
-                constant,
-                value,
-            } => Some((type_, name, mark, constant, value)),
-            Self::Open { .. } | Self::Case(..) | Self::Join { .. } => None,
+        if let Self::Bind {
+            type_,
+            name,
+            mark,
+            constant,
+            value,
+        } = self
+        {
+            Some((type_, name, mark, constant, value))
+        } else {
+            None
         }
     }
 
@@ -394,18 +396,20 @@ impl<'t> SequenceStatement<'t> {
     /// O(1).
     #[must_use]
     pub fn open(self) -> Option<(Inferable, BranchNames<'t>)> {
-        match self {
-            Self::Open { value, names } => Some((value, names)),
-            Self::Bind { .. } | Self::Case(..) | Self::Join { .. } => None,
+        if let Self::Open { value, names } = self {
+            Some((value, names))
+        } else {
+            None
         }
     }
 
     /// A case that takes a value apart, with its rest. O(1).
     #[must_use]
     pub fn case(self) -> Option<Take<'t>> {
-        match self {
-            Self::Case(take) => Some(take),
-            Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => None,
+        if let Self::Case(take) = self {
+            Some(take)
+        } else {
+            None
         }
     }
 
@@ -444,15 +448,16 @@ impl<'t> SequenceStatement<'t> {
     /// The type of each hypothesis of the rest of a case, with how many
     /// of the names of the statement it stands under.
     pub fn stated(self) -> impl Iterator<Item = (Term, u32)> + use<'t> {
-        let (names, hypotheses) = match self {
-            Self::Case(take) => (take.rest.names.len(), take.rest.hypotheses),
-            Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => (
+        let (names, hypotheses) = if let Self::Case(take) = self {
+            (take.rest.names.len(), take.rest.hypotheses)
+        } else {
+            (
                 0,
                 Terms {
                     words: &[],
                     offsets: Offsets::NONE,
                 },
-            ),
+            )
         };
         let fields = (names - hypotheses.len()) as u32;
         hypotheses
