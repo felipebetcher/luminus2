@@ -81,7 +81,7 @@ fn monoid_member(
             binder + 1,
             |_, _| None,
             |check, _, local, mark| check.checker.scope.enter_marked(None, local, mark),
-            |check, _, result| crate::walk::entries::check_against(check, value, result),
+            |check, _, result| Ok(crate::walk::entries::check_against(check, value, result)?),
         );
         check.checker.scope.leave(depth);
         Ok((written, asked.type_(), function?))

@@ -884,7 +884,7 @@ pub(crate) fn initialized(
     let initialized = luminus_rules::enumerations::ContentForm::Initialized.number();
     if takes_its_type {
         return construct_numbered(check, node, expected, initialized, move |check, asked| {
-            check_against(check, node, asked)
+            Ok(check_against(check, node, asked)?)
         })
         .map(Some);
     }

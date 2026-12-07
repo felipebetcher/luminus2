@@ -522,7 +522,7 @@ impl Rows {
                             crate::paths::path_end::Leaves::Around(around),
                             Some(expected),
                         ),
-                        None => check_against(check, body, expected),
+                        None => Ok(check_against(check, body, expected)?),
                     }
                 }
             },

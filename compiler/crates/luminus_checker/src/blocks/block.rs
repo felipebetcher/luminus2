@@ -374,9 +374,9 @@ pub(crate) fn block_value(
                 }
                 return checked(&mut check.tokens(), value, typed, expected);
             }
-            check_against(check, value, expected)
+            Ok(check_against(check, value, expected)?)
         }
-        (Some(value), None) => infer(check, value),
+        (Some(value), None) => Ok(infer(check, value)?),
         (None, None) => unit(&mut check.tokens(), node),
         (None, Some(expected)) => {
             // An end of the type of the environment in force waits for

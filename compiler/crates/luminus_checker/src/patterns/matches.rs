@@ -82,7 +82,7 @@ pub(crate) fn scrutinee_walked<'s>(
             (None, Some(pattern)) => {
                 crate::blocks::statement::taken_apart(check, scrutinee, pattern)
             }
-            (None, None) => infer(check, scrutinee),
+            (None, None) => Ok(infer(check, scrutinee)?),
         })
     })?;
     walked.named(check, scrutinee, began)

@@ -229,7 +229,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
                     awaited,
                 )
             }
-            None => check_against(check, value, expected),
+            None => Ok(check_against(check, value, expected)?),
         })
         .and_then(|body| finish(check, first).map(|()| body))
     })?;

@@ -266,7 +266,7 @@ impl Rows {
                 crate::writes::under_binders(check, (&rebinding, level), |check| {
                     luminus_checker_tokens::in_front::body(check, (asked, ends), |check| {
                         crate::places::place::binder_cells(check, body, &cells)?;
-                        check_against(check, body, asked)
+                        Ok(check_against(check, body, asked)?)
                     })
                 })
             },

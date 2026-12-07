@@ -219,7 +219,7 @@ pub(crate) fn label<'s>(
                     let entry = luminus_checker_tokens::in_front::body(
                         check,
                         (own, Some(ends.place())),
-                        |check| check_against(check, node, own),
+                        |check| Ok(check_against(check, node, own)?),
                     );
                     end_ends(check, ends)?;
                     let entry = entry?;

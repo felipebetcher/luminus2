@@ -301,7 +301,7 @@ pub(crate) fn taken_apart(check: &mut Walking<'_>, value: Node, pattern: Node) -
             let whole = crate::operators::operation::Read::Whole;
             operand(check, value, primary, postfixes, (whole, None))
         }
-        _ => infer(check, value),
+        _ => Ok(infer(check, value)?),
     }
 }
 

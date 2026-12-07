@@ -839,7 +839,7 @@ fn element_address(
     let walked = luminus_rules::Typing::part_apart(check, |check| {
         let type_ = check.checker.rules.writing().written_typed(type_)?;
         let expected = check.typing().as_expected(&type_)?;
-        crate::walk::entries::check_against(check, index, expected)
+        Ok::<_, Stop>(crate::walk::entries::check_against(check, index, expected)?)
     })?;
     let index = Operand::Walked {
         node: index,
@@ -1018,7 +1018,7 @@ fn held_at(check: &mut Walking<'_>, value: Node, held: Value) -> Stopping<Operan
     let part = luminus_rules::Typing::part_apart(check, |check| {
         let type_ = check.checker.rules.writing().written_typed(held)?;
         let expected = check.typing().as_expected(&type_)?;
-        crate::walk::entries::check_against(check, value, expected)
+        Ok::<_, Stop>(crate::walk::entries::check_against(check, value, expected)?)
     })?;
     Ok(Operand::Walked { node: value, part })
 }

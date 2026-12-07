@@ -140,7 +140,7 @@ pub(super) fn transport<'s>(
                     ))
                 });
             let Some((name, mark)) = named else {
-                return check_against(check, *body, expected);
+                return Ok(check_against(check, *body, expected)?);
             };
             // The binding is held as the variable is.
             let mut writing = Writing::new(&mut check.tokens(), 1, Some(expected));

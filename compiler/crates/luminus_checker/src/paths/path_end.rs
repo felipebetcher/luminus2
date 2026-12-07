@@ -181,7 +181,7 @@ pub(crate) fn leave<'s>(
                 && hands_on(check, value)
             {
                 crate::writes::hand_on(check, value, ends);
-                return crate::walk::entries::check_against(check, value, expected);
+                return Ok(crate::walk::entries::check_against(check, value, expected)?);
             }
             if check
                 .frames

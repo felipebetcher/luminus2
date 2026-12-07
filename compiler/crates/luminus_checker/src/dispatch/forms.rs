@@ -273,7 +273,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         // of it.
         Expression::List { .. } => {
             let expected = unknown_expected(check.checker(), node)?;
-            check_against(check, node, expected)
+            Ok(check_against(check, node, expected)?)
         }
         // `function () { body }` where nothing is expected is a function
         // with no value (`language/syntax.md`, Functions).

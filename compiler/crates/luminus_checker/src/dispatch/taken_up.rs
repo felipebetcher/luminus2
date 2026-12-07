@@ -117,7 +117,7 @@ impl<'s> Step<'s> {
     /// was given none.
     fn go_on(self, check: &mut Walking<'s>) -> Stopping<Typed> {
         match self {
-            Self::Check { node, expected } => check_against(check, node, expected),
+            Self::Check { node, expected } => Ok(check_against(check, node, expected)?),
             Self::Type {
                 node,
                 part,

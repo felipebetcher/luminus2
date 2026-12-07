@@ -41,7 +41,7 @@ pub(crate) fn function_body<'s, T>(
 /// binders or its own.
 pub(crate) fn body<'s>(check: &mut Walking<'s>, body: Node, result: Expected) -> Stopping<Typed> {
     luminus_structures::setting::with(check, crate::walk::statement::Body(Some(body)), |check| {
-        check_against(check, body, result)
+        Ok(check_against(check, body, result)?)
     })
 }
 

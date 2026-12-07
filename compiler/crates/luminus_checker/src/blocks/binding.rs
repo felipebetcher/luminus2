@@ -269,8 +269,8 @@ pub(crate) fn bind_with<'s>(
                 _ if crate::paths::labels::jumps_out(check, value) => {
                     crate::paths::labels::label(check, value, expected)
                 }
-                Some(expected) => check_against(check, value, expected),
-                None => infer(check, value),
+                Some(expected) => Ok(check_against(check, value, expected)?),
+                None => Ok(infer(check, value)?),
             })?;
         typed.map_err(|stop| blame(&mut check.checker, stop, at_node(value)))
     })?;

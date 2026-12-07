@@ -281,7 +281,9 @@ fn rebuilt(
             luminus_rules::Typing::part_apart(check, |check| {
                 let type_ = check.checker.rules.writing().written_typed(field_type)?;
                 let expected = check.typing().as_expected(&type_)?;
-                crate::walk::entries::check_against(check, value, expected)
+                Ok::<_, luminus_checker_state::checker::Stop>(crate::walk::entries::check_against(
+                    check, value, expected,
+                )?)
             })?
         } else {
             let mut inner = path.to_vec();

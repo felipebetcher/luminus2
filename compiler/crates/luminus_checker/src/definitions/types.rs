@@ -279,7 +279,7 @@ fn type_labelled<'s>(
         items.extend(as_written(&binders));
         let depth = check.checker.scope.entries().len();
         let result = |check: &mut Walking<'_>| match form.result {
-            Some(result) => infer(check, result),
+            Some(result) => Ok(infer(check, result)?),
             None if written_stated == all.len() => {
                 at_parameters(&mut check.tokens(), former, depth, stated)
             }

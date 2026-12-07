@@ -40,10 +40,11 @@ use crate::dispatch::forms::{check_form, infer_form};
 use crate::walk::root::Walking;
 use crate::walk::steps::{Step, postpone};
 use luminus_abstract_syntax::{Node, OperationForm};
-use luminus_checker_report::blame::{blame, text};
+use luminus_checker_report::blame::{blame, text, wait_said};
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{Ended, Ending};
 use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -78,7 +79,7 @@ pub(crate) fn unknown_expected(
 }
 
 /// An expression, typed.
-pub(crate) fn infer<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
+pub(crate) fn infer<'s>(check: &mut Walking<'s>, node: Node) -> Ending<Typed> {
     infer_meeting(check, node, None)
 }
 
@@ -88,7 +89,7 @@ pub(crate) fn infer_meeting<'s>(
     check: &mut Walking<'s>,
     node: Node,
     result: Option<Expected>,
-) -> Stopping<Typed> {
+) -> Ending<Typed> {
     stand_at(check.tokens().checker, at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
@@ -98,7 +99,7 @@ pub(crate) fn infer_meeting<'s>(
             Ok(typed)
         })
     })
-    .map_err(|stop| blame(&mut check.checker, stop, at_node(node)))
+    .map_err(|stop| part_failed(check, stop, node))
 }
 
 /// An expression typed at the type expected.
@@ -106,7 +107,7 @@ pub(crate) fn check_against<'s>(
     check: &mut Walking<'s>,
     node: Node,
     expected: Expected,
-) -> Stopping<Typed> {
+) -> Ending<Typed> {
     stand_at(check.tokens().checker, at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
@@ -116,7 +117,18 @@ pub(crate) fn check_against<'s>(
             Ok(typed)
         })
     })
-    .map_err(|stop| blame(&mut check.checker, stop, at_node(node)))
+    .map_err(|stop| part_failed(check, stop, node))
+}
+
+/// What leaves a part's door, its walk failed: what a rule refused is
+/// said at the part, and so is a wait (`wait_said`). A step that meets
+/// an unknown keeps its work, so a wait out of a part was kept by no
+/// place: it is LUS2002 where the definition is finishing, nothing where
+/// a part failed, and otherwise a fault of the compiler, named at the
+/// part and not where its statement ends.
+fn part_failed(check: &mut Walking<'_>, stop: Stop, node: Node) -> Ended {
+    let stop = blame(&mut check.checker, stop, at_node(node));
+    wait_said(&mut check.checker, stop, at_node(node))
 }
 
 /// The term of an expression that stands where a type is written, and the
@@ -173,7 +185,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
         // `grouped`): `ghost { 0 < n }`.
         None if statement.expression(node).part_with_ends().is_some() => {
             let expected = check.typing().any_type()?;
-            check_against(check, node, expected)
+            Ok(check_against(check, node, expected)?)
         }
         Some(OperationForm::Arithmetic(_)) | None => {
             let typed = infer(check, node)?;
