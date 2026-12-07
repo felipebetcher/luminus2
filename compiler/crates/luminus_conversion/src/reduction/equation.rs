@@ -171,6 +171,13 @@ impl<'s> EquationForRules<'s> for Converting<'_, 's> {
     }
 }
 
+/// The parameters of a type and its two constructors of one field each,
+/// with their fields at the parameters (`sides`).
+type Sides = (
+    u32,
+    Vec<(ConstructorNumber, crate::types::telescope::Telescope)>,
+);
+
 impl<'s> Converting<'_, 's> {
     /// A spine whose lowest node is a call of a declared function whose
     /// result names its value (`spine.rs`): the call computed. A call at
@@ -1090,16 +1097,7 @@ impl<'s> Converting<'_, 's> {
     /// each with its fields at the type's parameters, and how many
     /// parameters the type has; none for any other type. O(the
     /// constructors).
-    fn sides(
-        &mut self,
-        former: crate::value::RigidNode,
-    ) -> Result<
-        Option<(
-            u32,
-            Vec<(ConstructorNumber, crate::types::telescope::Telescope)>,
-        )>,
-        Wrong,
-    > {
+    fn sides(&mut self, former: crate::value::RigidNode) -> Result<Option<Sides>, Wrong> {
         let constructors = self
             .machine
             .constructor_mentions(self.writer, former.mention());
