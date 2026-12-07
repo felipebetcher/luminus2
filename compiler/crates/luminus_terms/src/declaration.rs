@@ -61,7 +61,7 @@ impl Polarities {
     /// this.
     // tidy(constant): a bound: the binders of a declared former a polarity can be stated of, three
     // bits each in one word; naming one past it is LUS1015
-    pub const BINDERS: u32 = 21;
+    const BINDERS: u32 = 21;
 
     /// The polarity of the binder at `position`.
     #[must_use]
@@ -116,7 +116,7 @@ pub enum Kinded<U> {
 
 impl<U> Kinded<U> {
     /// The same kind for a reader to whom an unknown is a `V`.
-    pub fn with_unknown<V>(self, change: impl FnOnce(U) -> V) -> Kinded<V> {
+    pub(crate) fn with_unknown<V>(self, change: impl FnOnce(U) -> V) -> Kinded<V> {
         match self {
             Self::Is(kind) => Kinded::Is(kind),
             Self::Waits(unknown) => Kinded::Waits(change(unknown)),
@@ -215,7 +215,7 @@ pub struct Termination {
 impl Termination {
     /// The same statement with each member its places name renamed.
     #[must_use]
-    pub fn renamed(&self, target: &mut impl FnMut(Target) -> Target) -> Self {
+    fn renamed(&self, target: &mut impl FnMut(Target) -> Target) -> Self {
         let Self {
             closed,
             order,
@@ -249,12 +249,12 @@ impl Termination {
 /// type, so a log that is wrong is refused there and accepts nothing.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Stated {
-    pub acts: Acts,
-    pub termination: Option<Termination>,
-    pub known: Option<Known>,
-    pub gives_proof: bool,
-    pub budget: Option<std::num::NonZeroU64>,
-    pub only_when_closed: bool,
+    pub(crate) acts: Acts,
+    pub(crate) termination: Option<Termination>,
+    pub(crate) known: Option<Known>,
+    pub(crate) gives_proof: bool,
+    pub(crate) budget: Option<std::num::NonZeroU64>,
+    pub(crate) only_when_closed: bool,
     pub logs: Box<[Log]>,
 }
 
@@ -270,7 +270,7 @@ pub struct Log {
 impl Stated {
     /// The same statements with each member they name renamed.
     #[must_use]
-    pub fn renamed(&self, target: &mut impl FnMut(Target) -> Target) -> Self {
+    pub(crate) fn renamed(&self, target: &mut impl FnMut(Target) -> Target) -> Self {
         let Self {
             acts,
             termination,
@@ -326,7 +326,7 @@ pub struct Holds {
 impl Holds {
     /// The same place with the member it reads through renamed.
     #[must_use]
-    pub fn renamed(&self, target: &mut impl FnMut(Target) -> Target) -> Self {
+    fn renamed(&self, target: &mut impl FnMut(Target) -> Target) -> Self {
         let Self { at, through } = self;
         Self {
             at: at.clone(),
@@ -341,7 +341,7 @@ impl Holds {
 /// of its type and, for a definition, of its body.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Written {
-    pub declared: u32,
+    pub(crate) declared: u32,
     pub defined: u32,
 }
 

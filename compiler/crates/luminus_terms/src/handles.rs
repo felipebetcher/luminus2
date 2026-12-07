@@ -80,7 +80,7 @@ impl<'t> Offsets<'t> {
 
 /// What a `Site` indexes.
 #[derive(Debug)]
-pub struct SiteMark;
+pub(crate) struct SiteMark;
 
 /// The site of a mention or of a sort, a number of its block. Reading a
 /// block at a site of another block makes the path of the two.

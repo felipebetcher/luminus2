@@ -19,7 +19,7 @@ pub struct SyntaxError {
     /// The offset of the first byte the error stands at.
     pub start: u32,
     /// The offset one past the last.
-    pub end: u32,
+    pub(crate) end: u32,
 }
 
 /// What a syntax error is. The variants with no field are the rows of the
@@ -120,7 +120,7 @@ pub enum Misplaced {
 impl SyntaxErrorKind {
     /// The code of the error.
     #[must_use]
-    pub fn code(self) -> Code {
+    fn code(self) -> Code {
         match self {
             Self::CharacterStartsNoToken => Code::CharacterStartsNoToken,
             Self::StringNotClosed => Code::StringNotClosed,
@@ -145,7 +145,7 @@ impl SyntaxErrorKind {
 
     /// The section of `language/` whose rule the error breaks.
     #[must_use]
-    pub fn section(self) -> &'static str {
+    fn section(self) -> &'static str {
         match self {
             Self::UnnamedConstructorBesideAnother => "syntax.md#inductive-types",
             Self::SymbolNotC => "syntax.md#definitions",

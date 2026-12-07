@@ -391,7 +391,7 @@ pub enum Table {
 impl Table {
     /// The same row with each member it names renamed.
     #[must_use]
-    pub fn renamed(self, target: &mut impl FnMut(Target) -> Target) -> Self {
+    fn renamed(self, target: &mut impl FnMut(Target) -> Target) -> Self {
         match self {
             Self::Vector { count } => Self::Vector {
                 count: target(count),
@@ -417,7 +417,7 @@ pub enum Memory {
 impl Known {
     /// The same name with each member its rule produces renamed.
     #[must_use]
-    pub fn renamed(self, target: &mut impl FnMut(Target) -> Target) -> Self {
+    pub(crate) fn renamed(self, target: &mut impl FnMut(Target) -> Target) -> Self {
         match self {
             Self::Equal { unit, empty } => Self::Equal {
                 unit: target(unit),
@@ -770,7 +770,7 @@ pub enum LawKind {
 impl FractionLaw {
     /// The kind of the law.
     #[must_use]
-    pub fn kind(self) -> LawKind {
+    fn kind(self) -> LawKind {
         match self {
             Self::BottomPositive => LawKind::BottomPositive,
             Self::TopPositive => LawKind::TopPositive,
@@ -1153,7 +1153,7 @@ pub enum Operation {
 impl Operation {
     /// The same operation with each member it names renamed.
     #[must_use]
-    pub fn renamed(self, mut target: impl FnMut(Target) -> Target) -> Self {
+    fn renamed(self, mut target: impl FnMut(Target) -> Target) -> Self {
         match self {
             Self::SignedDifference { integer } => Self::SignedDifference {
                 integer: target(integer),
@@ -1198,7 +1198,7 @@ pub enum NumberOf {
 impl NumberOf {
     /// The same number with each member it names renamed.
     #[must_use]
-    pub fn renamed(self, mut target: impl FnMut(Target) -> Target) -> Self {
+    fn renamed(self, mut target: impl FnMut(Target) -> Target) -> Self {
         match self {
             Self::Natural { fixed } => Self::Natural {
                 fixed: target(fixed),

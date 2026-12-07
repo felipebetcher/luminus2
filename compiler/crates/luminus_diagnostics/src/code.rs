@@ -25,7 +25,7 @@ pub enum Severity {
 impl Severity {
     /// The word the text form and the JSON form write.
     #[must_use]
-    pub fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         match self {
             Self::Error => "error",
             Self::Warning => "warning",

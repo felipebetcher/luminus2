@@ -182,7 +182,7 @@ pub(crate) enum ByteClass {
 }
 
 /// The class of each byte.
-pub(crate) const CLASSES: [ByteClass; 256] = {
+const CLASSES: [ByteClass; 256] = {
     let mut classes = [ByteClass::Other; 256];
     let mut byte = 0;
     while byte < 256 {

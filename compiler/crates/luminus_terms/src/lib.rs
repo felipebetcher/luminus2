@@ -25,7 +25,7 @@ pub use block::{Apart, Block, FreezeError, Reached, Shape};
 pub use builder::{
     ArmsBound, Bound, CaseBound, Detached, JoinEnds, RestBound, TakeBound, TermBuilder, Variable,
 };
-pub use bytes::{FORMAT, Unreadable};
+pub use bytes::Unreadable;
 pub use declaration::{
     Acts, Binder, Class, Declaration, Default, Ending, Giving, Holds, Kind, Kinded, Log, Measure,
     Polarities, Polarity, Stated, Termination, Written,

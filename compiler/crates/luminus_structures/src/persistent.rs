@@ -56,11 +56,6 @@ fn slot(hash: u64, shift: u32) -> u32 {
 
 impl<K: Hash + Eq + Clone, V: Clone> PersistentMap<K, V> {
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.root.is_none()
     }
@@ -194,7 +189,7 @@ mod tests {
 
     #[test]
     fn a_map_keeps_what_it_held_when_a_key_is_added() {
-        let mut maps = vec![PersistentMap::new()];
+        let mut maps = vec![PersistentMap::default()];
         for key in 0..2000u32 {
             let next = maps.last().expect("one map").with((key, key % 7), key);
             maps.push(next);

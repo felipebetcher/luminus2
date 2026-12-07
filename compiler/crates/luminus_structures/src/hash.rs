@@ -33,7 +33,7 @@ pub fn hash_words(words: &[u32]) -> u64 {
 }
 
 /// The same hash for the maps of the standard library.
-pub struct WordHasher {
+pub(crate) struct WordHasher {
     state: u64,
 }
 
@@ -74,4 +74,4 @@ impl Hasher for WordHasher {
     }
 }
 
-pub type WordBuildHasher = BuildHasherDefault<WordHasher>;
+pub(crate) type WordBuildHasher = BuildHasherDefault<WordHasher>;

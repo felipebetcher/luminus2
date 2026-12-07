@@ -83,7 +83,7 @@ impl Integer {
 
     /// How many words it is written in: one while it fits a word.
     #[must_use]
-    pub fn words(&self) -> usize {
+    fn words(&self) -> usize {
         match self {
             Self::Small(_) => 1,
             Self::Large { magnitude, .. } => magnitude.len(),

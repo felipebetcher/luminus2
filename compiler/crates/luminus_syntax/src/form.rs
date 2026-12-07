@@ -67,7 +67,7 @@ pub enum Mark {
 impl Mark {
     /// The mark a token writes, where it writes one.
     #[must_use]
-    pub fn of_token(kind: TokenKind) -> Option<Self> {
+    pub(crate) fn of_token(kind: TokenKind) -> Option<Self> {
         match kind {
             TokenKind::Free => Some(Self::Free),
             TokenKind::Linear => Some(Self::Linear),

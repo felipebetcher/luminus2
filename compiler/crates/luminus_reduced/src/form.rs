@@ -194,7 +194,7 @@ impl LiteralKind {
     }
 
     /// The kind the bits of a node hold (`code`).
-    pub(crate) fn of_code(code: u8) -> Self {
+    fn of_code(code: u8) -> Self {
         [Self::Float, Self::String]
             .into_iter()
             .find(|kind| kind.code() == code)

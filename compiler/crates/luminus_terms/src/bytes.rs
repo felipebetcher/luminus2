@@ -53,7 +53,7 @@ use crate::store::{
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
 // tidy(constant): a mark: the format of a block as bytes, and the word of an observation in it
-pub const FORMAT: u32 = 17;
+const FORMAT: u32 = 17;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.

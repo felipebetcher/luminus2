@@ -55,7 +55,7 @@ use luminus_structures::Map;
 #[derive(Clone, Copy)]
 pub(crate) struct Child {
     pub(crate) at: u32,
-    pub(crate) ordinal: u32,
+    ordinal: u32,
     pub(crate) packed: bool,
 }
 
@@ -499,7 +499,7 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
 
 /// How many words the record of a node has, `extra` read as `children`
 /// reads it.
-pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
+fn record_length(node: Node, extra: &[u32]) -> usize {
     match node.tag() {
         Tag::Application => 2 + extra[1] as usize,
         Tag::FunctionType | Tag::Function | Tag::TupleType => {

@@ -313,7 +313,7 @@ impl<K: Hash + Eq, V> Map<K, V> {
         self.remove_entry(key).map(|(_, value)| value)
     }
 
-    pub fn remove_entry<Q>(&mut self, key: &Q) -> Option<(K, V)>
+    fn remove_entry<Q>(&mut self, key: &Q) -> Option<(K, V)>
     where
         K: Borrow<Q>,
         Q: Hash + Eq + ?Sized,
@@ -336,7 +336,7 @@ impl<K: Hash + Eq, V> Map<K, V> {
 }
 
 /// The entries of a map, in order.
-pub type Iter<'a, K, V> =
+type Iter<'a, K, V> =
     std::iter::Map<std::slice::Iter<'a, Bucket<K, V>>, fn(&'a Bucket<K, V>) -> (&'a K, &'a V)>;
 
 /// A place of a map, filled or not.
@@ -388,19 +388,19 @@ impl<'a, K: Hash + Eq, V> Entry<'a, K, V> {
 }
 
 impl<'a, K: Hash + Eq, V> OccupiedEntry<'a, K, V> {
-    pub fn get(&self) -> &V {
+    pub(crate) fn get(&self) -> &V {
         &self.map.entries[self.index].value
     }
 
-    pub fn get_mut(&mut self) -> &mut V {
+    fn get_mut(&mut self) -> &mut V {
         &mut self.map.entries[self.index].value
     }
 
-    pub fn into_mut(self) -> &'a mut V {
+    fn into_mut(self) -> &'a mut V {
         &mut self.map.entries[self.index].value
     }
 
-    pub fn insert(&mut self, value: V) -> V {
+    pub(crate) fn insert(&mut self, value: V) -> V {
         std::mem::replace(self.get_mut(), value)
     }
 }

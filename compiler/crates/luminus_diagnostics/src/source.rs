@@ -25,7 +25,7 @@ impl Source<'_> {
     /// The text of the line that holds `offset`, without the end of the
     /// line. O(the length of the line).
     #[must_use]
-    pub fn line(&self, offset: u32) -> &str {
+    pub(crate) fn line(&self, offset: u32) -> &str {
         let offset = (offset as usize).min(self.text.len());
         let column = self.line_column(offset as u32).column as usize;
         let start = offset + 1 - column;

@@ -94,7 +94,7 @@ use crate::known::Primitive;
 use crate::statements::{Binders, BranchNames, Case, Statements};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Node {
+pub(crate) struct Node {
     pub(crate) head: u32,
     pub(crate) payload: u32,
 }
@@ -221,7 +221,7 @@ pub(crate) fn statement_kind(word: u32) -> StatementKind {
 /// binders.
 // tidy(constant): a bound: a block past it is refused at freeze (FreezeError::TooLarge), reported
 // as a budget passed
-pub(crate) const FIELD_LIMIT: u32 = (1 << 24) - 1;
+const FIELD_LIMIT: u32 = (1 << 24) - 1;
 
 /// A field past `FIELD_LIMIT`: the block is larger than a block holds.
 #[derive(Clone, Copy, Debug)]
@@ -449,7 +449,7 @@ pub(crate) fn read_primitive<'t>(
 /// statements and its result. None where the record holds no result.
 /// The one decoder of the head of a sequence; each statement is read by
 /// `Statements::read`. O(1).
-pub(crate) fn read_sequence<'t>(
+fn read_sequence<'t>(
     extra: &'t [u32],
     start: usize,
     offsets: Offsets<'t>,
@@ -610,7 +610,7 @@ impl Store {
     }
 
     /// Where the sites of the children of a node start. O(1).
-    pub(crate) fn offsets_of(&self, node: Id<Node>, base: u32) -> Offsets<'_> {
+    fn offsets_of(&self, node: Id<Node>, base: u32) -> Offsets<'_> {
         match self.offset_starts.get(node.index()) {
             Some(&start) if start != 0 => Offsets {
                 base,

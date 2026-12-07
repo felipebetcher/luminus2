@@ -15,7 +15,7 @@ use crate::{Wrong, up};
 
 /// An edge that leaves a level: the path it goes to, none for the lowest
 /// level, and its steps.
-pub type Edge = (Option<Vec<Site>>, u32);
+pub(crate) type Edge = (Option<Vec<Site>>, u32);
 
 /// The `max` a path is defined as in the block it is read in, with that
 /// block and the mentions down to it; none for a path that is a level of

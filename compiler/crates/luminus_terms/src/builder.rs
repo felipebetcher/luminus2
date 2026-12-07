@@ -173,7 +173,7 @@ impl TakeBound {
 
     /// How many names the statement binds: its rest's.
     #[must_use]
-    pub fn names(&self) -> usize {
+    fn names(&self) -> usize {
         self.rest.fields.len() + self.rest.hypotheses.len()
     }
 }
@@ -531,7 +531,7 @@ impl<'s> TermBuilder<'s> {
         );
     }
 
-    pub(crate) fn declare(&mut self, member: Member, declaration: Declaration) {
+    fn declare(&mut self, member: Member, declaration: Declaration) {
         let entry = &mut self.store.members[member.index()];
         let ahead = entry
             .as_ref()
@@ -679,7 +679,7 @@ impl<'s> TermBuilder<'s> {
 
     /// The position a declaration made now would be written at.
     #[must_use]
-    pub fn clock(&self) -> u32 {
+    pub(crate) fn clock(&self) -> u32 {
         self.clock
     }
 

@@ -26,7 +26,7 @@ impl ReducedFile {
     /// The file of a tree, with no statement reduced yet. O(the
     /// statements).
     #[must_use]
-    pub fn new(tree: SyntaxTree) -> Self {
+    fn new(tree: SyntaxTree) -> Self {
         let statements = (0..tree.statements().len())
             .map(|_| OnceLock::new())
             .collect();

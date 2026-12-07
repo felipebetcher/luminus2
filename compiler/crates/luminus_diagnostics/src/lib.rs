@@ -10,7 +10,7 @@ mod source;
 mod text;
 
 pub use code::{Code, NoSuchCode, Severity};
-pub use diagnostic::{Diagnostic, Edit, File, Location, Message, Note, SourceFile, Value};
+pub use diagnostic::{Diagnostic, Edit, File, Location, Message, SourceFile, Value};
 pub use fix::FixRound;
 pub use json::{write_json, write_json_string};
 pub use source::{Source, Sources};

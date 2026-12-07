@@ -117,7 +117,7 @@ impl Depth {
     /// The variable that names a binder from this depth; none where the
     /// binder does not stand around it.
     #[must_use]
-    pub fn variable_of(self, binder: BinderLevel) -> Option<Index> {
+    pub(crate) fn variable_of(self, binder: BinderLevel) -> Option<Index> {
         self.0.checked_sub(binder.0 + 1).map(Index)
     }
 

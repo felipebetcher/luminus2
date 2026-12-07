@@ -102,7 +102,7 @@ impl Recorded {
     /// first site of a path is the only one of the block in work. What
     /// names a site the block did not keep is of no term of it, and is
     /// dropped. O(what is recorded).
-    pub(crate) fn renumbered(self, sites: &[Option<Site>]) -> Self {
+    fn renumbered(self, sites: &[Option<Site>]) -> Self {
         let site = |site: Site| sites.get(site.index()).copied().flatten();
         let path = |mut path: Vec<Site>| {
             let first = path.first_mut()?;
@@ -207,7 +207,7 @@ impl Recorded {
     /// edges, the ranks above what the blocks read give, the mentions
     /// made one, the `max` of each sort of a `type`, and the place of
     /// each site.
-    pub(crate) fn state(self, block: &mut Block) {
+    fn state(self, block: &mut Block) {
         let recorded = self;
         let name = |block: &mut Block, sites: &[Site]| {
             let (first, rest) = sites.split_first().expect("a path has a site");

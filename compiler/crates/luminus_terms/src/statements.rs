@@ -235,7 +235,7 @@ impl<'t> Arms<'t> {
     }
 
     #[must_use]
-    pub fn default(self) -> Option<Branch> {
+    fn default(self) -> Option<Branch> {
         match self {
             Self::Constructors { default, .. } => default,
             Self::Quotient { .. } => None,
@@ -243,7 +243,7 @@ impl<'t> Arms<'t> {
     }
 
     #[must_use]
-    pub fn respects(self) -> Option<Branch> {
+    fn respects(self) -> Option<Branch> {
         match self {
             Self::Constructors { .. } => None,
             Self::Quotient { respects, .. } => Some(respects),
@@ -252,7 +252,7 @@ impl<'t> Arms<'t> {
 
     /// What takes the constructor of a number. O(log branches).
     #[must_use]
-    pub fn taker(self, number: ConstructorNumber) -> Taker<'t> {
+    fn taker(self, number: ConstructorNumber) -> Taker<'t> {
         match self {
             Self::Constructors { branches, default } => Taker::of(branches.get(number), default),
             Self::Quotient { class, .. } if number == ConstructorNumber::ONLY => Taker::Own(class),
@@ -639,12 +639,12 @@ impl<'t> Statements<'t> {
 /// (`read_arms`), but the rest's, which holds no branch.
 #[derive(Clone, Copy, Debug)]
 pub struct Branches<'t> {
-    pub(crate) words: &'t [u32],
+    words: &'t [u32],
     /// The offset of the branch of the pair `index` is at `2 * index +
     /// 1`, beside the words of the pairs.
-    pub(crate) offsets: Offsets<'t>,
+    offsets: Offsets<'t>,
     /// The pair of the rest, of a statement.
-    pub(crate) rest: Option<usize>,
+    rest: Option<usize>,
 }
 
 impl Branches<'_> {
@@ -660,20 +660,9 @@ impl Branches<'_> {
             .branch(self.words[2 * index + 1], 2 * index + 1)
     }
 
-    /// How many constructors have a branch.
-    #[must_use]
-    pub fn len(self) -> usize {
-        self.pairs() - usize::from(self.rest.is_some())
-    }
-
-    #[must_use]
-    pub fn is_empty(self) -> bool {
-        self.len() == 0
-    }
-
     /// The branch of the constructor of a number. O(log branches).
     #[must_use]
-    pub fn get(self, number: ConstructorNumber) -> Option<Branch> {
+    fn get(self, number: ConstructorNumber) -> Option<Branch> {
         let (mut low, mut high) = (0, self.pairs());
         while low < high {
             let middle = (low + high) / 2;

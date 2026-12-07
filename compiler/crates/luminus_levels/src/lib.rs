@@ -17,7 +17,6 @@ mod variance;
 pub use facts::{Facts, Keeping, Mark, Ranks};
 pub use ranks::LeastRanks;
 pub use recorded::{LevelsKept, Of};
-pub use table::Edge;
 
 /// A term, a value or a table that is not what its rule made it, and
 /// the rule that read it so: the place in the compiler of the refusal,
@@ -81,7 +80,7 @@ impl Wrong {
     #[must_use]
     #[track_caller]
     #[inline]
-    pub fn malformed() -> Self {
+    fn malformed() -> Self {
         Self::Malformed(Malformed::here())
     }
 }

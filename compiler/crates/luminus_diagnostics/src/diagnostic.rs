@@ -58,7 +58,7 @@ impl Value {
 
     /// Writes the value as a message does: a list and a record on one
     /// line, their parts separated by `, `. O(what is written).
-    pub fn write(&self, out: &mut String) {
+    fn write(&self, out: &mut String) {
         match self {
             Self::Text(text) => out.push_str(text),
             Self::Count(count) => write!(out, "{count}").expect("a string takes any text"),
@@ -156,7 +156,7 @@ impl Message {
 
     /// Whether the message says nothing.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.template.is_empty()
     }
 
@@ -194,17 +194,17 @@ impl Message {
 
 /// A further place the reader has to see, and what is there.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Note<Place> {
-    pub place: Place,
-    pub message: Message,
+pub(crate) struct Note<Place> {
+    pub(crate) place: Place,
+    pub(crate) message: Message,
 }
 
 /// One edit of a fix: what stands at the place gives way to the
 /// replacement. An empty place inserts and an empty replacement deletes.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Edit<Place> {
-    pub place: Place,
-    pub replacement: String,
+    pub(crate) place: Place,
+    pub(crate) replacement: String,
 }
 
 /// One error or one warning. Which of the two is told by its code.
@@ -213,7 +213,7 @@ pub struct Diagnostic<Place> {
     pub code: Code,
     pub place: Place,
     pub message: Message,
-    pub notes: Vec<Note<Place>>,
+    pub(crate) notes: Vec<Note<Place>>,
     /// The fix: applied together or not at all. Empty where the compiler
     /// knows no edit that is sure to be what was meant.
     pub edits: Vec<Edit<Place>>,

@@ -116,7 +116,7 @@ pub(crate) fn leaving(block: &Block, sites: &[Site]) -> Result<Vec<Edge>, Wrong>
 /// taken in a type twice as wide, so it is exact: a rank at the highest a
 /// table holds is not one step from itself, and a cycle stays a cycle.
 #[must_use]
-pub(crate) fn at_most(lower: u32, steps: u32, upper: u32) -> bool {
+fn at_most(lower: u32, steps: u32, upper: u32) -> bool {
     u64::from(lower) + u64::from(steps) <= u64::from(upper)
 }
 

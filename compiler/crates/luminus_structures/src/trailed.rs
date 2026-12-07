@@ -48,7 +48,7 @@ impl<U> Trail<U> {
 
     /// Whether a checkpoint is open.
     #[must_use]
-    pub const fn is_marked(&self) -> bool {
+    const fn is_marked(&self) -> bool {
         self.marks > 0
     }
 
