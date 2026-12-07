@@ -123,7 +123,7 @@ impl<'s> Walking<'s> {
         Self {
             checker,
             asking: AskingKept::new(),
-            searching: SearchKept::new(),
+            searching: luminus_checker_search::driver::search_kept(),
             tokens: TokensKept::new(),
             statements_opened: StatementsOpened::default(),
             constructors_written: ConstructorsWritten::default(),

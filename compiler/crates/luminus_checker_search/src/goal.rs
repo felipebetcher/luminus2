@@ -317,7 +317,7 @@ impl Goal<'_> {
             }
             // A goal in work further out, in this scope, is that
             // question (`conditional.rs`, Rules of a goal).
-            if crate::conditional::asked_further_out(check, type_, &within.hypotheses)? {
+            if crate::in_work::asked_further_out(check, type_, &within.hypotheses)? {
                 return Ok(Answer::NotMine);
             }
             let driver_above = check.searching.driver_above();

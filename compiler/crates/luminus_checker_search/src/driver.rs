@@ -45,7 +45,7 @@
 //! driver writes it at the hole. A branch of a proof by cases and a part
 //! of a goal (`goal.rs`, `Goal::part`) are asked of `proved` again, the
 //! part through the door the driver sets in the search's part
-//! (`DRIVER_ABOVE`, `SearchKept::new`), so no decider names the driver.
+//! (`DRIVER_ABOVE`, `search_kept`), so no decider names the driver.
 //!
 //! A goal asked quietly, by a search that looks elsewhere where it does
 //! not hold, is written to a hole of its own and answered (`quietly`).
@@ -921,18 +921,10 @@ const DRIVER_ABOVE: DriverAbove = DriverAbove {
     from_hypotheses,
 };
 
-impl SearchKept {
-    /// What the search keeps over a block, empty, with the way back up
-    /// from a decider to this driver.
-    pub fn new() -> Self {
-        Self::with_driver_above(DRIVER_ABOVE)
-    }
-}
-
-impl Default for SearchKept {
-    fn default() -> Self {
-        Self::new()
-    }
+/// What the search keeps over a block, empty, with the way back up from
+/// a decider to this driver.
+pub fn search_kept() -> SearchKept {
+    SearchKept::with_driver_above(DRIVER_ABOVE)
 }
 
 /// A part of a goal, `type_`, under what `within` holds: the goal its

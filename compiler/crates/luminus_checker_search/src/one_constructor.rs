@@ -70,21 +70,23 @@ pub(crate) fn one_constructor(check: &mut Searching<'_, '_>, goal: &Goal<'_>) ->
     };
     use luminus_checker_state::checker::Tried;
     // The goal is in work while its fields are asked: a field that asks
-    // it again in its scope is that question (`conditional.rs`,
+    // it again in its scope is that question (`in_work.rs`,
     // `asked_further_out`), so a `type` met again inside its own fields
     // is not built again.
-    let scope = crate::conditional::Scope::of(check, goal)?;
-    check
-        .searching
-        .in_work
-        .push((type_, crate::conditional::InWork::Fields(scope)));
-    let built = luminus_checker_state::checker::attempt(check, |check| {
-        Ok(match one_constructor_built(check, goal, type_, former)? {
-            Ok(proof) => Tried::Kept(proof),
-            Err(answer) => Tried::GivenUp(answer.unproved(check.checker)),
-        })
-    });
-    check.searching.in_work.pop();
+    let scope = crate::in_work::Scope::of(check, goal)?;
+    let built = crate::in_work::working(
+        check,
+        type_,
+        crate::in_work::InWork::Fields(scope),
+        |check| {
+            luminus_checker_state::checker::attempt(check, |check| {
+                Ok(match one_constructor_built(check, goal, type_, former)? {
+                    Ok(proof) => Tried::Kept(proof),
+                    Err(answer) => Tried::GivenUp(answer.unproved(check.checker)),
+                })
+            })
+        },
+    );
     Ok(match built? {
         Tried::Kept(proof) => Answer::Proved(proof),
         Tried::GivenUp(unproved) => unproved.into(),

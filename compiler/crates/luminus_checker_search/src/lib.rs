@@ -26,6 +26,7 @@ pub mod driver;
 pub(crate) mod equality;
 pub(crate) mod goal;
 pub(crate) mod held;
+pub(crate) mod in_work;
 pub(crate) mod judgment;
 pub(crate) mod lemmas;
 pub(crate) mod one_constructor;

@@ -146,6 +146,7 @@
 //! instance each, among C(n + 1, 3) matches; the arithmetic is told that
 //! its two atoms are one. Space: the nodes, and the matches tried.
 
+use crate::in_work::{InWork, Scope, working};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_decide::closure::{Closed, Node};
 use luminus_rules::HoldsConverting;
@@ -158,7 +159,6 @@ use crate::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
-use std::rc::Rc;
 
 /// What the rules with a condition gave of some values.
 #[derive(Default)]
@@ -323,7 +323,7 @@ pub(crate) fn instances(
     if matching.steps.stopped.is_some()
         || check
             .searching
-            .in_work
+            .in_work()
             .iter()
             .any(|(_, in_work)| !matches!(in_work, InWork::Fields(_)))
     {
@@ -407,9 +407,9 @@ pub(crate) fn instances(
                 return Ok(given);
             }
             matching.asked += 1;
-            check.searching.in_work.push((value, InWork::Read));
-            let made = applied(check, goal, &matched, &mut matching.steps.proof);
-            check.searching.in_work.pop();
+            let made = working(check, value, InWork::Read, |check| {
+                applied(check, goal, &matched, &mut matching.steps.proof)
+            });
             match made? {
                 Applied::Lemma(lemma, stated) => {
                     crate::equality::instance_given(check, reader, lemma, stated)?;
@@ -602,12 +602,9 @@ pub(crate) fn by_rules(
             break;
         }
         let mut steps = Vec::new();
-        check
-            .searching
-            .in_work
-            .push((value, InWork::Rules(scope.clone())));
-        let made = applied(check, goal, &matched, &mut steps);
-        check.searching.in_work.pop();
+        let made = working(check, value, InWork::Rules(scope.clone()), |check| {
+            applied(check, goal, &matched, &mut steps)
+        });
         match made? {
             Applied::Lemma(lemma, stated) => {
                 if check.asking().converts_where_it_stands(stated, value)? {
@@ -662,73 +659,12 @@ fn decided(
 /// already, further out: the same call read again through a hypothesis.
 /// O(the goals and calls in work), each a conversion.
 fn asked_under(check: &mut Searching<'_, '_>, call: Value) -> Stopping<bool> {
-    let asked = check.searching.in_work.clone();
+    let asked = check.searching.in_work().to_vec();
     for (before, in_work) in asked {
         if matches!(in_work, InWork::Fields(_)) {
             continue;
         }
         if before == call || check.asking().converts_where_it_stands(before, call)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// What is being decided of a goal or a call in work on the path of the
-/// search (`Searching::in_work`).
-#[derive(Clone)]
-pub(crate) enum InWork {
-    /// The conditions of the rules at a call the closure read.
-    Read,
-    /// The conditions of the rules of a goal, in its scope.
-    Rules(Rc<Scope>),
-    /// The fields of a goal of one constructor, each a part, in its
-    /// scope (`one_constructor.rs`, `one_constructor`).
-    Fields(Rc<Scope>),
-}
-
-/// The scope a goal is asked in: its hypotheses, and the refinement in
-/// force. Two questions of one goal in one scope are one question.
-pub(crate) struct Scope {
-    hypotheses: Vec<(Value, Value)>,
-    refinement: Option<luminus_rules::Refinement>,
-}
-
-impl Scope {
-    /// The scope of a goal. O(its hypotheses).
-    pub(crate) fn of(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Rc<Scope>> {
-        Ok(Rc::new(Scope {
-            hypotheses: goal.hypotheses(check)?,
-            refinement: check.checker.rules.converting().refinement(),
-        }))
-    }
-}
-
-/// Whether a part is a goal in work further out, in the same scope: its
-/// rules' conditions being decided (module top, Rules of a goal), or its
-/// fields, each a part (`one_constructor.rs`, `one_constructor`). The question
-/// in work there answers it as this one would, by the same deciders over
-/// the same hypotheses: asked again under itself, it is the call of a
-/// goal in progress in tabled resolution, which has no answer yet, and
-/// a `type` met again inside its own fields, which no constructor
-/// builds (`language/theory.md`, Rules, rule 5). O(the goals in work),
-/// each a comparison of the scopes and, where they are one, a
-/// conversion.
-pub(crate) fn asked_further_out(
-    check: &mut Searching<'_, '_>,
-    part: Value,
-    hypotheses: &[(Value, Value)],
-) -> Stopping<bool> {
-    let refinement = check.checker.rules.converting().refinement();
-    let asked = check.searching.in_work.clone();
-    for (before, in_work) in asked {
-        let (InWork::Rules(scope) | InWork::Fields(scope)) = in_work else {
-            continue;
-        };
-        if scope.refinement != refinement || scope.hypotheses != hypotheses {
-            continue;
-        }
-        if before == part || check.asking().converts_where_it_stands(before, part)? {
             return Ok(true);
         }
     }

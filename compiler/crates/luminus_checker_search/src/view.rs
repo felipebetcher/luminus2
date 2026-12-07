@@ -34,11 +34,11 @@ pub struct SearchKept {
     pub(crate) question_budget: Option<QuestionBudget>,
     /// The goals and calls in work on the path of the search, the
     /// outermost first, each with what is being decided of it
-    /// (`conditional.rs`, `InWork`): a condition asked again under
+    /// (`in_work.rs`, `InWork`): a condition asked again under
     /// itself, through the hypotheses that read the same call, is not
     /// taken up, and a goal asked again in the scope of one in work is
     /// that question.
-    pub(crate) in_work: Vec<(Value, crate::conditional::InWork)>,
+    in_work: Vec<(Value, crate::in_work::InWork)>,
     /// What this part appends over the block.
     pub(crate) logs: Logs,
     /// The way from a decider back up to the driver (`goal.rs`,
@@ -127,7 +127,7 @@ impl SearchKept {
     }
 
     /// The part, empty, with the way back up to the driver
-    /// (`driver.rs`, `SearchKept::new`).
+    /// (`driver.rs`, `search_kept`).
     pub(crate) fn with_driver_above(driver_above: crate::goal::DriverAbove) -> Self {
         Self {
             closing: false,
@@ -145,6 +145,24 @@ impl SearchKept {
     }
 
     /// A hole a part left to the stages says the part's own error where
+    /// The questions in work on the path of the search, the outermost
+    /// first (`in_work.rs`).
+    pub(crate) fn in_work(&self) -> &[(Value, crate::in_work::InWork)] {
+        &self.in_work
+    }
+
+    /// A question put in work, until `work_done` (`in_work.rs`,
+    /// `working`).
+    pub(crate) fn work_on(&mut self, value: Value, in_work: crate::in_work::InWork) {
+        self.in_work.push((value, in_work));
+    }
+
+    /// The innermost question in work taken out (`in_work.rs`,
+    /// `working`).
+    pub(crate) fn work_done(&mut self) {
+        self.in_work.pop();
+    }
+
     /// The hypotheses of the scope a hole that waits kept where it waited
     /// first, to be decided again from them (`Kept`).
     pub(crate) fn kept_hypotheses(&self, hole: Unknown) -> Option<Given> {
