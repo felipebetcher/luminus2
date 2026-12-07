@@ -69,8 +69,8 @@ use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
 
 /// What a `match` counted at a slot: its number, how many of its branches
-/// used the slot, and where one did.
-type Counted = (u32, u32, Option<Spot>);
+/// used the slot, and where one did, with the event of that use.
+type Counted = (u32, u32, Option<Spot>, u32);
 
 /// A slot of the count, by its place among them: a type of its own, so
 /// it is not taken for a binder or a field, each a bare number here.
@@ -79,6 +79,9 @@ type Slot = luminus_structures::Id<Node>;
 /// The slot of a local, or of a field of one.
 struct Node {
     used: Option<Spot>,
+    /// The event of the use that filled it, `u32::MAX` where no event
+    /// is one use: a default branch's, given back the scrutinee.
+    used_event: u32,
     /// The time of the binding its local came in by, and of its use
     /// where it is used (`Uses::clock`).
     born: u32,
@@ -94,6 +97,7 @@ struct Node {
     stamp: u32,
     agree: u32,
     joined: Option<Spot>,
+    joined_event: u32,
 }
 
 /// What the count keeps of a `match` whose branches run.
@@ -161,6 +165,7 @@ impl Uses {
         let born = parent.map_or(self.clock, |parent| self.nodes[parent].born);
         self.nodes.push(Node {
             used: None,
+            used_event: u32::MAX,
             born,
             used_at: 0,
             field,
@@ -171,6 +176,7 @@ impl Uses {
             stamp: 0,
             agree: 0,
             joined: None,
+            joined_event: u32::MAX,
         })
     }
 
@@ -181,6 +187,47 @@ impl Uses {
                 return Some(child);
             }
             at = self.nodes[child].next;
+        }
+        None
+    }
+
+    /// Where the slot of a local at a path, a whole above it or a part
+    /// below it, is filled on the path to here by a use `logged` says
+    /// was logged when an answer was asked: the replay's reading of what
+    /// the search's index answered here (`paths/index.rs`, `Answer`).
+    /// O(the nodes above and under it).
+    pub(super) fn spent_by(
+        &self,
+        paths: &Paths,
+        local: Local,
+        path: &[u32],
+        logged: impl Fn(u32) -> bool,
+    ) -> Option<Spot> {
+        let filled = |node: Slot| {
+            let entry = &self.nodes[node];
+            entry.used.filter(|_| logged(entry.used_event))
+        };
+        let binder = *paths.of_local.get(&local)?;
+        let mut node = *self.slots.get(binder as usize)?;
+        if let Some(place) = filled(node) {
+            return Some(place);
+        }
+        for &field in path {
+            node = self.child(node, field)?;
+            if let Some(place) = filled(node) {
+                return Some(place);
+            }
+        }
+        let mut pending = vec![self.nodes[node].first_child];
+        while let Some(at) = pending.pop() {
+            let Some(child) = at else {
+                continue;
+            };
+            if let Some(place) = filled(child) {
+                return Some(place);
+            }
+            pending.push(self.nodes[child].next);
+            pending.push(self.nodes[child].first_child);
         }
         None
     }
@@ -242,7 +289,7 @@ impl Uses {
         // A whole used after a part of it is refused, and is used all the
         // same: no path is then said to lack the parts left.
         let part = self.used_below(node);
-        self.fill(node, Some(place));
+        self.fill(node, Some(place), paths.event);
         if !paths.matches.is_empty() {
             self.trail.push(node);
         }
@@ -250,10 +297,11 @@ impl Uses {
     }
 
     /// Fills a slot, or empties it, now.
-    fn fill(&mut self, node: Slot, used: Option<Spot>) {
+    fn fill(&mut self, node: Slot, used: Option<Spot>, event: u32) {
         self.clock += 1;
         let entry = &mut self.nodes[node];
         entry.used = used;
+        entry.used_event = event;
         entry.used_at = self.clock;
     }
 
@@ -585,10 +633,10 @@ impl<'s> Analysis<'s> for Uses {
             return;
         }
         for (node, around) in branches.touched {
-            let joined = self.nodes[node].joined;
-            self.fill(node, joined);
+            let (joined, event) = (self.nodes[node].joined, self.nodes[node].joined_event);
+            self.fill(node, joined, event);
             let entry = &mut self.nodes[node];
-            (entry.stamp, entry.agree, entry.joined) = around;
+            (entry.stamp, entry.agree, entry.joined, entry.joined_event) = around;
             if !paths.matches.is_empty() {
                 self.trail.push(node);
             }
@@ -640,7 +688,7 @@ impl Uses {
             }
             return Ok(());
         }
-        self.fill(node, Some(first));
+        self.fill(node, Some(first), u32::MAX);
         if !paths.never_returns() && self.used_below(node).is_none() {
             let binder = &paths.binders[self.nodes[node].binder as usize];
             check.count.faults.push(Fault {
@@ -689,6 +737,7 @@ impl Uses {
                 continue;
             }
             let used = entry.used.take();
+            let event = entry.used_event;
             if !returns {
                 continue;
             }
@@ -696,12 +745,14 @@ impl Uses {
                 entry.agree += 1;
                 agreed += 1;
             } else {
-                branches
-                    .touched
-                    .push((node, (entry.stamp, entry.agree, entry.joined)));
+                branches.touched.push((
+                    node,
+                    (entry.stamp, entry.agree, entry.joined, entry.joined_event),
+                ));
                 entry.stamp = number;
                 entry.agree = returning;
                 entry.joined = used;
+                entry.joined_event = event;
                 agreed += 1;
                 if returning > 1 {
                     lacking.push((node, branches.first_end));
@@ -809,8 +860,9 @@ impl Uses {
             match whole.iter().find(|&&root| below(self, node, root)) {
                 Some(&root) => {
                     let used = self.nodes[node].used.take();
+                    let event = self.nodes[node].used_event;
                     if self.nodes[root].used.is_none() {
-                        self.fill(root, used);
+                        self.fill(root, used, event);
                         kept.push(root);
                     }
                 }

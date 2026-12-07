@@ -91,6 +91,16 @@
 //! index is then an error of the compiler in a program that is right, never
 //! a wrong program accepted.
 //!
+//! **The certificate.** Under a tuning (`Certified`), each answer the
+//! search's choice of a token rests on is left beside the event the path
+//! was read to, with the stamp of the last event logged then
+//! (`path_spent_for_choice`, `Answer`). The replay reads the slot asked
+//! once the branch it stands in is read, counting only the uses logged by
+//! that stamp, and says a difference as a fault of the compiler
+//! (`replay.rs`, `certify`). The two part still where a part walked later
+//! is read: here where the log is written when it is walked, there where
+//! it is placed.
+//!
 //! Time: reading the log, O(1) for each event read, and where a `match`
 //! ends O(the ranges of branches that never returned read inside it); a
 //! cut, O(log of the events) to find it and O(1) for each event undone;
@@ -110,7 +120,7 @@ use crate::paths::skeleton::{Skeleton, Step, Undone};
 use crate::paths::spends;
 use crate::value::Local;
 use luminus_structures::Map;
-use luminus_work::run::{Rule, Spot};
+use luminus_work::run::{Certified, Rule, Spot};
 
 /// A `match` whose branches are open: the event that began it, and that
 /// of each of its branches.
@@ -166,10 +176,27 @@ pub struct Index {
     unsettled: Vec<u32>,
     /// What each event read added, in the order read.
     undo: Vec<(u32, Undo)>,
+    /// The answers the search's choice of a token rested on, by the event
+    /// they were asked at, where the replay checks them (`Answer`).
+    // tidy(table): no answer: the answers left for the replay to check, by the event they stand at;
+    // cut with the log as the rest of the index
+    answers: Map<u32, Vec<Answer>>,
     /// The first binding read whose type waited on an unknown, read as
     /// one that does not end its path: the log is read again from it
     /// once the unknown is found.
     unsure: Option<u32>,
+}
+
+/// An answer the search's choice of a token rested on, left beside the
+/// event where it was asked (the certificate, the top of the module):
+/// the stamp of the last event logged then, and whether the slot of the
+/// local at the path was spent, with where.
+#[derive(Clone, Debug)]
+pub struct Answer {
+    pub stamp: u32,
+    pub local: Local,
+    pub path: Vec<u32>,
+    pub spent: Option<Spot>,
 }
 
 /// Where control gets in one record: the count's fold, the branches of
@@ -214,6 +241,8 @@ enum Undo {
     Branched,
     Ended(Open),
     Later(u32),
+    /// An answer kept at that event.
+    Answer(u32),
     /// An event of a record read for where control gets, whose changes
     /// the record's trail holds.
     Reach(u32),
@@ -295,6 +324,14 @@ impl Index {
             Undo::Ended(open) => self.open.push(open),
             Undo::Later(at) => {
                 self.open_at_later.remove(&at);
+            }
+            Undo::Answer(point) => {
+                if let Some(answers) = self.answers.get_mut(&point) {
+                    answers.pop();
+                    if answers.is_empty() {
+                        self.answers.remove(&point);
+                    }
+                }
             }
             Undo::Reach(record) => self.reach_cut(record, kept),
         }
@@ -930,6 +967,50 @@ impl Counting<'_> {
         standing: Option<u32>,
     ) -> Rule<Option<Spot>> {
         self.asked(|index, check| index.spent(check, local, path, true, (None, standing)))
+    }
+
+    /// As `path_spent`, for the search's choice of a token, which rests
+    /// on the answer: where the tuning checks them (`Certified`), the
+    /// answer is kept beside the event the path was read to, where the
+    /// search stands or else the last event logged, and the replay reads
+    /// that point and checks it.
+    ///
+    /// # Errors
+    ///
+    /// What the class of a field read refuses.
+    pub fn path_spent_for_choice(
+        &mut self,
+        local: Local,
+        path: &[u32],
+        standing: Option<u32>,
+    ) -> Rule<Option<Spot>> {
+        let spent = self.path_spent(local, path, standing)?;
+        if self.limits().tuning.certified == Certified::Unchecked {
+            return Ok(spent);
+        }
+        if let Some(last) = self.log_length().checked_sub(1) {
+            let point = standing.unwrap_or(last);
+            let stamp = self.log_stamp(last);
+            let index = &mut self.count.paths;
+            index.answers.entry(point).or_default().push(Answer {
+                stamp,
+                local,
+                path: path.to_vec(),
+                spent,
+            });
+            index.undo.push((last, Undo::Answer(point)));
+        }
+        Ok(spent)
+    }
+
+    /// The answers kept at an event for the replay to check.
+    pub(crate) fn answers_at(&self, point: u32) -> Vec<Answer> {
+        self.count
+            .paths
+            .answers
+            .get(&point)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// As `path_spent`, of a use that stands before `before`: tokens a

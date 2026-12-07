@@ -1982,7 +1982,9 @@ pub fn live_held(check: &mut Asking<'_>) -> Stopping<Vec<(usize, crate::token_re
 
 /// Where the path to here used a token: a use of it, of a whole above
 /// it, or of a part below it held once, as the count reads a use
-/// (`luminus_checker_state`, `path_index.rs`, `spent`); or, of a local
+/// (`luminus_checker_state`, `path_index.rs`, `spent_for_choice`): the
+/// search's split of its candidates into live and spent rests on it, so
+/// the count keeps the answer for its replay to check; or, of a local
 /// whole, a statement that opened it into names, which hold its fields.
 /// No field of the type is walked: where no use spends the path, none
 /// spends a field under it, since a use under the field is under the
@@ -1993,7 +1995,7 @@ pub fn spent_whole(
     local: luminus_rules::Local,
     path: &[u32],
 ) -> Stopping<Option<Option<luminus_names::names::Place>>> {
-    if let Some(place) = luminus_checker_state::path_index::spent(check, local, path)? {
+    if let Some(place) = luminus_checker_state::path_index::spent_for_choice(check, local, path)? {
         return Ok(Some(luminus_names::names::Place::of_spot(place)));
     }
     // A record a statement opened into names holds its fields there.

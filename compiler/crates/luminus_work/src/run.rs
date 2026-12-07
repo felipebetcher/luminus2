@@ -495,6 +495,22 @@ pub struct Tuning {
     pub woken: Woken,
     /// When whoever runs the rules with unknowns replays the count.
     pub replayed: Replayed,
+    /// Whether the replay checks the answers the search's index left.
+    pub certified: Certified,
+}
+
+/// Whether the replay of the count checks each answer the search's
+/// index of the log left for the search's choice of a token, where it
+/// reads the point it was asked at (`luminus_count`, `paths/index.rs`):
+/// where the two readings agree, no answer depends on it. The runner
+/// takes it with `tunings=certified` alone: programs still part.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Certified {
+    /// The answers are neither kept nor checked.
+    #[default]
+    Unchecked,
+    /// Each answer is kept beside its point and checked there.
+    Checked,
 }
 
 /// When the checker replays the count of a definition: the engine
@@ -780,6 +796,10 @@ pub enum FaultKind {
     DefaultWhereItRuns,
     /// A class waits on an unknown.
     Waits,
+    /// The search's index answered whether a slot was spent at a point
+    /// otherwise than the replay reads it there (`luminus_count`,
+    /// `paths/index.rs`, the certificate): a fault of the compiler.
+    PathsParted,
     /// A part the checker computes, the argument of a key or the value of
     /// a constant, mentions a variable of the program
     /// (`language/values.md`, What is closed); `local` is the variable.

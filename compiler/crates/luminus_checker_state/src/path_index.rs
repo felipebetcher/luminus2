@@ -30,6 +30,18 @@ pub fn spent(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Stopping<Op
     Ok(check.path_spent(local, path, standing)?)
 }
 
+/// As `spent`, for the search's choice of a token, which rests on the
+/// answer: the count keeps it for its replay to check
+/// (`Counting::path_spent_for_choice`).
+pub fn spent_for_choice(
+    check: &mut Checker<'_>,
+    local: Local,
+    path: &[u32],
+) -> Stopping<Option<Spot>> {
+    let standing = check.state.standing_at;
+    Ok(check.path_spent_for_choice(local, path, standing)?)
+}
+
 /// Where the binding of a local stands (`Counting::path_bound_at`).
 pub fn bound_at(check: &mut Checker<'_>, local: Local) -> Option<Order> {
     check.path_bound_at(local)

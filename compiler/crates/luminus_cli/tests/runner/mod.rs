@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use luminus_cli::{Base, Report, Sources, Target, available_threads, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
-use luminus_rules::{Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
+use luminus_rules::{Certified, Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
 use luminus_structures::Map;
 
 /// The folder of the programs.
@@ -203,6 +203,7 @@ pub(crate) fn base(limits: Limits) -> Arc<Base> {
         let base = Arc::new(Base::new(&sources, limits).0);
         let said = tunings(Tunings::All, "")
             .into_iter()
+            .chain(tunings(Tunings::Certified, ""))
             .find(|(tuned, _)| *tuned == limits)
             .map_or("as written", |(_, said)| said);
         COSTS.took(start.elapsed(), format!("the base of the library, {said}"));
@@ -754,19 +755,31 @@ pub(crate) enum Tunings {
     Commit,
     /// Every tuning on every program: the run that closes a phase.
     All,
+    /// The tuning alone where the replay checks the answers the search's
+    /// index left (`Certified`): where the two readings of the path part,
+    /// the program says LUS9003 there. No other run takes it while the
+    /// programs show partings.
+    Certified,
 }
 
 impl Tunings {
     /// The tunings a run asks for among its arguments, which it takes
-    /// out: `tunings=all`, or none for those of a commit.
+    /// out: `tunings=all`, `tunings=certified`, or none for those of a
+    /// commit.
     pub(crate) fn take(arguments: &mut Vec<String>) -> Self {
-        let before = arguments.len();
-        arguments.retain(|argument| argument != "tunings=all");
-        if arguments.len() < before {
-            Self::All
-        } else {
-            Self::Commit
-        }
+        let mut taken = Self::Commit;
+        arguments.retain(|argument| match argument.as_str() {
+            "tunings=all" => {
+                taken = Self::All;
+                false
+            }
+            "tunings=certified" => {
+                taken = Self::Certified;
+                false
+            }
+            _ => true,
+        });
+        taken
     }
 }
 
@@ -811,6 +824,7 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         stacks: Stacks { room: _, first: _ },
         woken: _,
         replayed: _,
+        certified: _,
     } = Tuning::default();
     let tuned = |tuning| Limits {
         tuning,
@@ -832,7 +846,18 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         stacks: Stacks::SMALLEST,
         woken: Woken::LastFirst,
         replayed: Replayed::AtEachStatement,
+        certified: Certified::Unchecked,
     };
+    if run == Tunings::Certified {
+        let certified = Tuning {
+            certified: Certified::Checked,
+            ..Tuning::default()
+        };
+        return vec![(
+            tuned(certified),
+            "where the replay checks the answers the search's index left",
+        )];
+    }
     let mut tunings = Vec::new();
     if run == Tunings::Commit && beside(program) {
         return tunings;

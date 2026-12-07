@@ -15,7 +15,8 @@
 //! one folder; with none, every program runs but those `runner::OWED`
 //! keeps out, which a run takes where a filter names them. `tunings=all` takes
 //! every tuning in the net of programs, as the run that closes a phase
-//! does.
+//! does; `tunings=certified` takes, in their place, the one where the
+//! replay checks the answers the search's index left.
 //! `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table` are of
 //! meetings. The nets of a run are those it names with `net=`, or else
 //! those its options are of, or else both. Meetings makes one check of
@@ -153,7 +154,7 @@ fn main() -> ExitCode {
     }
     let filters = arguments;
     let asked = Nets {
-        programs: taken == Tunings::All,
+        programs: taken != Tunings::Commit,
         meetings: meetings.asked(),
     };
     let nets = [named, asked]

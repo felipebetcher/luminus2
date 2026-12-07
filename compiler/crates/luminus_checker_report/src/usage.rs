@@ -64,6 +64,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::LeftOutWhereItRuns => Code::WrongNumberOfArguments,
         FaultKind::HoleWhereItRuns => Code::HoleInRuntimePosition,
         FaultKind::Waits => Code::CannotInfer,
+        FaultKind::PathsParted => Code::CompilerFault,
         FaultKind::NotClosed => Code::TermNotClosed,
         FaultKind::NotInHand => Code::ReadOfCellNotFull,
         FaultKind::Stuck | FaultKind::StaticElsewhere => Code::ConstantIsStuck,
@@ -116,6 +117,7 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         | FaultKind::Waits
         | FaultKind::LeftOutWhereItRuns
         | FaultKind::HoleWhereItRuns => "syntax.md#application",
+        FaultKind::PathsParted => "errors.md#errors",
         FaultKind::NotClosed
         | FaultKind::Stuck
         | FaultKind::CheckerMemoryEscapes
@@ -225,6 +227,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "a default stands on a binder that does not run, and a token takes `= _` alone: a call would get a hidden argument"
         }
         FaultKind::Waits => "nothing fixes the class of a type here",
+        FaultKind::PathsParted => {
+            "the search's reading of the path and the count's parted: the search answered whether this token was spent here otherwise than the count of the finished statement reads it"
+        }
         FaultKind::LeftOutWhereItRuns => {
             "a binder that runs is left out, and is never found: a value of the program is asked here, and no entry gives it"
         }
@@ -345,6 +350,7 @@ fn note(kind: FaultKind) -> &'static str {
         | FaultKind::DeclaredValueNothingGives
         | FaultKind::DefaultWhereItRuns
         | FaultKind::Waits
+        | FaultKind::PathsParted
         | FaultKind::NotClosed
         | FaultKind::Stuck
         | FaultKind::CheckerMemoryEscapes
@@ -519,6 +525,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                     | FaultKind::DeclaredValueNothingGives
                     | FaultKind::DefaultWhereItRuns
                     | FaultKind::Waits
+                    | FaultKind::PathsParted
                     | FaultKind::NotClosed
                     | FaultKind::Stuck
                     | FaultKind::CheckerMemoryEscapes
@@ -605,6 +612,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                 | FaultKind::DeclaredValueNothingGives
                 | FaultKind::DefaultWhereItRuns
                 | FaultKind::Waits
+                | FaultKind::PathsParted
                 | FaultKind::NotClosed
                 | FaultKind::Stuck
                 | FaultKind::CheckerMemoryEscapes
