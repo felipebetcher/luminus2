@@ -1,6 +1,6 @@
 //! The decider of a judgment read off a type, `Objective`, `Splits` or
 //! `Capturable` (`language/proofs.md`), by the role of the goal's head
-//! (`deciders.rs`).
+//! (`table.rs`).
 //!
 //! The walk of a finished term reads the type (`luminus_rules`, `judgment.rs`)
 //! with the facts of the scope as data, and calls nothing here: a fact of
@@ -47,7 +47,8 @@ const JUDGED: [Judgment; 7] = [
     Judgment::OneValue,
 ];
 
-use crate::deciders::{Answer, Failure, Goal, Proof, Said};
+use crate::answer::{Answer, Failure, Proof, Said};
+use crate::goal::Goal;
 use luminus_checker_state::checker::{Stop, Stopping};
 
 use luminus_checker_asking::unify::Fact;
@@ -55,7 +56,7 @@ use luminus_checker_asking::unify::Fact;
 /// A fact that holds: its value and its type.
 type Held = (Value, Value);
 
-/// The decider of a judgment read off a type (`deciders.rs`), from the
+/// The decider of a judgment read off a type (`table.rs`), from the
 /// facts of the goal: the `decided` term of the instances used, with no
 /// certificate.
 // tidy(decides fact_read_owed): a premise the walk owes, searched as a part of the goal
@@ -141,7 +142,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stop
     reason = "every stop but a wait is handed to `blame`, which names each"
 )]
 // tidy(waits stop_waits): the walk of a judgment that waits answers the driver of deciders, which
-// weighs it among the deciders (`deciders.rs`, `Answer`)
+// weighs it among the deciders (`answer.rs`, `Answer`)
 fn refused(check: &mut Checker<'_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
     match stop {
         Stop::Waits(on) if on != goal.hole() => Ok(Answer::Waits(on)),
@@ -193,7 +194,7 @@ fn fails(judgment: Judgment, (judged, failing): (Value, Value)) -> Failure {
 }
 
 /// What the message of a judgment that does not hold is made from
-/// (`deciders::Said`): its template, the type judged and the part that
+/// (`answer::Said`): its template, the type judged and the part that
 /// fails, printed only when the message is made.
 pub(crate) struct Judged {
     template: &'static str,

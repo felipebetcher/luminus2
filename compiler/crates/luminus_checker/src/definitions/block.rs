@@ -119,7 +119,7 @@ pub fn check_block<'s>(
         (statements, first),
         (names, program),
         (admissions, errors_said),
-        &luminus_checker_search::deciders::DECIDED,
+        &luminus_checker_search::table::DECIDED,
     ));
     // The operations of numbers the block stands on, before anything is
     // said.

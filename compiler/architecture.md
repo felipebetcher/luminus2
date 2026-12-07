@@ -1026,7 +1026,7 @@ as any call.
 ## Decided holes
 
 A `_` whose type is a goal is decided at the end of its statement by
-one driver (`luminus_checker_search`, `deciders.rs`): a decider is chosen by
+one driver (`luminus_checker_search`, `driver.rs`): a decider is chosen by
 the role of the goal's head, read a step at a time, and answers with a
 proof, a failure, not its goal, or the unknown it waits on; a goal no
 procedure takes, looked for in scope, is a hypothesis of its type, as

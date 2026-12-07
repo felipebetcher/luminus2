@@ -598,13 +598,13 @@ pub(crate) enum Proved {
 /// an unknown not solved yet, it waits on it (`Stop::Waits`).
 // tidy(decides quietly): what the search for tokens asks where it stands
 pub(crate) fn prove(check: &mut Tokens<'_, '_>, node: Node, goal: Value) -> Stopping<Proved> {
-    use luminus_checker_search::deciders::Quietly;
+    use luminus_checker_search::answer::Quietly;
     let values = |check: &mut Searching<'_, '_>,
-                  refutation: luminus_checker_search::deciders::Refutation| {
+                  refutation: luminus_checker_search::answer::Refutation| {
         refutation.values(check.checker)
     };
     Ok(
-        match luminus_checker_search::deciders::quietly(
+        match luminus_checker_search::driver::quietly(
             &mut check.searching(),
             goal,
             Some(at_node(node)),

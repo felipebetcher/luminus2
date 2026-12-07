@@ -1220,7 +1220,7 @@ luminus_structures::field_setting!(
     /// inside the part, names its own (`luminus_checker_report`,
     /// `blame.rs`). A comparison owed keeps it, and is asked again under
     /// it (`unknowns.rs`, `Waits::Owed`), and so does the proof of a cast
-    /// it wrote (`luminus_checker_search`, `deciders.rs`, `Failing`).
+    /// it wrote (`luminus_checker_search`, `report.rs`, `Failing`).
     pub CheckAsked(Option<(Place, &'static str)>) for ['s, L: HoldsChecker<'s>] L,
     |check| check.checker().here.check_asked()
 );

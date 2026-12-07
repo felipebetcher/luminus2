@@ -3,7 +3,7 @@
 //! fields and each field a proposition or a disjunction, as `Or` and
 //! `Lexicographic`,
 //! which the driver asks where no decider has its head and it is not of
-//! one constructor (`deciders.rs`).
+//! one constructor (`driver.rs`, `asked`).
 //!
 //! **Each case alone** first, in order: where the hypotheses prove each
 //! field of a case, each a part of the goal (`Goal::part`), the goal is
@@ -43,7 +43,8 @@ use luminus_rules::enumerations::DecisionForm;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Local, ProofCase, ProofPart, ProofStep, Value};
 
-use crate::deciders::{Answer, Failure, Goal, Proof};
+use crate::answer::{Answer, Failure, Proof};
+use crate::goal::Goal;
 use crate::view::Searching;
 use luminus_checker_state::checker::Stopping;
 

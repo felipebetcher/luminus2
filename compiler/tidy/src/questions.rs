@@ -210,7 +210,7 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // and only these ask them.
     Question { rule: "decides", name: "quietly", texts: &["quietly("], scope: &[Group::Checker] },
     // The budgets of a search are one for the question in work, made by
-    // the driver where it asks the outermost goal (`deciders.rs`, `run`)
+    // the driver where it asks the outermost goal (`driver.rs`, `run`)
     // and spent through the goal (`budget`): three readers each answered
     // otherwise where none was made (unit 64).
     Question { rule: "decides", name: "question_budget", texts: &[".question_budget"], scope: &[Group::Checker] },

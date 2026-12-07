@@ -72,7 +72,7 @@ fn closed(check: &mut Asking<'_, '_>, reader: &Reader, node: Node) -> Stopping<b
 /// solved. Where it reads an instance of a rule with a condition, whose
 /// conditions are steps of the proof (`conditional.rs`), a local the last
 /// of the steps written names, which stand after them in that proof, as
-/// a condition does (`deciders::Goal::named_part`).
+/// a condition does (`goal::Goal::named_part`).
 pub(super) fn stated_equal(
     check: &mut Searching<'_, '_>,
     reader: &Reader,
@@ -521,7 +521,7 @@ pub(super) fn read_scope(
     lemmas: &Lemmas,
     hypotheses: &[(Value, Value)],
     (asked_of, goal): (&[Value], Option<(Node, Node)>),
-    (asked, matching): (&deciders::Goal<'_>, &mut crate::conditional::Matching),
+    (asked, matching): (&goal::Goal<'_>, &mut crate::conditional::Matching),
 ) -> Stopping<Scope> {
     for &(proof, type_) in hypotheses {
         given(check, reader, proof, type_)?;
@@ -582,7 +582,7 @@ pub(crate) enum Constructed {
 /// nothing new; a lookup of the class of the value.
 pub(crate) fn constructed(
     check: &mut Searching<'_, '_>,
-    goal: &deciders::Goal<'_>,
+    goal: &goal::Goal<'_>,
     of: Value,
     value: Value,
 ) -> Stopping<Constructed> {

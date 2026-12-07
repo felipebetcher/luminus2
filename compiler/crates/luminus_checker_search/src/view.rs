@@ -28,7 +28,7 @@ pub struct SearchKept {
     closing: bool,
     /// What the outermost goal the driver asks may still spend, with
     /// every goal asked while it is: one budget for the whole question
-    /// (`deciders.rs`); none where no goal is asked.
+    /// (`driver.rs`); none where no goal is asked.
     pub(crate) question_budget: Option<QuestionBudget>,
     /// The goals and calls in work on the path of the search, the
     /// outermost first, each with what is being decided of it
@@ -58,14 +58,14 @@ pub trait HoldsSearching<'s>: HoldsAsking<'s> {
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// Each decided hole that waits, with the hypotheses of its scope it
-    /// is decided again from (`deciders.rs`, `Kept`).
+    /// is decided again from (`driver.rs`, `Kept`).
     // tidy(table): no answer: the hypotheses of the scope a hole that waits is decided again from,
     // kept when it waited
-    kept_decisions: TrailedMap<Unknown, crate::deciders::Kept>,
+    kept_decisions: TrailedMap<Unknown, crate::driver::Kept>,
     /// The holes a part left to the stages that say the part's own error
-    /// where they fail (`deciders.rs`, `Failing`).
+    /// where they fail (`report.rs`, `Failing`).
     // tidy(table): no answer: what a hole a part left to the stages says where it fails
-    hole_fails: TrailedMap<Unknown, crate::deciders::Failing>,
+    hole_fails: TrailedMap<Unknown, crate::report::Failing>,
 }
 
 luminus_structures::field_setting!(
@@ -80,7 +80,7 @@ luminus_structures::field_setting!(
 luminus_structures::field_setting!(
     /// The budget of the question in work, which the outermost goal
     /// makes for the extent of its asking (`luminus_structures`,
-    /// `setting.rs`; `deciders.rs`, `searching`): a goal asked while it
+    /// `setting.rs`; `driver.rs`, `searching`): a goal asked while it
     /// is spends from it, and none stands after.
     pub(crate) BudgetOfTheQuestion(Option<QuestionBudget>) for ['s, L: HoldsSearching<'s>] L,
     |check| &mut check.searching().searching.question_budget
@@ -131,8 +131,8 @@ impl SearchKept {
     }
 
     /// A hole a part left to the stages says the part's own error where
-    /// it fails (`deciders.rs`, `Failing`).
-    pub fn fails_saying(&mut self, hole: Unknown, failing: crate::deciders::Failing) {
+    /// it fails (`report.rs`, `Failing`).
+    pub fn fails_saying(&mut self, hole: Unknown, failing: crate::report::Failing) {
         self.logs.hole_fails.insert(hole, failing);
     }
 

@@ -1311,7 +1311,7 @@ pub(crate) fn owed_proof(
     )?;
     check.searching.fails_saying(
         hole,
-        luminus_checker_search::deciders::Failing::Said(code, section, message),
+        luminus_checker_search::report::Failing::Said(code, section, message),
     );
     Ok(check.typing().value(&typed)?)
 }
@@ -1554,7 +1554,7 @@ fn contradiction_in_front(
                 at_node(node),
                 Purpose::Hole,
             )?;
-            decided = luminus_checker_search::deciders::contradicted(
+            decided = luminus_checker_search::driver::contradicted(
                 &mut check.searching(),
                 hole,
                 asked.type_(),
@@ -1662,7 +1662,7 @@ pub(crate) fn refuted_arguments(
             {
                 continue;
             }
-            luminus_checker_search::deciders::contradicted(
+            luminus_checker_search::driver::contradicted(
                 &mut check.searching(),
                 unknown,
                 goal,

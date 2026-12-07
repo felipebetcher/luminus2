@@ -1,6 +1,6 @@
 //! Decided equality (`language/proofs.md`, Decided equality): a goal
 //! `Equal(a, b)` at any type or `Empty`, under the binders of a function
-//! type the driver opened as `Not(Equal(a, b))` (`deciders.rs`), decided
+//! type the driver opened as `Not(Equal(a, b))` (`driver.rs`), decided
 //! by the congruence closure of the `Equal`
 //! hypotheses in scope (`luminus_decide`, `closure.rs`), and its
 //! explanation written as the proof.
@@ -65,8 +65,10 @@ use luminus_rules::{
     Budget, EliminationShape, HeadShape, Local, Numeric, ProofPart as Part, ProofStep, Shape, Value,
 };
 
-use crate::deciders::{self, Answer, Failure, Proof, Split};
+use crate::answer::{Answer, Failure, Proof};
+use crate::goal::Split;
 use crate::view::Searching;
+use crate::{answer, goal};
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_checker_state::roles::Call;
 use luminus_checker_state::roles::called;
@@ -225,14 +227,14 @@ pub(crate) struct Reader {
     exclusions: Vec<Given>,
 }
 
-/// The decider of `Equal` (`deciders.rs`): the arithmetic where it reads
+/// The decider of `Equal` (`table.rs`): the arithmetic where it reads
 /// the goal, then the closure of the equations in scope.
-pub(crate) fn equal(check: &mut Searching<'_, '_>, goal: &deciders::Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn equal(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> Stopping<Answer> {
     let arithmetic = crate::decided::arithmetic(check, goal)?;
     if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.searching.is_closing() {
         return Ok(arithmetic);
     }
-    Ok(deciders::first_failure(arithmetic, closure(check, goal)?))
+    Ok(answer::first_failure(arithmetic, closure(check, goal)?))
 }
 
 /// The type `Empty`, where the run has its role.
@@ -250,10 +252,7 @@ pub(crate) fn empty_type(check: &mut Asking<'_, '_>) -> Stopping<Option<Value>> 
 /// A goal `Equal(a, b)` or `Empty` decided by the closure of the
 /// equations, the differences and the exclusions of the hypotheses
 /// (LUS3002 where it is not proved); not mine for any other goal.
-pub(crate) fn closure(
-    check: &mut Searching<'_, '_>,
-    goal: &deciders::Goal<'_>,
-) -> Stopping<Answer> {
+pub(crate) fn closure(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     if let Some(on) = check.checker.rules.converting().unknown_read(type_, &[])? {
         return Ok(match on == goal.hole() {
@@ -301,9 +300,9 @@ pub(crate) fn closure(
         Searched::Unproved(place, read, splits) => {
             let said = match opened.goal {
                 Goal::Equal { left, right, .. } => {
-                    deciders::Said::NotEqual(NotEqual { left, right, place })
+                    answer::Said::NotEqual(NotEqual { left, right, place })
                 }
-                Goal::Empty => deciders::Said::Made(
+                Goal::Empty => answer::Said::Made(
                     Message::new("the hypotheses in scope do not contradict each other"),
                     String::new(),
                 ),
@@ -315,7 +314,7 @@ pub(crate) fn closure(
                 read,
                 undecided
                     .into_iter()
-                    .map(deciders::Split::Condition)
+                    .map(goal::Split::Condition)
                     .chain(splits)
                     .collect(),
             ))
@@ -343,7 +342,7 @@ pub(crate) fn closure(
 // tidy(decides type_of_waiting): the type of an atom of the closure
 pub(crate) fn of_atoms(
     check: &mut Searching<'_, '_>,
-    goal: &deciders::Goal<'_>,
+    goal: &goal::Goal<'_>,
     (atoms, fractions, calls): ReadAtoms<'_>,
     held: &mut crate::held::Held,
     stepping: &mut crate::conditional::Stepping,

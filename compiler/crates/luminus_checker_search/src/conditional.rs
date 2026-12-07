@@ -29,7 +29,7 @@
 //!
 //! **What a condition is decided over.** The hypotheses, one whose type
 //! is the condition where no procedure takes it, as a hole of the
-//! statement takes it (`deciders.rs`, `asked`), and by the
+//! statement takes it (`driver.rs`, `asked`), and by the
 //! procedures and the rules with no condition, and no instance: while a
 //! condition is asked, no question under it makes instances of its own
 //! (`instances`). The instances of a goal are made once, in its rounds;
@@ -117,7 +117,7 @@
 //! progress in tabled resolution (SLG), which has no answer yet. The
 //! steps of the two procedures skip such a rule: it reads no value. A
 //! goal of one constructor whose fields are being asked is in work the
-//! same way (`deciders.rs`, `one_constructor`): a field that asks it
+//! same way (`one_constructor.rs`, `one_constructor`): a field that asks it
 //! again in its scope is that question, which no constructor builds.
 //!
 //! **The bound.** Each match whose conditions are asked counts as a
@@ -152,7 +152,8 @@ use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsWriting;
 use luminus_rules::{Budget, ProofPart, ProofStep, Value};
 
-use crate::deciders::{Answer, Goal, Proof};
+use crate::answer::{Answer, Proof};
+use crate::goal::Goal;
 use crate::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
@@ -180,14 +181,14 @@ pub(crate) struct Steps {
 impl Steps {
     /// The proofs of the conditions and of what was stated, placed after
     /// the steps of a proof: each mention of one moved by where they now
-    /// begin (`deciders::steps_placed`).
+    /// begin (`answer::steps_placed`).
     pub(crate) fn proof_placed(&mut self, steps: &mut Vec<ProofStep>) {
-        crate::deciders::steps_placed(std::mem::take(&mut self.proof), steps);
+        crate::answer::steps_placed(std::mem::take(&mut self.proof), steps);
     }
 
     /// Steps written apart, placed after those of the proof.
     pub(crate) fn place(&mut self, written: Vec<ProofStep>) {
-        crate::deciders::steps_placed(written, &mut self.proof);
+        crate::answer::steps_placed(written, &mut self.proof);
     }
 }
 
@@ -682,7 +683,7 @@ pub(crate) enum InWork {
     /// The conditions of the rules of a goal, in its scope.
     Rules(Rc<Scope>),
     /// The fields of a goal of one constructor, each a part, in its
-    /// scope (`deciders.rs`, `one_constructor`).
+    /// scope (`one_constructor.rs`, `one_constructor`).
     Fields(Rc<Scope>),
 }
 
@@ -705,7 +706,7 @@ impl Scope {
 
 /// Whether a part is a goal in work further out, in the same scope: its
 /// rules' conditions being decided (module top, Rules of a goal), or its
-/// fields, each a part (`deciders.rs`, `one_constructor`). The question
+/// fields, each a part (`one_constructor.rs`, `one_constructor`). The question
 /// in work there answers it as this one would, by the same deciders over
 /// the same hypotheses: asked again under itself, it is the call of a
 /// goal in progress in tabled resolution, which has no answer yet, and
@@ -735,7 +736,7 @@ pub(crate) fn asked_further_out(
 }
 
 /// One question of the budget of cases of the question in work spent:
-/// whether one was left (`deciders::budget`).
+/// whether one was left (`goal::budget`).
 fn spent(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<bool> {
-    Ok(crate::deciders::budget(check, goal)?.split())
+    Ok(crate::goal::budget(check, goal)?.split())
 }

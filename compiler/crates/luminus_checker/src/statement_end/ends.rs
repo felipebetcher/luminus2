@@ -32,7 +32,7 @@
 //! list of stages, run by one driver (`stages`): the search for a token
 //! (`luminus_checker_tokens`), the value of a type that has one, the table of instances
 //! (`operation.rs`), a hypothesis in scope, the deciders of goals
-//! (`luminus_checker_search`, `deciders.rs`), and the default. The same driver runs the list where
+//! (`luminus_checker_search`, `driver.rs`), and the default. The same driver runs the list where
 //! binders close before their statement ends, where an unknown a stage
 //! waited on is solved, and where the definition ends; what differs is
 //! which stages take which unknown and when the deciders are asked. A
@@ -73,7 +73,7 @@
 //! scope are kept by the head of their type and entered when one is first
 //! asked for, so a question costs the hypotheses of one former
 //! (`Hypotheses`). Then the decider of the goal's head, through one
-//! driver (`luminus_checker_search`, `deciders.rs`). A type
+//! driver (`luminus_checker_search`, `driver.rs`). A type
 //! written under binders that close before their statement ends, and the
 //! value of a block, are answered while their scope stands, once they
 //! are walked (`luminus_checker_tokens`, `stages.rs`, `settled_in_scope`).

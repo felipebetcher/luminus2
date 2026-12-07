@@ -23,7 +23,7 @@ use luminus_checker_asking::unify::{
 };
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
-use luminus_checker_search::deciders::{Decision, When};
+use luminus_checker_search::driver::{Decision, When};
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::Reading as _;
@@ -290,7 +290,7 @@ fn staged(
         Stage::Deciders => {
             let when = ending.when();
             match in_own_scope(check, open.unknown, |check, own| {
-                luminus_checker_search::deciders::decide(
+                luminus_checker_search::driver::decide(
                     &mut check.searching(),
                     &by,
                     own,
@@ -460,7 +460,7 @@ fn token(check: &mut Tokens<'_, '_>, open: &Open, ending: Ending) -> Stopping<St
             }
             crate::AnswerAtEnd::Fact(value) => (value, None),
             crate::AnswerAtEnd::Refuted => {
-                return luminus_checker_search::deciders::contradicted(
+                return luminus_checker_search::driver::contradicted(
                     &mut check.searching(),
                     unknown,
                     type_,
@@ -1211,7 +1211,7 @@ pub fn pressed<'s, L: crate::view::HoldsTokens<'s>, T>(
 /// 2. the value of its type, where the type has one;
 /// 3. the table of instances, for a binder at a slot the table fills;
 /// 4. a hypothesis in scope;
-/// 5. the decisions of proofs (`luminus_checker_search`, `deciders.rs`);
+/// 5. the decisions of proofs (`luminus_checker_search`, `driver.rs`);
 /// 6. its default, the equation of the binder with it, which waits as
 ///    any comparison where the default reads an unknown not written yet.
 #[derive(Clone, Copy, PartialEq, Eq)]

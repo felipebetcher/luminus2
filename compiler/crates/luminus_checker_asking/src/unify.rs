@@ -2701,7 +2701,7 @@ pub fn role_at(
 
 /// Whether a type is a fact the search answers: a fact of the kernel
 /// (`Check::is_fact`) whose head no decider answers, as the judgments
-/// `Objective` and `Splits` are answered (`luminus_checker_search`, `deciders.rs`).
+/// `Objective` and `Splits` are answered (`luminus_checker_search`, `driver.rs`).
 pub fn is_fact(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<bool> {
     Ok(check.checker.rules.converting().is_fact(type_)?
         && !crate::unify::answers(check, type_, false)?)

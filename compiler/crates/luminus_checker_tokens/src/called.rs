@@ -546,7 +546,7 @@ pub(crate) fn contradiction_answers(
         .unknown_read(type_, &[])?
         .is_none()
     {
-        luminus_checker_search::deciders::contradicted(
+        luminus_checker_search::driver::contradicted(
             &mut check.searching(),
             hole,
             type_,
@@ -825,7 +825,7 @@ pub fn through<'s, L: crate::view::HoldsTokens<'s>>(
 /// A body with no value where the hypotheses in scope contradict
 /// (`language/syntax.md`, A branch that contradicts): the `match` with no
 /// branch on a hole of `Empty` the contradiction decides where it stands
-/// (`luminus_checker_search`, `deciders.rs`), written by the rule of a `match`, so the count reads
+/// (`luminus_checker_search`, `driver.rs`), written by the rule of a `match`, so the count reads
 /// that the path ends there and excuses what it leaves, as the walk
 /// of a finished term of the finished term reads it. In a branch for a constructor
 /// unification leaves out, whose hypotheses contradict, the hole may be
@@ -846,7 +846,7 @@ pub fn refuted_body(
         let asked = check.typing().as_expected(&empty)?;
         let (hole, proof) = unknown_at(&mut check.asking(), asked, at_node(node), Purpose::Hole)?;
         let empty_type = asked.type_();
-        let decided = luminus_checker_search::deciders::contradicted(
+        let decided = luminus_checker_search::driver::contradicted(
             &mut check.searching(),
             hole,
             empty_type,

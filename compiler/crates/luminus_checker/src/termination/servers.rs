@@ -67,7 +67,7 @@ use luminus_checker_asking::heads::Answered;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::deciders::Quietly;
+use luminus_checker_search::answer::Quietly;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
@@ -284,7 +284,7 @@ fn sides_convert(check: &mut Asking<'_, '_>, goal: Value) -> Stopping<bool> {
 // waits shows no progress, and the call's measure must go down
 fn decided(check: &mut Searching<'_, '_>, node: Node, goal: Value) -> Stopping<Decided> {
     Ok(
-        match luminus_checker_search::deciders::quietly(
+        match luminus_checker_search::driver::quietly(
             check,
             goal,
             Some(at_node(node)),

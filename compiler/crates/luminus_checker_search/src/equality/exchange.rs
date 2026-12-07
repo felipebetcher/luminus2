@@ -58,7 +58,7 @@ pub(super) fn search(
     lemmas: &Lemmas,
     opened: &Opened,
     hypotheses: &[(Value, Value)],
-    rules: (&deciders::Goal<'_>, &mut crate::conditional::Matching),
+    rules: (&goal::Goal<'_>, &mut crate::conditional::Matching),
 ) -> Stopping<Searched> {
     // Two sides that convert are one: `.Reflexivity`, as a proof written
     // by hand is, whatever the closure reads of them. So are two proofs of
@@ -501,10 +501,7 @@ pub(super) fn exchanged(
     (hypotheses, held): (&[(Value, Value)], &mut crate::held::Held),
     exchange: &mut Exchange,
     goal: Option<(Node, Node)>,
-    (asked, mut matching): (
-        &deciders::Goal<'_>,
-        Option<&mut crate::conditional::Matching>,
-    ),
+    (asked, mut matching): (&goal::Goal<'_>, Option<&mut crate::conditional::Matching>),
 ) -> Stopping<Closed> {
     loop {
         match reader.closure.close(check.checker.rules.limits().merges) {
@@ -625,7 +622,7 @@ fn below_roots(reader: &Reader, roots: &[Node]) -> Vec<bool> {
 }
 
 /// The splits the closure names for cases where it does not prove its
-/// goal (`deciders::Split`): first the variable each inverted call waits
+/// goal (`goal::Split`): first the variable each inverted call waits
 /// on, where the call is in a class with a constructor; then each pair
 /// of numbers the arithmetic proves neither equal nor apart and the
 /// closure did not make one, under the roots (`below_roots`). O(the calls in a class with a constructor, each inverted
@@ -634,11 +631,7 @@ pub(super) fn splits_named(
     check: &mut Searching<'_, '_>,
     reader: &Reader,
     lemmas: &Lemmas,
-    (hypotheses, held, asked): (
-        &[(Value, Value)],
-        &mut crate::held::Held,
-        &deciders::Goal<'_>,
-    ),
+    (hypotheses, held, asked): (&[(Value, Value)], &mut crate::held::Held, &goal::Goal<'_>),
     exchange: &Exchange,
     roots: &[Node],
 ) -> Stopping<Vec<Split>> {
@@ -756,7 +749,7 @@ fn reflexivity(check: &mut Asking<'_, '_>, lemmas: &Lemmas, opened: &Opened) -> 
 /// closure shared with the arithmetic.
 struct Pair<'p, 'g> {
     held: &'p mut crate::held::Held,
-    asked: &'p deciders::Goal<'g>,
+    asked: &'p goal::Goal<'g>,
     hypotheses: &'p [(Value, Value)],
     shared: &'p [(Value, Value)],
 }
@@ -801,7 +794,7 @@ fn numbers_equal(
         let known: Vec<(Value, Value)> = hypotheses.iter().chain(shared).copied().collect();
         crate::decided::from_given(check, goal, &known).map(Some)
     });
-    let Some(deciders::Quietly::Proved(proof)) = decided? else {
+    let Some(answer::Quietly::Proved(proof)) = decided? else {
         return Ok(None);
     };
     let Some(view) = view else {

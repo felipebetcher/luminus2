@@ -85,14 +85,15 @@ use luminus_rules::{LayoutNode, LiteralShape, ProofStep, ScalarKind, Shape, Valu
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 
+use crate::answer::{Answer, Failure, Proof, Said};
 use crate::contents;
-use crate::deciders::{Answer, Failure, Goal, Proof, Said, Split};
+use crate::goal::{Goal, Split};
 use crate::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Reading as _, Stopping};
 use luminus_checker_state::roles::{NotPlayed, Played};
 use luminus_names::role_table::Role;
 
-/// The decider of `Valid(T, bytes)` (`deciders.rs`).
+/// The decider of `Valid(T, bytes)` (`table.rs`).
 pub(crate) fn valid(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some((constructor, held, bytes)) = asked(&mut check.asking(), goal.type_())? else {
         return Ok(Answer::NotMine);
@@ -573,7 +574,7 @@ fn alone_proved(
     ))
 }
 
-/// The decider of `Bounded(value)` (`deciders.rs`): a fact; a value in
+/// The decider of `Bounded(value)` (`table.rs`): a fact; a value in
 /// hand by `held_bounded`; otherwise the goal it computes to, with the
 /// bound of each value in hand it reads a hypothesis.
 pub(crate) fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {

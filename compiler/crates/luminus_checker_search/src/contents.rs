@@ -2,7 +2,7 @@
 //! asks of the cell it reads (`language/proofs.md`, `Full` and `Filled`;
 //! `language/memory.md`, `Access`).
 //!
-//! Each is a goal with its decider (`deciders.rs`), which reads the type,
+//! Each is a goal with its decider (`table.rs`), which reads the type,
 //! then the value, and asks every question as a part of its goal
 //! (`Goal::named_part`), under the goal's hypotheses: a branch of cases
 //! and a binder opened among them. What a decider does not prove, the
@@ -69,13 +69,14 @@ use luminus_rules::{ProofPart, ProofStep, StandsFor, Value};
 
 use luminus_diagnostics::{Code, Message};
 
-use crate::deciders::{Answer, Failure, Goal, Proof};
+use crate::answer::{Answer, Failure, Proof};
+use crate::goal::Goal;
 use crate::view::Searching;
 use luminus_checker_asking::library::offered_applied;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 
-/// The decider of `Full(content)` (`deciders.rs`): a content
+/// The decider of `Full(content)` (`table.rs`): a content
 /// `.Initialized(v)`, as it stands or as the closure brings it to one, is
 /// the constructor of `Full` at `v` with `Filled(v)` a part. Any other
 /// content is the rules' (`Gives`).
@@ -185,7 +186,7 @@ pub(crate) fn full(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<A
     }))
 }
 
-/// The decider of `Filled(value)` (`deciders.rs`): a fact, `Solid` of the
+/// The decider of `Filled(value)` (`table.rs`): a fact, `Solid` of the
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand, a record field by field.
 pub(crate) fn filled_goal(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
@@ -427,7 +428,7 @@ fn side_of_choice(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<V
     )
 }
 
-/// The decider of `FilledCells(cells)` (`deciders.rs`): a fact, the cells
+/// The decider of `FilledCells(cells)` (`table.rs`): a fact, the cells
 /// of an array in hand, a list written out.
 // tidy(decides type_of_waiting): the array type of cells in hand, which `held` is at
 pub(crate) fn filled_cells(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {

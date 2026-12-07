@@ -2,7 +2,7 @@
 //! hypotheses, and the message of two terms not proved equal (`NotEqual`).
 //!
 //! A goal `Empty` is a contradiction of the hypotheses, which the driver
-//! asks of any goal not proved (`deciders.rs`): two constructors that
+//! asks of any goal not proved (`driver.rs`): two constructors that
 //! meet, a value its own part, or a difference whose sides meet.
 //! LUS3002 where the goal is not proved. A goal that waits on a `match`
 //! is split by the driver (`cases.rs`), and each case asked here again.
@@ -475,7 +475,7 @@ fn cycle_refuted(
 }
 
 /// What the message of two terms not proved equal is made from
-/// (`deciders::Said`): the two, printed only when the message is made,
+/// (`answer::Said`): the two, printed only when the message is made,
 /// and where they differ (`differ_at`).
 pub(crate) struct NotEqual {
     pub(super) left: Value,

@@ -24,7 +24,7 @@ use crate::termination::measure::Recursion;
 use crate::walk::root::Walking;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::deciders::Quietly;
+use luminus_checker_search::answer::Quietly;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_tokens::fuel::{Call, Fuel, Measured, measure_of, type_argument};
@@ -388,7 +388,7 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
     // The measure is searched where its part ends, and nothing holds the
     // search until later: a column whose decision waits is kept as one
     // not ruled out, and `decide` presses what it waits on.
-    let (answer, _, typed) = match luminus_checker_search::deciders::hole_quietly(
+    let (answer, _, typed) = match luminus_checker_search::driver::hole_quietly(
         &mut check.searching(),
         goal,
         call.at,
@@ -637,7 +637,7 @@ fn step_at(
     }
     let goal = below_goal(&mut check.asking(), binder, smaller_measure)?;
     Ok(
-        match luminus_checker_search::deciders::hole_quietly(
+        match luminus_checker_search::driver::hole_quietly(
             &mut check.searching(),
             goal,
             call.at,
@@ -766,7 +766,7 @@ fn nested_fuel(
             return Ok(None);
         };
         let (goal, _) = measured(&mut check.asking(), place, Role::Objective, &[rest_type])?;
-        let (answer, hole, typed) = luminus_checker_search::deciders::hole_quietly(
+        let (answer, hole, typed) = luminus_checker_search::driver::hole_quietly(
             &mut check.searching(),
             goal,
             place,

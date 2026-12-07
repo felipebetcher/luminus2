@@ -72,7 +72,7 @@ use luminus_rules::terms::arithmetic::Form;
 use luminus_rules::{Budget, HeldGoal, HeldReading, Local, ProofStep, Reading, StandsFor, Value};
 use luminus_structures::{Integer, Map, Rational, Set};
 
-use crate::deciders::Goal;
+use crate::goal::Goal;
 use crate::view::Searching;
 use luminus_checker_state::checker::{Answered as _, Stopping};
 
@@ -294,7 +294,7 @@ impl Held {
             let reading = held.reading();
             let searched = decide(
                 &reading.problem,
-                &mut crate::deciders::budget(check, goal)?.operations,
+                &mut crate::goal::budget(check, goal)?.operations,
             );
             let asked = match searched {
                 Searched::Refuted(certificate) => {
@@ -378,7 +378,7 @@ impl Held {
         (left, right): (Value, Value),
     ) -> Stopping<Option<bool>> {
         // With no operation left no solution is found: nothing is read.
-        if crate::deciders::budget(check, goal)?.operations == 0 {
+        if crate::goal::budget(check, goal)?.operations == 0 {
             return Ok(None);
         }
         let (Some(one), Some(other)) = (
@@ -407,7 +407,7 @@ impl Held {
         type_: Value,
     ) -> Stopping<bool> {
         let passed = || luminus_rules::Wrong::Bound(Budget::Operations).into();
-        if crate::deciders::budget(check, goal)?.operations == 0 {
+        if crate::goal::budget(check, goal)?.operations == 0 {
             return Err(passed());
         }
         let Some(opened) = self.terms(check, goal, type_, None)? else {
@@ -437,13 +437,13 @@ impl Held {
             problem.guarded.len(),
         );
         if self.solution.as_ref().is_none_or(|(at, _)| *at != size) {
-            if crate::deciders::budget(check, goal)?.operations == 0 {
+            if crate::goal::budget(check, goal)?.operations == 0 {
                 return Ok(None);
             }
             let reading = self.reading.reading();
             let found = match decide(
                 &reading.problem,
-                &mut crate::deciders::budget(check, goal)?.operations,
+                &mut crate::goal::budget(check, goal)?.operations,
             ) {
                 Searched::Holds(values) if !products_broken(reading, &values) => Some(values),
                 Searched::Refuted(_) | Searched::Holds(_) | Searched::Stopped => None,

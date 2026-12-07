@@ -1,6 +1,6 @@
 //! The decider of a goal of arithmetic (`language/proofs.md`, Decided
 //! arithmetic), which the driver asks where the head of a goal has no
-//! decider of its own (`deciders.rs`), and that of `Equal` and of `Empty`
+//! decider of its own (`table.rs`), and that of `Equal` and of `Empty`
 //! ask first.
 //!
 //! The goal and every hypothesis in scope are read by the rules'
@@ -69,7 +69,7 @@
 //! (`judgment.rs`) write theirs the same way (`closed_goal`).
 //!
 //! **A goal that reads an unknown** not solved yet is no answer yet: the
-//! goal waits on it, and the driver keeps it (`deciders.rs`). A local
+//! goal waits on it, and the driver keeps it (`driver.rs`). A local
 //! whose value holds an unknown not solved yet stands for itself in the
 //! term, a binder, as one with no value does.
 //!
@@ -77,7 +77,8 @@
 //! once (`held.rs`), the search, then for each round over what was used
 //! the goal written, read and searched again. Space: the problem.
 
-use crate::deciders::{Answer, Failure, Goal, Proof, Said};
+use crate::answer::{Answer, Failure, Proof, Said};
+use crate::goal::Goal;
 use crate::held::{Asked, Held, Solved};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
@@ -100,7 +101,7 @@ use luminus_names::names::At;
 use luminus_names::role_table::Role;
 
 /// The decider of a goal of arithmetic, where the rules' reading reads
-/// it (`deciders.rs`): the goal and its hypotheses read, the problem
+/// it (`driver.rs`): the goal and its hypotheses read, the problem
 /// searched, and the `decided` term of the hypotheses its certificate
 /// names.
 pub(crate) fn arithmetic(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
@@ -299,7 +300,7 @@ fn from_hypotheses(
                 read,
                 undecided
                     .into_iter()
-                    .map(crate::deciders::Split::Condition)
+                    .map(crate::goal::Split::Condition)
                     .chain(splits)
                     .collect(),
             )))
@@ -359,7 +360,7 @@ pub(crate) fn typed_atoms(
 }
 
 /// A problem searched within the operations the question in work has left,
-/// which it spends (`deciders::budget`).
+/// which it spends (`goal::budget`).
 fn searched(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
@@ -367,7 +368,7 @@ fn searched(
 ) -> Stopping<Searched> {
     Ok(decide(
         problem,
-        &mut crate::deciders::budget(check, goal)?.operations,
+        &mut crate::goal::budget(check, goal)?.operations,
     ))
 }
 
@@ -379,9 +380,9 @@ pub(crate) fn from_given(
     check: &mut Searching<'_, '_>,
     goal: Value,
     hypotheses: &[(Value, Value)],
-) -> Stopping<crate::deciders::Quietly> {
+) -> Stopping<crate::answer::Quietly> {
     // The closure keeps only a proof: no message is made of a failure.
-    crate::deciders::quietly(check, goal, None, Some(hypotheses), |_, _| ())
+    crate::driver::quietly(check, goal, None, Some(hypotheses), |_, _| ())
 }
 
 /// The range of each atom a reading met that is the number of a view
@@ -722,7 +723,7 @@ impl Template {
 }
 
 /// What the message of a failed goal of arithmetic is made from
-/// (`deciders::Said`): the goal, the hole that asked for it, what each
+/// (`answer::Said`): the goal, the hole that asked for it, what each
 /// unknown of the problem stands for and its value in the solution, and
 /// the types of the hypotheses the problem read. Nothing of it is
 /// printed until the message is made.
@@ -912,8 +913,8 @@ pub(crate) fn fault(check: &mut Checker<'_>, at: impl Where) -> Stop {
 /// None where the goal is no such `Equal`, or the part is not proved.
 fn through_goal(
     check: &mut Searching<'_, '_>,
-    goal: &crate::deciders::Goal<'_>,
-) -> Stopping<Option<crate::deciders::Answer>> {
+    goal: &crate::goal::Goal<'_>,
+) -> Stopping<Option<crate::answer::Answer>> {
     let Some(found) = check.checker.rules.converting().relation(goal.type_())? else {
         return Ok(None);
     };
@@ -953,10 +954,8 @@ fn through_goal(
     else {
         return Ok(None);
     };
-    Ok(Some(crate::deciders::Answer::Proved(
-        crate::deciders::Proof {
-            steps,
-            result: luminus_rules::ProofPart::Value(value),
-        },
-    )))
+    Ok(Some(crate::answer::Answer::Proved(crate::answer::Proof {
+        steps,
+        result: luminus_rules::ProofPart::Value(value),
+    })))
 }

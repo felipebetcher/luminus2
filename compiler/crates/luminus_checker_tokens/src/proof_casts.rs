@@ -369,9 +369,9 @@ fn decided_goal(
 ) -> Stopping<Option<Proof>> {
     let decided = luminus_rules::Typing::aside(check, |check| {
         let Some(goal) = stated(check)? else {
-            return Ok(luminus_checker_search::deciders::Quietly::NoAnswer);
+            return Ok(luminus_checker_search::answer::Quietly::NoAnswer);
         };
-        luminus_checker_search::deciders::quietly(
+        luminus_checker_search::driver::quietly(
             &mut check.searching(),
             goal,
             Some(at_node(node)),
@@ -386,9 +386,9 @@ fn decided_goal(
         decided => decided?,
     };
     Ok(match decided {
-        luminus_checker_search::deciders::Quietly::Proved(proof) => Some(Proof::Found(proof)),
+        luminus_checker_search::answer::Quietly::Proved(proof) => Some(Proof::Found(proof)),
         // A budget passed is no answer: the limit refuses.
-        luminus_checker_search::deciders::Quietly::Stopped(budget) => {
+        luminus_checker_search::answer::Quietly::Stopped(budget) => {
             return Err(check.checker.error_found_by(
                 luminus_diagnostics::Code::BudgetPassed,
                 "errors.md#limits",
@@ -399,8 +399,8 @@ fn decided_goal(
                 ),
             ));
         }
-        luminus_checker_search::deciders::Quietly::Refuted(())
-        | luminus_checker_search::deciders::Quietly::NoAnswer => None,
+        luminus_checker_search::answer::Quietly::Refuted(())
+        | luminus_checker_search::answer::Quietly::NoAnswer => None,
     })
 }
 
@@ -895,7 +895,7 @@ fn beside(
 /// The proof of a pair the deciders could not decide yet: a hole where
 /// the cast stands, which the stages decide once what it read is solved
 /// (`stages.rs`, `stages`). Where it fails, the error is the mismatch the
-/// cast stood for, of the two types whole (`deciders::Failing`).
+/// cast stood for, of the two types whole (`report::Failing`).
 fn waiting_proof(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -932,7 +932,7 @@ fn waiting_hole(
         .unwrap_or("proofs.md#equal-types");
     check.searching.fails_saying(
         hole,
-        luminus_checker_search::deciders::Failing::Cast(types.0, types.1, section),
+        luminus_checker_search::report::Failing::Cast(types.0, types.1, section),
     );
     Ok(check.typing().value(&typed)?)
 }

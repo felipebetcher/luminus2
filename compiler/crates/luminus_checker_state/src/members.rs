@@ -59,7 +59,7 @@ enum Change {
 pub struct Members<'s> {
     /// The roles a decider of the search answers a goal of, which the
     /// askers read (`luminus_checker_asking`, `unify.rs`, `answers`): data the search
-    /// registers (`luminus_checker_search`, `deciders.rs`, `DECIDED`), given where the
+    /// registers (`luminus_checker_search`, `table.rs`, `DECIDED`), given where the
     /// checker is made.
     decided: &'static [Role],
     names: &'s Names,

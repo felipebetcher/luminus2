@@ -742,7 +742,7 @@ pub(crate) fn warn_defaults(
         Err(stop) => return Err(stop),
     };
     // A binder of a trait the table of instances fills is found there,
-    // and one whose type a decider answers is decided (`luminus_checker_search`, `deciders.rs`).
+    // and one whose type a decider answers is decided (`luminus_checker_search`, `driver.rs`).
     let mut positions = Vec::new();
     for (position, type_) in found_by_no_rule {
         let answered = luminus_checker_asking::instances::of_the_table(

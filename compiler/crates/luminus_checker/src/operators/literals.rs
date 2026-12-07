@@ -12,7 +12,7 @@
 //! below zero (`converted`): the two holes `convert` owes are the fit,
 //! decided at the end of the statement as any hole is, by computation,
 //! decided arithmetic, a contradiction in scope and cases on the key, and
-//! one that fails is LUS2015 at the literal (`luminus_checker_search`, `deciders.rs`, `reported`,
+//! one that fails is LUS2015 at the literal (`luminus_checker_search`, `report.rs`, `reported`,
 //! through `Logs::literal_fits`). In each copy the sign and the width are
 //! closed and the call computes to the literal (`luminus_rules`,
 //! `equation.rs`): one immediate. Go checks a constant converted to a
@@ -80,7 +80,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_asking::woken::fits;
-use luminus_checker_search::deciders::{fits_a_word, read};
+use luminus_checker_search::report::{fits_a_word, read};
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_search::view::Searching;
 use luminus_checker_state::checker::Checker;
@@ -114,7 +114,7 @@ fn library_type(
 /// its word, `u64` or `i64` below zero, and the two holes `convert` owes
 /// decided as any hole is: by computation, decided arithmetic, a
 /// contradiction in scope, or cases on the sign and the width. A hole
-/// that fails is LUS2015 at the literal (`luminus_checker_search`, `deciders.rs`, `reported`). In
+/// that fails is LUS2015 at the literal (`luminus_checker_search`, `report.rs`, `reported`). In
 /// each copy the sign and the width are closed, and the call computes to
 /// the literal of the type (`luminus_rules`, `equation.rs`).
 fn converted(
@@ -168,7 +168,7 @@ fn converted(
 
 /// The holes a call made since `first` for the binders `names`: the fit
 /// of a literal at the type `expected` of it, which LUS2015 names
-/// (`luminus_checker_search`, `deciders.rs`, `reported`).
+/// (`luminus_checker_search`, `report.rs`, `reported`).
 fn fit_holes(check: &mut Searching<'_, '_>, first: usize, names: &[&str], expected: Expected) {
     let count = luminus_checker_state::checker::unknowns(check.checker).made();
     for index in first..count {
@@ -183,7 +183,7 @@ fn fit_holes(check: &mut Searching<'_, '_>, first: usize, names: &[&str], expect
             let unknown = entry.unknown;
             check.searching.fails_saying(
                 unknown,
-                luminus_checker_search::deciders::Failing::Literal(expected.type_()),
+                luminus_checker_search::report::Failing::Literal(expected.type_()),
             );
         }
     }

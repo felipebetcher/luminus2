@@ -1,9 +1,9 @@
 //! Proof by cases (`language/proofs.md`, Decided holes, Cases): the stage
-//! of the driver (`deciders.rs`) asked where neither the decider of a
+//! of the driver (`driver.rs`) asked where neither the decider of a
 //! goal's head nor a contradiction in scope proves it, and the goal or a
 //! hypothesis waits on a `match`.
 //!
-//! **What a decider names** (`deciders::Split`) is split first. A
+//! **What a decider names** (`goal::Split`) is split first. A
 //! variable an inverted call waits on (`inverse`, `language/proofs.md`,
 //! Decided equality, Inversion) is split whatever splits it comes from:
 //! every case but one gives the call another head than the value it is
@@ -54,7 +54,7 @@
 //! fields, each equation the rule binds a hypothesis for there is one of
 //! the branch (`case_bound`), the goal and the hypotheses that wait on it compute under the
 //! refinement, and the goal is asked of the driver again
-//! (`deciders::proved`): the decider of its head, a contradiction, cases.
+//! (`driver::proved`): the decider of its head, a contradiction, cases.
 //! The decider is asked at each node before it splits, as DPLL(T) asks
 //! the theory of each partial assignment, so a split goes on only in a
 //! branch that is not proved. A branch not proved fails the goal: every
@@ -92,7 +92,7 @@
 //! cases ask, and `Limits::operations` the operations of every search.
 //! Passed, the goal is LUS9002. Cases are asked of an answer only: a
 //! failure where the goal or a hypothesis reads an unknown not solved yet
-//! waits (`deciders.rs`, `proved`).
+//! waits (`driver.rs`, `proved`).
 //!
 //! Time: the bounds, a probe and a weak head for each case of each atom
 //! read, and a part of the goal for each fact; the walk, O(the values
@@ -117,8 +117,11 @@ use luminus_rules::{
     Budget, EliminationShape, HeadShape, Local, ProofCase, ProofPart, ProofStep, Shape, Value,
 };
 
-use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
+use crate::answer::{Answer, Failure, Proof};
+use crate::driver::When;
+use crate::goal::{Goal, Within};
 use crate::view::Searching;
+use crate::{answer, driver, goal};
 use luminus_checker_asking::shapes::{constructor_head, former_of};
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
@@ -146,8 +149,8 @@ pub(crate) fn split(
     goal: &Goal<'_>,
     when: When,
     read: &[Value],
-    named: &[deciders::Split],
-    head: &mut Option<deciders::Refutation>,
+    named: &[goal::Split],
+    head: &mut Option<answer::Refutation>,
 ) -> Stopping<Option<Answer>> {
     let hypotheses = goal.hypotheses(check)?;
     let (made, taken, decided): (Vec<_>, Vec<_>, Vec<_>) = match goal.within() {
@@ -164,7 +167,7 @@ pub(crate) fn split(
     let mut conditions = Vec::new();
     for &split in named {
         match split {
-            deciders::Split::Inverted(variable) => {
+            goal::Split::Inverted(variable) => {
                 if check
                     .checker
                     .rules
@@ -201,7 +204,7 @@ pub(crate) fn split(
                 };
                 return split_variable(check, goal, when, goal.type_(), base, split).map(Some);
             }
-            deciders::Split::Condition(condition) => {
+            goal::Split::Condition(condition) => {
                 let base = Within {
                     hypotheses: hypotheses.clone(),
                     made: made.clone(),
@@ -218,7 +221,7 @@ pub(crate) fn split(
                 }
             }
             // Split last, where nothing else is.
-            deciders::Split::Equality { .. } => {}
+            goal::Split::Equality { .. } => {}
         }
     }
     // What the decider read, where it says, then the binders the goal
@@ -269,7 +272,7 @@ pub(crate) fn split(
     // Two numbers the procedures did not decide, last: theory combination
     // for the integers, which are not convex.
     for &named in named {
-        let deciders::Split::Equality { of, left, right } = named else {
+        let goal::Split::Equality { of, left, right } = named else {
             continue;
         };
         let Some(equation) = luminus_checker_asking::library::equation_goal(
@@ -511,9 +514,9 @@ fn below(left: &[u32], right: &[u32]) -> bool {
 }
 
 /// One question of the budget of cases of the question in work spent:
-/// whether one was left (`deciders::budget`).
+/// whether one was left (`goal::budget`).
 fn spent(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<bool> {
-    Ok(crate::deciders::budget(check, goal)?.split())
+    Ok(crate::goal::budget(check, goal)?.split())
 }
 
 /// The variable with no value a value waits on by a `match` at its weak
@@ -785,10 +788,10 @@ fn split_variable(
                 decided: base.decided.clone(),
             };
             let answer = check.nested(|check| {
-                let (at_head, decider) = deciders::at_head(check, motive)?;
+                let (at_head, decider) = driver::at_head(check, motive)?;
                 let branch = goal.branch(at_head, within);
                 Ok::<_, luminus_checker_state::checker::Stop>(
-                    deciders::proved(check, &branch, decider, when)?.answer,
+                    driver::proved(check, &branch, decider, when)?.answer,
                 )
             });
             let answer = answer.map(|answer| answer.of_branch(check.checker));
@@ -888,7 +891,7 @@ pub struct CaseBound {
 /// refutation with no case as it is.
 fn in_case(
     check: &mut Checker<'_>,
-    refutation: deciders::Refutation,
+    refutation: answer::Refutation,
     (name, case): (String, Option<String>),
     asked: String,
 ) -> Answer {
@@ -937,7 +940,7 @@ fn split_decision(
     when: When,
     base: Within,
     proposition: Value,
-    head: &mut Option<deciders::Refutation>,
+    head: &mut Option<answer::Refutation>,
 ) -> Stopping<Option<Answer>> {
     for &before in &base.decided {
         if check
@@ -979,10 +982,10 @@ fn split_decision(
                 decided,
             };
             let answer = check.nested(|check| {
-                let (at_head, decider) = deciders::at_head(check, goal.type_())?;
+                let (at_head, decider) = driver::at_head(check, goal.type_())?;
                 let branch = goal.branch(at_head, within);
                 Ok::<_, luminus_checker_state::checker::Stop>(
-                    deciders::proved(check, &branch, decider, when)?.answer,
+                    driver::proved(check, &branch, decider, when)?.answer,
                 )
             });
             let answer = answer.map(|answer| {
@@ -1037,7 +1040,7 @@ fn split_decision(
                 if at_atoms
                     && head
                         .as_ref()
-                        .is_some_and(deciders::Refutation::names_no_values) =>
+                        .is_some_and(answer::Refutation::names_no_values) =>
             {
                 let (name, case, asked) = case(check);
                 let Some(refutation) = head.take() else {

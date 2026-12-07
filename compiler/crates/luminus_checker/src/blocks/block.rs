@@ -440,7 +440,7 @@ pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stoppi
             let asked = check.typing().as_expected(&empty)?;
             let (hole, proof) =
                 unknown_at(&mut check.asking(), asked, at_node(node), Purpose::Hole)?;
-            decided = luminus_checker_search::deciders::contradicted(
+            decided = luminus_checker_search::driver::contradicted(
                 &mut check.searching(),
                 hole,
                 asked.type_(),

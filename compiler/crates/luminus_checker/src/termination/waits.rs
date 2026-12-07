@@ -44,7 +44,7 @@
 use crate::walk::root::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_search::deciders::Quietly;
+use luminus_checker_search::answer::Quietly;
 use luminus_checker_search::view::HoldsSearching;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -212,7 +212,7 @@ fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> 
         // The observation, which the goal does not read.
         check.checker.rules.converting().bind(&mut binders)?;
         let goal = check.checker.rules.converting().parameter(&binders)?;
-        let read = match luminus_checker_search::deciders::hole_quietly(
+        let read = match luminus_checker_search::driver::hole_quietly(
             &mut check.searching(),
             goal,
             at_node(node),
