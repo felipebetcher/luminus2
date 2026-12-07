@@ -1,4 +1,4 @@
-# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on c46765b01+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each item a package names of another, with the dependency it is named through and how many owners name it. Measured on 48ee3f4f8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 upper	lower	view	item	kind	through	owners	sites
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::operands::Operand	enum	luminus_checker_asking	91	576
 luminus_checker	luminus_checker_asking	source	luminus_checker_asking::heads::Handed	struct	luminus_checker_asking	46	161
@@ -2253,8 +2253,8 @@ luminus_checker	luminus_values	source	luminus_values::nodes::FieldAt::new	method
 luminus_checker	luminus_values	source	luminus_values::numbers::integer_spelling	function	luminus_rules	1	3
 luminus_checker	luminus_values	source	luminus_values::value::AsItStands::sort_parts	method	-	1	3
 luminus_checker	luminus_values	source	luminus_values::value::AsItStands::unknown	method	-	1	3
-luminus_checker	luminus_values	test	luminus_values::collect::<impl region::Region>::bytes	method	luminus_rules	3	3
 luminus_checker	luminus_values	test	luminus_values::region::Region	struct	luminus_rules	3	4
+luminus_checker	luminus_values	test	luminus_values::region::Region::bytes	method	luminus_rules	3	3
 luminus_checker	luminus_values	test	luminus_values::region::Region::new	method	luminus_rules	1	1
 luminus_checker	luminus_work	source	luminus_work::run::Wrong	enum	luminus_rules	140	811
 luminus_checker	luminus_work	source	luminus_work::run::Wrong::malformed	method	luminus_rules	116	512
@@ -6902,7 +6902,7 @@ luminus_conversion	luminus_structures	source	luminus_structures::natural::bits	f
 luminus_conversion	luminus_structures	source	luminus_structures::natural::from_word	function	luminus_structures	1	6
 luminus_conversion	luminus_structures	source	luminus_structures::stack::GrowingStack	struct	luminus_structures	1	3
 luminus_conversion	luminus_terms	source	luminus_terms::known::Known	enum	luminus_terms	93	794
-luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_terms	50	243
+luminus_conversion	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_terms	51	242
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Declaration	enum	luminus_terms	45	171
 luminus_conversion	luminus_terms	source	luminus_terms::declaration::Class	enum	luminus_terms	44	394
 luminus_conversion	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_terms	43	162
@@ -12355,72 +12355,77 @@ luminus_values	luminus_levels	source	luminus_levels::Wrong::Level	variant	luminu
 luminus_values	luminus_levels	source	luminus_levels::Wrong::Malformed	variant	luminus_levels	1	3
 luminus_values	luminus_levels	source	luminus_levels::Wrong::Stack	variant	luminus_levels	1	3
 luminus_values	luminus_levels	source	luminus_levels::Wrong::Steps	variant	luminus_levels	1	3
-luminus_values	luminus_structures	source	luminus_structures::id::Id	struct	luminus_structures	23	84
-luminus_values	luminus_structures	source	luminus_structures::id::Id::<T>::index	method	luminus_structures	22	107
-luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::push	method	luminus_structures	21	70
-luminus_values	luminus_structures	source	luminus_structures::marks::Marks::mark	method	luminus_structures	12	60
-luminus_values	luminus_structures	source	luminus_structures::map::Map	struct	luminus_structures	10	26
-luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::len	method	luminus_structures	9	249
-luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::get	method	luminus_structures	9	27
-luminus_values	luminus_structures	source	luminus_structures::map::Set	struct	luminus_structures	8	28
-luminus_values	luminus_structures	source	luminus_structures::marks::Marks	struct	luminus_structures	8	43
-luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::get	method	luminus_structures	6	28
+luminus_values	luminus_structures	source	luminus_structures::id::Id	struct	luminus_structures	23	116
+luminus_values	luminus_structures	source	luminus_structures::id::Id::<T>::index	method	luminus_structures	20	163
+luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::push	method	luminus_structures	20	77
+luminus_values	luminus_structures	source	luminus_structures::marks::Marks::mark	method	luminus_structures	12	100
+luminus_values	luminus_structures	source	luminus_structures::part::Part	trait	luminus_structures	12	44
+luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::len	method	luminus_structures	10	381
+luminus_values	luminus_structures	source	luminus_structures::id::Table	struct	luminus_structures	9	114
+luminus_values	luminus_structures	source	luminus_structures::map::Map	struct	luminus_structures	9	26
+luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::get	method	luminus_structures	9	28
+luminus_values	luminus_structures	source	luminus_structures::map::Set	struct	luminus_structures	8	36
+luminus_values	luminus_structures	source	luminus_structures::marks::Marks	struct	luminus_structures	8	83
+luminus_values	luminus_structures	source	luminus_structures::memo::Memo	struct	luminus_structures	6	30
 luminus_values	luminus_structures	source	luminus_structures::natural::difference	function	luminus_structures	6	35
-luminus_values	luminus_structures	source	luminus_structures::marks::Marks::is_marked	method	luminus_structures	4	66
+luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::truncate	method	luminus_structures	5	68
+luminus_values	luminus_structures	source	luminus_structures::part::parts	macro	luminus_structures	5	5
+luminus_values	luminus_structures	source	luminus_structures::marks::Marks::is_marked	method	luminus_structures	4	110
+luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::get	method	luminus_structures	4	15
+luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::truncate	method	luminus_structures	4	23
 luminus_values	luminus_structures	source	luminus_structures::stack::GrowingStack	struct	luminus_structures	4	14
-luminus_values	luminus_structures	source	luminus_structures::id::Table	struct	luminus_structures	3	82
-luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::get_mut	method	luminus_structures	3	15
-luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::truncate	method	luminus_structures	3	51
-luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::insert	method	luminus_structures	3	9
+luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::get_mut	method	luminus_structures	3	20
+luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::new	method	luminus_structures	3	62
+luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::insert	method	luminus_structures	3	10
 luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::remove	method	luminus_structures	3	9
-luminus_values	luminus_structures	source	luminus_structures::map::Set::<K>::insert	method	luminus_structures	3	10
-luminus_values	luminus_structures	source	luminus_structures::marks::Marks::base	method	luminus_structures	3	45
-luminus_values	luminus_structures	source	luminus_structures::marks::Marks::moved	method	luminus_structures	3	8
-luminus_values	luminus_structures	source	luminus_structures::memo::Memo	struct	luminus_structures	3	22
-luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::insert	method	luminus_structures	3	12
+luminus_values	luminus_structures	source	luminus_structures::map::Set::<K>::insert	method	luminus_structures	3	12
+luminus_values	luminus_structures	source	luminus_structures::marks::Marks::base	method	luminus_structures	3	75
+luminus_values	luminus_structures	source	luminus_structures::marks::Marks::moved	method	luminus_structures	3	14
+luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::insert	method	luminus_structures	3	11
+luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::len	method	luminus_structures	3	25
 luminus_values	luminus_structures	source	luminus_structures::natural::sum	function	luminus_structures	3	24
-luminus_values	luminus_structures	source	luminus_structures::part::Part	trait	luminus_structures	3	7
 luminus_values	luminus_structures	source	luminus_structures::stack::Stacks	struct	luminus_structures	3	7
-luminus_values	luminus_structures	source	luminus_structures::id::Id::<T>::from_index	method	luminus_structures	2	38
-luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::get	method	luminus_structures	2	6
+luminus_values	luminus_structures	source	luminus_structures::id::Id::<T>::from_index	method	luminus_structures	2	64
+luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::get	method	luminus_structures	2	7
 luminus_values	luminus_structures	source	luminus_structures::map::Entry::<'a, K, V>::or_insert	method	luminus_structures	2	6
-luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::clear	method	luminus_structures	2	6
+luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::clear	method	luminus_structures	2	7
 luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::entry	method	luminus_structures	2	6
 luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::len	method	luminus_structures	2	12
-luminus_values	luminus_structures	source	luminus_structures::marks::Marks::new	method	luminus_structures	2	6
-luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::insert_since	method	luminus_structures	2	12
-luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::len	method	luminus_structures	2	18
-luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::truncate	method	luminus_structures	2	15
+luminus_values	luminus_structures	source	luminus_structures::marks::Marks::new	method	luminus_structures	2	10
+luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::new	method	luminus_structures	2	15
 luminus_values	luminus_structures	source	luminus_structures::natural::compare	function	luminus_structures	2	9
-luminus_values	luminus_structures	source	luminus_structures::natural::to_word	function	luminus_structures	2	6
+luminus_values	luminus_structures	source	luminus_structures::natural::to_word	function	luminus_structures	2	7
+luminus_values	luminus_structures	source	luminus_structures::part::Part::back	trait_method	luminus_structures	2	21
+luminus_values	luminus_structures	source	luminus_structures::part::Part::keep	trait_method	luminus_structures	2	21
+luminus_values	luminus_structures	source	luminus_structures::part::Part::mark	trait_method	luminus_structures	2	21
 luminus_values	luminus_structures	source	luminus_structures::stack::deeper	function	luminus_structures	2	7
 luminus_values	luminus_structures	source	luminus_structures::heads::Settled	struct	luminus_structures	1	3
 luminus_values	luminus_structures	source	luminus_structures::id::Id::<T>::from_word	method	luminus_structures	1	3
 luminus_values	luminus_structures	source	luminus_structures::id::Id::<T>::word	method	luminus_structures	1	3
-luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::keep	method	luminus_structures	1	36
-luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::new	method	luminus_structures	1	48
+luminus_values	luminus_structures	source	luminus_structures::id::Table::<T>::keep	method	luminus_structures	1	60
 luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::contains_key	method	luminus_structures	1	6
 luminus_values	luminus_structures	source	luminus_structures::map::Map::<K, V>::truncate	method	luminus_structures	1	9
-luminus_values	luminus_structures	source	luminus_structures::map::Set::<K>::clear	method	luminus_structures	1	3
-luminus_values	luminus_structures	source	luminus_structures::marks::Marks::count	method	luminus_structures	1	3
-luminus_values	luminus_structures	source	luminus_structures::marks::Marks::reset	method	luminus_structures	1	42
-luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::keep_since	method	luminus_structures	1	3
-luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::new	method	luminus_structures	1	12
-luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::since	method	luminus_structures	1	3
+luminus_values	luminus_structures	source	luminus_structures::map::Set::<K>::clear	method	luminus_structures	1	5
+luminus_values	luminus_structures	source	luminus_structures::marks::Marks::count	method	luminus_structures	1	5
+luminus_values	luminus_structures	source	luminus_structures::marks::Marks::reset	method	luminus_structures	1	70
+luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::insert_since	method	luminus_structures	1	4
+luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::keep_since	method	luminus_structures	1	5
+luminus_values	luminus_structures	source	luminus_structures::memo::Memo::<K, V>::since	method	luminus_structures	1	5
 luminus_values	luminus_structures	source	luminus_structures::names::Name	type_alias	luminus_structures	1	4
 luminus_values	luminus_structures	source	luminus_structures::natural::product	function	luminus_structures	1	6
 luminus_values	luminus_structures	source	luminus_structures::natural::quotient_and_remainder	function	luminus_structures	1	3
 luminus_values	luminus_structures	source	luminus_structures::natural::shifted_left	function	luminus_structures	1	3
 luminus_values	luminus_structures	source	luminus_structures::natural::shifted_right	function	luminus_structures	1	3
+luminus_values	luminus_structures	source	luminus_structures::part::Part::Mark	trait_assoc_type	luminus_structures	1	4
 luminus_values	luminus_structures	source	luminus_structures::stack::GrowingStack::limit	method	luminus_structures	1	4
 luminus_values	luminus_structures	source	luminus_structures::stack::GrowingStack::new	method	luminus_structures	1	4
 luminus_values	luminus_structures	test	luminus_structures::stack::Stacks	struct	luminus_structures	2	2
 luminus_values	luminus_terms	source	luminus_terms::builder::TermBuilder	struct	luminus_terms	119	437
 luminus_values	luminus_terms	source	luminus_terms::handles::ConstructorNumber	struct	luminus_terms	50	192
-luminus_values	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_terms	27	81
-luminus_values	luminus_terms	source	luminus_terms::handles::Term	struct	luminus_terms	26	112
-luminus_values	luminus_terms	source	luminus_terms::handles::Site	struct	luminus_terms	19	70
-luminus_values	luminus_terms	source	luminus_terms::handles::Member	struct	luminus_terms	18	55
+luminus_values	luminus_terms	source	luminus_terms::handles::Unknown	struct	luminus_terms	30	91
+luminus_values	luminus_terms	source	luminus_terms::handles::Term	struct	luminus_terms	26	115
+luminus_values	luminus_terms	source	luminus_terms::handles::Member	struct	luminus_terms	20	64
+luminus_values	luminus_terms	source	luminus_terms::handles::Site	struct	luminus_terms	19	71
 luminus_values	luminus_terms	source	luminus_terms::handles::ConstructorNumber::of_raw	method	luminus_terms	14	42
 luminus_values	luminus_terms	source	luminus_terms::handles::ConstructorNumber::raw	method	luminus_terms	14	42
 luminus_values	luminus_terms	source	luminus_terms::form::Form	enum	luminus_terms	13	618
@@ -12428,6 +12433,7 @@ luminus_values	luminus_terms	source	luminus_terms::known::Known	enum	luminus_ter
 luminus_values	luminus_terms	source	luminus_terms::declaration::Declaration	enum	luminus_terms	12	68
 luminus_values	luminus_terms	source	luminus_terms::handles::Target	enum	luminus_terms	11	50
 luminus_values	luminus_terms	source	luminus_terms::read::Read	trait	luminus_terms	10	29
+luminus_values	luminus_terms	source	luminus_terms::scope::Index	struct	luminus_terms	10	36
 luminus_values	luminus_terms	source	luminus_terms::block::Block	struct	luminus_terms	9	32
 luminus_values	luminus_terms	source	luminus_terms::read::Read::solution	trait_method	luminus_terms	9	35
 luminus_values	luminus_terms	source	luminus_terms::form::Form::Ap	variant	luminus_terms	8	30
@@ -12450,10 +12456,9 @@ luminus_values	luminus_terms	source	luminus_terms::form::Form::TupleType	variant
 luminus_values	luminus_terms	source	luminus_terms::form::Form::Unknown	variant	luminus_terms	8	30
 luminus_values	luminus_terms	source	luminus_terms::form::Form::Variable	variant	luminus_terms	8	30
 luminus_values	luminus_terms	source	luminus_terms::form::Terms::<'t>::len	method	luminus_terms	7	40
-luminus_values	luminus_terms	source	luminus_terms::scope::Index	struct	luminus_terms	7	24
+luminus_values	luminus_terms	source	luminus_terms::scope::Depth	struct	luminus_terms	7	25
 luminus_values	luminus_terms	source	luminus_terms::statements::CaseAt	enum	luminus_terms	7	25
 luminus_values	luminus_terms	source	luminus_terms::declaration::Class	enum	luminus_terms	6	14
-luminus_values	luminus_terms	source	luminus_terms::scope::Depth	struct	luminus_terms	6	20
 luminus_values	luminus_terms	source	luminus_terms::statements::BranchNames::<'_>::len	method	luminus_terms	6	28
 luminus_values	luminus_terms	source	luminus_terms::form::Form::<'t, U>::sequence	method	luminus_terms	5	20
 luminus_values	luminus_terms	source	luminus_terms::form::Terms::<'t>::iter	method	luminus_terms	5	28
@@ -12461,7 +12466,7 @@ luminus_values	luminus_terms	source	luminus_terms::handles::Branch	struct	luminu
 luminus_values	luminus_terms	source	luminus_terms::inferable::Inferable::term	method	luminus_terms	5	70
 luminus_values	luminus_terms	source	luminus_terms::known::Operation	enum	luminus_terms	5	172
 luminus_values	luminus_terms	source	luminus_terms::known::Primitive	enum	luminus_terms	5	87
-luminus_values	luminus_terms	source	luminus_terms::scope::BinderLevel	struct	luminus_terms	5	14
+luminus_values	luminus_terms	source	luminus_terms::scope::BinderLevel	struct	luminus_terms	5	15
 luminus_values	luminus_terms	source	luminus_terms::statements::Ends	enum	luminus_terms	5	39
 luminus_values	luminus_terms	source	luminus_terms::statements::Statements::<'t>::at	method	luminus_terms	5	19
 luminus_values	luminus_terms	source	luminus_terms::statements::Statements::<'t>::read	method	luminus_terms	5	19
@@ -12545,7 +12550,7 @@ luminus_values	luminus_terms	source	luminus_terms::read::Read::declaration	trait
 luminus_values	luminus_terms	source	luminus_terms::read::Read::of_site	trait_method	luminus_terms	2	16
 luminus_values	luminus_terms	source	luminus_terms::scope::Among::Binder	variant	luminus_terms	2	8
 luminus_values	luminus_terms	source	luminus_terms::scope::Among::Outside	variant	luminus_terms	2	8
-luminus_values	luminus_terms	source	luminus_terms::scope::Depth::OUTERMOST	assoc_constant	luminus_terms	2	6
+luminus_values	luminus_terms	source	luminus_terms::scope::Depth::OUTERMOST	assoc_constant	luminus_terms	2	7
 luminus_values	luminus_terms	source	luminus_terms::scope::Index::among	method	luminus_terms	2	8
 luminus_values	luminus_terms	source	luminus_terms::scope::Inside	struct	luminus_terms	2	26
 luminus_values	luminus_terms	source	luminus_terms::statements::Case	struct	luminus_terms	2	7
@@ -12674,7 +12679,7 @@ luminus_values	luminus_terms	source	luminus_terms::read::Read::text	trait_method
 luminus_values	luminus_terms	source	luminus_terms::read::Read::written	trait_method	luminus_terms	1	4
 luminus_values	luminus_terms	source	luminus_terms::scope::BinderLevel::position_in	method	luminus_terms	1	3
 luminus_values	luminus_terms	source	luminus_terms::scope::Depth::binders_since	method	luminus_terms	1	3
-luminus_values	luminus_terms	source	luminus_terms::scope::Depth::deeper	method	luminus_terms	1	3
+luminus_values	luminus_terms	source	luminus_terms::scope::Depth::deeper	method	luminus_terms	1	4
 luminus_values	luminus_terms	source	luminus_terms::scope::Depth::sees	method	luminus_terms	1	3
 luminus_values	luminus_terms	source	luminus_terms::scope::Index::INNERMOST	assoc_constant	luminus_terms	1	3
 luminus_values	luminus_terms	source	luminus_terms::scope::Index::under	method	luminus_terms	1	6

@@ -1,4 +1,4 @@
-# For each crate: its modules, layers, pairs, pairs that point up in the least order, and the items the greedy pick needs to end half, 80% and all of them, beside the items of the crate (bodies and types). Measured on c46765b01+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# For each crate: its modules, layers, pairs, pairs that point up in the least order, and the items the greedy pick needs to end half, 80% and all of them, beside the items of the crate (bodies and types). Measured on 48ee3f4f8. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	modules	layers	pairs	pairs_up	order_is	items_for_half	items_for_80	items_for_all	crate_items
 luminus_cache	3	3	31	0	exact			0	70
 luminus_checker	76	35	2772	143	exact	15	41	69	931
@@ -21,6 +21,6 @@ luminus_syntax	8	6	1335	0	exact			0	215
 luminus_terms	16	11	2312	66	exact	3	8	16	647
 luminus_tidy	20	7	388	5	exact	1	2	3	113
 luminus_typing	47	23	3109	90	exact	7	19	35	1247
-luminus_values	21	13	3377	157	exact	11	30	56	793
+luminus_values	24	15	3406	96	exact	6	19	38	913
 luminus_work	8	5	77	1	exact	1	1	1	259
 luminus_writer	5	3	76	4	exact	1	1	1	147
