@@ -416,7 +416,9 @@ pub struct Limits {
     /// another to leave a scope (`writer/quote.rs`): where a local out of
     /// the scope stands under a call, the call is opened, and opening may
     /// meet another such call, without end where a definition recurses
-    /// on what stays out of the scope. A quote past it is refused.
+    /// on what stays out of the scope. A quote past it is refused. It also
+    /// bounds how many readings of one `type` a walk of a type holds open,
+    /// one inside another (`luminus_conversion`, `types/walk.rs`).
     pub unfoldings: u32,
     /// The operations on the words of its numbers the arithmetic makes
     /// for one goal and every goal asked while it is, proof by cases

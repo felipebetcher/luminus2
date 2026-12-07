@@ -64,10 +64,27 @@
 //!   of the `type` follows from those of its type arguments
 //!   (`Nest(T)` holding a `Nest((T, T))` is read once). A mention whose
 //!   arguments are each a part of those above it came from those
-//!   arguments, not from the fields, and is compared by conversion alone.
-//!   Any other mention is read again, within the bound of the stack. A
-//!   case of the same code met again, where it begins or as one of its
-//!   arms, is not read again (above);
+//!   arguments, not from the fields, and is compared by conversion alone,
+//!   and read again. A mention where a value differs, as
+//!   `Self(.Successor(x))`, is answered by the `type` read once at a new
+//!   variable in place of each value that differs from the reading
+//!   nearest it, and of each parameter whose type then names one
+//!   (`read_at_new_variables`); inside that reading a mention at any value
+//!   of those variables counts once. Its answer is the answer at every
+//!   value: a part that reads a variable waits on it. This is coinduction
+//!   with the hypothesis made general, as a proof of `forall y, P(F(y))`
+//!   assumes it whole. Agda reads a recursive record met again at any
+//!   parameters as no singleton (`Records.hs`, `isSingletonRecord'`, issue
+//!   5823), and Lean's unit-like eta reads no recursive structure
+//!   (`type_checker.cpp`, `is_def_eq_unit_like`): both stop where this
+//!   does, and answer less. A type is not made a variable, which most
+//!   judgments fail. A property whose answer is made of the values it
+//!   read, the reach of Depth, reads such a mention again, and so does
+//!   every property one where only types differ. Each reading of a
+//!   `type` counts those of it open around it against
+//!   `Limits::unfoldings`, and stops
+//!   there. A case of the same code met again, where it begins or as one
+//!   of its arms, is not read again (above);
 //! - **provisional answers**. An answer that leaned on the assumption of a
 //!   type further out is not kept, since that type may yet add to it, and
 //!   neither is one that read a `type` of the block in work that lacks
@@ -81,7 +98,10 @@
 //! of, each kept in the memo where the property is kept; a `type` costs
 //! its fields once for each of its applications that is another value,
 //! and a mention at other arguments the answers of those arguments, each
-//! kept. Space: the answers kept, and the stack of what is being read.
+//! kept, or one reading at new variables. A mention compares its
+//! arguments with each reading of its `type` open around it, at most
+//! `Limits::unfoldings` of them. Space: the answers kept, and
+//! the stack of what is being read.
 
 use crate::layer::Aside as _;
 use luminus_terms::Read as _;
@@ -98,7 +118,7 @@ use crate::value::{
 };
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
-use luminus_work::run::{Refusal, Wrong};
+use luminus_work::run::{Budget, Refusal, Wrong};
 
 /// A type at its weak head and its shape.
 type Shaped = (Value, Shape);
@@ -200,6 +220,18 @@ enum Inside {
     Case(ClosureNode, u32),
 }
 
+/// How a `type` met inside a reading of it stands to that reading
+/// (`walked_again`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Again {
+    /// It is the `type` read there, and counts once.
+    Read,
+    /// Its arguments are made of those above it, and it is read again.
+    Within,
+    /// It is at other parameters.
+    Other,
+}
+
 /// The state of the walks being read (`Check::walking`).
 #[derive(Clone, Debug)]
 pub(crate) struct Walking {
@@ -213,6 +245,9 @@ pub(crate) struct Walking {
     /// The variables made for the binders and the fields a walk that
     /// records them entered, each field with its place (`Property::records`).
     pub(super) made: Vec<(Local, Option<Place>)>,
+    /// The new variables the readings of a `type` at any value stand at
+    /// (`read_at_new_variables`).
+    any: Vec<Local>,
     /// The heads of `inside` an answer leaned on: one found while
     /// leaning on a head further out is not kept (`Heads`).
     heads: luminus_structures::Heads,
@@ -248,6 +283,7 @@ impl Walking {
             inside: Vec::new(),
             chosen: Vec::new(),
             made: Vec::new(),
+            any: Vec::new(),
             heads: luminus_structures::Heads::new(),
             comparing: false,
         }
@@ -376,6 +412,16 @@ pub trait Property<'s> {
     /// such a `type` again.
     fn by_answer(&self, answer: Self::Answer) -> bool {
         let _ = answer;
+        true
+    }
+
+    /// Whether the answer of a `type` read at new variables in place of
+    /// some of its parameters, where a mention of it at any value of them
+    /// counts once, is its answer at every value of them
+    /// (`read_at_new_variables`): by default it is. A property whose
+    /// answer is made of the values read, as the reach of a mask, reads
+    /// such a `type` again where it stands.
+    fn answers_at_every_value(&self) -> bool {
         true
     }
 
@@ -739,18 +785,49 @@ impl<'s> Converting<'s> {
             least.noted(self.state_mut().values());
         }
         let asked = property.asked();
+        // The reading of the same `type` nearest the mention, and how many
+        // readings of it are open.
+        let mut nearest = None;
+        let mut open: u64 = 0;
         for at in 0..self.walking.inside.len() {
             let (met, Inside::Former(global, arguments, made)) = self.walking.inside[at] else {
                 continue;
             };
-            if met == asked
-                && self.state().same_global(global, node.global())
-                && self.walked_again(property, arguments, made, node)?
-            {
-                self.walking.heads.lean_on(at);
-                return Ok(property.cycle(self, node)?);
+            if met != asked || !self.state().same_global(global, node.global()) {
+                continue;
             }
+            match self.walked_again(property, arguments, made, node)? {
+                Again::Read => {
+                    self.walking.heads.lean_on(at);
+                    return Ok(property.cycle(self, node)?);
+                }
+                again @ (Again::Within | Again::Other) => nearest = Some((arguments, again)),
+            }
+            open += 1;
         }
+        let Some((above, again)) = nearest else {
+            return self.read_former(property, node);
+        };
+        if open >= u64::from(self.limits().unfoldings) {
+            return Err(Wrong::Bound(Budget::Unfoldings).into());
+        }
+        if again == Again::Other
+            && property.answers_at_every_value()
+            && let Some(answer) = self.read_at_new_variables(property, above, node)?
+        {
+            return Ok(answer);
+        }
+        self.read_former(property, node)
+    }
+
+    /// The answer of a `type` at its arguments by its fields, read with
+    /// the `type` among those being read.
+    fn read_former<P: Property<'s>>(
+        &mut self,
+        property: &mut P,
+        node: RigidNode,
+    ) -> Rule<P::Answer> {
+        let asked = property.asked();
         let depth = self.walking.inside.len();
         let made = self.walking.made.len();
         self.walking
@@ -761,6 +838,83 @@ impl<'s> Converting<'s> {
         // What leaned on this `type` alone is answered here.
         let _ = self.walking.heads.leave(depth);
         property.of_former(self, node, fields?)
+    }
+
+    /// The answer of a `type` met at `node` inside its reading at `above`,
+    /// at parameters that no rule of a `type` met again counts once and
+    /// that are not made of those above: the `type` read once at a new
+    /// variable in place of each value that differs from the one above,
+    /// of each parameter that stood at such a variable there, and of each
+    /// whose type then names one (the head of this module). Inside that
+    /// reading a mention of the `type` at any value of those variables is
+    /// the one read. None where only types differ, which are read again.
+    /// O(the parameters, each a conversion), and the walk of the fields
+    /// once.
+    fn read_at_new_variables<P: Property<'s>>(
+        &mut self,
+        property: &mut P,
+        above: Arguments,
+        node: RigidNode,
+    ) -> Rule<Option<P::Answer>> {
+        let parameters = self.state().parameters(self.work(), node.global())?;
+        let now = node.given();
+        let declared =
+            self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
+        let mut telescope = self.telescope(declared)?;
+        let first = self.walking.any.len();
+        let mut given = Vec::with_capacity(now.count() as usize);
+        for position in 0..now.count() {
+            let argument = |check: &Self, arguments: Arguments| {
+                check
+                    .state()
+                    .region()
+                    .argument(arguments, position)
+                    .ok_or(Wrong::malformed())
+            };
+            let below = argument(self, now)?;
+            if position >= parameters {
+                given.push(below);
+                continue;
+            }
+            let type_ = self.parameter(&telescope)?;
+            let made: Vec<Local> = self.walking.any[first..].to_vec();
+            let new = match self.state().region().argument(above, position) {
+                Some(above) => {
+                    self.stands_at_any(above)
+                        || (self.settled_head(type_)?.sort_parts().is_none()
+                            && !self.conversion(above, below)?.is_equal())
+                        || self.names_any_through(type_, &made, &[])?
+                }
+                None => false,
+            };
+            let value = if new {
+                let variable = self.state_mut().values().local(type_);
+                self.walking.any.push(variable);
+                Value::Local(variable)
+            } else {
+                below
+            };
+            self.give(&mut telescope, value)?;
+            given.push(value);
+        }
+        if self.walking.any.len() == first {
+            return Ok(None);
+        }
+        let arguments = self.values(&given);
+        let general = node.at(Some(arguments));
+        let answer = self.nested(|check| check.read_former(property, general));
+        self.walking.any.truncate(first);
+        Ok(Some(answer?))
+    }
+
+    /// Whether a value is a variable a reading at new variables stands
+    /// at (`read_at_new_variables`). O(those variables).
+    // tidy(as_it_stands): an argument the walk itself made, which is the variable as written
+    fn stands_at_any(&self, value: Value) -> bool {
+        value
+            .as_it_stands()
+            .local()
+            .is_some_and(|local| self.walking.any.contains(&local))
     }
 
     /// The answer the parts of a shape give. A `type` is read
@@ -1003,26 +1157,27 @@ impl<'s> Converting<'s> {
         Ok(Arm::Read(self.walk(property, branch)?))
     }
 
-    /// Whether a `type` met at `node` inside its reading at `before` is
-    /// the one read there (the head of this module): at each parameter
-    /// the two arguments convert, or are two types with the same final
-    /// answer of the property, where the mention did not come from the
-    /// arguments above it.
+    /// How a `type` met at `node` inside its reading at `before` stands to
+    /// that reading (the head of this module): the one read where at each
+    /// parameter the two arguments convert, the one above stands at a new
+    /// variable of a reading at any value (`read_at_new_variables`), or
+    /// the two are types with the same final answer of the property,
+    /// where the mention did not come from the arguments above it.
     fn walked_again<P: Property<'s>>(
         &mut self,
         property: &mut P,
         before: Arguments,
         made: usize,
         node: RigidNode,
-    ) -> Rule<bool> {
+    ) -> Rule<Again> {
         if property.records() && self.renamed_alike(before, node, made)? {
-            return Ok(true);
+            return Ok(Again::Read);
         }
         let parameters = self.state().parameters(self.work(), node.global())?;
         let now = node.given();
         let count = before.count().min(parameters);
         if count != now.count().min(parameters) {
-            return Ok(false);
+            return Ok(Again::Other);
         }
         let argument = |check: &Self, arguments: Arguments, position: u32| {
             check
@@ -1038,6 +1193,9 @@ impl<'s> Converting<'s> {
                 argument(self, before, position)?,
                 argument(self, now, position)?,
             );
+            if self.stands_at_any(above) {
+                continue;
+            }
             if !self.conversion(above, below)?.is_equal() {
                 differ.push((above, below));
             }
@@ -1046,25 +1204,28 @@ impl<'s> Converting<'s> {
             }
         }
         if differ.is_empty() {
-            return Ok(true);
+            return Ok(Again::Read);
         }
         // A mention made of the arguments above it came from them, and is
         // read again: it ends, since each is smaller.
-        if within || self.walking.comparing {
-            return Ok(false);
+        if within {
+            return Ok(Again::Within);
+        }
+        if self.walking.comparing {
+            return Ok(Again::Other);
         }
         for (above, below) in differ {
             let (Some(one), Some(other)) = (
                 self.final_answer(property, above)?,
                 self.final_answer(property, below)?,
             ) else {
-                return Ok(false);
+                return Ok(Again::Other);
             };
             if one != other || !property.by_answer(one) {
-                return Ok(false);
+                return Ok(Again::Other);
             }
         }
-        Ok(true)
+        Ok(Again::Read)
     }
 
     /// Whether a `type` met at `node` is the one met before at `before`

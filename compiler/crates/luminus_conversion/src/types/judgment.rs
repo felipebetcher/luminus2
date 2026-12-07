@@ -20,7 +20,9 @@
 //! the part (`Bound::Bounded`), which the reading of numbers states. A
 //! fact decides no part of a reach: it bounds one from above, and says
 //! nothing of how deep it is. A `type` met again at the same parameters
-//! adds nothing, and at other parameters is read again.
+//! adds nothing, and at other parameters is read again, within
+//! `Limits::unfoldings`: a reach is made of the bounds it read, so a
+//! reading at new variables (`walk.rs`) would name them by those.
 //!
 //! Each part of the type is asked of the facts first, the whole type
 //! first of all: a fact that holds at a part decides it before the rules
@@ -109,9 +111,9 @@
 //! at the same field of the same constructor as the one before, is the
 //! same statement over that field: the two are compared with the later
 //! variables defined as the earlier ones, one to one (`renamed_alike`).
-//! A `type` met at other parameters is read again where it stands; a
-//! chain that does not end stops at the bound of the stack (`Bound`,
-//! which only refuses).
+//! A `type` met at other parameters that are not made of those above is
+//! read once at new variables in their place, where it holds at every
+//! value of them (`walk.rs`, `read_at_new_variables`).
 //!
 //! **The facts** are data whoever runs the walk gives it, each by its
 //! type, in order, and the walk calls no one. The rules' are the types of the
@@ -1214,6 +1216,12 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // A reach is read again at other parameters: what it found is its
     // bounds, which its answer does not say.
     fn by_answer(&self, _: Judged) -> bool {
+        self.judgment != Judgment::Depth
+    }
+
+    // A reach is made of the bounds of the masks it read, which a reading
+    // at new variables names by those variables.
+    fn answers_at_every_value(&self) -> bool {
         self.judgment != Judgment::Depth
     }
 

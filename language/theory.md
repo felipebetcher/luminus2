@@ -401,10 +401,16 @@ opening, where the walk reads a type at its weak head.
   other parameters it counts once where each argument that differs is a
   type with the same answer of the property as the one in its place: no
   rule takes a type apart, so a field reads a type it is given through the
-  same property alone. A mention made of the arguments above it, and a
-  reach of [Depth](proofs.md#depth), are read again, within the budgets of
-  [Limits](errors.md#limits). A cycle reads as the least answer for the class
-  and as the greatest for the judgments.
+  same property alone. Where a value differs from the one above, and the
+  mention is not made of the arguments above it, it is answered by the
+  `type` read once at a new variable in place of each value that differs,
+  and of each argument whose type then names one of those variables; met
+  there again at any value of them, it counts once. That answer holds at
+  every value of the variables, the one met among them, since a part that
+  reads one is read where it waits on it. Any other mention, and a reach
+  of [Depth](proofs.md#depth), are read again, within the budgets of
+  [Limits](errors.md#limits). A cycle reads as the least answer for the
+  class and as the greatest for the judgments.
 
 **A declared former.** A declared former is an `external` that gives a
 sort. `#[polarity(...)]` on it says, of each of its `Type` binders, how its

@@ -1,0 +1,27 @@
+//~ RULE theory.md#what-a-type-is-made-of/cycles
+// A `type` met again inside its own reading at a parameter that is neither
+// the one above nor made of it, as `Self(.Successor(x))`, is read once at a
+// new variable in place of that parameter, where met again at any value of
+// it, it counts once: what holds there holds at every value.
+Grow = ghost type (x: Natural) {
+    (next: function (u: Unit) -> Self(.Successor(x))),
+};
+
+// A record met again inside its own fields has no value, and so not one.
+same = ghost function (x: Natural, a: Grow(x), b: Grow(x)) -> Equal(a, b) { .Reflexivity }; //~ ERROR LUS2001
+
+// A field that reads the index is read at the new variable: at `.Zero` the
+// rung is `Unit`, further up it is `T`, so a judgment holds where it holds
+// of `T`.
+Rung = function (T: ghost Type, x: Natural) -> ghost Type {
+    match x {
+        .Zero { Unit }
+        .Successor(p) { T }
+    }
+};
+Ladder = ghost type (T: ghost Type, x: Natural) {
+    (rung: Rung(T, x), next: Self(T, .Successor(x))),
+};
+Mark = ghost type { Made };
+climbs: Objective(Ladder(Mark, .Zero)) = _;
+open = function (T: ghost Type) -> Objective(Ladder(T, .Zero)) { _ }; //~ ERROR LUS3007
