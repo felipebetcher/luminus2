@@ -1,83 +1,82 @@
-# The edges of each item cut: the caller, the item it names, and the places it names it. Measured on 808833870+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges are the names an item's code writes (types as well as calls), with the calls the MIR makes to an impl's method through a trait at function grain. A cut is exact where `cut` says so: up to 16 nodes by the program over subsets, above by Baharev et al.'s lazy covers when they end in budget. Where it says `heuristic` (Eades-Lin-Smyth then sifting), `lower_bound` bounds any cut, so the least cut lies between the two.
+# The edges of each item cut: the caller, the item it names, and the places it names it. Measured on 86213af2a. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges are the names an item's code writes (types as well as calls), with the calls the MIR makes to an impl's method through a trait at function grain. A cut is exact where `cut` says so: up to 16 nodes by the program over subsets, above by Baharev et al.'s lazy covers when they end in budget. Where it says `heuristic` (Eades-Lin-Smyth then sifting), `lower_bound` bounds any cut, so the least cut lies between the two.
 unit	component	from	to	places	from_key
-luminus_checker	1	rows::Rows::value	rows::Rows::tree	3	crates/luminus_checker/src/rows.rs:1067:7
-luminus_checker	1	call::argument	front::named	2	crates/luminus_checker/src/call.rs:343:14
-luminus_checker	1	expression::infer	expression::infer_meeting	2	crates/luminus_checker/src/expression.rs:137:14
-luminus_checker	1	expression::check_against	expression::check_form	2	crates/luminus_checker/src/expression.rs:178:14
-luminus_checker	1	places::write_cell	starts::started	2	crates/luminus_checker/src/places.rs:902:14
-luminus_checker	1	steps::take_up_alone	steps::in_its_place	2	crates/luminus_checker/src/steps.rs:330:3
-luminus_checker_asking	1	unify::inverted_any	unify::inverted	2	crates/luminus_checker_asking/src/unify.rs:471:3
-luminus_checker_asking	2	token_requests::matched_tuple_types	token_requests::matched	2	crates/luminus_checker_asking/src/token_requests.rs:456:3
-luminus_checker_asking	2	token_requests::matched_all	token_requests::matched	2	crates/luminus_checker_asking/src/token_requests.rs:484:14
-luminus_checker_search	1	deciders::Goal::<'_>::part	deciders::Goal::<'_>::part_asked	3	crates/luminus_checker_search/src/deciders.rs:686:18
-luminus_checker_search	1	deciders::Goal::<'_>::part_asked	deciders::Goal::<'_>::under_binders	3	crates/luminus_checker_search/src/deciders.rs:750:7
-luminus_checker_search	1	conditional::applied	conditional::decided	2	crates/luminus_checker_search/src/conditional.rs:428:14
-luminus_checker_search	1	decided::from_given	deciders::quietly	2	crates/luminus_checker_search/src/decided.rs:358:14
-luminus_checker_search	1	deciders::proved_from	cases::split	2	crates/luminus_checker_search/src/deciders.rs:1419:3
-luminus_checker_search	1	valid::value_at	valid::value_here	2	crates/luminus_checker_search/src/valid.rs:969:3
-luminus_checker_search	2	equality::intern_level	equality::intern_once	2	crates/luminus_checker_search/src/equality.rs:2221:3
-luminus_checker_search	3	equality::refutation	equality::refutation_at	2	crates/luminus_checker_search/src/equality.rs:4194:3
-luminus_checker_tokens	1	called::left_out	called::answered_last	2	crates/luminus_checker_tokens/src/called.rs:354:7
-luminus_checker_tokens	1	checked::driven	checked::meeting	2	crates/luminus_checker_tokens/src/checked.rs:201:7
-luminus_checker_tokens	1	checked::checked	checked::met	2	crates/luminus_checker_tokens/src/checked.rs:89:7
-luminus_checker_tokens	1	mend::mended_at	mend::piece_at	2	crates/luminus_checker_tokens/src/mend.rs:39:14
-luminus_checker_tokens	1	mend::piece_at	viewed::viewed_back	2	crates/luminus_checker_tokens/src/mend.rs:467:14
-luminus_checker_tokens	1	stages::stages	stages::staged	2	crates/luminus_checker_tokens/src/stages.rs:101:7
-luminus_checker_tokens	1	stages::stages	stages::drain	2	crates/luminus_checker_tokens/src/stages.rs:101:7
-luminus_checker_tokens	1	by_head	address::by_address	1	crates/luminus_checker_tokens/src/lib.rs:1158:3
-luminus_checker_tokens	2	divided::piece_of	divided::mended_through	2	crates/luminus_checker_tokens/src/divided.rs:187:3
-luminus_checker_tokens	3	proof_casts::differing	proof_casts::arguments	2	crates/luminus_checker_tokens/src/proof_casts.rs:403:14
-luminus_cli	1	parallel::Share::<'run, Item, Output, Work>::start	parallel::Share::<'run, Item, Output, Work>::serve	3	crates/luminus_cli/src/parallel.rs:179:7
-luminus_conversion	1	atom_keys::<impl layer::Converting<'s>>::key_of	atom_keys::<impl layer::Converting<'s>>::key_of_opened	3	crates/luminus_conversion/src/atom_keys.rs:227:18
-luminus_conversion	1	calls::<impl layer::Converting<'s>>::call_result	calls::<impl layer::Converting<'s>>::outer_result	3	crates/luminus_conversion/src/calls.rs:24:18
-luminus_conversion	1	checked::<impl layer::Converting<'s>>::value_form	checked::<impl layer::Converting<'s>>::value_form_here	3	crates/luminus_conversion/src/checked.rs:101:7
-luminus_conversion	1	computation::<impl layer::Converting<'s>>::read_on_the_way	computation::<impl layer::Converting<'s>>::read_until	3	crates/luminus_conversion/src/computation.rs:713:18
-luminus_conversion	1	convert::<impl layer::Converting<'s>>::sides_begin	convert::<impl layer::Converting<'s>>::sides_next	3	crates/luminus_conversion/src/convert.rs:1759:7
-luminus_conversion	1	convert::<impl layer::Converting<'s>>::opened_value	convert::<impl layer::Converting<'s>>::opened_neutral	3	crates/luminus_conversion/src/convert.rs:4167:18
-luminus_conversion	1	convert::<impl layer::Converting<'s>>::run	convert::<impl layer::Converting<'s>>::machine	3	crates/luminus_conversion/src/convert.rs:982:7
-luminus_conversion	1	equation::<impl layer::Converting<'s>>::proved_closed	equation::<impl layer::Converting<'s>>::proved_closed_here	3	crates/luminus_conversion/src/equation.rs:1040:7
-luminus_conversion	1	equation::<impl layer::Converting<'s>>::refuted_closed	equation::<impl layer::Converting<'s>>::refuted_closed_here	3	crates/luminus_conversion/src/equation.rs:1124:7
-luminus_conversion	1	equation::<impl layer::Converting<'s>>::declared_value	equation::<impl layer::Converting<'s>>::called_value	3	crates/luminus_conversion/src/equation.rs:210:18
-luminus_conversion	1	layout::<impl layer::Converting<'s>>::laid	layout::<impl layer::Converting<'s>>::laid_here	3	crates/luminus_conversion/src/layout.rs:624:18
-luminus_conversion	1	reading::<impl layer::Converting<'s>>::proposition	reading::<impl layer::Converting<'s>>::said_at	3	crates/luminus_conversion/src/reading.rs:1776:7
-luminus_conversion	1	reading::<impl layer::Converting<'s>>::read_fraction	reading::<impl layer::Converting<'s>>::fraction_field	3	crates/luminus_conversion/src/reading.rs:2252:7
-luminus_conversion	1	reading::<impl layer::Converting<'s>>::read_number	reading::<impl layer::Converting<'s>>::read_number_once	3	crates/luminus_conversion/src/reading.rs:3708:7
-luminus_conversion	1	telescope::<impl layer::Converting<'s>>::result	equality::<impl layer::Converting<'s>>::part_past_its_binders	3	crates/luminus_conversion/src/telescope.rs:394:11
-luminus_conversion	1	walk::<impl layer::Converting<'s>>::walk	walk::<impl layer::Converting<'s>>::walk_from	3	crates/luminus_conversion/src/walk.rs:620:18
-luminus_conversion	1	weak_head::<impl layer::Converting<'s>>::weak_head	spine::<impl layer::Converting<'s>>::compared_step	3	crates/luminus_conversion/src/weak_head.rs:50:11
-luminus_conversion	2	mentions::<impl layer::Converting<'s>>::mentions_local	mentions::<impl layer::Converting<'s>>::mentions	6	crates/luminus_conversion/src/mentions.rs:503:7
-luminus_conversion	2	mentions::<impl layer::Converting<'s>>::mentions_arguments	mentions::<impl layer::Converting<'s>>::mentions	3	crates/luminus_conversion/src/mentions.rs:536:7
-luminus_conversion	2	mentions::<impl layer::Converting<'s>>::mentions_term	mentions::<impl layer::Converting<'s>>::mentions	3	crates/luminus_conversion/src/mentions.rs:554:18
-luminus_conversion	3	judgment::<impl layer::Converting<'s>>::arguments_matched	judgment::<impl layer::Converting<'s>>::matched	3	crates/luminus_conversion/src/judgment.rs:829:7
-luminus_count	1	action::<impl layer::Counting<'s>>::all_known	action::<impl layer::Counting<'s>>::known	3	crates/luminus_count/src/action.rs:224:7
-luminus_count	2	action::<impl layer::Counting<'s>>::field_held_ghost	action::<impl layer::Counting<'s>>::variable_known	3	crates/luminus_count/src/action.rs:348:7
-luminus_count	3	replay::uses::Slot	replay::uses::Node	3	crates/luminus_count/src/replay/uses.rs:76:5
-luminus_names	1	names::Module	names::Names	2	crates/luminus_names/src/names.rs:992:11
-luminus_rules	1	positive::<impl check::Check<'s>>::strictly	positive::<impl check::Check<'s>>::strictly_applied	3	crates/luminus_rules/src/positive.rs:307:7
-luminus_rules	1	positive::<impl check::Check<'s>>::strictly	positive::<impl check::Check<'s>>::strictly_waiting	3	crates/luminus_rules/src/positive.rs:307:7
-luminus_terms	1	store::Store	block::Block	2	crates/luminus_terms/src/store.rs:254:18
-luminus_typing	1	quote::Quote::value	quote::Quote::of_shape	6	crates/luminus_typing/src/quote.rs:654:7
-luminus_typing	1	forms::<impl layer::Typing<'s>>::infer_written	forms::<impl layer::Typing<'s>>::walk_inferred	3	crates/luminus_typing/src/forms.rs:1869:11
-luminus_typing	1	forms::<impl layer::Typing<'s>>::check_term	forms::<impl layer::Typing<'s>>::walk_checked	3	crates/luminus_typing/src/forms.rs:3277:18
-luminus_typing	1	forms::<impl layer::Typing<'s>>::check_sequence	forms::<impl layer::Typing<'s>>::statements	3	crates/luminus_typing/src/forms.rs:3421:7
-luminus_typing	1	quote::Quote::body	quote::Quote::sequence	3	crates/luminus_typing/src/quote.rs:1056:7
-luminus_typing	1	quote::Quote::sequence_from	quote::Quote::case_over_variable	3	crates/luminus_typing/src/quote.rs:1112:7
-luminus_typing	2	holds::<impl layer::Typing<'s>>::pending_resolved	holds::<impl layer::Typing<'s>>::holding_taken_at	3	crates/luminus_typing/src/holds.rs:573:7
-luminus_typing	3	termination::<impl layer::Typing<'s>>::waited_of	termination::<impl layer::Typing<'s>>::passed	3	crates/luminus_typing/src/termination.rs:1135:7
-luminus_values	1	value::Value	value::Local	2	crates/luminus_values/src/value.rs:121:9
-luminus_values	1	value::Value	value::Suspended	2	crates/luminus_values/src/value.rs:121:9
-luminus_values	1	value::Value	value::Flexible	2	crates/luminus_values/src/value.rs:121:9
-luminus_values	1	value::Value	value::Over	2	crates/luminus_values/src/value.rs:121:9
-luminus_values	1	value::Value	value::Literal	2	crates/luminus_values/src/value.rs:121:9
-luminus_values	1	value::Neutral	value::NeutralNode	2	crates/luminus_values/src/value.rs:611:4
-luminus_values	2	evaluate::State::<'s>::machine	evaluate::State::<'s>::turns	3	crates/luminus_values/src/evaluate.rs:1607:7
-luminus_values	3	value::Environment	value::Frame	2	crates/luminus_values/src/value.rs:658:11
-luminus_values	4	value::Instance	value::InstanceNode	2	crates/luminus_values/src/value.rs:652:4
-luminus_values	5	value::Refinement	value::RefinementNode	2	crates/luminus_values/src/value.rs:647:4
-luminus_writer	1	proof::<impl layer::Writing<'s>>::proof_part	proof::<impl layer::Writing<'s>>::part_level	3	crates/luminus_writer/src/proof.rs:491:7
+luminus_checker	1	patterns::tree::<impl patterns::rows::Rows>::value	patterns::tree::<impl patterns::rows::Rows>::tree	4	crates/luminus_checker/src/patterns/tree.rs:86:18
+luminus_checker	1	calls::entries::argument	front::bound_in_front::named	3	crates/luminus_checker/src/calls/entries.rs:345:14
+luminus_checker	1	places::place::write_cell	places::starts::started	3	crates/luminus_checker/src/places/place.rs:920:14
+luminus_checker	1	walk::entries::infer	walk::entries::infer_meeting	3	crates/luminus_checker/src/walk/entries.rs:73:14
+luminus_checker	1	walk::entries::check_against	dispatch::forms::check_form	3	crates/luminus_checker/src/walk/entries.rs:97:14
+luminus_checker	1	walk::steps::take_up_alone	dispatch::taken_up::in_its_place	3	crates/luminus_checker/src/walk/steps.rs:327:3
+luminus_checker_asking	1	unify::inverted_any	unify::inverted	2	crates/luminus_checker_asking/src/unify.rs:474:3
+luminus_checker_asking	2	token_requests::matched_tuple_types	token_requests::matched	2	crates/luminus_checker_asking/src/token_requests.rs:465:3
+luminus_checker_asking	2	token_requests::matched_all	token_requests::matched	2	crates/luminus_checker_asking/src/token_requests.rs:493:14
+luminus_checker_search	1	deciders::Goal::<'_>::part	deciders::Goal::<'_>::part_asked	3	crates/luminus_checker_search/src/deciders.rs:693:18
+luminus_checker_search	1	deciders::Goal::<'_>::part_asked	deciders::Goal::<'_>::under_binders	3	crates/luminus_checker_search/src/deciders.rs:757:7
+luminus_checker_search	1	conditional::applied	conditional::decided	2	crates/luminus_checker_search/src/conditional.rs:436:14
+luminus_checker_search	1	decided::from_given	deciders::quietly	2	crates/luminus_checker_search/src/decided.rs:361:14
+luminus_checker_search	1	deciders::proved_from	cases::split	2	crates/luminus_checker_search/src/deciders.rs:1444:3
+luminus_checker_search	1	valid::value_at	valid::value_here	2	crates/luminus_checker_search/src/valid.rs:976:3
+luminus_checker_search	2	equality::intern_level	equality::intern_once	2	crates/luminus_checker_search/src/equality.rs:2246:3
+luminus_checker_tokens	1	called::left_out	called::answered_last	2	crates/luminus_checker_tokens/src/called.rs:361:7
+luminus_checker_tokens	1	checked::driven	checked::meeting	2	crates/luminus_checker_tokens/src/checked.rs:202:7
+luminus_checker_tokens	1	checked::checked	checked::met	2	crates/luminus_checker_tokens/src/checked.rs:88:7
+luminus_checker_tokens	1	mend::mended_at	mend::piece_at	2	crates/luminus_checker_tokens/src/mend.rs:41:14
+luminus_checker_tokens	1	mend::piece_at	viewed::viewed_back	2	crates/luminus_checker_tokens/src/mend.rs:474:14
+luminus_checker_tokens	1	stages::stages	stages::staged	2	crates/luminus_checker_tokens/src/stages.rs:103:7
+luminus_checker_tokens	1	stages::stages	stages::drain	2	crates/luminus_checker_tokens/src/stages.rs:103:7
+luminus_checker_tokens	1	by_head	address::by_address	1	crates/luminus_checker_tokens/src/lib.rs:1173:3
+luminus_checker_tokens	2	divided::piece_of	divided::mended_through	2	crates/luminus_checker_tokens/src/divided.rs:195:3
+luminus_checker_tokens	3	proof_casts::differing	proof_casts::arguments	2	crates/luminus_checker_tokens/src/proof_casts.rs:407:14
+luminus_cli	1	parallel::Share::<'run, Item, Output, Work>::start	parallel::Share::<'run, Item, Output, Work>::serve	3	crates/luminus_cli/src/parallel.rs:183:7
+luminus_conversion	1	arithmetic::atom_keys::<impl layer::Converting<'s>>::key_of	arithmetic::atom_keys::<impl layer::Converting<'s>>::key_of_opened	4	crates/luminus_conversion/src/arithmetic/atom_keys.rs:239:18
+luminus_conversion	1	arithmetic::fractions::<impl layer::Converting<'s>>::read_fraction	arithmetic::fractions::<impl layer::Converting<'s>>::fraction_field	4	crates/luminus_conversion/src/arithmetic/fractions.rs:246:18
+luminus_conversion	1	arithmetic::polynomials::<impl layer::Converting<'s>>::read_number	arithmetic::polynomials::<impl layer::Converting<'s>>::read_number_once	4	crates/luminus_conversion/src/arithmetic/polynomials.rs:310:18
+luminus_conversion	1	arithmetic::propositions::<impl layer::Converting<'s>>::proposition	arithmetic::propositions::<impl layer::Converting<'s>>::said_at	4	crates/luminus_conversion/src/arithmetic/propositions.rs:199:18
+luminus_conversion	1	comparison::machine::<impl layer::Converting<'s>>::run	comparison::machine::<impl layer::Converting<'s>>::machine	4	crates/luminus_conversion/src/comparison/machine.rs:374:18
+luminus_conversion	1	comparison::machine::<impl layer::Converting<'s>>::sides_begin	comparison::machine::<impl layer::Converting<'s>>::sides_next	4	crates/luminus_conversion/src/comparison/machine.rs:809:7
+luminus_conversion	1	comparison::opened::<impl layer::Converting<'s>>::opened_value	comparison::opened::<impl layer::Converting<'s>>::opened_neutral	4	crates/luminus_conversion/src/comparison/opened.rs:220:18
+luminus_conversion	1	reduction::checked::<impl layer::Converting<'s>>::value_form	reduction::checked::<impl layer::Converting<'s>>::value_form_here	4	crates/luminus_conversion/src/reduction/checked.rs:101:7
+luminus_conversion	1	reduction::equation::<impl layer::Converting<'s>>::proved_closed	reduction::equation::<impl layer::Converting<'s>>::proved_closed_here	4	crates/luminus_conversion/src/reduction/equation.rs:1044:7
+luminus_conversion	1	reduction::equation::<impl layer::Converting<'s>>::refuted_closed	reduction::equation::<impl layer::Converting<'s>>::refuted_closed_here	4	crates/luminus_conversion/src/reduction/equation.rs:1128:7
+luminus_conversion	1	reduction::equation::<impl layer::Converting<'s>>::declared_value	reduction::equation::<impl layer::Converting<'s>>::called_value	4	crates/luminus_conversion/src/reduction/equation.rs:214:18
+luminus_conversion	1	reduction::rules_of_computation::<impl layer::Converting<'s>>::read_on_the_way	reduction::rules_of_computation::<impl layer::Converting<'s>>::read_until	4	crates/luminus_conversion/src/reduction/rules_of_computation.rs:721:18
+luminus_conversion	1	reduction::weak_head::<impl layer::Converting<'s>>::weak_head	reduction::spine::<impl layer::Converting<'s>>::compared_step	4	crates/luminus_conversion/src/reduction/weak_head.rs:52:11
+luminus_conversion	1	types::calls::<impl layer::Converting<'s>>::call_result	types::calls::<impl layer::Converting<'s>>::outer_result	4	crates/luminus_conversion/src/types/calls.rs:24:18
+luminus_conversion	1	types::telescope::<impl layer::Converting<'s>>::result	types::equality::<impl layer::Converting<'s>>::part_past_its_binders	4	crates/luminus_conversion/src/types/telescope.rs:397:11
+luminus_conversion	1	types::walk::<impl layer::Converting<'s>>::walk	types::walk::<impl layer::Converting<'s>>::walk_from	4	crates/luminus_conversion/src/types/walk.rs:598:18
+luminus_conversion	1	layout::<impl layer::Converting<'s>>::laid	layout::<impl layer::Converting<'s>>::laid_here	3	crates/luminus_conversion/src/layout.rs:634:18
+luminus_conversion	2	types::mentions::<impl layer::Converting<'s>>::mentions_local	types::mentions::<impl layer::Converting<'s>>::mentions	8	crates/luminus_conversion/src/types/mentions.rs:506:7
+luminus_conversion	2	types::mentions::<impl layer::Converting<'s>>::mentions_arguments	types::mentions::<impl layer::Converting<'s>>::mentions	4	crates/luminus_conversion/src/types/mentions.rs:539:7
+luminus_conversion	2	types::mentions::<impl layer::Converting<'s>>::mentions_term	types::mentions::<impl layer::Converting<'s>>::mentions	4	crates/luminus_conversion/src/types/mentions.rs:557:18
+luminus_conversion	3	types::judgment::<impl layer::Converting<'s>>::arguments_matched	types::judgment::<impl layer::Converting<'s>>::matched	4	crates/luminus_conversion/src/types/judgment.rs:837:7
+luminus_count	1	action::<impl layer::Counting<'s>>::all_known	action::<impl layer::Counting<'s>>::known	3	crates/luminus_count/src/action.rs:227:7
+luminus_count	2	action::<impl layer::Counting<'s>>::field_held_ghost	action::<impl layer::Counting<'s>>::variable_known	3	crates/luminus_count/src/action.rs:353:7
+luminus_count	3	replay::uses::Slot	replay::uses::Node	3	crates/luminus_count/src/replay/uses.rs:77:5
+luminus_names	1	names::Module	names::Names	2	crates/luminus_names/src/names.rs:1008:11
+luminus_rules	1	positive::<impl admission::check::Check<'s>>::strictly	positive::<impl admission::check::Check<'s>>::strictly_applied	3	crates/luminus_rules/src/positive.rs:314:7
+luminus_rules	1	positive::<impl admission::check::Check<'s>>::strictly	positive::<impl admission::check::Check<'s>>::strictly_waiting	3	crates/luminus_rules/src/positive.rs:314:7
+luminus_terms	1	store::Store	block::Block	2	crates/luminus_terms/src/store.rs:261:18
+luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'s>>::infer_written	finished::walk::<impl kernel::layer::Typing<'s>>::walk_inferred	4	crates/luminus_typing/src/finished/walk.rs:142:11
+luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'s>>::check_term	finished::walk::<impl kernel::layer::Typing<'s>>::walk_checked	4	crates/luminus_typing/src/finished/walk.rs:1480:18
+luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'s>>::check_sequence	finished::walk::<impl kernel::layer::Typing<'s>>::statements	4	crates/luminus_typing/src/finished/walk.rs:1624:7
+luminus_typing	2	kernel::readback::quote::Quote::value	kernel::readback::quote::Quote::of_shape	10	crates/luminus_typing/src/kernel/readback/quote.rs:658:7
+luminus_typing	2	kernel::readback::quote::Quote::sequence	kernel::readback::quote::Quote::sequence_from	5	crates/luminus_typing/src/kernel/readback/quote.rs:1102:7
+luminus_typing	2	kernel::readback::quote::Quote::case_over_variable	kernel::readback::quote::Quote::sequence_from	5	crates/luminus_typing/src/kernel/readback/quote.rs:2154:7
+luminus_typing	3	kernel::termination::holds::<impl kernel::layer::Typing<'s>>::pending_resolved	kernel::termination::holds::<impl kernel::layer::Typing<'s>>::holding_taken_at	5	crates/luminus_typing/src/kernel/termination/holds.rs:582:7
+luminus_typing	4	kernel::termination::arguments::<impl kernel::layer::Typing<'s>>::passed	kernel::termination::arguments::<impl kernel::layer::Typing<'s>>::waited_of	5	crates/luminus_typing/src/kernel/termination/arguments.rs:43:18
+luminus_values	1	nodes::Flexible	nodes::FlexibleNode	2	crates/luminus_values/src/nodes.rs:101:4
+luminus_values	1	nodes::Over	nodes::RowNode	2	crates/luminus_values/src/nodes.rs:113:4
+luminus_values	1	nodes::SuspensionNode	value::Value	2	crates/luminus_values/src/nodes.rs:1173:11
+luminus_values	1	nodes::Literal	nodes::LiteralNode	2	crates/luminus_values/src/nodes.rs:125:4
+luminus_values	1	nodes::Local	nodes::LocalNode	2	crates/luminus_values/src/nodes.rs:83:4
+luminus_values	1	nodes::Neutral	nodes::NeutralNode	2	crates/luminus_values/src/nodes.rs:89:4
+luminus_values	2	evaluate::machine::<impl evaluate::state::State<'s>>::argument	evaluate::machine::<impl evaluate::state::State<'s>>::evaluate	4	crates/luminus_values/src/evaluate/machine.rs:1277:11
+luminus_values	3	nodes::Frame	nodes::FrameNode	2	crates/luminus_values/src/nodes.rs:129:8
+luminus_values	4	nodes::Instance	nodes::InstanceNode	2	crates/luminus_values/src/nodes.rs:139:4
+luminus_values	5	readings::RefinementNode	nodes::Refinement	2	crates/luminus_values/src/readings.rs:44:11
+luminus_writer	1	proof::<impl layer::Writing<'s>>::proof_part	proof::<impl layer::Writing<'s>>::part_level	3	crates/luminus_writer/src/proof.rs:492:7
 luminus_writer	2	proof::PartBinder	proof::ProofPart	2	crates/luminus_writer/src/proof.rs:125:9
 luminus_writer	2	proof::ProofPart	proof::TakenOver	2	crates/luminus_writer/src/proof.rs:30:9
 luminus_writer	2	proof::ProofPart	proof::ProofCase	2	crates/luminus_writer/src/proof.rs:30:9
 luminus_writer	2	proof::ProofPart	proof::ProofStep	2	crates/luminus_writer/src/proof.rs:30:9
-luminus_writer	3	rule_stands::Shapes::<'_>::greater	rule_stands::Shapes::<'_>::greater_asked	3	crates/luminus_writer/src/rule_stands.rs:445:7
-luminus_writer	4	applied::<impl layer::Writing<'s>>::tuple_fitted	applied::<impl layer::Writing<'s>>::given_waiting	3	crates/luminus_writer/src/applied.rs:477:7
+luminus_writer	3	rule_stands::Shapes::<'_>::greater	rule_stands::Shapes::<'_>::greater_asked	3	crates/luminus_writer/src/rule_stands.rs:452:7
+luminus_writer	4	applied::<impl layer::Writing<'s>>::tuple_fitted	applied::<impl layer::Writing<'s>>::given_waiting	3	crates/luminus_writer/src/applied.rs:469:7
