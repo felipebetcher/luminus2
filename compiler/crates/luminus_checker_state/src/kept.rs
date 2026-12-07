@@ -13,22 +13,29 @@
 //! of the synthesis cache, checked where the answer is read again.
 //!
 //! An answer an attempt made is dropped with the attempt by the log that
-//! holds it (`logs.rs`). With `Shortcuts::kept` off, nothing kept is
+//! holds it (`logs.rs`). With `Shortcuts::kept` off, no answer kept is
 //! read again (`reads_kept`), so the runner's net of that tuning shows an
 //! answer read beyond what it rested on.
 //!
-//! **A memo filled inside a reading.** The rules note each unknown a
-//! reading meets, and a step that cannot wait keeps each part of a
-//! loop's head its reading met (`heads::where_it_stands`). A memo of the
-//! checker, the index of the scope, is filled where some reading first
-//! asks it, which the shortcut decides: with it on, once and often
-//! before; with it off, again inside each reading that asks. So filling
-//! it is set aside from the reading around it (`aside`), which takes back
-//! what the filling met, and it reads as it stands, keeping no part. Its
-//! writer takes an `Aside`, which only `aside` makes. A reading that uses
-//! an entry meets what the entry names where it reads it, whichever run
-//! filled the memo, as the rules' answers tell the reading in work what
-//! they rested on only where they are read (`Region::answer`).
+//! **The index of the scope** (`luminus_checker_asking`, `unify.rs`,
+//! `Hypotheses`) is no such answer: it is the scope's own, each binder
+//! entered once as the walk first asks for it and left with the scope,
+//! as Lean extends its local instances where a binder is added and
+//! never builds them again. An entry is read only while its stamp holds,
+//! as a cell of the rules' region is read only while what it read holds,
+//! under every tuning: building it again at each question would cost
+//! the scope at each, which is no check of the stamps.
+//!
+//! **Filled inside a reading.** The rules note each unknown a reading
+//! meets, and a step that cannot wait keeps each part of a loop's head
+//! its reading met (`heads::where_it_stands`). The index is filled where
+//! some reading first asks it, whichever that is. So filling it is set
+//! aside from the reading around it (`aside`), which takes back what the
+//! filling met, and it reads as it stands, keeping no part. Its writer
+//! takes an `Aside`, which only `aside` makes. A reading that uses an
+//! entry meets what the entry names where it reads it, whichever reading
+//! filled it, as the rules' answers tell the reading in work what they
+//! rested on only where they are read (`Region::answer`).
 //!
 //! Cost: a stamp is one word; whether it holds is O(the refinements in
 //! force). A filling set aside costs one truncation of the record.

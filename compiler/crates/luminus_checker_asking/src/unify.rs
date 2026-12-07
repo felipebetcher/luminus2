@@ -1378,9 +1378,6 @@ fn entered_scope(
 ) -> Stopping<()> {
     let run = &mut check.below.state;
     let mut kept = run.indexed_standing(&check.logs.hypotheses.indexed, |indexed| indexed.binder);
-    if !luminus_checker_state::kept::reads_kept(check) {
-        kept = 0;
-    }
     // A binder whose reading read what a refinement no longer in force
     // gave read what a branch learned that does not hold here: entered
     // again, with each binder after it. One that read none holds in
