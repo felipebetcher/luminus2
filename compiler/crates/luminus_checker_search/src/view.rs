@@ -39,6 +39,9 @@ pub struct SearchKept {
     pub(crate) in_work: Vec<(Value, crate::conditional::InWork)>,
     /// What this part appends over the block.
     pub(crate) logs: Logs,
+    /// The way from a decider back up to the driver (`goal.rs`,
+    /// `DriverAbove`): set where the part is made, and never changed.
+    driver_above: crate::goal::DriverAbove,
 }
 
 /// What a function of the search is given: the checker, what the
@@ -121,13 +124,22 @@ impl SearchKept {
         self.closing
     }
 
-    pub fn new() -> Self {
+    /// The part, empty, with the way back up to the driver
+    /// (`driver.rs`, `SearchKept::new`).
+    pub(crate) fn with_driver_above(driver_above: crate::goal::DriverAbove) -> Self {
         Self {
             closing: false,
             question_budget: None,
             in_work: Vec::new(),
             logs: Logs::default(),
+            driver_above,
         }
+    }
+
+    /// The way from a decider back up to the driver (`goal.rs`,
+    /// `DriverAbove`).
+    pub(crate) fn driver_above(&self) -> crate::goal::DriverAbove {
+        self.driver_above
     }
 
     /// A hole a part left to the stages says the part's own error where
@@ -142,12 +154,6 @@ impl SearchKept {
     }
 }
 
-impl Default for SearchKept {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Every field is named in `mark`, with how it comes back.
 impl Part for SearchKept {
     type Mark = Mark;
@@ -158,6 +164,8 @@ impl Part for SearchKept {
             question_budget,
             in_work,
             logs,
+            // Set where the part is made, and never changed.
+            driver_above: _,
         } = self;
         Mark {
             closing: *closing,

@@ -787,7 +787,8 @@ fn numbers_equal(
             return Ok(None);
         }
         let known: Vec<(Value, Value)> = hypotheses.iter().chain(shared).copied().collect();
-        crate::decided::from_given(check, goal, &known).map(Some)
+        let driver_above = check.searching.driver_above();
+        (driver_above.from_hypotheses)(check, goal, &known).map(Some)
     });
     let Some(answer::Quietly::Proved(proof)) = decided? else {
         return Ok(None);

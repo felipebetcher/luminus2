@@ -1002,7 +1002,7 @@ fn leaf(reader: &mut Reader, value: Value, type_: Value) -> Node {
 /// Fordism (`language/theory.md`, Two applications of one `type`): its
 /// indices are fixed by the head, so its fields are compared as those of
 /// a record are, and two values of one type meet where their fields do.
-pub(super) fn head_of<'s>(
+fn head_of<'s>(
     check: &mut Searching<'_, 's>,
     reader: &mut Reader,
     (block, member): (

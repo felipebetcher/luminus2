@@ -63,11 +63,11 @@ use luminus_rules::{Budget, Escape, Expected, GoalHead, ProofPart, Value};
 
 use crate::answer::{Answer, Failure, Proof, Quietly, Refutation};
 use crate::contradiction::refuted;
-use crate::goal::{Aside, Danger, Given, Goal, Split, danger};
+use crate::goal::{Aside, Danger, DriverAbove, Given, Goal, Split, Whole, Within, danger};
 use crate::one_constructor::one_constructor;
 use crate::report::{Failing, reported};
 use crate::table::{Decider, Played, played_at};
-use crate::view::Searching;
+use crate::view::{SearchKept, Searching};
 use luminus_checker_asking::unify::{Own, in_own_scope};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Where;
@@ -699,7 +699,7 @@ fn opened<'g>(
 /// arithmetic, then of one constructor, then of a disjunction; where none
 /// takes the goal, of a hypothesis of its type; and where none proves
 /// it, of the rules of the head.
-pub(crate) fn asked(
+fn asked(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     decider: Option<(Role, Decider)>,
@@ -926,4 +926,58 @@ fn waits(
             });
     }
     Outcome::Waits(on)
+}
+
+/// The way back up from a decider, set where the search's part is made
+/// (`goal.rs`, `DriverAbove`).
+const DRIVER_ABOVE: DriverAbove = DriverAbove {
+    part,
+    from_hypotheses,
+};
+
+impl SearchKept {
+    /// What the search keeps over a block, empty, with the way back up
+    /// from a decider to this driver.
+    pub fn new() -> Self {
+        Self::with_driver_above(DRIVER_ABOVE)
+    }
+}
+
+impl Default for SearchKept {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A part of a goal, `type_`, under what `within` holds: the goal its
+/// head reaches, a branch of `goal`, and the decider of that head, asked
+/// of the whole driver (`proved`) or of the procedures alone (`asked`).
+/// A decider reaches it through the goal (`Goal::part`).
+fn part(
+    check: &mut Searching<'_, '_>,
+    goal: &Goal<'_>,
+    type_: Value,
+    within: Within,
+    whole: Whole,
+) -> Stopping<Answer> {
+    let (at_head, decider) = at_head(check, type_)?;
+    let part = goal.branch(at_head, within);
+    Ok(match whole {
+        Whole::Driver => proved(check, &part, decider, When::Quietly)?.answer,
+        Whole::Procedures => asked(check, &part, decider)?,
+    })
+}
+
+/// Decides a goal of arithmetic from hypotheses, quietly: what the
+/// closure of decided equality asks of two numbers (`equality/exchange.rs`,
+/// `numbers_equal`).
+// tidy(decides quietly): the closure of decided equality asks the arithmetic with its hypotheses
+// given, and reads no scope
+fn from_hypotheses(
+    check: &mut Searching<'_, '_>,
+    goal: Value,
+    hypotheses: &[(Value, Value)],
+) -> Stopping<Quietly> {
+    // The closure keeps only a proof: no message is made of a failure.
+    quietly(check, goal, None, Some(hypotheses), |_, _| ())
 }

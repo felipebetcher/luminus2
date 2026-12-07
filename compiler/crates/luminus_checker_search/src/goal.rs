@@ -40,8 +40,7 @@ use std::rc::Rc;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Expected, Local, ProofPart, ProofStep, Value};
 
-use crate::answer::{Answer, Proof};
-use crate::driver::{When, asked, at_head, proved};
+use crate::answer::{Answer, Proof, Quietly};
 use crate::view::Searching;
 use luminus_checker_asking::unify::{Fact, Own};
 use luminus_checker_state::checker::Stopping;
@@ -107,9 +106,40 @@ pub(crate) struct Goal<'g> {
 /// What a part of a goal is asked of: the whole driver, or the
 /// procedures alone (`Goal::part_of_procedures`).
 #[derive(Clone, Copy)]
-enum Whole {
+pub(crate) enum Whole {
     Driver,
     Procedures,
+}
+
+/// The one way from a decider back up to the driver of deciders, which
+/// asks it again: a decider asks a part of its goal, and the closure of
+/// decided equality asks a goal of the arithmetic from hypotheses it
+/// gives. The driver sets it where the search's part is made
+/// (`driver.rs`, `DRIVER_ABOVE`), and it never changes; a decider reads
+/// it through the part (`SearchKept::driver_above`), so it names no
+/// item of the driver. Each is one call through a pointer.
+#[derive(Clone, Copy)]
+#[expect(
+    clippy::type_complexity,
+    reason = "the two signatures of the driver a decider calls, each written once, here"
+)]
+pub(crate) struct DriverAbove {
+    /// A part of a goal, `type_`, under what `within` holds: the goal
+    /// its head reaches asked of what `whole` says.
+    pub(crate) part: fn(
+        check: &mut Searching<'_, '_>,
+        goal: &Goal<'_>,
+        type_: Value,
+        within: Within,
+        whole: Whole,
+    ) -> Stopping<Answer>,
+    /// A goal decided quietly from the hypotheses given alone, which
+    /// reads no scope: its proof, or none.
+    pub(crate) from_hypotheses: fn(
+        check: &mut Searching<'_, '_>,
+        goal: Value,
+        hypotheses: &[(Value, Value)],
+    ) -> Stopping<Quietly>,
 }
 
 /// The answer of a part, its proof a step of `steps` that names it: the
@@ -289,12 +319,8 @@ impl Goal<'_> {
             if crate::conditional::asked_further_out(check, type_, &within.hypotheses)? {
                 return Ok(Answer::NotMine);
             }
-            let (at_head, decider) = at_head(check, type_)?;
-            let part = self.branch(at_head, within);
-            Ok::<_, luminus_checker_state::checker::Stop>(match whole {
-                Whole::Driver => proved(check, &part, decider, When::Quietly)?.answer,
-                Whole::Procedures => asked(check, &part, decider)?,
-            })
+            let driver_above = check.searching.driver_above();
+            (driver_above.part)(check, self, type_, within, whole)
         })
     }
 

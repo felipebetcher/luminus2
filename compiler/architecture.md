@@ -1056,7 +1056,18 @@ types, and no rule-less builder of values is the checker's. The
 deciders are each in the module of what they decide: the arithmetic
 (`decided.rs`), decided equality (`equality/`), the judgments
 (`judgment.rs`), `Full` and `Filled` (`contents.rs`), `Valid` and
-`Kept` (`valid.rs`), a disjunction (`disjunction.rs`).
+`Kept` (`valid.rs`), a disjunction (`disjunction.rs`), one constructor
+(`one_constructor.rs`) and a contradiction in scope
+(`contradiction.rs`). A decider is given a goal (`goal.rs`) and gives an
+answer (`answer.rs`), and the driver alone names the deciders, through
+the table of the roles they answer (`table.rs`). The search is a
+recursion at its top: a decider asks a part of its goal back of the
+driver, and the closure of decided equality asks the arithmetic a goal
+from the hypotheses it gives. Both go through one door, two function
+pointers the driver sets where the search's part is made and a decider
+reads through that part (`goal.rs`, `DriverAbove`), so no module of a
+decider names the driver. A decider is a module and a line of the
+table.
 
 A goal of arithmetic is decided so (`decided.rs`). Three crates share the work, each
 once. The rules read the goal and the types of the hypotheses into a

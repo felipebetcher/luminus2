@@ -373,19 +373,6 @@ fn searched(
     ))
 }
 
-/// Decides a goal of arithmetic from hypotheses, quietly: what the
-/// closure of decided equality asks of two numbers (`equality/`).
-// tidy(decides quietly): the closure of decided equality asks the arithmetic with its hypotheses
-// given, and reads no scope
-pub(crate) fn from_given(
-    check: &mut Searching<'_, '_>,
-    goal: Value,
-    hypotheses: &[(Value, Value)],
-) -> Stopping<crate::answer::Quietly> {
-    // The closure keeps only a proof: no message is made of a failure.
-    crate::driver::quietly(check, goal, None, Some(hypotheses), |_, _| ())
-}
-
 /// The range of each atom a reading met that is the number of a view
 /// (`language/proofs.md`, Decided arithmetic, Terms; `luminus_checker_asking`, `views.rs`,
 /// `range_of`): `in_range` of the view at the value the atom is called on,

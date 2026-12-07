@@ -23,7 +23,7 @@ pub mod decisions;
 pub(crate) mod disjunction;
 pub mod driver;
 pub(crate) mod equality;
-pub mod goal;
+pub(crate) mod goal;
 pub(crate) mod held;
 pub(crate) mod judgment;
 pub(crate) mod one_constructor;
