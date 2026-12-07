@@ -130,7 +130,7 @@ fn from_hypotheses(
     let Some(opened) = held.terms(check, goal, type_, Some(&mut stepping))? else {
         // A goal read nothing of where it meets an unknown: it is read
         // once the unknown is solved.
-        return Ok(match check.unknown_held(type_)? {
+        return Ok(match check.unknown_left(type_)? {
             Some(on) if on != hole => Answer::Waits(on),
             _ => Answer::NotMine,
         });
@@ -139,7 +139,7 @@ fn from_hypotheses(
         return Ok(Answer::Fails(Failure::Stopped(budget)));
     }
     let Some(mut answer) = held.ask(check, goal, &opened)? else {
-        return Ok(match check.unknown_held(type_)? {
+        return Ok(match check.unknown_left(type_)? {
             Some(on) if on != hole => Answer::Waits(on),
             _ => Answer::NotMine,
         });
@@ -547,7 +547,7 @@ fn read_locals(
             // stands for itself, a binder, as one with no value does.
             if let Some(defined) = check.local_value(local)
                 && !proofs.contains(&local)
-                && !check.holds_unknown(defined)?
+                && check.unknown_left(defined)?.is_none()
             {
                 written[position] = Some(defined);
                 work.push(defined);

@@ -110,7 +110,7 @@ impl<'s> Converting<'s> {
                 .region()
                 .argument(call.arguments, position)
                 .ok_or(Wrong::malformed())?;
-            if let Some(unknown) = self.unknown_held(argument)? {
+            if let Some(unknown) = self.unknown_left(argument)? {
                 return Ok(Some(unknown));
             }
         }

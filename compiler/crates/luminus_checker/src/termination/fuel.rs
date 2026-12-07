@@ -79,7 +79,7 @@ pub(crate) fn binder<'s>(
     for (position, part) in parts.iter_mut().enumerate() {
         let value =
             type_argument(check, fuel_type, position)?.ok_or(luminus_rules::Wrong::malformed())?;
-        *part = check.unknown_held(value)?;
+        *part = check.unknown_left(value)?;
     }
     let [Some(of), Some(less), Some(measure)] = parts else {
         return Err(luminus_rules::Wrong::malformed().into());

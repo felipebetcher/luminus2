@@ -1456,7 +1456,7 @@ fn entered_scope(
             .settled_head(type_)
             .map(|settled| settled.neutral().is_some());
         if stuck_on(check, place, neutral)? == Some(true) {
-            let waited = check.unknown_held(type_)?;
+            let waited = check.unknown_left(type_)?;
             let hypotheses = &mut check.logs.hypotheses;
             let place = hypotheses.indexed.len() - 1;
             if !hypotheses.indexed[place].stuck {

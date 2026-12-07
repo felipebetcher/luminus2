@@ -130,7 +130,7 @@ pub(crate) fn awaited(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<
         return Ok(None);
     };
     let kept = check.token_frames().get::<EnvironmentInWork>(at).kept;
-    let held = check.unknowns_held(type_)?;
+    let held = check.unknowns_left(type_)?;
     Ok(held.contains(&kept).then_some(kept))
 }
 

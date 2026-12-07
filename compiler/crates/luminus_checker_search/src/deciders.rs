@@ -2256,7 +2256,7 @@ enum Danger {
 
 /// What a proof is to a hole. O(the proof).
 fn danger(check: &mut Searching<'_>, proof: Value, hole: Unknown) -> Stopping<Danger> {
-    let held = check.unknowns_held(proof)?;
+    let held = check.unknowns_left(proof)?;
     if held.contains(&hole) {
         return Ok(Danger::Holds);
     }

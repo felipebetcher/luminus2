@@ -875,7 +875,7 @@ fn record_of_cell(
                                 ),
                             ),
                         )?;
-                        if !check.holds_unknown(type_)?
+                        if check.unknown_left(type_)?.is_none()
                             && let Some(hole) = check.waits_on(proof)?
                         {
                             crate::stages::answered_where_it_stands(check, hole)?;

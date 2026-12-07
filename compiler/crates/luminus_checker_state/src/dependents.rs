@@ -130,7 +130,7 @@ fn asked(
         let Some(value) = of(check, read, dependent.local) else {
             continue;
         };
-        if check.holds_unknown(value)? {
+        if check.unknown_left(value)?.is_some() {
             let names = match named {
                 Named::OrMayCome => check.names_local(value, local)?,
                 Named::AsItStands => check.locals_named(value)?.contains(&local),
@@ -178,7 +178,7 @@ fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
         let Some(value) = of(check, read, local) else {
             continue;
         };
-        if check.holds_unknown(value)? {
+        if check.unknown_left(value)?.is_some() {
             index(check, read).open.push(dependent);
         } else {
             entered(check, read, dependent, value)?;

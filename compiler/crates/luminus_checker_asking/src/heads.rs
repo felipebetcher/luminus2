@@ -643,8 +643,8 @@ fn rested_parts(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<(Vec<Unknow
     for (on, comparison) in
         luminus_checker_state::checker::unknowns(check).comparisons_waiting(from)
     {
-        let mut held = check.unknowns_held(comparison.found())?;
-        held.extend(check.unknowns_held(comparison.expected())?);
+        let mut held = check.unknowns_left(comparison.found())?;
+        held.extend(check.unknowns_left(comparison.expected())?);
         held.push(on);
         joins.push(held);
     }

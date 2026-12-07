@@ -543,7 +543,7 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, Left)>> {
     // they stand now.
     let mut left_out = Vec::new();
     for value in made {
-        left_out.extend(check.unknowns_held(value)?);
+        left_out.extend(check.unknowns_left(value)?);
     }
     let mut asked = Vec::with_capacity(noted.len());
     for (position, type_, mark) in noted {
@@ -622,7 +622,7 @@ fn defaults_held(
     left_out: &[Unknown],
     found: &mut Vec<Unknown>,
 ) -> Stopping<()> {
-    for unknown in check.unknowns_held(type_)? {
+    for unknown in check.unknowns_left(type_)? {
         if left_out.contains(&unknown) || found.contains(&unknown) {
             continue;
         }
@@ -1567,7 +1567,7 @@ pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value
     for (position, &argument) in asked.arguments.iter().enumerate() {
         let weak = check.weak_head(argument)?;
         let whole = check.shape(weak)?.0.unknown().map(|(unknown, _)| unknown);
-        for unknown in check.unknowns_held(argument)? {
+        for unknown in check.unknowns_left(argument)? {
             let goal = match whole == Some(unknown) {
                 true => asked.types[position],
                 false => match check.entry_type(unknown) {
@@ -1575,7 +1575,7 @@ pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value
                     None => continue,
                 },
             };
-            if check.holds_unknown(goal)? {
+            if check.unknown_left(goal)?.is_some() {
                 continue;
             }
             luminus_checker_search::deciders::contradicted(check, unknown, goal, at_node(node))?;

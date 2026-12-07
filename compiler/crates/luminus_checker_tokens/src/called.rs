@@ -442,7 +442,7 @@ pub fn left_out(
     // the call gives last, whose type reads its proof, is searched for
     // with that proof in scope.
     let type_ = parameter.expected.type_();
-    if check.is_proposition(type_)? && !check.holds_unknown(type_)? {
+    if check.is_proposition(type_)? && check.unknown_left(type_)?.is_none() {
         crate::stages::answered_where_it_stands(check, unknown)?;
     }
     Ok(Answer::Given(typed))
@@ -485,7 +485,7 @@ pub(crate) fn contradiction_answers(
     refuted_arguments(check, node, type_)?;
     let (hole, typed) =
         luminus_checker_asking::unify::unknown_at(check, asked, at_node(node), Purpose::Hole)?;
-    if !check.holds_unknown(type_)? {
+    if check.unknown_left(type_)?.is_none() {
         luminus_checker_search::deciders::contradicted(check, hole, type_, at_node(node))?;
     }
     Ok(typed)

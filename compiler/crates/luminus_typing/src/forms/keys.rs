@@ -25,7 +25,7 @@ impl<'s> Typing<'s> {
     /// At the bound of the check, where the type cannot be read, and
     /// `Stuck` where it waits.
     pub fn type_chooses_at_compile_time(&mut self, type_: Value) -> Rule<bool> {
-        if let Some(unknown) = self.compared_unknown(type_)? {
+        if let Some(unknown) = self.unknown_read(type_, &[])? {
             return Err(Refusal::Stuck(unknown));
         }
         match self.settled_head(type_)?.function_type() {

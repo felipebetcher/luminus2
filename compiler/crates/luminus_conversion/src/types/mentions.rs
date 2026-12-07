@@ -165,13 +165,17 @@ impl<'s> Converting<'s> {
     }
 
     /// Whether a value names no variable and holds no unknown, as written:
-    /// a closed value, which conversion alone compares.
+    /// a closed value, which conversion alone compares. A definition
+    /// stated to unfold only on closed arguments unfolds where they
+    /// mention "no variable and no unknown" (`language/theory.md`,
+    /// Conversion and equality): what is written, as a variable in a
+    /// proof is, so an unknown of a proof counts (`unknown_left`).
     ///
     /// # Errors
     ///
     /// At the bound of the check.
     pub fn is_closed(&mut self, value: Value) -> Result<bool, Wrong> {
-        if self.holds_unknown(value)? {
+        if self.unknown_left(value)?.is_some() {
             return Ok(false);
         }
         let mut sought = |found: Met| matches!(found, Met::Local(_));
@@ -190,48 +194,37 @@ impl<'s> Converting<'s> {
         Ok(self.mentions(&mut walk, value, false)? != Mentions::No)
     }
 
-    /// Whether a value holds an unknown that has no solution, at any
-    /// depth, as written.
+    /// The first unknown with no solution a value holds that a reading of
+    /// the value reads, none of `besides`: what a comparison of it, a
+    /// question of its shape or a choice made by it waits on. An unknown
+    /// whose type has one value is not read: two values of such a type
+    /// convert before either is opened (`language/theory.md`, Eta and
+    /// Propositions; `one_value.rs`), and unification drops an equation
+    /// at it (`language/syntax.md`, Unification), so whatever it is
+    /// solved to changes no answer, as the proof of a premise a call left
+    /// as a hole. A proposition is told by its sort, which no unknown in
+    /// it changes; any other type by the walk of `OneValue`, whose answer
+    /// is kept by the type, and which a type that waits on an unknown
+    /// does not answer, so its unknown is read. The one reader of the
+    /// unknowns a value waits on; `unknown_left` is the other question,
+    /// what is left unfixed at all.
+    ///
+    /// Time: O(the value), and for each unknown it holds, besides
+    /// `besides`, its class, and the walk of `OneValue` once for its type
+    /// where it is no proposition.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn holds_unknown(&mut self, value: Value) -> Result<bool, Wrong> {
-        let mut sought = |_: Met| false;
-        let mut walk = Walk::new(&mut sought);
-        Ok(matches!(
-            self.mentions(&mut walk, value, false)?,
-            Mentions::Waits(_)
-        ))
-    }
-
-    /// Whether a value holds an unknown with no solution that conversion
-    /// may read: one whose type is not known to have one value. Two
-    /// values of a type of one value convert before either is opened
-    /// (`one_value.rs`), so an unknown of one, as the proof of a premise a
-    /// call left as a hole, changes no comparison of the value, whatever
-    /// it is solved to. A proposition is told by its sort, which no
-    /// unknown in it changes; any other type by the walk of `OneValue`,
-    /// which a type that waits on an unknown does not answer. O(the
-    /// value), and for the type of each unknown it holds its class, and
-    /// the walk where it is no proposition.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn holds_compared_unknown(&mut self, value: Value) -> Result<bool, Wrong> {
-        Ok(self.compared_unknown(value)?.is_some())
-    }
-
-    /// The first unknown a value holds that conversion may read
-    /// (`holds_compared_unknown`): what a question of the value's shape
-    /// waits on. O(as `holds_compared_unknown`).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn compared_unknown(&mut self, value: Value) -> Result<Option<Unknown>, Wrong> {
-        for unknown in self.unknowns_held(value)? {
+    pub fn unknown_read(
+        &mut self,
+        value: Value,
+        besides: &[Unknown],
+    ) -> Result<Option<Unknown>, Wrong> {
+        for unknown in self.unknowns_left(value)? {
+            if besides.contains(&unknown) {
+                continue;
+            }
             match self.entry_type(unknown) {
                 Some(type_) if self.is_proposition(type_)? || self.one_value_type(type_)? => {}
                 _ => return Ok(Some(unknown)),
@@ -240,14 +233,39 @@ impl<'s> Converting<'s> {
         Ok(None)
     }
 
-    /// The unknowns with no solution a value holds, at any depth, as
-    /// written: through the solutions of those solved, which the walk
-    /// reads in their place. O(the value), as `mentions`.
+    /// The first unknown with no solution a value holds, whatever its
+    /// type, at any depth, as written: what is left unfixed in the value.
+    /// It answers what is written, not what is read: whether a value is
+    /// closed (`is_closed`), whether it may come to name a variable once
+    /// what it holds is solved, and which unknown stands in a place the
+    /// checker made for one. A question that waits on what a reading
+    /// reads asks `unknown_read`. O(the value), as `mentions`.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn unknowns_held(&mut self, value: Value) -> Result<Vec<Unknown>, Wrong> {
+    pub fn unknown_left(&mut self, value: Value) -> Result<Option<Unknown>, Wrong> {
+        let mut sought = |_: Met| false;
+        let mut walk = Walk::new(&mut sought);
+        Ok(match self.mentions(&mut walk, value, false)? {
+            Mentions::Waits(unknown) => Some(unknown),
+            Mentions::No | Mentions::Somewhere | Mentions::UnderConstructors => None,
+        })
+    }
+
+    /// Every unknown with no solution a value holds, whatever its type,
+    /// at any depth, as written, each once in the order the walk meets
+    /// them: through the solutions of those solved, which the walk reads
+    /// in their place. The list `unknown_left` gives the first of, for a
+    /// question of which unknowns stand in a value: whether it holds a
+    /// given one, the order of unknowns by their types, the comparisons
+    /// that join them, each left unfixed that a contradiction decides.
+    /// O(the value), as `mentions`.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn unknowns_left(&mut self, value: Value) -> Result<Vec<Unknown>, Wrong> {
         let mut held = Vec::new();
         let mut sought = |found: Met| {
             if let Met::Unknown(met) = found
@@ -260,21 +278,6 @@ impl<'s> Converting<'s> {
         let mut walk = Walk::new(&mut sought);
         self.mentions(&mut walk, value, false)?;
         Ok(held)
-    }
-
-    /// An unknown with no solution that a value holds, at any depth, as
-    /// written; none where it holds none.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn unknown_held(&mut self, value: Value) -> Result<Option<Unknown>, Wrong> {
-        let mut sought = |_: Met| false;
-        let mut walk = Walk::new(&mut sought);
-        Ok(match self.mentions(&mut walk, value, false)? {
-            Mentions::Waits(unknown) => Some(unknown),
-            Mentions::No | Mentions::Somewhere | Mentions::UnderConstructors => None,
-        })
     }
 
     /// Every member a value mentions, as written, once for each place.

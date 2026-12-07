@@ -643,7 +643,7 @@ impl<'s> Converting<'s> {
             // comparison that asked waits on an unknown the type holds,
             // which reading it notes (`Region::met`).
             Ok(_) => {
-                self.unknown_held(word_type)?;
+                self.unknown_left(word_type)?;
                 return Ok(None);
             }
         };

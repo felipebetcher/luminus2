@@ -630,8 +630,10 @@ pub(crate) fn planned_where_equal(
         // cast there is fixed. An unknown elsewhere stands alike on both
         // sides, and the family of the cast keeps it; one of a type of one
         // value, as the hole of a premise of the cut that made a piece,
-        // changes no comparison (`Check::holds_compared_unknown`).
-        if check.holds_compared_unknown(from_side)? || check.holds_compared_unknown(to_side)? {
+        // changes no comparison (`Check::unknown_read`).
+        if check.unknown_read(from_side, &[])?.is_some()
+            || check.unknown_read(to_side, &[])?.is_some()
+        {
             return Ok(None);
         }
         let next = check.replaced(current, &path, to_side)?;
@@ -741,7 +743,7 @@ pub(crate) fn solved_beside(
     found: Value,
     expected: Value,
 ) -> Stopping<bool> {
-    if !check.holds_unknown(found)? && !check.holds_unknown(expected)? {
+    if check.unknown_left(found)?.is_none() && check.unknown_left(expected)?.is_none() {
         return Ok(true);
     }
     let tried = attempt(check, |check| {

@@ -304,7 +304,7 @@ fn holds_unknown_besides(
     value: Value,
     besides: &[Unknown],
 ) -> Stopping<bool> {
-    for unknown in check.unknowns_held(value)? {
+    for unknown in check.unknowns_left(value)? {
         if besides.contains(&unknown) {
             continue;
         }

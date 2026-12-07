@@ -256,7 +256,7 @@ fn member_callee(
     let Some(of) = type_argument(check, weak, 0)? else {
         return Ok(None);
     };
-    let Some(of) = check.unknown_held(of)? else {
+    let Some(of) = check.unknown_left(of)? else {
         return Ok(None);
     };
     Ok(check.frames.iter::<Fuel>().find_map(|(at, fuel)| {

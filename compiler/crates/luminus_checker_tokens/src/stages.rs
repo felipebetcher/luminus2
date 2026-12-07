@@ -221,12 +221,12 @@ fn staged(check: &mut Tokens<'_>, stage: Stage, open: &Open, ending: Ending) -> 
             let waits = luminus_checker_state::checker::waits;
             match check.waits_on(open.type_)? {
                 Some(on) => return Err(waits(on)),
-                None if unknown_class => match check.unknown_held(open.type_)? {
+                None if unknown_class => match check.unknown_left(open.type_)? {
                     Some(on) if on != open.unknown => return Err(waits(on)),
                     _ => Staged::NotMine,
                 },
                 None => match token(check, open, ending)? {
-                    Staged::NotMine => match check.unknown_held(open.type_)? {
+                    Staged::NotMine => match check.unknown_left(open.type_)? {
                         Some(on) if on != open.unknown => return Err(waits(on)),
                         _ => Staged::NotMine,
                     },
@@ -940,7 +940,7 @@ pub fn decided_for_the_block<'s, L: crate::layer::ReachesTokens<'s>, T>(
 pub fn pattern_asks(check: &mut Tokens<'_>, _: Boundary, type_: Value) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
-        let unknowns = check.unknowns_held(type_)?;
+        let unknowns = check.unknowns_left(type_)?;
         comparisons_asked(check, &unknowns)
     })
 }
@@ -986,7 +986,7 @@ fn after_their_types(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<V
         let Some(type_) = check.entry_type(unknown) else {
             continue;
         };
-        for held in check.unknowns_held(type_)?.into_iter().rev() {
+        for held in check.unknowns_left(type_)?.into_iter().rev() {
             if !seen.contains(&held) {
                 work.push((held, false));
             }
