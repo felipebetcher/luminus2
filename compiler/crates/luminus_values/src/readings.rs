@@ -30,13 +30,10 @@
 //! place in those notes (`ReadingStart`), and what it read is what was
 //! noted since: so readings nest with nothing saved, and an answer is
 //! kept with what its reading read (`reads_since`, `answers.rs`).
-//!
-//! tidy(tests_variant Head::Local): the refinements, which forget what read a variable they
-//! defined when they end
 
 use crate::answers::{Kept, Reads};
 use crate::cells::Cell;
-use crate::nodes::{Head, Local, Refinement};
+use crate::nodes::{Local, Refinement};
 use crate::region::Region;
 use crate::value::Value;
 use luminus_terms::Unknown;
@@ -600,18 +597,11 @@ impl Region {
 
     fn enforce(&mut self, refinement: Refinement, beside: &mut dyn Follows) {
         if let Gives::Local(local, value) = self.refinements[refinement.0].gives {
-            self.locals[local.0].value = Some(value);
-            self.locals[local.0].refined = true;
+            self.nodes.define(local, value);
             // A step past a variable with no value may not be taken where
             // the variable has one: each is taken again if asked.
             for neutral in std::mem::take(&mut self.passed_cells) {
-                if let Some(node) = self.neutrals.get_mut(neutral.0)
-                    && node.passed
-                {
-                    node.unfolded = None;
-                    node.whole = false;
-                    node.passed = false;
-                }
+                self.nodes.forget_passed(neutral);
             }
         }
         self.in_force.push(InForce {
@@ -630,20 +620,11 @@ impl Region {
             return;
         };
         if let Gives::Local(local, _) = self.refinements[in_force.refinement.0].gives {
-            self.locals[local.0].value = None;
-            self.locals[local.0].refined = false;
+            self.nodes.undefine(local);
         }
         for cell in self.cells.since(in_force.trail) {
-            // Only an unfolding through a variable reads what a variable
-            // is defined as: evaluation opens no binding. A value a rule
-            // computed under the refinement reads it too.
-            if let Cell::Unfolded(neutral) = cell
-                && let Some(node) = self.neutrals.get_mut(neutral.0)
-                && (matches!(node.head, Head::Local(_)) || node.while_refined)
-            {
-                node.unfolded = None;
-                node.whole = false;
-                node.while_refined = false;
+            if let Cell::Unfolded(neutral) = *cell {
+                self.nodes.forget_refined(neutral);
             }
         }
         self.cells.lifted(in_force.trail);

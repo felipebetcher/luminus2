@@ -424,7 +424,7 @@ impl AsItStands {
     #[must_use]
     pub fn member_applied(self, region: &Region) -> Option<RigidNode> {
         match self.0 {
-            Value::Rigid(rigid) => Some(region.rigids[rigid.0]),
+            Value::Rigid(rigid) => Some(region[rigid]),
             Value::Constructed(_)
             | Value::Sort(..)
             | Value::FunctionType(_)
@@ -447,7 +447,7 @@ impl AsItStands {
     #[must_use]
     pub fn constructor_applied(self, region: &Region) -> Option<ConstructedNode> {
         match self.0 {
-            Value::Constructed(constructed) => Some(region.constructeds[constructed.0]),
+            Value::Constructed(constructed) => Some(region[constructed]),
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
@@ -471,8 +471,8 @@ impl AsItStands {
     #[must_use]
     pub fn application(self, region: &Region) -> Option<RigidNode> {
         match self.0 {
-            Value::Rigid(rigid) => Some(region.rigids[rigid.0]),
-            Value::Constructed(constructed) => Some(region.constructeds[constructed.0].as_member()),
+            Value::Rigid(rigid) => Some(region[rigid]),
+            Value::Constructed(constructed) => Some(region[constructed].as_member()),
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)

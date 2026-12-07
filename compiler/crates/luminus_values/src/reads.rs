@@ -183,7 +183,7 @@ impl<'s> State<'s> {
         closure: ClosureNode,
         from: Option<u32>,
     ) -> Result<Option<(u32, u32)>, Wrong> {
-        let source = self.region.instances[closure.instance.0].source.0;
+        let source = self.region[closure.instance].source.0;
         let key = (source, closure.term, from);
         if self.takes(crate::limits::Shortcut::Kept)
             && let Some(kept) = self.region.term_reads.get(&key)

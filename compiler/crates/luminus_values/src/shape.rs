@@ -200,7 +200,7 @@ impl<'s> State<'s> {
             }
             let number = match at {
                 // A suspension forced is its value.
-                Value::Suspended(suspended) => match self.region.suspensions[suspended.0].forced {
+                Value::Suspended(suspended) => match self.region[suspended].forced {
                     Some(forced) => shapes.of[&forced],
                     None => shapes.number(Shape::Itself(at)),
                 },
@@ -258,7 +258,7 @@ impl<'s> State<'s> {
     ) -> Result<Vec<Value>, Wrong> {
         let region = &self.region;
         Ok(match value {
-            Value::Literal(literal) => match region.literals[literal.0] {
+            Value::Literal(literal) => match region[literal] {
                 LiteralNode::Natural { .. } => Vec::new(),
                 LiteralNode::Offset { rest, .. } => vec![rest],
                 LiteralNode::Word { of, .. } => vec![of],
@@ -271,15 +271,13 @@ impl<'s> State<'s> {
                     parts
                 }
             },
-            Value::Rigid(rigid) => match region.rigids[rigid.0].arguments {
+            Value::Rigid(rigid) => match region[rigid].arguments {
                 Some(arguments) => self.run(arguments)?,
                 None => Vec::new(),
             },
-            Value::Constructed(constructed) => {
-                self.run(region.constructeds[constructed.0].arguments())?
-            }
+            Value::Constructed(constructed) => self.run(region[constructed].arguments())?,
             Value::Neutral(neutral) => {
-                let node = region.neutrals[neutral.0];
+                let node = region[neutral];
                 let mut parts = Vec::new();
                 match (node.head, node.of) {
                     (Head::Member(rigid), None) => parts.push(Value::Rigid(rigid)),
@@ -300,9 +298,7 @@ impl<'s> State<'s> {
                 }
                 parts
             }
-            Value::Suspended(suspended) => {
-                region.suspensions[suspended.0].forced.into_iter().collect()
-            }
+            Value::Suspended(suspended) => region[suspended].forced.into_iter().collect(),
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
@@ -324,7 +320,7 @@ impl<'s> State<'s> {
         closure: crate::value::Closure,
         cursor: u32,
     ) -> Result<Option<CaseRead>, Wrong> {
-        let node = self.region.closures[closure.0];
+        let node = self.region[closure];
         if self.reads(work, node, Some(cursor))?.is_none() {
             return Ok(None);
         }
@@ -338,7 +334,7 @@ impl<'s> State<'s> {
             }
             read.push((value, field));
         }
-        let block = self.block_key(self.region.instances[node.instance.0].source);
+        let block = self.block_key(self.region[node.instance].source);
         Ok(Some(((block, node.term, cursor), read)))
     }
 
@@ -377,7 +373,7 @@ impl<'s> State<'s> {
             ));
         }
         Ok(match value {
-            Value::Literal(literal) => match region.literals[literal.0] {
+            Value::Literal(literal) => match region[literal] {
                 LiteralNode::Natural { magnitude, .. } => {
                     Shape::Number(region.words(magnitude).to_vec())
                 }
@@ -410,7 +406,7 @@ impl<'s> State<'s> {
                 }
             },
             Value::Neutral(neutral) => {
-                let node = region.neutrals[neutral.0];
+                let node = region[neutral];
                 let below = match (node.head, node.of) {
                     (_, Some(below)) => Some(of(shapes, Value::Neutral(below))),
                     (Head::Definition(mention), None) => {

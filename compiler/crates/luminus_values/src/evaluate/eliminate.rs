@@ -62,7 +62,7 @@ impl<'s> State<'s> {
             let key = mention.key();
             let shared = self.takes(Shortcut::Mentions);
             if shared
-                && let Some(value) = self.region.mentions.get(key)
+                && let Some(value) = self.region.nodes.mentioned(key)
                 && value.as_it_stands().application(&self.region).is_some()
             {
                 return Ok(value);
@@ -70,22 +70,25 @@ impl<'s> State<'s> {
             let value = self.member_at(work, RigidNode::new(mention, None))?;
             if shared {
                 // Over a neutral kept before the member was written.
-                self.region.mentions.insert_since(key, value, usize::MAX);
+                self.region.nodes.mention(key, value);
             }
             return Ok(value);
         }
         let key = mention.key();
         let shared = self.takes(Shortcut::Mentions);
         if shared
-            && let Some(value) = self.region.mentions.get(key)
+            && let Some(value) = self.region.nodes.mentioned(key)
             && value.as_it_stands().neutral().is_some()
         {
             return Ok(value);
         }
-        let value = self.region.neutral(Head::Definition(mention), None, None);
+        let value = self
+            .region
+            .nodes
+            .neutral(Head::Definition(mention), None, None);
         if shared {
             // Over a rigid kept before the member was written.
-            self.region.mentions.insert_since(key, value, usize::MAX);
+            self.region.nodes.mention(key, value);
         }
         Ok(value)
     }
@@ -104,18 +107,21 @@ impl<'s> State<'s> {
     /// for one at a run that is not its parameters and its fields.
     pub fn member_at(&mut self, work: &TermBuilder<'s>, member: RigidNode) -> Result<Value, Wrong> {
         let Some(shape) = self.constructor_shape(work, member.mention)? else {
-            return Ok(self.region.rigid(member));
+            return Ok(self.region.nodes.rigid(member));
         };
         let arguments = match member.arguments {
             Some(arguments) => arguments,
             // A constructor that takes binders is a function alone.
             None if shape.parameters > 0 || shape.fields > 0 => {
-                return Ok(self.region.rigid(member));
+                return Ok(self.region.nodes.rigid(member));
             }
             None => Arguments::NONE,
         };
         let node = crate::value::ConstructedNode::new(member.mention, shape, arguments);
-        Ok(self.region.constructed(node.ok_or(Wrong::malformed())?))
+        Ok(self
+            .region
+            .nodes
+            .constructed(node.ok_or(Wrong::malformed())?))
     }
 
     /// What the declaration of a member says its applications hold, where
@@ -195,18 +201,16 @@ impl<'s> State<'s> {
     pub fn rigid_member(&mut self, mention: Mention) -> Rigid {
         let key = mention.key();
         let shared = self.takes(Shortcut::Mentions);
-        if shared && let Some(Value::Rigid(rigid)) = self.region.mentions.get(key) {
+        if shared && let Some(Value::Rigid(rigid)) = self.region.nodes.mentioned(key) {
             return rigid;
         }
-        let rigid = Rigid(self.region.rigids.push(RigidNode {
+        let rigid = self.region.nodes.rigid_node(RigidNode {
             mention,
             arguments: None,
-        }));
+        });
         if shared {
             // Over a neutral kept before the member was written.
-            self.region
-                .mentions
-                .insert_since(key, Value::Rigid(rigid), usize::MAX);
+            self.region.nodes.mention(key, Value::Rigid(rigid));
         }
         rigid
     }
@@ -216,7 +220,7 @@ impl<'s> State<'s> {
         let (head, of) = match value {
             Value::Local(local) => (Head::Local(local), None),
             Value::Unknown(flexible) => (Head::Unknown(flexible), None),
-            Value::Neutral(neutral) => (self.region.neutrals[neutral.0].head, Some(neutral)),
+            Value::Neutral(neutral) => (self.region[neutral].head, Some(neutral)),
             // What a member with no body gives: the caller saw that it
             // is no constructor and no former.
             Value::Rigid(rigid) => (Head::Member(rigid), None),
@@ -230,7 +234,7 @@ impl<'s> State<'s> {
             | Value::Over(_)
             | Value::Literal(_) => return Err(Wrong::malformed()),
         };
-        Ok(self.region.neutral(head, of, Some(elimination)))
+        Ok(self.region.nodes.neutral(head, of, Some(elimination)))
     }
 
     /// A function, forced, at its arguments.
@@ -242,14 +246,14 @@ impl<'s> State<'s> {
     ) -> Result<Control, Wrong> {
         match function {
             Value::Function(closure) => {
-                let closure = self.region.closures[closure.0];
+                let closure = self.region[closure];
                 let (_, count, Some(body)) = self.shape(work, closure)? else {
                     return Err(Wrong::malformed());
                 };
                 if count != arguments.count as usize {
                     return Err(Wrong::malformed());
                 }
-                let frame = self.region.frame_over(closure.environment, arguments);
+                let frame = self.region.nodes.frame_over(closure.environment, arguments);
                 Ok(Control::Enter(ClosureNode {
                     instance: closure.instance,
                     term: body,
@@ -257,7 +261,7 @@ impl<'s> State<'s> {
                 }))
             }
             Value::Rigid(rigid) => {
-                let node = self.region.rigids[rigid.0];
+                let node = self.region[rigid];
                 if node.arguments.is_some() {
                     // What a declared function gave is called.
                     if !self.has_no_body(work, node.global()) {
@@ -342,11 +346,11 @@ impl<'s> State<'s> {
         field: u32,
     ) -> Result<Value, Wrong> {
         let fields = match value {
-            Value::Tuple(tuple) => self.region.tuples[tuple.0].fields,
-            Value::Constructed(constructed) => self.region.constructeds[constructed.0].fields(),
+            Value::Tuple(tuple) => self.region[tuple].fields,
+            Value::Constructed(constructed) => self.region[constructed].fields(),
             // A field of what a declared function gives waits.
             Value::Rigid(handle) => {
-                if !self.has_no_body(work, self.region.rigids[handle.0].global()) {
+                if !self.has_no_body(work, self.region[handle].global()) {
                     return Err(Wrong::malformed());
                 }
                 return self.eliminated(value, Elimination::Project(field));
@@ -399,9 +403,9 @@ impl<'s> State<'s> {
         value: Value,
     ) -> Result<Option<(ConstructorNumber, Arguments)>, Wrong> {
         let rigid = match value {
-            Value::Rigid(handle) => self.region.rigids[handle.0],
+            Value::Rigid(handle) => self.region[handle],
             Value::Constructed(constructed) => {
-                let node = self.region.constructeds[constructed.0];
+                let node = self.region[constructed];
                 return Ok(Some((node.number(), node.fields())));
             }
             Value::Literal(_) => return self.constructor_parts(value),

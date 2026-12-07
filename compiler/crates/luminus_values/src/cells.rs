@@ -21,6 +21,18 @@ pub(crate) enum Cell {
     Solved(Flexible),
 }
 
+impl Cell {
+    /// The index of the node of the cell in its table.
+    #[inline]
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Unfolded(neutral) => neutral.0.index(),
+            Self::Forced(suspended) => suspended.0.index(),
+            Self::Solved(flexible) => flexible.0.index(),
+        }
+    }
+}
+
 /// The cells written while someone may take them back, and how many
 /// marks of the region are open.
 pub(crate) struct Cells {

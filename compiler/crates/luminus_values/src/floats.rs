@@ -39,7 +39,7 @@ impl<'s> State<'s> {
     /// for any other value. O(1) beside the bindings read.
     pub fn float_bits(&mut self, work: &TermBuilder<'s>, value: Value) -> Option<Vec<u32>> {
         let (rigid, arguments) = self.first_of_call(value)?;
-        let global = self.region.rigids[rigid.0].global();
+        let global = self.region[rigid].global();
         if !matches!(self.known(work, global), Some(Known::FromBits { .. })) || arguments.count != 2
         {
             return None;
@@ -56,7 +56,7 @@ impl<'s> State<'s> {
         let Value::Literal(word) = word else {
             return None;
         };
-        match self.region.literals[word.0] {
+        match self.region[word] {
             LiteralNode::Word {
                 negative: false,
                 magnitude,
@@ -85,19 +85,19 @@ impl<'s> State<'s> {
     /// is applied to; a call at runs of arguments is none. O(1).
     pub fn field_of_call(&self, value: Value) -> Option<(Call, u32)> {
         let neutral = value.as_it_stands().neutral()?;
-        let node = self.region.neutrals[neutral.0];
+        let node = self.region[neutral];
         let field = node.elimination.and_then(Elimination::projection)?;
         let call = match (node.of, node.head) {
             (None, Head::Member(rigid)) => Call {
                 member: rigid,
-                arguments: self.region.rigids[rigid.0].arguments?,
+                arguments: self.region[rigid].arguments?,
                 value: Value::Rigid(rigid),
             },
             (Some(of), Head::Member(rigid)) => {
-                let call = self.region.neutrals[of.0];
+                let call = self.region[of];
                 match (call.of, call.elimination) {
                     (None, Some(Elimination::Apply(arguments)))
-                        if self.region.rigids[rigid.0].arguments.is_none() =>
+                        if self.region[rigid].arguments.is_none() =>
                     {
                         Call {
                             member: rigid,

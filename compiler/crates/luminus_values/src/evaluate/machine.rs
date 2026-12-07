@@ -68,13 +68,12 @@
 //! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
 //! computes
 
-use crate::collect::Visitor;
 use crate::evaluate::state::State;
 use crate::limits::{Shortcut, Wrong};
+use crate::nodes::collect::Visitor;
 use crate::value::{
-    Arguments, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame, Head,
-    Instance, ListItems, LiteralNode, Neutral, ReadingStart, Rigid, RigidNode, Since, Suspended,
-    SuspensionNode, Value,
+    Arguments, ClosureNode, Elimination, Environment, Flexible, Frame, Head, Instance, ListItems,
+    LiteralNode, Neutral, ReadingStart, RigidNode, Since, Suspended, Value,
 };
 use luminus_terms::TermBuilder;
 use luminus_terms::Unknown;
@@ -332,7 +331,7 @@ impl<'s> State<'s> {
             return self.machine(work, None, Control::Enter(closure));
         }
         let suspended = self.suspension(closure);
-        let node = self.region.suspensions[suspended.0];
+        let node = self.region[suspended];
         // A value whose head is an unknown is that unknown, which reads
         // its solution wherever a rule reads the head (`forced`,
         // `force`), as a value a frame was given before the unknown was
@@ -351,16 +350,7 @@ impl<'s> State<'s> {
     /// The one suspension of a term in an environment, made where there
     /// is none. O(1) expected.
     fn suspension(&mut self, closure: ClosureNode) -> Suspended {
-        let key = (closure.instance, closure.term, closure.environment);
-        if let Some(suspended) = self.region.suspended.get(key) {
-            return suspended;
-        }
-        let suspended = Suspended(self.region.suspensions.push(SuspensionNode {
-            closure,
-            forced: None,
-        }));
-        self.region.suspended.insert(key, suspended);
-        suspended
+        self.region.nodes.suspension(closure)
     }
 
     /// A term that stands where its value is read at once, the subject
@@ -377,10 +367,7 @@ impl<'s> State<'s> {
     ) -> Control {
         if self.takes(Shortcut::Values)
             && makes_a_node(self.form(work, closure.instance, closure.term))
-            && let Some(suspended) =
-                self.region
-                    .suspended
-                    .get((closure.instance, closure.term, closure.environment))
+            && let Some(suspended) = self.region.nodes.kept_suspension(closure)
         {
             return Control::Return(Value::Suspended(suspended));
         }
@@ -557,16 +544,16 @@ impl<'s> State<'s> {
                     None => crate::levels::Found::LOWEST,
                 },
             ),
-            Form::FunctionType { .. } => Value::FunctionType(self.region.closure(closure)),
-            Form::Function { .. } => Value::Function(self.region.closure(closure)),
-            Form::TupleType { .. } => Value::TupleType(self.region.closure(closure)),
+            Form::FunctionType { .. } => Value::FunctionType(self.region.nodes.closure(closure)),
+            Form::Function { .. } => Value::Function(self.region.nodes.closure(closure)),
+            Form::TupleType { .. } => Value::TupleType(self.region.nodes.closure(closure)),
             Form::Tuple { fields } => {
-                let given = self.region.reserve(fields.len());
+                let given = self.region.nodes.reserve(fields.len());
                 for (position, field) in fields.iter().enumerate() {
                     let value = self.argument(work, instance, field, environment)?;
                     self.region.give(given, position as u32, value);
                 }
-                self.region.tuple(given)
+                self.region.nodes.tuple(given)
             }
             Form::Projection { value, field } => {
                 self.pending
@@ -579,7 +566,7 @@ impl<'s> State<'s> {
                     field,
                     address,
                 } => {
-                    let type_ = self.region.closure(inside(type_));
+                    let type_ = self.region.nodes.closure(inside(type_));
                     let at = crate::value::FieldAt { constructor, field };
                     self.pending.push(Pending::Eliminate(Elimination::Address(
                         type_,
@@ -591,8 +578,8 @@ impl<'s> State<'s> {
                 Primitive::Tag { value, .. } => return Ok(Control::Enter(inside(value.term()))),
                 // The view of an address keeps its type and its values.
                 Primitive::View { address, values } => {
-                    let type_ = self.region.closure(inside(type_));
-                    let given = self.region.reserve(values.len());
+                    let type_ = self.region.nodes.closure(inside(type_));
+                    let given = self.region.nodes.reserve(values.len());
                     for (position, value) in values.iter().enumerate() {
                         let value = self.argument(work, instance, value.term(), environment)?;
                         self.region.give(given, position as u32, value);
@@ -627,7 +614,7 @@ impl<'s> State<'s> {
                             environment,
                         )?)),
                     };
-                    self.region.cast(node)
+                    self.region.nodes.cast(node)
                 }
                 // A move of tokens nothing opens.
                 Primitive::Cut { .. }
@@ -635,8 +622,10 @@ impl<'s> State<'s> {
                 | Primitive::Mend { .. }
                 | Primitive::MendThrough { .. }
                 | Primitive::Viewed { .. } => {
-                    let closure = self.region.closure(inside(term));
-                    self.region.neutral(Head::Unopened(closure), None, None)
+                    let closure = self.region.nodes.closure(inside(term));
+                    self.region
+                        .nodes
+                        .neutral(Head::Unopened(closure), None, None)
                 }
             },
             Form::Sequence { statements, result } => {
@@ -684,11 +673,13 @@ impl<'s> State<'s> {
                         let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
                             return Err(Wrong::malformed());
                         };
-                        self.region.literal(LiteralNode::Natural { of, magnitude })
+                        self.region
+                            .nodes
+                            .literal(LiteralNode::Natural { of, magnitude })
                     }
                     None => {
                         let of = self.argument(work, instance, type_, environment)?;
-                        self.region.literal(LiteralNode::Word {
+                        self.region.nodes.literal(LiteralNode::Word {
                             of,
                             negative,
                             magnitude,
@@ -709,18 +700,20 @@ impl<'s> State<'s> {
                 };
                 let by = self.magnitude(by)?;
                 let rest = self.argument(work, instance, rest, environment)?;
-                self.region.literal(LiteralNode::Offset { of, by, rest })
+                self.region
+                    .nodes
+                    .literal(LiteralNode::Offset { of, by, rest })
             }
             Form::List { type_, items } => {
                 let of = self
                     .written_known(work, instance, type_, environment, Known::List)?
                     .0;
-                let given = self.region.reserve(items.len());
+                let given = self.region.nodes.reserve(items.len());
                 for (position, item) in items.iter().enumerate() {
                     let value = self.argument(work, instance, item, environment)?;
                     self.region.give(given, position as u32, value);
                 }
-                self.region.literal(LiteralNode::List {
+                self.region.nodes.literal(LiteralNode::List {
                     of,
                     items: ListItems::Each(given),
                 })
@@ -738,12 +731,14 @@ impl<'s> State<'s> {
                     proof: Some(self.argument(work, instance, proof.term(), environment)?),
                     seen: None,
                 };
-                self.region.cast(node)
+                self.region.nodes.cast(node)
             }
             // A proof nothing opens.
             Form::Decided { .. } => {
-                let closure = self.region.closure(inside(term));
-                self.region.neutral(Head::Decided(closure), None, None)
+                let closure = self.region.nodes.closure(inside(term));
+                self.region
+                    .nodes
+                    .neutral(Head::Decided(closure), None, None)
             }
             Form::Ap {
                 family,
@@ -757,7 +752,7 @@ impl<'s> State<'s> {
                     right: self.argument(work, instance, right, environment)?,
                     proof: self.argument(work, instance, proof.term(), environment)?,
                 };
-                self.region.ap(node)
+                self.region.nodes.ap(node)
             }
             Form::Unknown { unknown, under } => {
                 let environment = self.outside(environment, under)?;
@@ -769,21 +764,14 @@ impl<'s> State<'s> {
                             environment,
                         }));
                     }
-                    None => {
-                        let flexible = self.region.flexibles.push(FlexibleNode {
-                            unknown,
-                            environment,
-                            solved: None,
-                        });
-                        Value::Unknown(Flexible(flexible))
-                    }
+                    None => Value::Unknown(self.region.nodes.flexible(unknown, environment)),
                 }
             }
             Form::Application {
                 function,
                 arguments,
             } => {
-                let given = self.region.reserve(arguments.len());
+                let given = self.region.nodes.reserve(arguments.len());
                 for (position, argument) in arguments.iter().enumerate() {
                     let value = self.argument(work, instance, argument, environment)?;
                     self.region.give(given, position as u32, value);
@@ -800,11 +788,11 @@ impl<'s> State<'s> {
     /// that eliminates it; none for any other value.
     pub fn sized_cells(&self, value: Value) -> Option<Value> {
         let neutral = value.as_it_stands().neutral()?;
-        let node = self.region.neutrals[neutral.0];
+        let node = self.region[neutral];
         let (Some(cast), None, None) = (node.head.cast(), node.of, node.elimination) else {
             return None;
         };
-        let cast = self.region.casts[cast.0];
+        let cast = self.region[cast];
         cast.seen.map(|_| cast.value)
     }
 
@@ -813,7 +801,7 @@ impl<'s> State<'s> {
     fn forced(&mut self, work: &TermBuilder<'s>, value: Value) -> Result<Control, Wrong> {
         Ok(match value {
             Value::Suspended(suspended) => {
-                let node = self.region.suspensions[suspended.0];
+                let node = self.region[suspended];
                 match node.forced {
                     Some(forced) => Control::Return(forced),
                     None => {
@@ -829,7 +817,7 @@ impl<'s> State<'s> {
                 Some(control) => control,
                 None => Control::Deliver(value),
             },
-            Value::Neutral(neutral) if self.region.neutrals[neutral.0].head.unknown().is_some() => {
+            Value::Neutral(neutral) if self.region[neutral].head.unknown().is_some() => {
                 Control::Unfold(neutral)
             }
             Value::Sort(..)
@@ -853,7 +841,7 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         flexible: Flexible,
     ) -> Option<Control> {
-        let node = self.region.flexibles[flexible.0];
+        let node = self.region[flexible];
         if let Some(solved) = node.solved {
             return Some(Control::Return(solved));
         }
@@ -925,7 +913,7 @@ impl<'s> State<'s> {
             }
             Pending::Opened { neutral, since } => self.opened(neutral, value, since),
             Pending::Weak { neutral, start } => {
-                let node = self.region.neutrals[neutral.0];
+                let node = self.region[neutral];
                 match node.elimination {
                     Some(elimination) if node.of.map(Value::Neutral) != Some(value) => {
                         self.pending.push(Pending::Through { neutral, start });
@@ -1081,16 +1069,16 @@ impl<'s> State<'s> {
             return Err(Wrong::malformed());
         }
         let terms: Vec<Term> = arguments.iter().collect();
-        let parameters = self.region.reserve(terms.len());
+        let parameters = self.region.nodes.reserve(terms.len());
         for (position, argument) in terms.iter().enumerate() {
             let value = self.argument(work, instance, *argument, environment)?;
             self.region.give(parameters, position as u32, value);
         }
         let mention = self.mention_of(work, instance, target, site)?;
-        let of = Rigid(self.region.rigids.push(RigidNode {
+        let of = self.region.nodes.rigid_node(RigidNode {
             mention,
             arguments: Some(parameters),
-        }));
+        });
         Ok((of, terms))
     }
 
@@ -1161,7 +1149,7 @@ impl<'s> State<'s> {
         let initialized = self
             .constructor_mention(
                 work,
-                self.region.rigids[content.0].mention,
+                self.region[content].mention,
                 crate::enumerations::ContentForm::Initialized.number(),
             )
             .ok_or(Wrong::malformed())?;
@@ -1173,13 +1161,13 @@ impl<'s> State<'s> {
         };
         let item = match written {
             Ok(items) => {
-                let given = self.region.reserve(items.len());
+                let given = self.region.nodes.reserve(items.len());
                 for (position, item) in items.iter().enumerate() {
                     let cell = cell(self, *item)?;
                     self.region.give(given, position as u32, cell);
                 }
                 let items = ListItems::Each(given);
-                let list = self.region.literal(LiteralNode::List { of, items });
+                let list = self.region.nodes.literal(LiteralNode::List { of, items });
                 return self.array_seen(work, (instance, type_, environment), list);
             }
             Err(item) => item,
@@ -1193,8 +1181,11 @@ impl<'s> State<'s> {
                     .ok_or(Wrong::malformed())?;
                 let layer = self.layer(work, count);
                 if layer.of.is_none() || layer.rest.is_some() {
-                    let closure = self.region.closure(closure);
-                    return Ok(self.region.neutral(Head::Unopened(closure), None, None));
+                    let closure = self.region.nodes.closure(closure);
+                    return Ok(self
+                        .region
+                        .nodes
+                        .neutral(Head::Unopened(closure), None, None));
                 }
                 Repeated::Closed(layer.closed)
             }
@@ -1208,7 +1199,7 @@ impl<'s> State<'s> {
                 self.eliminated(replicate, Elimination::Apply(arguments))?
             }
             Repeated::Closed(magnitude) if magnitude.is_empty() => {
-                self.region.literal(LiteralNode::List {
+                self.region.nodes.literal(LiteralNode::List {
                     of,
                     items: ListItems::Each(Arguments::NONE),
                 })
@@ -1216,7 +1207,7 @@ impl<'s> State<'s> {
             Repeated::Closed(magnitude) => {
                 let count = self.magnitude(&magnitude)?;
                 let items = ListItems::Repeated { item: cell, count };
-                self.region.literal(LiteralNode::List { of, items })
+                self.region.nodes.literal(LiteralNode::List { of, items })
             }
         };
         self.array_seen(work, (instance, type_, environment), list)
@@ -1231,7 +1222,7 @@ impl<'s> State<'s> {
         list: Value,
     ) -> Result<Value, Wrong> {
         let type_ = self.argument(work, instance, type_, environment)?;
-        Ok(self.region.cast(crate::value::CastNode {
+        Ok(self.region.nodes.cast(crate::value::CastNode {
             from: type_,
             to: type_,
             value: list,

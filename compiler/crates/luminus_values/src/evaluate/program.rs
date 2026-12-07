@@ -59,7 +59,7 @@ pub struct CaseArms {
 impl<'s> State<'s> {
     #[inline]
     pub(super) fn block(&self, instance: Instance) -> Option<&'s Block> {
-        self.sources[self.region.instances[instance.0].source.0 as usize]
+        self.sources[self.region[instance].source.0 as usize]
             .block
             .map(|block| &**block)
     }
@@ -68,11 +68,10 @@ impl<'s> State<'s> {
     /// variable.
     #[inline]
     pub fn opened_local(&mut self, local: crate::value::Local) -> Option<Value> {
-        let node = &mut self.region.locals[local.0];
-        if node.refined {
+        if self.region[local].refined {
             self.region.read_refined(Some(local));
         }
-        self.region.locals[local.0].value
+        self.region[local].value
     }
 
     /// Whether a definition is stated or known to be an action: one that
@@ -177,7 +176,7 @@ impl<'s> State<'s> {
     /// The mention an instance is read under; none for the block in work.
     #[inline]
     pub fn under(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
-        self.region.instances[instance.0].under
+        self.region[instance].under
     }
 
     pub fn form<'a>(
@@ -319,7 +318,7 @@ impl<'s> State<'s> {
         (number, fields): (ConstructorNumber, usize),
         value: Value,
     ) -> Result<Value, Wrong> {
-        let closure = self.region.closures[stopped.0];
+        let closure = self.region[stopped];
         let binds = match self.case_at(work, closure, cursor)?.taker(number) {
             Taker::Rest(rest) => Some(rest.names.len() - rest.hypotheses.len()),
             Taker::Own(branch) => Some(self.branch_form(work, closure.instance, branch).fields()),
@@ -392,7 +391,7 @@ impl<'s> State<'s> {
         if form.names.len() - form.hypotheses.len() != values.len() {
             return Err(Wrong::malformed());
         }
-        let given = self.region.reserve(values.len());
+        let given = self.region.nodes.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.region.give(given, position as u32, *value);
         }
@@ -425,10 +424,10 @@ impl<'s> State<'s> {
         let names = form.names.len() as u32;
         let count = names - form.hypotheses.len() as u32;
         if form.hypotheses.is_empty() {
-            let frame = self.region.frame_over(outside, fields);
+            let frame = self.region.nodes.frame_over(outside, fields);
             return Ok(Environment::of(outside, frame, count));
         }
-        let frame = self.region.frame(outside, names as usize);
+        let frame = self.region.nodes.frame(outside, names as usize);
         for field in 0..count {
             let value = self
                 .region
@@ -456,7 +455,7 @@ impl<'s> State<'s> {
             let at = before + position as u32;
             let inside = Environment::of(outside, frame, at);
             let type_ = self.argument(work, instance, type_, inside)?;
-            let variable = self.region.local(type_);
+            let variable = self.region.nodes.local(type_);
             self.region.give_in_frame(frame, at, variable.into());
         }
         Ok(())
@@ -476,7 +475,7 @@ impl<'s> State<'s> {
         if form.fields() != fields.len() {
             return Err(Wrong::malformed());
         }
-        let given = self.region.reserve(fields.len());
+        let given = self.region.nodes.reserve(fields.len());
         for (position, value) in fields.iter().enumerate() {
             self.region.give(given, position as u32, *value);
         }
@@ -496,7 +495,7 @@ impl<'s> State<'s> {
     /// Whether two closures read one term of one block.
     #[inline]
     pub fn same_term(&self, left: ClosureNode, right: ClosureNode) -> bool {
-        let source = |closure: ClosureNode| self.region.instances[closure.instance.0].source;
+        let source = |closure: ClosureNode| self.region[closure.instance].source;
         left.term == right.term && self.same_block(source(left), source(right))
     }
 
@@ -545,7 +544,7 @@ impl<'s> State<'s> {
         instance: Instance,
         target: Target,
     ) -> Global {
-        let source = self.region.instances[instance.0].source;
+        let source = self.region[instance].source;
         self.resolve_in(work, source, target)
     }
 
@@ -681,7 +680,7 @@ impl<'s> State<'s> {
     ) -> Result<Value, Wrong> {
         loop {
             let at = environment.frame.ok_or(Wrong::malformed())?;
-            let frame = self.region.frames[at.0];
+            let frame = self.region[at];
             match variable.among(environment.visible) {
                 Among::Binder(position) => {
                     return self
@@ -709,7 +708,7 @@ impl<'s> State<'s> {
         let mut copied = Vec::new();
         let (mut at, mut variable) = (environment, variable);
         loop {
-            let frame = self.region.frames[at.frame.ok_or(Wrong::malformed())?.0];
+            let frame = self.region[at.frame.ok_or(Wrong::malformed())?];
             match variable.among(at.visible) {
                 Among::Binder(position) => {
                     copied.push((at, Some(position)));
@@ -720,10 +719,13 @@ impl<'s> State<'s> {
             copied.push((at, None));
             at = frame.parent;
         }
-        let mut parent = self.region.frames[at.frame.ok_or(Wrong::malformed())?.0].parent;
+        let mut parent = self.region[at.frame.ok_or(Wrong::malformed())?].parent;
         for (environment, position) in copied.into_iter().rev() {
             let old = environment.frame.ok_or(Wrong::malformed())?;
-            let frame = self.region.frame(parent, environment.visible as usize);
+            let frame = self
+                .region
+                .nodes
+                .frame(parent, environment.visible as usize);
             for offset in 0..environment.visible {
                 let kept = match position {
                     Some(position) if position == offset => value,
@@ -750,7 +752,7 @@ impl<'s> State<'s> {
     ) -> Result<Environment, Wrong> {
         while under >= environment.visible && under > 0 {
             under -= environment.visible;
-            environment = self.region.frames[environment.frame.ok_or(Wrong::malformed())?.0].parent;
+            environment = self.region[environment.frame.ok_or(Wrong::malformed())?].parent;
         }
         environment.visible -= under;
         Ok(environment)
@@ -802,7 +804,7 @@ impl<'s> State<'s> {
         global: Global,
         at: Instance,
     ) -> Result<Mention, crate::limits::Wrong> {
-        let reading = if self.same_block(global.source, self.region.instances[at.0].source) {
+        let reading = if self.same_block(global.source, self.region[at].source) {
             at
         } else {
             self.instance_under(at, None, global.source)?
@@ -896,20 +898,21 @@ impl<'s> State<'s> {
             Some(site) => (at, site.index() as u32 + 1, 0),
             None => (at, 0, source.0 + 1),
         };
-        if let Some(instance) = self.region.instance_keys.get(key) {
-            let known = self.region.instances[instance.0].source;
+        if let Some(instance) = self.region.nodes.instance_of(key) {
+            let known = self.region[instance].source;
             return if self.same_block(known, source) {
                 Ok(instance)
             } else {
                 Err(Wrong::malformed())
             };
         }
-        let instance = Instance(self.region.instances.push(InstanceNode {
-            source,
-            under: Some((at, site)),
-        }));
-        self.region.instance_keys.insert(key, instance);
-        Ok(instance)
+        Ok(self.region.nodes.instance(
+            key,
+            InstanceNode {
+                source,
+                under: Some((at, site)),
+            },
+        ))
     }
 
     fn path_of(
@@ -960,7 +963,7 @@ impl<'s> State<'s> {
         at: Instance,
         site: Option<Site>,
     ) -> Result<Instance, Wrong> {
-        if self.same_block(global.source, self.region.instances[at.0].source) {
+        if self.same_block(global.source, self.region[at].source) {
             return Ok(at);
         }
         let Some(site) = site else {
@@ -1039,7 +1042,7 @@ impl<'s> State<'s> {
     #[inline]
     pub fn instance_sites(&self, mut instance: Instance) -> Option<Vec<Site>> {
         let mut sites = Vec::new();
-        while let Some((under, site)) = self.region.instances[instance.0].under {
+        while let Some((under, site)) = self.region[instance].under {
             sites.push(site?);
             instance = under;
         }

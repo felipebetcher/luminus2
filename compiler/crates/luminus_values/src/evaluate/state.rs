@@ -11,7 +11,7 @@
 
 use crate::evaluate::machine::Pending;
 use crate::limits::{Bounds, Shortcut, Wrong};
-use crate::value::{Global, Instance, InstanceNode, Region, Source};
+use crate::value::{Global, Instance, Region, Source};
 use luminus_structures::{GrowingStack, deeper};
 use luminus_terms::{Block, Declaration, Read};
 use std::fmt::Debug;
@@ -150,10 +150,7 @@ impl Standing {
 impl<'s> State<'s> {
     pub fn new(mut region: Region, bounds: Bounds) -> Self {
         region.clear();
-        let root = Instance(region.instances.push(InstanceNode {
-            source: Source(0),
-            under: None,
-        }));
+        let root = region.nodes.root();
         Self {
             region,
             sources: vec![SourceNode {

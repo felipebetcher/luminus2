@@ -24,7 +24,6 @@
 
 pub mod answers;
 mod cells;
-mod collect;
 pub mod enumerations;
 mod environment;
 pub mod evaluate;

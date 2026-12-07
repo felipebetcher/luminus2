@@ -296,7 +296,7 @@ impl<'s> State<'s> {
     #[inline]
     pub fn defined(&mut self, global: Global) -> Result<Value, Wrong> {
         let head = Head::Definition(self.by_rule(global)?);
-        Ok(self.region.neutral(head, None, None))
+        Ok(self.region.nodes.neutral(head, None, None))
     }
 
     /// The constructor of that number of the type a former applied is,
@@ -320,13 +320,16 @@ impl<'s> State<'s> {
             .constructor_shape(work, mention)?
             .ok_or(Wrong::malformed())?;
         let node = crate::value::ConstructedNode::new(mention, shape, arguments);
-        Ok(self.region.constructed(node.ok_or(Wrong::malformed())?))
+        Ok(self
+            .region
+            .nodes
+            .constructed(node.ok_or(Wrong::malformed())?))
     }
 
     /// A run of these values.
     #[inline]
     pub fn run_of(&mut self, values: &[Value]) -> Arguments {
-        let run = self.region.reserve(values.len());
+        let run = self.region.nodes.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.region.give(run, position as u32, *value);
         }
@@ -346,6 +349,7 @@ impl<'s> State<'s> {
             return Err(Wrong::Bound(crate::limits::Budget::Space));
         }
         self.region
+            .nodes
             .magnitude(words)
             .ok_or(Wrong::Bound(crate::limits::Budget::Space))
     }
@@ -354,7 +358,10 @@ impl<'s> State<'s> {
     #[inline]
     pub fn number(&mut self, of: Rigid, words: &[u32]) -> Result<Value, Wrong> {
         let magnitude = self.magnitude(words)?;
-        Ok(self.region.literal(LiteralNode::Natural { of, magnitude }))
+        Ok(self
+            .region
+            .nodes
+            .literal(LiteralNode::Natural { of, magnitude }))
     }
 
     /// `words` more than a value: the value where that is zero. Where
@@ -366,7 +373,7 @@ impl<'s> State<'s> {
             return Ok(rest);
         }
         if let Value::Literal(literal) = rest {
-            match self.region.literals[literal.0] {
+            match self.region[literal] {
                 LiteralNode::Natural { magnitude, .. } => {
                     let total = natural::sum(words, &self.region.words(magnitude));
                     return self.number(of, &total);
@@ -374,13 +381,19 @@ impl<'s> State<'s> {
                 LiteralNode::Offset { by, rest, .. } => {
                     let total = natural::sum(words, &self.region.words(by));
                     let by = self.magnitude(&total)?;
-                    return Ok(self.region.literal(LiteralNode::Offset { of, by, rest }));
+                    return Ok(self
+                        .region
+                        .nodes
+                        .literal(LiteralNode::Offset { of, by, rest }));
                 }
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => {}
             }
         }
         let by = self.magnitude(words)?;
-        Ok(self.region.literal(LiteralNode::Offset { of, by, rest }))
+        Ok(self
+            .region
+            .nodes
+            .literal(LiteralNode::Offset { of, by, rest }))
     }
 
     /// A closed `Natural` that many less: the number itself where
@@ -439,7 +452,7 @@ impl<'s> State<'s> {
             of: None,
         };
         match value {
-            Value::Literal(literal) => match self.region.literals[literal.0] {
+            Value::Literal(literal) => match self.region[literal] {
                 LiteralNode::Natural { of, magnitude } => Layer {
                     closed: self.region.words(magnitude).to_vec(),
                     rest: None,
@@ -453,7 +466,7 @@ impl<'s> State<'s> {
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => other,
             },
             Value::Constructed(constructed) => {
-                let node = self.region.constructeds[constructed.0];
+                let node = self.region[constructed];
                 match self.natural_constructor(work, node) {
                     Some((NaturalForm::Zero, of)) => Layer {
                         closed: Vec::new(),
@@ -505,7 +518,7 @@ impl<'s> State<'s> {
         let Value::Literal(literal) = value else {
             return Ok(None);
         };
-        match self.region.literals[literal.0] {
+        match self.region[literal] {
             LiteralNode::Natural { of, magnitude } => {
                 let words = self.region.words(magnitude);
                 if words.is_empty() {
@@ -540,7 +553,7 @@ impl<'s> State<'s> {
                     let count = self.magnitude(&fewer)?;
                     ListItems::Repeated { item, count }
                 };
-                let rest = self.region.literal(LiteralNode::List { of, items });
+                let rest = self.region.nodes.literal(LiteralNode::List { of, items });
                 Ok(Some((
                     ListForm::Prepend.number(),
                     self.run_of(&[item, rest]),
@@ -556,7 +569,7 @@ impl<'s> State<'s> {
                 let Some(first) = self.region.argument(items, 0) else {
                     return Ok(None);
                 };
-                let rest = self.region.literal(LiteralNode::List {
+                let rest = self.region.nodes.literal(LiteralNode::List {
                     of,
                     items: ListItems::Each(items.skipping(1).ok_or(Wrong::malformed())?),
                 });
@@ -579,7 +592,7 @@ impl<'s> State<'s> {
         let Value::Literal(literal) = value else {
             return Ok(value);
         };
-        let of = match self.region.literals[literal.0] {
+        let of = match self.region[literal] {
             LiteralNode::Natural { of, .. }
             | LiteralNode::Offset { of, .. }
             | LiteralNode::List { of, .. } => of,
@@ -590,7 +603,7 @@ impl<'s> State<'s> {
         };
         // The arguments of a constructor begin with the parameters of
         // its type.
-        let parameters = self.region.rigids[of.0].given();
+        let parameters = self.region[of].given();
         let arguments = if parameters.count == 0 {
             fields
         } else if fields.count == 0 {
@@ -604,7 +617,7 @@ impl<'s> State<'s> {
             }
             self.run_of(&values)
         };
-        self.constructed(work, self.region.rigids[of.0], number, arguments)
+        self.constructed(work, self.region[of], number, arguments)
     }
 
     /// Whether a neutral is a call, with every argument, of a function
@@ -613,18 +626,18 @@ impl<'s> State<'s> {
         if !self.computing {
             return None;
         }
-        let node = self.region.neutrals[neutral.0];
+        let node = self.region[neutral];
         let arguments = node.elimination.and_then(Elimination::arguments)?;
         let (global, function) = match (node.head, node.of) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.region.neutrals[of.0];
+                let below = self.region[of];
                 if below.of.is_some() || below.elimination.is_some() {
                     return None;
                 }
                 (mention.global(), Some(of))
             }
             (Head::Member(rigid), None) => {
-                let rigid = self.region.rigids[rigid.0];
+                let rigid = self.region[rigid];
                 if rigid.arguments.is_some() {
                     return None;
                 }
@@ -712,7 +725,7 @@ impl<'s> State<'s> {
             self.region.give(run, held, written);
         }
         let above = match self.region.argument(run, slot) {
-            Some(Value::Literal(literal)) => self.region.literals[literal.0]
+            Some(Value::Literal(literal)) => self.region[literal]
                 .offset()
                 .map(|(of, by, _)| (of, self.region.words(by).to_vec())),
             _ => None,
@@ -729,7 +742,10 @@ impl<'s> State<'s> {
                     Some(rest) if closed.is_empty() => (rest, Some(rest)),
                     Some(rest) => {
                         let by = self.magnitude(&closed)?;
-                        let kept = self.region.literal(LiteralNode::Offset { of, by, rest });
+                        let kept = self
+                            .region
+                            .nodes
+                            .literal(LiteralNode::Offset { of, by, rest });
                         (kept, Some(rest))
                     }
                 }
@@ -747,7 +763,7 @@ impl<'s> State<'s> {
     /// collection reads the run whole (`Pending::Operand`).
     #[inline]
     pub(crate) fn operand_slots(&mut self, call: &Call) -> Arguments {
-        self.region.reserve(2 * call.operands as usize)
+        self.region.nodes.reserve(2 * call.operands as usize)
     }
 
     /// The two slots of an operand in a run `operand_slots` made.
@@ -809,8 +825,8 @@ impl<'s> State<'s> {
     fn called(&mut self, call: &Call, values: &[Value]) -> Result<Value, Wrong> {
         let function = call.function.ok_or(Wrong::malformed())?;
         let arguments = self.run_of(values);
-        Ok(self.region.neutral(
-            self.region.neutrals[function.0].head,
+        Ok(self.region.nodes.neutral(
+            self.region[function].head,
             Some(function),
             Some(Elimination::Apply(arguments)),
         ))
@@ -1162,12 +1178,7 @@ impl<'s> State<'s> {
         let integer = self.companion(work, call.global, integer)?;
         let of = self.bare(integer)?;
         let arguments = self.run_of(&[value]);
-        self.constructed(
-            work,
-            self.region.rigids[of.0],
-            constructor.number(),
-            arguments,
-        )
+        self.constructed(work, self.region[of], constructor.number(), arguments)
     }
 
     /// The number of a literal of a fixed type: its magnitude, and for
@@ -1178,7 +1189,7 @@ impl<'s> State<'s> {
         call: &Call,
         word: Literal,
     ) -> Result<Option<Value>, Wrong> {
-        let Some((_, negative, magnitude)) = self.region.literals[word.0].word() else {
+        let Some((_, negative, magnitude)) = self.region[word].word() else {
             return Ok(None);
         };
         let words = self.region.words(magnitude).to_vec();

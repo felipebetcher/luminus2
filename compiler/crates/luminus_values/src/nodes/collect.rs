@@ -179,13 +179,12 @@ impl Collection {
         self.written.clear();
     }
 
-    /// Notes a cell written, of the node at `index` of its table: where
-    /// the node is older than the run in work, a collection finds what it
-    /// holds through it. O(1).
+    /// Notes a cell written: where its node is older than the run in
+    /// work, a collection finds what it holds through it. O(1).
     #[inline]
-    pub(crate) fn wrote_cell(&mut self, cell: Cell, index: usize) {
+    pub(crate) fn wrote_cell(&mut self, cell: Cell) {
         if let Some(young) = &self.young
-            && index < young.of(&cell)
+            && cell.index() < young.of(&cell)
         {
             self.written.push(Written::Cell(cell));
         }
@@ -521,7 +520,7 @@ impl Marker<'_> {
     /// The value a value stands for: what a forced suspension came to.
     fn forced(&self, mut value: Value) -> Value {
         while let Value::Suspended(suspended) = value
-            && let Some(forced) = self.region.suspensions[suspended.0].forced
+            && let Some(forced) = self.region.nodes.suspensions[suspended.0].forced
         {
             value = forced;
         }
@@ -546,7 +545,7 @@ impl Marker<'_> {
         let seen = self.seen[young];
         if visible > seen {
             self.seen[young] = visible;
-            let start = self.region.frames[frame.0].start;
+            let start = self.region.nodes.frames[frame.0].start;
             for slot in start + seen..start + visible {
                 self.slot(slot);
             }
@@ -566,8 +565,8 @@ impl Marker<'_> {
             } else {
                 !self.followed_older.insert(index as u32)
             };
-            let node = self.region.neutrals[at.0];
-            if node.compared || node.passed || self.region.rests(node.head) {
+            let node = self.region.nodes.neutrals[at.0];
+            if node.compared || node.passed || self.region.nodes.rests(node.head) {
                 break None;
             }
             let Some(cell) = node.unfolded else {
@@ -613,64 +612,64 @@ impl Marker<'_> {
         while let Some(work) = self.work.pop() {
             match work {
                 Work::Closure(closure) => {
-                    let mut node = self.region.closures[closure.0];
+                    let mut node = self.region.nodes.closures[closure.0];
                     node.each(self);
-                    self.region.closures[closure.0] = node;
+                    self.region.nodes.closures[closure.0] = node;
                 }
                 Work::Rigid(rigid) => {
-                    let mut node = self.region.rigids[rigid.0];
+                    let mut node = self.region.nodes.rigids[rigid.0];
                     node.each(self);
-                    self.region.rigids[rigid.0] = node;
+                    self.region.nodes.rigids[rigid.0] = node;
                 }
                 Work::Tuple(tuple) => {
-                    let mut node = self.region.tuples[tuple.0];
+                    let mut node = self.region.nodes.tuples[tuple.0];
                     node.each(self);
-                    self.region.tuples[tuple.0] = node;
+                    self.region.nodes.tuples[tuple.0] = node;
                 }
                 Work::Constructed(constructed) => {
-                    let mut node = self.region.constructeds[constructed.0];
+                    let mut node = self.region.nodes.constructeds[constructed.0];
                     node.each(self);
-                    self.region.constructeds[constructed.0] = node;
+                    self.region.nodes.constructeds[constructed.0] = node;
                 }
                 Work::Literal(literal) => {
-                    let mut node = self.region.literals[literal.0];
+                    let mut node = self.region.nodes.literals[literal.0];
                     node.each(self);
-                    self.region.literals[literal.0] = node;
+                    self.region.nodes.literals[literal.0] = node;
                 }
                 Work::Local(local) => {
-                    let mut node = self.region.locals[local.0];
+                    let mut node = self.region.nodes.locals[local.0];
                     node.each(self);
-                    self.region.locals[local.0] = node;
+                    self.region.nodes.locals[local.0] = node;
                 }
                 Work::Neutral(neutral) => self.read_neutral(neutral),
                 Work::Suspended(suspended) => {
-                    let mut node = self.region.suspensions[suspended.0];
+                    let mut node = self.region.nodes.suspensions[suspended.0];
                     node.each(self);
-                    self.region.suspensions[suspended.0] = node;
+                    self.region.nodes.suspensions[suspended.0] = node;
                 }
                 Work::Flexible(flexible) => {
-                    let mut node = self.region.flexibles[flexible.0];
+                    let mut node = self.region.nodes.flexibles[flexible.0];
                     node.each(self);
-                    self.region.flexibles[flexible.0] = node;
+                    self.region.nodes.flexibles[flexible.0] = node;
                 }
                 Work::Cast(cast) => {
-                    let mut node = self.region.casts[cast.0];
+                    let mut node = self.region.nodes.casts[cast.0];
                     node.each(self);
-                    self.region.casts[cast.0] = node;
+                    self.region.nodes.casts[cast.0] = node;
                 }
                 Work::Ap(ap) => {
-                    let mut node = self.region.aps[ap.0];
+                    let mut node = self.region.nodes.aps[ap.0];
                     node.each(self);
-                    self.region.aps[ap.0] = node;
+                    self.region.nodes.aps[ap.0] = node;
                 }
                 Work::Frame(frame) => {
-                    let mut parent = self.region.frames[frame.0].parent;
+                    let mut parent = self.region.nodes.frames[frame.0].parent;
                     self.environment(&mut parent);
                 }
                 Work::Slot(slot) => {
-                    let mut value = self.region.values[slot as usize];
+                    let mut value = self.region.nodes.values[slot as usize];
                     optional(&mut value, self);
-                    self.region.values[slot as usize] = value;
+                    self.region.nodes.values[slot as usize] = value;
                 }
             }
         }
@@ -680,9 +679,9 @@ impl Marker<'_> {
     /// steps end at, and the answer kept through it.
     fn read_neutral(&mut self, neutral: Neutral) {
         self.follow(neutral);
-        let mut node = self.region.neutrals[neutral.0];
+        let mut node = self.region.nodes.neutrals[neutral.0];
         node.each(self);
-        self.region.neutrals[neutral.0] = node;
+        self.region.nodes.neutrals[neutral.0] = node;
         if self.through
             && let Some(mut answer) = self.region.answers.holds_through(neutral)
         {
@@ -695,19 +694,19 @@ impl Marker<'_> {
         match written {
             Written::Cell(Cell::Unfolded(neutral)) => self.read_neutral(neutral),
             Written::Cell(Cell::Forced(suspended)) => {
-                let mut forced = self.region.suspensions[suspended.0].forced;
+                let mut forced = self.region.nodes.suspensions[suspended.0].forced;
                 optional(&mut forced, self);
-                self.region.suspensions[suspended.0].forced = forced;
+                self.region.nodes.suspensions[suspended.0].forced = forced;
             }
             Written::Cell(Cell::Solved(flexible)) => {
-                let mut solved = self.region.flexibles[flexible.0].solved;
+                let mut solved = self.region.nodes.flexibles[flexible.0].solved;
                 optional(&mut solved, self);
-                self.region.flexibles[flexible.0].solved = solved;
+                self.region.nodes.flexibles[flexible.0].solved = solved;
             }
             Written::Slot(slot) => {
-                let mut value = self.region.values[slot as usize];
+                let mut value = self.region.nodes.values[slot as usize];
                 optional(&mut value, self);
-                self.region.values[slot as usize] = value;
+                self.region.nodes.values[slot as usize] = value;
             }
         }
     }
@@ -946,24 +945,24 @@ impl Region {
     pub(crate) fn run_begins(&mut self) {
         self.collection.written.clear();
         self.collection.young = Some(Young {
-            closures: self.closures.len(),
-            rigids: self.rigids.len(),
-            tuples: self.tuples.len(),
-            constructeds: self.constructeds.len(),
-            literals: self.literals.len(),
-            words: self.words.len(),
-            locals: self.locals.len(),
-            neutrals: self.neutrals.len(),
-            suspensions: self.suspensions.len(),
-            flexibles: self.flexibles.len(),
-            casts: self.casts.len(),
-            aps: self.aps.len(),
-            frames: self.frames.len(),
-            values: self.values.len(),
-            rows: self.rows.len(),
+            closures: self.nodes.closures.len(),
+            rigids: self.nodes.rigids.len(),
+            tuples: self.nodes.tuples.len(),
+            constructeds: self.nodes.constructeds.len(),
+            literals: self.nodes.literals.len(),
+            words: self.nodes.words.len(),
+            locals: self.nodes.locals.len(),
+            neutrals: self.nodes.neutrals.len(),
+            suspensions: self.nodes.suspensions.len(),
+            flexibles: self.nodes.flexibles.len(),
+            casts: self.nodes.casts.len(),
+            aps: self.nodes.aps.len(),
+            frames: self.nodes.frames.len(),
+            values: self.nodes.values.len(),
+            rows: self.nodes.rows.len(),
             answers: self.answers.young(),
-            mentions: self.mentions.len(),
-            suspended: self.suspended.len(),
+            mentions: self.nodes.mentions.len(),
+            suspended: self.nodes.suspended.len(),
             trail: self.cells.position(),
             passed_cells: self.passed_cells.len(),
         });
@@ -980,39 +979,39 @@ impl Region {
         let Some(young) = &self.collection.young else {
             return 0;
         };
-        (self.closures.len() - young.closures)
-            + (self.rigids.len() - young.rigids)
-            + (self.tuples.len() - young.tuples)
-            + (self.constructeds.len() - young.constructeds)
-            + (self.literals.len() - young.literals)
-            + (self.locals.len() - young.locals)
-            + (self.neutrals.len() - young.neutrals)
-            + (self.suspensions.len() - young.suspensions)
-            + (self.flexibles.len() - young.flexibles)
-            + (self.casts.len() - young.casts)
-            + (self.aps.len() - young.aps)
-            + (self.frames.len() - young.frames)
-            + (self.values.len() - young.values)
+        (self.nodes.closures.len() - young.closures)
+            + (self.nodes.rigids.len() - young.rigids)
+            + (self.nodes.tuples.len() - young.tuples)
+            + (self.nodes.constructeds.len() - young.constructeds)
+            + (self.nodes.literals.len() - young.literals)
+            + (self.nodes.locals.len() - young.locals)
+            + (self.nodes.neutrals.len() - young.neutrals)
+            + (self.nodes.suspensions.len() - young.suspensions)
+            + (self.nodes.flexibles.len() - young.flexibles)
+            + (self.nodes.casts.len() - young.casts)
+            + (self.nodes.aps.len() - young.aps)
+            + (self.nodes.frames.len() - young.frames)
+            + (self.nodes.values.len() - young.values)
     }
 
     /// The bytes of the values the region holds. O(1).
     #[must_use]
     pub fn bytes(&self) -> usize {
-        self.closures.len() * size_of::<ClosureNode>()
-            + self.rigids.len() * size_of::<RigidNode>()
-            + self.tuples.len() * size_of::<TupleNode>()
-            + self.constructeds.len() * size_of::<ConstructedNode>()
-            + self.literals.len() * size_of::<LiteralNode>()
-            + self.words.len() * size_of::<u32>()
-            + self.locals.len() * size_of::<LocalNode>()
-            + self.neutrals.len() * size_of::<NeutralNode>()
-            + self.suspensions.len() * size_of::<SuspensionNode>()
-            + self.flexibles.len() * size_of::<FlexibleNode>()
-            + self.casts.len() * size_of::<CastNode>()
-            + self.aps.len() * size_of::<ApNode>()
-            + self.frames.len() * size_of::<FrameNode>()
-            + self.values.len() * size_of::<Option<Value>>()
-            + self.instances.len() * size_of::<crate::value::InstanceNode>()
+        self.nodes.closures.len() * size_of::<ClosureNode>()
+            + self.nodes.rigids.len() * size_of::<RigidNode>()
+            + self.nodes.tuples.len() * size_of::<TupleNode>()
+            + self.nodes.constructeds.len() * size_of::<ConstructedNode>()
+            + self.nodes.literals.len() * size_of::<LiteralNode>()
+            + self.nodes.words.len() * size_of::<u32>()
+            + self.nodes.locals.len() * size_of::<LocalNode>()
+            + self.nodes.neutrals.len() * size_of::<NeutralNode>()
+            + self.nodes.suspensions.len() * size_of::<SuspensionNode>()
+            + self.nodes.flexibles.len() * size_of::<FlexibleNode>()
+            + self.nodes.casts.len() * size_of::<CastNode>()
+            + self.nodes.aps.len() * size_of::<ApNode>()
+            + self.nodes.frames.len() * size_of::<FrameNode>()
+            + self.nodes.values.len() * size_of::<Option<Value>>()
+            + self.nodes.instances.len() * size_of::<crate::value::InstanceNode>()
             + self.answers.bytes()
     }
 
@@ -1024,22 +1023,22 @@ impl Region {
         for at in 0..self.collection.written.len() {
             match self.collection.written[at] {
                 Written::Cell(Cell::Unfolded(neutral)) => {
-                    optional(&mut self.neutrals[neutral.0].unfolded, kept);
+                    optional(&mut self.nodes.neutrals[neutral.0].unfolded, kept);
                 }
                 Written::Cell(Cell::Forced(suspended)) => {
-                    optional(&mut self.suspensions[suspended.0].forced, kept);
+                    optional(&mut self.nodes.suspensions[suspended.0].forced, kept);
                 }
                 Written::Cell(Cell::Solved(flexible)) => {
-                    optional(&mut self.flexibles[flexible.0].solved, kept);
+                    optional(&mut self.nodes.flexibles[flexible.0].solved, kept);
                 }
-                Written::Slot(slot) => optional(&mut self.values[slot as usize], kept),
+                Written::Slot(slot) => optional(&mut self.nodes.values[slot as usize], kept),
             }
         }
         macro_rules! table {
             ($table:ident) => {
-                for index in marked.$table.base()..self.$table.len() {
+                for index in marked.$table.base()..self.nodes.$table.len() {
                     if marked.$table.is_marked(index) {
-                        let mut node = self.$table[Id::from_index(index)];
+                        let mut node = self.nodes.$table[Id::from_index(index)];
                         node.each(kept);
                     }
                 }
@@ -1051,9 +1050,9 @@ impl Region {
         table!(constructeds);
         macro_rules! of_unknowns {
             ($table:ident) => {
-                for index in marked.$table.base()..self.$table.len() {
+                for index in marked.$table.base()..self.nodes.$table.len() {
                     if marked.$table.is_marked(index) {
-                        let mut node = self.$table[Id::from_index(index)];
+                        let mut node = self.nodes.$table[Id::from_index(index)];
                         node.each(kept);
                     }
                 }
@@ -1066,13 +1065,19 @@ impl Region {
         of_unknowns!(flexibles);
         of_unknowns!(casts);
         of_unknowns!(aps);
-        for index in marked.frames.base()..self.frames.len() {
+        for index in marked.frames.base()..self.nodes.frames.len() {
             if marked.frames.is_marked(index) {
-                let mut parent = self.frames[Id::from_index(index)].parent;
+                let mut parent = self.nodes.frames[Id::from_index(index)].parent;
                 Visitor::environment(kept, &mut parent);
             }
         }
-        for (slot, &value) in self.values.iter().enumerate().skip(marked.values.base()) {
+        for (slot, &value) in self
+            .nodes
+            .values
+            .iter()
+            .enumerate()
+            .skip(marked.values.base())
+        {
             if marked.values.is_marked(slot) {
                 let mut value = value;
                 optional(&mut value, kept);
@@ -1089,7 +1094,7 @@ impl Region {
         };
         // No run makes a row of an `Equal`: were one made, it would hold
         // young values this walk does not read.
-        if self.rows.len() != young.rows {
+        if self.nodes.rows.len() != young.rows {
             return;
         }
         let Collecting {
@@ -1102,28 +1107,34 @@ impl Region {
             mut mentioned,
             mut older,
         } = self.collection.collecting.take().unwrap_or_default();
-        marked.closures.reset(young.closures, self.closures.len());
-        marked.rigids.reset(young.rigids, self.rigids.len());
-        marked.tuples.reset(young.tuples, self.tuples.len());
+        marked
+            .closures
+            .reset(young.closures, self.nodes.closures.len());
+        marked.rigids.reset(young.rigids, self.nodes.rigids.len());
+        marked.tuples.reset(young.tuples, self.nodes.tuples.len());
         marked
             .constructeds
-            .reset(young.constructeds, self.constructeds.len());
-        marked.literals.reset(young.literals, self.literals.len());
-        marked.locals.reset(young.locals, self.locals.len());
-        marked.neutrals.reset(young.neutrals, self.neutrals.len());
+            .reset(young.constructeds, self.nodes.constructeds.len());
+        marked
+            .literals
+            .reset(young.literals, self.nodes.literals.len());
+        marked.locals.reset(young.locals, self.nodes.locals.len());
+        marked
+            .neutrals
+            .reset(young.neutrals, self.nodes.neutrals.len());
         marked
             .suspensions
-            .reset(young.suspensions, self.suspensions.len());
+            .reset(young.suspensions, self.nodes.suspensions.len());
         marked
             .flexibles
-            .reset(young.flexibles, self.flexibles.len());
-        marked.casts.reset(young.casts, self.casts.len());
-        marked.aps.reset(young.aps, self.aps.len());
-        marked.frames.reset(young.frames, self.frames.len());
-        marked.values.reset(young.values, self.values.len());
+            .reset(young.flexibles, self.nodes.flexibles.len());
+        marked.casts.reset(young.casts, self.nodes.casts.len());
+        marked.aps.reset(young.aps, self.nodes.aps.len());
+        marked.frames.reset(young.frames, self.nodes.frames.len());
+        marked.values.reset(young.values, self.nodes.values.len());
         seen.clear();
-        seen.resize(self.frames.len() - young.frames, 0);
-        followed.reset(young.neutrals, self.neutrals.len());
+        seen.resize(self.nodes.frames.len() - young.frames, 0);
+        followed.reset(young.neutrals, self.nodes.neutrals.len());
         followed_older.clear();
         let mut marker = Marker {
             seen,
@@ -1141,6 +1152,7 @@ impl Region {
         mentioned.extend(
             marker
                 .region
+                .nodes
                 .mentions
                 .since(young.mentions)
                 .map(|(_, value)| value),
@@ -1192,7 +1204,7 @@ impl Region {
 
         // The answers and the trail name a neutral only while it is
         // kept.
-        let suspensions = &self.suspensions;
+        let suspensions = &self.nodes.suspensions;
         self.answers.keep_young(
             young.answers,
             |mut neutral, mut answer| {
@@ -1218,11 +1230,13 @@ impl Region {
         );
         // A suspension the run made moves or goes: it is made again where
         // its term is read again.
-        self.suspended.truncate(young.suspended);
-        self.mentions.keep_since(young.mentions, |key, mut value| {
-            mover.value(&mut value);
-            Some((key, value))
-        });
+        self.nodes.suspended.truncate(young.suspended);
+        self.nodes
+            .mentions
+            .keep_since(young.mentions, |key, mut value| {
+                mover.value(&mut value);
+                Some((key, value))
+            });
         self.cells.keep_since(young.trail, |cell| match cell {
             Cell::Unfolded(mut neutral) if marked.neutrals.is_marked(neutral.0.index()) => {
                 Visitor::neutral(&mut Mover(&marked), &mut neutral);
@@ -1254,30 +1268,36 @@ impl Region {
         for at in 0..self.collection.written.len() {
             match self.collection.written[at] {
                 Written::Cell(Cell::Unfolded(neutral)) => {
-                    optional(&mut self.neutrals[neutral.0].unfolded, mover);
+                    optional(&mut self.nodes.neutrals[neutral.0].unfolded, mover);
                 }
                 Written::Cell(Cell::Forced(suspended)) => {
-                    optional(&mut self.suspensions[suspended.0].forced, mover);
+                    optional(&mut self.nodes.suspensions[suspended.0].forced, mover);
                 }
                 Written::Cell(Cell::Solved(flexible)) => {
-                    optional(&mut self.flexibles[flexible.0].solved, mover);
+                    optional(&mut self.nodes.flexibles[flexible.0].solved, mover);
                 }
-                Written::Slot(slot) => optional(&mut self.values[slot as usize], mover),
+                Written::Slot(slot) => optional(&mut self.nodes.values[slot as usize], mover),
             }
         }
         roots(mover);
 
-        self.closures
+        self.nodes
+            .closures
             .keep(&marked.closures, |node| node.each(mover));
-        self.rigids.keep(&marked.rigids, |node| node.each(mover));
-        self.tuples.keep(&marked.tuples, |node| node.each(mover));
-        self.constructeds
+        self.nodes
+            .rigids
+            .keep(&marked.rigids, |node| node.each(mover));
+        self.nodes
+            .tuples
+            .keep(&marked.tuples, |node| node.each(mover));
+        self.nodes
+            .constructeds
             .keep(&marked.constructeds, |node| node.each(mover));
         // The words of a young number follow its node: no two nodes
         // share words and each wrote its own after those before it, so
         // the kept ones slide down in the order of their nodes.
-        let (words, mut to) = (&mut self.words, young.words);
-        self.literals.keep(&marked.literals, |node| {
+        let (words, mut to) = (&mut self.nodes.words, young.words);
+        self.nodes.literals.keep(&marked.literals, |node| {
             node.each(mover);
             if let Some(Magnitude::Large { start, length }) = node.magnitude() {
                 let from = *start as usize;
@@ -1290,30 +1310,37 @@ impl Region {
             }
         });
         words.truncate(to);
-        self.locals.keep(&marked.locals, |node| node.each(mover));
-        self.neutrals
+        self.nodes
+            .locals
+            .keep(&marked.locals, |node| node.each(mover));
+        self.nodes
+            .neutrals
             .keep(&marked.neutrals, |node| node.each(mover));
-        self.suspensions
+        self.nodes
+            .suspensions
             .keep(&marked.suspensions, |node| node.each(mover));
-        self.flexibles
+        self.nodes
+            .flexibles
             .keep(&marked.flexibles, |node| node.each(mover));
-        self.casts.keep(&marked.casts, |node| node.each(mover));
-        self.aps.keep(&marked.aps, |node| node.each(mover));
-        self.frames.keep(&marked.frames, |node| {
+        self.nodes
+            .casts
+            .keep(&marked.casts, |node| node.each(mover));
+        self.nodes.aps.keep(&marked.aps, |node| node.each(mover));
+        self.nodes.frames.keep(&marked.frames, |node| {
             Visitor::environment(mover, &mut node.parent);
             // A value kept slides down, so its index fits where it did.
             node.start = marked.values.moved(node.start as usize) as u32;
         });
         let mut to = young.values;
-        for from in young.values..self.values.len() {
+        for from in young.values..self.nodes.values.len() {
             if marked.values.is_marked(from) {
-                let mut value = self.values[from];
+                let mut value = self.nodes.values[from];
                 optional(&mut value, mover);
-                self.values[to] = value;
+                self.nodes.values[to] = value;
                 to += 1;
             }
         }
-        self.values.truncate(to);
+        self.nodes.values.truncate(to);
         self.collection.collecting = Some(Collecting {
             marked,
             work,

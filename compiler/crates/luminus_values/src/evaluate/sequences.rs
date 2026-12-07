@@ -32,7 +32,7 @@ impl<'s> State<'s> {
     /// A frame for the names of a sequence, inside an environment; none
     /// for a sequence that binds none.
     pub(super) fn names(&mut self, environment: Environment, slots: u32) -> Option<Frame> {
-        (slots > 0).then(|| self.region.frame(environment, slots as usize))
+        (slots > 0).then(|| self.region.nodes.frame(environment, slots as usize))
     }
 
     /// A sequence from one of its statements on, the first where no
@@ -77,14 +77,15 @@ impl<'s> State<'s> {
                 // and a call of it goes on with the rest.
                 SequenceStatement::Join { value, ends, .. } => {
                     let frame = frame.ok_or(Wrong::malformed())?;
-                    let sequence = self.region.closure(ClosureNode {
+                    let sequence = self.region.nodes.closure(ClosureNode {
                         instance,
                         term,
                         environment: inside,
                     });
-                    let head = self
-                        .region
-                        .neutral(Head::Join(sequence, cursor.word()), None, None);
+                    let head =
+                        self.region
+                            .nodes
+                            .neutral(Head::Join(sequence, cursor.word()), None, None);
                     self.region.give_in_frame(frame, given, head);
                     given += 1;
                     if let luminus_terms::Ends::Rest(_) = ends {
@@ -141,7 +142,7 @@ impl<'s> State<'s> {
                     let (number, fields_given) = match self.taken(work, value)? {
                         Some(taken) => taken,
                         None => {
-                            let stopped = self.region.closure(ClosureNode {
+                            let stopped = self.region.nodes.closure(ClosureNode {
                                 instance,
                                 term,
                                 environment: inside,
@@ -197,7 +198,7 @@ impl<'s> State<'s> {
                 self.branch_entered(work, closure.instance, case, closure.environment, taken)
             }
             None => {
-                let stopped = self.region.closure(closure);
+                let stopped = self.region.nodes.closure(closure);
                 let waits = Elimination::Case(stopped, 0);
                 Ok(Control::Return(self.eliminated(value, waits)?))
             }
@@ -254,7 +255,7 @@ impl<'s> State<'s> {
             let waits = Elimination::Case(stopped, cursor);
             return Ok(Control::Return(self.eliminated(value, waits)?));
         }
-        let node = self.region.closures[stopped.0];
+        let node = self.region[stopped];
         let form = self.form(work, node.instance, node.term);
         if let Some(case) = form.case() {
             return self.match_taken(work, node, case, value);
@@ -297,8 +298,8 @@ impl<'s> State<'s> {
             0 => None,
             _ => Some(environment.frame.ok_or(Wrong::malformed())?),
         };
-        let outside = before.map_or(environment, |before| self.region.frames[before.0].parent);
-        let frame = self.region.frame(outside, slots as usize);
+        let outside = before.map_or(environment, |before| self.region[before].parent);
+        let frame = self.region.nodes.frame(outside, slots as usize);
         for name in 0..given {
             let before = before.ok_or(Wrong::malformed())?;
             let bound = self
@@ -324,7 +325,7 @@ impl<'s> State<'s> {
         label: crate::value::Neutral,
         arguments: Arguments,
     ) -> Result<Control, Wrong> {
-        let stopped = self.region.closures[sequence.0];
+        let stopped = self.region[sequence];
         let Some((statements, result)) = self.form(work, stopped.instance, stopped.term).sequence()
         else {
             return Err(Wrong::malformed());
