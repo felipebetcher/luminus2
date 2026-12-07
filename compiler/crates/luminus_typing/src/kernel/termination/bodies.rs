@@ -21,7 +21,7 @@ use luminus_work::run::Wrong;
 
 /// What a body in work is the body of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Body {
+pub(in crate::kernel) enum Body {
     /// A definition of the block in work.
     Member(Member),
     /// A join point of a sequence (`join.rs`): its name, which a call of
@@ -31,7 +31,7 @@ pub enum Body {
 
 /// A body in work.
 #[derive(Clone)]
-pub struct Caller {
+pub(in crate::kernel) struct Caller {
     body: Body,
     /// Where its parameters are, in `Recursion::parameters`.
     parameters: usize,
@@ -51,7 +51,7 @@ pub struct Caller {
 /// the body of, where its parameters were last, and the body it was
 /// begun inside.
 #[derive(Clone, Copy)]
-pub struct BodyBegun {
+pub(super) struct BodyBegun {
     body: Body,
     parameters: usize,
     around: Option<u64>,
@@ -76,7 +76,7 @@ pub(super) struct LabelEntry {
 /// is in work where it is taken up (`Check::stand_where`), so what it
 /// logs is of the body it stood in by construction.
 #[derive(Clone, Copy, Debug)]
-pub struct Stood {
+pub(in crate::kernel) struct Stood {
     body: Option<u64>,
     label: Option<u32>,
 }
@@ -84,7 +84,7 @@ pub struct Stood {
 /// What a walk taken up set aside to stand where it stood
 /// (`Check::stand_where`), given back when it is done
 /// (`Check::stand_back`).
-pub struct SetAside {
+pub(in crate::kernel) struct SetAside {
     /// How many bodies in work around it were in work where it stood.
     bodies: usize,
     /// The bodies begun since it stood, around where it is taken up.
@@ -109,7 +109,7 @@ pub struct SetAside {
 #[must_use]
 #[derive(Debug)]
 pub struct AwaitedBody {
-    pub(crate) serial: u64,
+    pub(in crate::kernel) serial: u64,
 }
 
 /// The declared type of the member whose body is in work, a function
@@ -123,13 +123,13 @@ pub struct AwaitedBody {
 #[must_use]
 #[derive(Debug)]
 pub struct AwaitedSignature {
-    pub(crate) serial: u64,
+    pub(in crate::kernel) serial: u64,
 }
 
 impl<'s> Typing<'s> {
     /// The body in work ends: it is in work no more, and where its
     /// parameters were last stays for a walk taken up that stood in it.
-    pub(crate) fn body_ends(&mut self) -> Option<Caller> {
+    pub(in crate::kernel) fn body_ends(&mut self) -> Option<Caller> {
         let recursion = &mut self.recursion;
         let caller = recursion.callers.pop()?;
         if let Some(begun) = caller
@@ -142,7 +142,7 @@ impl<'s> Typing<'s> {
         Some(caller)
     }
 
-    pub(crate) fn body_begins(&mut self, body: Body) -> AwaitedBody {
+    pub(in crate::kernel) fn body_begins(&mut self, body: Body) -> AwaitedBody {
         // The member whose body the rules begin first in a statement is
         // the one its logs are kept under (`ends.rs`).
         if let (true, Body::Member(member)) = (self.recursion.callers.is_empty(), body) {
@@ -170,7 +170,7 @@ impl<'s> Typing<'s> {
 
     /// Where a part stands that a driver walks later: the innermost body
     /// and entry of a label in work. O(1).
-    pub(crate) fn stood(&self) -> Stood {
+    pub(in crate::kernel) fn stood(&self) -> Stood {
         Stood {
             body: self.recursion.callers.last().map(|caller| caller.serial),
             label: self.recursion.labels.last().map(|entry| entry.serial),
@@ -189,7 +189,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where it stood in a body of a statement that ended.
-    pub(crate) fn stand_where(&mut self, stood: Stood) -> Result<SetAside, Wrong> {
+    pub(in crate::kernel) fn stand_where(&mut self, stood: Stood) -> Result<SetAside, Wrong> {
         let recursion = &mut self.recursion;
         let mut bodies = Vec::new();
         let mut at = stood.body;
@@ -255,7 +255,7 @@ impl<'s> Typing<'s> {
 
     /// Gives back what `stand_where` set aside, once the walk taken up is
     /// done: what ended stands no more.
-    pub(crate) fn stand_back(&mut self, aside: SetAside) {
+    pub(in crate::kernel) fn stand_back(&mut self, aside: SetAside) {
         let SetAside {
             bodies,
             above,
@@ -312,7 +312,7 @@ impl<'s> Typing<'s> {
     }
 
     /// What each argument is, those left to be read read now.
-    pub(crate) fn read_later(
+    pub(super) fn read_later(
         &mut self,
         arguments: &[Argument],
         parameters: &[Local],
@@ -404,7 +404,7 @@ impl<'s> Typing<'s> {
     /// The rule of a mention, for a definition of the block in work
     /// mentioned in a body: where its cycle is not whole, the mention is
     /// logged.
-    pub(crate) fn mention_in_cycle(&mut self, global: Global) {
+    pub(in crate::kernel) fn mention_in_cycle(&mut self, global: Global) {
         let Some((caller, _)) = self.member_in_work() else {
             return;
         };

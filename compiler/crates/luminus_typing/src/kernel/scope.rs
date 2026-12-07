@@ -32,8 +32,8 @@ use luminus_work::run::Wrong;
 /// fill in order.
 #[derive(Clone, Copy, Debug)]
 pub struct Names {
-    pub(crate) outside: Environment,
-    pub(crate) frame: Frame,
+    pub(super) outside: Environment,
+    pub(super) frame: Frame,
     pub(crate) given: u32,
     pub(crate) slots: u32,
 }
@@ -41,13 +41,13 @@ pub struct Names {
 impl Names {
     /// The environment of the names bound so far.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(super) fn inside(&self) -> Environment {
         Environment::of(self.outside, self.frame, self.given)
     }
 
     /// How many names it still takes.
     #[must_use]
-    pub fn left(&self) -> usize {
+    fn left(&self) -> usize {
         (self.slots - self.given) as usize
     }
 }
@@ -125,7 +125,7 @@ pub struct SequenceMark {
 
 /// What a statement of a sequence leaves open to the end of the sequence.
 #[derive(Debug)]
-pub enum Opened {
+pub(crate) enum Opened {
     Taking(Taking),
     Label(crate::forms::join::LabelFrame),
     /// A variable a statement opened, defined as the constructor of its
@@ -209,7 +209,7 @@ impl Sequence {
     /// written since, the names they bound, what they opened and what
     /// they hold are gone, as the check they were written in is taken
     /// back by its checkpoint. O(what was added since).
-    pub(crate) fn back(&mut self, mark: SequenceMark) {
+    pub(super) fn back(&mut self, mark: SequenceMark) {
         let SequenceMark {
             names,
             expected,
@@ -267,7 +267,7 @@ impl Sequence {
         &mut self.names
     }
 
-    pub fn set_expected(&mut self, expected: Expected) {
+    pub(super) fn set_expected(&mut self, expected: Expected) {
         self.expected = Some(expected);
     }
 
@@ -298,7 +298,7 @@ impl<'s> Typing<'s> {
     /// Opens the frame of a sequence that binds `slots` names, inside an
     /// environment. O(1) in time, and one slot of the region for each
     /// name.
-    pub(crate) fn names(&mut self, environment: Environment, slots: usize) -> Names {
+    pub(super) fn names(&mut self, environment: Environment, slots: usize) -> Names {
         let frame = self.state_mut().values().frame(environment, slots);
         Names {
             outside: environment,
@@ -517,9 +517,9 @@ impl<'s> Typing<'s> {
 /// end yet, which `SequenceEnds::ended` writes with its result, in one
 /// call of the builder. Only the rules of a statement add to it.
 #[derive(Default, Debug)]
-pub struct Statements {
+pub(crate) struct Statements {
     pub(crate) statements: Vec<Bound>,
-    pub(crate) bound: u32,
+    bound: u32,
 }
 
 impl<'s> Typing<'s> {

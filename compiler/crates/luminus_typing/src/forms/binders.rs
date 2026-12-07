@@ -112,11 +112,11 @@ type Defaulted = (usize, Option<Class>, Value, bool);
 
 /// A function type typed, its kind, and the level of the sort of each of
 /// its binders.
-pub type FunctionTyped = (Typed, Kinded<Unknown>, Vec<Found>);
+type FunctionTyped = (Typed, Kinded<Unknown>, Vec<Found>);
 
 /// The binders written, each with the variable the writer opened for it,
 /// for a node written: a node that exists opens none.
-pub fn written_binders(written: &[(Option<Variable>, Binder)]) -> Vec<(Variable, Binder)> {
+fn written_binders(written: &[(Option<Variable>, Binder)]) -> Vec<(Variable, Binder)> {
     written
         .iter()
         .filter_map(|(variable, binder)| variable.map(|variable| (variable, *binder)))
@@ -195,10 +195,10 @@ pub enum BindersStep<E: Closing> {
 }
 
 /// The rule of a function type, between two steps.
-pub type FunctionTypeStep<'s> = BindersStep<OfFunctionType>;
+type FunctionTypeStep<'s> = BindersStep<OfFunctionType>;
 
 /// The rule of a tuple type, between two steps.
-pub type TupleTypeStep<'s> = BindersStep<OfTupleType>;
+type TupleTypeStep<'s> = BindersStep<OfTupleType>;
 
 /// The rule asks the type of a binder, in the environment of those before
 /// it.
@@ -681,7 +681,7 @@ impl<'s> Typing<'s> {
 
 /// A function in work, between two steps. Only its rule makes one and
 /// advances it; each step holds it in one box.
-pub struct Function {
+struct Function {
     node: Fresh,
     expected: Expected,
     environment: Environment,
@@ -708,7 +708,7 @@ pub struct Function {
 }
 
 /// A binder of a function entered: its number, its variable and its mark.
-pub type Entered = (usize, Local, Option<Class>);
+type Entered = (usize, Local, Option<Class>);
 
 /// A binder of a function as its type has it, and the variable for it.
 #[derive(Clone, Copy)]
@@ -888,7 +888,7 @@ impl AskingFunctionBinder {
 
     /// The environment of the binders before it.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.function.inside(self.function.position)
     }
 
@@ -930,7 +930,7 @@ impl<'s> InAttempt<AskingFunctionBinder> {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`.
-    pub fn answer_written(
+    pub(crate) fn answer_written(
         self,
         check: &mut Typing<'s>,
         part: BinderPart,
@@ -956,7 +956,7 @@ impl<'s> InAttempt<AskingFunctionBinder> {
 impl AskingFunctionDefault {
     /// The environment the default is walked in: that of the binder.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.function.inside(self.function.position)
     }
 
@@ -976,7 +976,7 @@ impl<'s> InAttempt<AskingFunctionDefault> {
     ///
     /// `Misplaced`, `Mismatch`, `Mark`, and the unknown a comparison
     /// waits on.
-    pub fn answer(self, check: &mut Typing<'s>, default: DefaultPart) -> Rule<FunctionStep> {
+    pub(crate) fn answer(self, check: &mut Typing<'s>, default: DefaultPart) -> Rule<FunctionStep> {
         let asking = self.taken(check)?;
         let found = check.asked_at(asking.found)?;
         match default {

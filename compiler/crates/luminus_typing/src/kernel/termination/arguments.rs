@@ -40,7 +40,7 @@ impl<'s> Typing<'s> {
     /// What a value is of `parameters`. O(the depth of the piece).
     // tidy(as_it_stands): read where the open entries of the statement are filled
     // (`take_mentions`), where the reading cannot wait
-    pub(crate) fn passed(
+    pub(super) fn passed(
         &mut self,
         mut value: Value,
         parameters: &[Local],

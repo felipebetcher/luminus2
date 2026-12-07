@@ -130,7 +130,7 @@ impl Default for Entries {
 }
 
 impl Entries {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             rows: Vec::new(),
             open: 0,
@@ -212,7 +212,7 @@ impl Entries {
         self.told.push(unknown);
     }
 
-    pub fn mark(&self) -> EntriesMark {
+    pub(crate) fn mark(&self) -> EntriesMark {
         EntriesMark {
             rows: self.rows.len(),
             given: self.given.len(),
@@ -227,7 +227,7 @@ impl Entries {
     /// made and given since is open no more either way. What the driver
     /// was not told of them it is never told; what it took inside the
     /// attempt it takes back itself.
-    pub fn back<'s>(&mut self, mark: EntriesMark, work: &mut Writer<'s>) {
+    pub(crate) fn back<'s>(&mut self, mark: EntriesMark, work: &mut Writer<'s>) {
         self.told.truncate(mark.told);
         self.kinds_waiting.truncate(mark.kinds_waiting);
         for (unknown, before) in self.kinds_found.drain(mark.kinds_found..).rev() {
@@ -260,7 +260,7 @@ impl Entries {
 
     /// Forgets the entries given once no checkpoint is open: no attempt
     /// can take them back.
-    pub fn settled(&mut self) {
+    pub(crate) fn settled(&mut self) {
         self.given.clear();
         self.kinds_found.clear();
     }
@@ -270,7 +270,7 @@ impl Entries {
 /// that comes back to it.
 #[derive(Debug)]
 #[must_use]
-pub struct EntriesMark {
+pub(crate) struct EntriesMark {
     rows: usize,
     given: usize,
     told: usize,

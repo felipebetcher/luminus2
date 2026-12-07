@@ -4,5 +4,5 @@
 //!
 //! Cost: none here; each module states the cost of its part.
 
-pub mod given;
-pub mod walk;
+mod given;
+mod walk;

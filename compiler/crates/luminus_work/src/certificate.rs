@@ -96,7 +96,7 @@ pub struct Read {
 /// `Differ` whether each branch reads the fact it begins with.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Reach {
-    pub read: Read,
+    read: Read,
     pub steps: Vec<bool>,
     pub branches: Vec<[bool; 2]>,
 }

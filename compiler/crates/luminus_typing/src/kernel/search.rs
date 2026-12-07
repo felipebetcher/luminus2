@@ -218,7 +218,7 @@ impl<'s> Typing<'s> {
     /// probe of the variable. None where the constructor does not fit a
     /// variable, or the type waits, and the branch states what it stated.
     /// O(one unification).
-    pub(crate) fn bound_on_a_variable(
+    pub(super) fn bound_on_a_variable(
         &mut self,
         value: Value,
         number: ConstructorNumber,

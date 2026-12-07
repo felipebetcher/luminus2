@@ -54,7 +54,7 @@ pub struct Fields {
 }
 
 /// A refusal of a rule, as the error of whoever drives it.
-pub fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
+fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
     Refusal::Wrong(wrong).into()
 }
 

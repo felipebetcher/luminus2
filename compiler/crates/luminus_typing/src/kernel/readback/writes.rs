@@ -34,7 +34,7 @@ impl<'s> Typing<'s> {
     /// A new unknown of a type where the writer stands, whose scope is
     /// `environment`: a value at each level the writer has a binder
     /// (`Check::entry_made`). O(1).
-    pub(crate) fn unknown_in(
+    fn unknown_in(
         &mut self,
         type_: Value,
         environment: Environment,
@@ -57,7 +57,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where `naming` gives no local for such a level.
-    pub(crate) fn environment_naming(
+    fn environment_naming(
         &mut self,
         naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Environment, Wrong> {
@@ -144,7 +144,7 @@ impl<'s> Typing<'s> {
     /// some type not known yet, which the type found raises. A level no
     /// term writes is eliminated where the block states its levels
     /// (`luminus_levels`, `recorded.rs`). O(1).
-    pub(crate) fn some_sort(&mut self) -> Result<Value, Wrong> {
+    fn some_sort(&mut self) -> Result<Value, Wrong> {
         let site = self.new_site()?;
         let root = self.state().root();
         let level = self.evaluating(|machine, work| machine.sort_level(work, root, site))?;
@@ -232,7 +232,7 @@ impl<'s> Typing<'s> {
 
     /// A new unknown of the scope of another, `other`, of a type, to
     /// stand for `stands_for`, of a deeper scope. O(1).
-    pub(crate) fn unknown_beside(
+    pub(super) fn unknown_beside(
         &mut self,
         other: Unknown,
         stands_for: Unknown,
@@ -281,7 +281,7 @@ impl<'s> Typing<'s> {
 impl<'s> Typing<'s> {
     /// A term a rule of the writer wrote at the scope now, at the type
     /// the rule gives it: an unknown, a value written back.
-    pub(crate) fn written_here(&mut self, term: Term, type_: Value) -> Typed {
+    fn written_here(&mut self, term: Term, type_: Value) -> Typed {
         let environment = self.work().environment_now();
         self.part_now(term, type_, environment)
     }
@@ -414,7 +414,7 @@ impl<'s> Typing<'s> {
     /// That a value is of the type `binder` where its type is read off it;
     /// a value whose type is not on its head is left to whoever walks the
     /// term it is written as (`written_back`).
-    pub(crate) fn fitted_by_its_type(
+    fn fitted_by_its_type(
         &mut self,
         value: Value,
         binder: Value,

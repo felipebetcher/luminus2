@@ -16,7 +16,7 @@ use luminus_work::run::Wrong;
 impl<'s> Typing<'s> {
     /// The family of a type `Divisible(family)`, where its head is stated
     /// `Known::Divisible`. O(1) past its weak head.
-    pub(crate) fn divisible_family(&mut self, type_: Value) -> Rule<Option<Value>> {
+    pub(super) fn divisible_family(&mut self, type_: Value) -> Rule<Option<Value>> {
         let Some(node) = self
             .settled_head(type_)?
             .member_applied(self.state().region())

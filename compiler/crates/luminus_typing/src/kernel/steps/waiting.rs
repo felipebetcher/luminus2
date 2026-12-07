@@ -31,7 +31,7 @@ pub struct Waiting<S> {
 }
 
 impl<S> Waiting<S> {
-    pub fn new(rule: S, blocked: Blocked, comparison: Comparison) -> Self {
+    pub(crate) fn new(rule: S, blocked: Blocked, comparison: Comparison) -> Self {
         Self {
             rule,
             blocked,
@@ -92,7 +92,7 @@ impl<S> Waiting<S> {
     /// `Misplaced` where it was made in an attempt given up, or the
     /// refinement it was asked under is not in force; what the rule
     /// makes of the refusal.
-    pub fn stays_blocked<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
+    pub(crate) fn stays_blocked<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
     where
         S: GoesOn,
     {
@@ -111,7 +111,7 @@ impl<S> Waiting<S> {
     /// `Misplaced` where it was made in an attempt given up, or the
     /// refinement it was asked under is not in force; what the next
     /// step refuses.
-    pub fn handed_back<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
+    pub(crate) fn handed_back<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
     where
         S: GoesOn,
     {
@@ -178,7 +178,7 @@ impl<T> Fitted<T> {
 
     /// A row asked again, whole (`Check::owed_asked`): the pairs it left
     /// blocked answer for that row.
-    pub(crate) fn of_row(answer: T, waiting: Option<(Blocked, Comparison)>, row: u32) -> Self {
+    pub(super) fn of_row(answer: T, waiting: Option<(Blocked, Comparison)>, row: u32) -> Self {
         let owed = waiting.iter().map(|_| Some(row)).collect();
         Self {
             answer,
@@ -364,7 +364,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn pairs_again(&mut self, blocked: Blocked) -> Result<Conversion, Wrong> {
+    fn pairs_again(&mut self, blocked: Blocked) -> Result<Conversion, Wrong> {
         let mut answer = Conversion::Equal;
         for pair in self.blocked_pairs(blocked) {
             let again = self.asked_again(&pair)?;

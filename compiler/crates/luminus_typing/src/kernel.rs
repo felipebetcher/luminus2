@@ -9,14 +9,14 @@
 //!
 //! Cost: none here; each module states the cost of its part.
 
-pub mod asked;
+pub(crate) mod asked;
 pub mod entries;
 pub mod layer;
-pub mod memos;
-pub mod readback;
+mod memos;
+pub(crate) mod readback;
 pub mod scope;
 pub mod search;
-pub mod steps;
+pub(crate) mod steps;
 pub mod termination;
 pub mod typed;
 pub mod types;

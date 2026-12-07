@@ -260,7 +260,7 @@ impl<'s> Typing<'s> {
     /// the whole (`language/memory.md`, The cut). O(the binders of the
     /// former) past the lookup of its instance, and O(the fields of `r`)
     /// for a spine.
-    pub(crate) fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
+    fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
         let Some((head, arguments)) = self.token_call(type_)? else {
             return Ok(None);
         };
@@ -477,7 +477,7 @@ impl<'s> Typing<'s> {
 
     /// A move gives a new value, and emits no code: it moves tokens, as a
     /// tracked function does. `place` is where it began.
-    pub(crate) fn moved(&mut self, place: Spot) {
+    pub(super) fn moved(&mut self, place: Spot) {
         self.called(
             place,
             luminus_terms::Kind::Tracked,

@@ -56,7 +56,7 @@ pub struct Handed {
 /// What an argument of a call is: read where the call stands, or, for
 /// an unknown that the end of its statement fills, read then.
 #[derive(Clone, Copy, Debug)]
-pub enum Argument {
+pub(super) enum Argument {
     Read(Passed),
     Later(Value),
 }
@@ -68,45 +68,45 @@ pub enum Argument {
 type MentionCall = (usize, usize, Box<[Argument]>, Instances);
 
 /// The argument of each instance binder of a callee, by its position.
-pub type Instances = Box<[(u32, Value)]>;
+pub(crate) type Instances = Box<[(u32, Value)]>;
 
 /// The arguments of a call of a label, in the order of its parameters.
 pub(super) type LabelCall = Box<[Value]>;
 
-pub struct Recursion {
-    pub(crate) callers: Vec<Caller>,
+pub(crate) struct Recursion {
+    pub(super) callers: Vec<Caller>,
     /// How many bodies were begun: the serial of the next.
-    pub(crate) begun: u64,
+    pub(super) begun: u64,
     /// Each body begun since the mentions were last taken, by its serial
     /// less `bodies_from`, for a walk taken up to stand in again.
-    pub(crate) begun_bodies: Vec<BodyBegun>,
-    pub(crate) bodies_from: u64,
+    pub(super) begun_bodies: Vec<BodyBegun>,
+    pub(super) bodies_from: u64,
     /// Each entry of a label begun since the mentions were last taken,
     /// by its serial: the label, and the entry it was begun inside.
-    pub(crate) begun_labels: Vec<(Local, Option<u32>)>,
+    pub(super) begun_labels: Vec<(Local, Option<u32>)>,
     /// The binders of each body begun since the mentions were last
     /// taken, which what an argument is is read against.
-    pub(crate) parameters: Vec<Vec<Local>>,
-    pub(crate) mentions: Vec<CycleMention>,
-    pub(crate) calls: Vec<MentionCall>,
+    pub(super) parameters: Vec<Vec<Local>>,
+    pub(super) mentions: Vec<CycleMention>,
+    pub(super) calls: Vec<MentionCall>,
     /// The mention typed last, which the call typed next may be of.
-    pub(crate) callee: Option<usize>,
+    pub(super) callee: Option<usize>,
     /// Each place a body holds what may not end, with its definition
     /// (`holds.rs`), once for each such part.
-    pub(crate) not_ending: Vec<(Member, luminus_terms::Holds)>,
+    pub(super) not_ending: Vec<(Member, luminus_terms::Holds)>,
     /// What a body held of a definition whose places were not stated
     /// yet, for the run that writes the block to answer (`holds.rs`).
-    pub(crate) asked: Vec<crate::kernel::termination::holds::HoldsQuestion>,
+    pub(super) asked: Vec<crate::kernel::termination::holds::HoldsQuestion>,
     /// What the branches of the `match`es in work hold that may not end,
     /// innermost last: the value of a `match` holds what each holds.
     pub(crate) branch_held: Vec<crate::kernel::termination::holds::Holding>,
     /// What parts walked later will hold, taken before the walks gave
     /// them (`holds.rs`, `Pending`).
-    pub(crate) pending_taken: Vec<crate::kernel::termination::holds::PendingTaken>,
+    pub(super) pending_taken: Vec<crate::kernel::termination::holds::PendingTaken>,
     /// What each part a walk taken up later gave holds, by the unknown
     /// that stood for it: a holding of that unknown taken later is taken
     /// at once.
-    pub(crate) walks_gave: Vec<(
+    pub(super) walks_gave: Vec<(
         luminus_terms::Unknown,
         Option<Box<crate::kernel::termination::holds::Holding>>,
     )>,
@@ -114,24 +114,24 @@ pub struct Recursion {
     /// (`Check::walk_waits`), in the order made: its walk gives the part
     /// before the block ends (`walks_gave`), or the block is refused,
     /// since what the part holds was taken as pending.
-    pub(crate) walks_waiting: Vec<luminus_terms::Unknown>,
+    pub(in crate::kernel) walks_waiting: Vec<luminus_terms::Unknown>,
     /// Each label whose entry is walked, innermost last.
     pub(super) labels: Vec<LabelEntry>,
     /// How many mentions of members of the block in work a value
     /// written back wrote (`quote.rs`): no rule wrote those, so whoever
     /// hands such a value to a rule has it read (`Check::written_back`).
-    pub(crate) own_written: u64,
+    pub(in crate::kernel) own_written: u64,
     /// Each parameter of a label or of a join point, with what each call
     /// of it gave it: what it is of the binders of a body is the least of
     /// those.
-    pub(crate) stands_for: Vec<(Local, Vec<Value>)>,
+    pub(super) stands_for: Vec<(Local, Vec<Value>)>,
     /// Each join point whose function was walked, with its binders: a
     /// call of it after gives each binder a value it stands for.
-    pub(crate) joins_walked: Vec<(Local, Vec<Local>)>,
+    pub(super) joins_walked: Vec<(Local, Vec<Local>)>,
     /// The member whose body the rules began first in the statement in
     /// work (`body_begins`): the end of the statement reads it, and no
     /// attempt takes it back.
-    pub(crate) first_body: Option<Member>,
+    pub(in crate::kernel) first_body: Option<Member>,
     /// The callee of each erased call that was an unknown where the call
     /// ended (`call.rs`, `Callee::ErasedUnknown`), which `held` may fill:
     /// asked where the open entries of the statement are filled
@@ -140,7 +140,7 @@ pub struct Recursion {
 }
 
 /// What `Recursion::mark` keeps, to come back to.
-pub struct RecursionMark {
+pub(in crate::kernel) struct RecursionMark {
     callers: Vec<Caller>,
     parameters: Vec<Vec<Local>>,
     mentions: usize,
@@ -166,7 +166,7 @@ impl Default for Recursion {
 }
 
 impl Recursion {
-    pub fn new() -> Self {
+    pub(in crate::kernel) fn new() -> Self {
         Self {
             callers: Vec::new(),
             begun: 0,
@@ -194,7 +194,7 @@ impl Recursion {
 
     /// The state to come back to (`Check::checkpoint`): what is logged
     /// by its length, and the rest by a copy.
-    pub fn mark(&self) -> RecursionMark {
+    pub(in crate::kernel) fn mark(&self) -> RecursionMark {
         let Self {
             callers,
             // A body or an entry begun is told by its serial, which an
@@ -241,7 +241,7 @@ impl Recursion {
         }
     }
 
-    pub fn back(&mut self, mark: RecursionMark) {
+    pub(in crate::kernel) fn back(&mut self, mark: RecursionMark) {
         let RecursionMark {
             callers,
             parameters,

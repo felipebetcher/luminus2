@@ -79,7 +79,7 @@ impl<S> InAttempt<S> {
 
     /// The attempt it was made in (`Attempts`). O(1).
     #[must_use]
-    pub fn attempt(&self) -> u32 {
+    pub(crate) fn attempt(&self) -> u32 {
         self.attempt
     }
 }

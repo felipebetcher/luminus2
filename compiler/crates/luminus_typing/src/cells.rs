@@ -9,12 +9,12 @@
 //!
 //! Cost: none here; each module states the cost of its part.
 
-pub mod access;
+mod access;
 pub mod cut_and_mend;
 pub mod divided;
 pub mod fields;
-pub mod frame;
-pub mod known;
+pub(crate) mod frame;
+mod known;
 pub mod lists_and_arrays;
 pub mod tags;
 pub mod views;

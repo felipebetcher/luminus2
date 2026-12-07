@@ -190,7 +190,7 @@ pub struct MemberOwed {
 
 impl MemberOwed {
     /// The member owed its end.
-    pub fn member(&self) -> Member {
+    fn member(&self) -> Member {
         self.defined.member()
     }
 
@@ -245,7 +245,7 @@ pub struct BlockEnd {
     /// # Errors
     ///
     /// The first statement that does not stand, with its member.
-    pub stated: Result<(), Refused>,
+    stated: Result<(), Refused>,
     /// The comparisons the walk went on past while they were blocked,
     /// each asked once more (`owed.rs`).
     ///
@@ -256,17 +256,17 @@ pub struct BlockEnd {
     /// The first unknown that stood for a part whose walk never gave it
     /// (`holds.rs`, `walk_not_given`): what the part holds was taken as
     /// pending, and stands nowhere.
-    pub walk_not_given: Option<Unknown>,
+    walk_not_given: Option<Unknown>,
     /// The first refusal of the count of a statement that stood
     /// (`StatementEnded::faults`): whoever writes the block said it where
     /// the statement ended, and the block does not stand on its word.
-    pub counted: Option<Wrong>,
+    counted: Option<Wrong>,
     /// The first refusal of a declaration's class or of a `type`'s
     /// stated class and proposition, which the rules answered the driver
     /// where it was asked (`Check::declared_class`, `Formed::judged`),
     /// with the former where it is one: the block does not stand on what
     /// the driver did with it.
-    pub declared: Option<(Option<Member>, Wrong)>,
+    declared: Option<(Option<Member>, Wrong)>,
     /// Each spot where what stands leaned on a member not decided yet, or
     /// on a statement reserved in front, that the block states an action:
     /// a call that gives a new value where nothing runs, in the order the

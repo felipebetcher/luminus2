@@ -38,7 +38,7 @@ pub use admission::ends::{
     BlockEnd, ErrorsSaid, ErrorsSaidMark, Frozen, Judged, MemberEnd, MemberEnded, MemberOwed,
     Reads, StatementEnded,
 };
-pub use copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopped};
+pub use copies::{CopiesWalked, CopyFails, Crossed, Cycles};
 pub use crossing::{Crossing, CrossingRefused, Place, Prototype};
 pub use declaring::{ExternalStated, ExternalWritten, WrittenRefused};
 pub use evaluate::Arm;
@@ -87,7 +87,6 @@ pub use luminus_typing::cells::fields::{FieldAt, FieldCell};
 pub use luminus_typing::cells::lists_and_arrays::SizedPart;
 pub use luminus_typing::declarations::{Declared, Defined};
 pub use luminus_typing::divided::DividedPieces;
-pub use luminus_typing::entries::Showing;
 pub use luminus_typing::equality::ApPart;
 pub use luminus_typing::equality::CastPart;
 pub use luminus_typing::forms::binders::{BinderPart, DefaultPart};

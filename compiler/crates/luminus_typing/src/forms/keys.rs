@@ -36,7 +36,7 @@ impl<'s> Typing<'s> {
 
     /// The positions of the keys among the binders of a telescope not
     /// given yet, counted from the first of them. O(the binders).
-    pub(crate) fn keys(
+    pub(super) fn keys(
         &self,
         telescope: &luminus_conversion::telescope::Telescope,
     ) -> Result<Vec<u32>, Wrong> {

@@ -40,10 +40,10 @@ pub struct Work<'s> {
     serials: Attempts,
     /// The spot the driver stands at (`Check::at`): where a walk taken
     /// up stands, which is not the spot its count blames.
-    pub(crate) standing: Spot,
+    standing: Spot,
     /// Each site of the block in work the rules made, with the spot the
     /// driver stood at, in the order made (`new_site`).
-    pub(crate) sites_made: Vec<(Site, Spot)>,
+    sites_made: Vec<(Site, Spot)>,
     /// What is in force for the block in work, the rules of computation
     /// and the rows the library answers (`InForceForBlock`): made with
     /// the check.
@@ -253,7 +253,7 @@ impl<'s> Work<'s> {
     /// Whether what was made in the attempt of this serial outlived it:
     /// that attempt, or one around it, was given up (`Attempts`). O(log
     /// of the attempts given up).
-    pub(crate) fn outlived(&self, serial: u32) -> bool {
+    fn outlived(&self, serial: u32) -> bool {
         serial != 0 && self.serials.outlived(serial)
     }
 

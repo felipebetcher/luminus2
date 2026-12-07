@@ -13,4 +13,4 @@ mod products;
 mod search;
 mod simplex;
 
-pub use search::{Answer, cut, decide};
+pub use search::{Answer, decide};

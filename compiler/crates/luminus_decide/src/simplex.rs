@@ -47,13 +47,13 @@ pub(crate) struct Reason {
 /// is a bound (Dutertre and de Moura 2006). Ordered by `real`, then by
 /// `delta`.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Delta {
-    pub(crate) real: Rational,
-    pub(crate) delta: Rational,
+struct Delta {
+    real: Rational,
+    delta: Rational,
 }
 
 impl Delta {
-    pub(crate) const ZERO: Self = Self {
+    const ZERO: Self = Self {
         real: Rational::ZERO,
         delta: Rational::ZERO,
     };

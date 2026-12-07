@@ -58,7 +58,7 @@ impl Binding {
     /// The type the statement declares, which its value is checked
     /// against.
     #[must_use]
-    pub fn declared(&self) -> Option<Value> {
+    pub(crate) fn declared(&self) -> Option<Value> {
         self.declared.map(|declared| declared.type_())
     }
 
@@ -129,7 +129,7 @@ pub struct DeclaringBinding {
 impl DeclaringBinding {
     /// The environment the type is walked in.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.inside
     }
 }

@@ -60,8 +60,8 @@ use luminus_values::enumerations::{ListForm, NaturalForm};
 /// the rule that names it keeps alive, and its number there.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Symbol {
-    pub block: usize,
-    pub member: Member,
+    block: usize,
+    member: Member,
 }
 
 impl Symbol {
@@ -792,7 +792,7 @@ pub struct Head {
     /// head it is, which only the decided procedures read.
     pub conditional: Option<Arc<Node>>,
     /// The rules with a condition whose head it is.
-    pub conditional_rules: Vec<Arc<Rule>>,
+    conditional_rules: Vec<Arc<Rule>>,
 }
 
 /// How two calls of one member are compared in the order a rule ends
@@ -840,7 +840,7 @@ impl Rules {
 
     /// The statuses under which each rule ends that compared two calls
     /// of a member of the file, in the order the rules were added.
-    pub fn orders(&self) -> impl Iterator<Item = &Arc<[Assignment]>> + '_ {
+    fn orders(&self) -> impl Iterator<Item = &Arc<[Assignment]>> + '_ {
         (0..self.ordered).filter_map(|at| self.orders.get(&at))
     }
 

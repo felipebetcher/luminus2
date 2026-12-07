@@ -118,7 +118,11 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn infer(&mut self, term: Inferable, environment: Environment) -> Rule<Typed<Inferable>> {
+    pub(super) fn infer(
+        &mut self,
+        term: Inferable,
+        environment: Environment,
+    ) -> Rule<Typed<Inferable>> {
         Ok(self
             .infer_written(term.term(), environment)?
             .with_class(term))
@@ -147,7 +151,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// As `infer`.
-    pub(crate) fn infer_signature(
+    pub(super) fn infer_signature(
         &mut self,
         term: Term,
         environment: Environment,
@@ -1215,7 +1219,7 @@ impl<'s> Typing<'s> {
     /// before its parameters were given, which the rule would no longer
     /// find. `builds` says the term is the type of a constructor, with
     /// how many binders of its former it starts with.
-    pub(crate) fn infer_function_type(
+    fn infer_function_type(
         &mut self,
         term: Term,
         environment: Environment,
@@ -1227,7 +1231,7 @@ impl<'s> Typing<'s> {
 
     /// The rule of a function type over a finished term, with the level
     /// of the sort of each binder.
-    pub(crate) fn infer_function_type_levels(
+    fn infer_function_type_levels(
         &mut self,
         term: Term,
         environment: Environment,
@@ -1490,7 +1494,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// As `check`, and `Malformed` where the term is no function.
-    pub(crate) fn check_body(
+    fn check_body(
         &mut self,
         term: Term,
         environment: Environment,

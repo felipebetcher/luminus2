@@ -69,12 +69,11 @@ pub enum Callee {
 }
 
 /// A value the proposer built, and its type.
-pub type ValueTyped = (Value, Value);
+type ValueTyped = (Value, Value);
 
-/// A constructor of a `type` at its arguments: the types of its fields
-/// asked, and its value where every field was given.
+/// A constructor of a `type` at its arguments: its value where every
+/// field was given.
 pub struct ConstructorAt {
-    pub fields: Vec<Value>,
     pub value: Option<Value>,
 }
 
@@ -384,10 +383,8 @@ impl<'s> Writing<'s> {
             return Ok(Fitted::new(None, Vec::new(), true));
         };
         let mut waits = Vec::new();
-        let mut types = Vec::with_capacity(fields.len() + 1);
         let mut fields = fields.iter();
-        while let Some(type_) = self.next_record_field(&record)? {
-            types.push(type_);
+        while self.next_record_field(&record)?.is_some() {
             let Some(field) = fields.next() else {
                 break;
             };
@@ -397,14 +394,7 @@ impl<'s> Writing<'s> {
             Some(_) => None,
             None => self.record_value(&record)?,
         };
-        Ok(Fitted::new(
-            Some(ConstructorAt {
-                fields: types,
-                value,
-            }),
-            waits,
-            true,
-        ))
+        Ok(Fitted::new(Some(ConstructorAt { value }), waits, true))
     }
 
     /// Gives the next binder of a telescope a value fitted to it.
@@ -423,7 +413,7 @@ impl<'s> Writing<'s> {
     }
 
     /// `give_fitted`, with what it leaves blocked added to `waits`.
-    pub(crate) fn given_waiting(
+    fn given_waiting(
         &mut self,
         telescope: &mut Telescope,
         value: Value,

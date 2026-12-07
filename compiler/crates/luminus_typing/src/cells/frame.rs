@@ -34,39 +34,39 @@ use luminus_work::run::Wrong;
 /// A binder of the frame of a cell type, given a new variable: its type
 /// under the binders before it, its mark, and the variable.
 #[derive(Clone, Copy)]
-pub struct FrameBinder {
-    pub(crate) type_: Value,
-    pub(crate) mark: Option<Class>,
-    pub(crate) local: Value,
+pub(super) struct FrameBinder {
+    pub(super) type_: Value,
+    pub(super) mark: Option<Class>,
+    pub(super) local: Value,
 }
 
 /// The frame of a cell type: the parameters a some-type leaves out, then
 /// the fields of its record, at the number of its constructor.
 pub struct Frame {
     parameters: usize,
-    pub(crate) binders: Vec<FrameBinder>,
-    pub(crate) constructor: ConstructorNumber,
+    pub(super) binders: Vec<FrameBinder>,
+    pub(super) constructor: ConstructorNumber,
 }
 
 impl Frame {
     /// The place among the binders of the frame of a field, by its number
     /// among the fields: past the parameters in front of the fields. None
     /// past the last field. O(1).
-    pub(crate) fn field_position(&self, field: u32) -> Option<usize> {
+    pub(super) fn field_position(&self, field: u32) -> Option<usize> {
         let position = self.parameters + field as usize;
         (position < self.binders.len()).then_some(position)
     }
 
     /// Each field of the frame, by its number among the fields, with its
     /// place among the binders. O(1) for each.
-    pub(crate) fn fields(&self) -> impl Iterator<Item = (u32, usize)> {
+    pub(super) fn fields(&self) -> impl Iterator<Item = (u32, usize)> {
         (self.parameters..self.binders.len())
             .zip(0..)
             .map(|(position, field)| (field, position))
     }
 
     /// Whether a some-type leaves parameters out in front of the fields.
-    pub(crate) fn has_parameters(&self) -> bool {
+    fn has_parameters(&self) -> bool {
         self.parameters != 0
     }
 }
@@ -136,7 +136,7 @@ impl<'s> Typing<'s> {
     /// The frame of a cell type at the constructor of that number, each
     /// binder given a new variable; none where the type has no such
     /// constructor.
-    pub(crate) fn frame_of_constructor(
+    pub(super) fn frame_of_constructor(
         &mut self,
         of: Value,
         constructor: ConstructorNumber,
@@ -146,7 +146,7 @@ impl<'s> Typing<'s> {
 
     /// The frame of a cell type, each binder given the field of `value`,
     /// a value of the type, or where there is none a new variable.
-    pub(crate) fn frame_at(&mut self, of: Value, value: Option<Value>) -> Rule<Option<Frame>> {
+    pub(super) fn frame_at(&mut self, of: Value, value: Option<Value>) -> Rule<Option<Frame>> {
         self.frame_from(of, value, None, &[])
     }
 
@@ -407,7 +407,7 @@ impl<'s> Typing<'s> {
     // tidy(as_it_stands): a binder of a frame holds the variable the frame made for it, or a value
     // its caller gave or a field of the value it is read at, which names a field before it only
     // where it is a variable
-    pub(crate) fn mentioned_before(
+    pub(super) fn mentioned_before(
         &mut self,
         frame: &Frame,
         position: usize,

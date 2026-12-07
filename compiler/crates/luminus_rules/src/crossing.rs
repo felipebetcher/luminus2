@@ -48,11 +48,11 @@ use luminus_work::run::{Refusal, Wrong};
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Prototype {
     /// The binders that have bytes, in order.
-    pub parameters: Vec<CType>,
+    parameters: Vec<CType>,
     /// How many of `parameters` stand before `...`, where it is written.
-    pub variadic: Option<usize>,
+    variadic: Option<usize>,
     /// The result, none where it has no byte.
-    pub result: Option<CType>,
+    result: Option<CType>,
 }
 
 /// Where a prototype holds what does not cross.

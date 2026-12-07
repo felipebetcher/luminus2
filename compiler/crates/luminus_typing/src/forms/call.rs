@@ -364,7 +364,7 @@ struct Function {
 /// arguments after the parameters of its type are its fields, or a
 /// former; a tuple is built as a constructor of no parameter.
 #[derive(Clone, Copy)]
-pub enum Builds {
+enum Builds {
     Constructor { parameters: u32 },
     Former,
 }
@@ -1371,7 +1371,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// The unknown it waits on, at a call that is not erased.
-    pub(crate) fn callee_of(&mut self, function: Value, kind: Kind) -> Rule<Callee> {
+    fn callee_of(&mut self, function: Value, kind: Kind) -> Rule<Callee> {
         match self.settled_forced(function) {
             Ok(settled) => Ok(Callee::Known(settled)),
             Err(Refusal::Stuck(_)) if kind == Kind::Erased => Ok(Callee::ErasedUnknown),

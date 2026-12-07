@@ -37,7 +37,7 @@ impl<'s> Writer<'s> {
         self.builder.kind_unknown()
     }
 
-    pub fn take_back(&mut self, unknown: Unknown) {
+    pub(crate) fn take_back(&mut self, unknown: Unknown) {
         self.builder.unsolve(unknown);
     }
 
@@ -49,7 +49,7 @@ impl<'s> Writer<'s> {
         self.builder.find_kind(unknown, kind);
     }
 
-    pub fn stand_back(&mut self, depth: Depth, environment: Environment) {
+    pub(crate) fn stand_back(&mut self, depth: Depth, environment: Environment) {
         self.builder.abandon(depth);
         self.environment = environment;
     }

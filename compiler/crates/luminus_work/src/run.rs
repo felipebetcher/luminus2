@@ -439,7 +439,7 @@ pub struct Limits {
 impl Limits {
     /// The value of a budget.
     #[must_use]
-    pub fn of(&self, budget: Budget) -> u64 {
+    fn of(&self, budget: Budget) -> u64 {
         match budget {
             Budget::Steps => self.steps,
             Budget::Stack => u64::try_from(self.stack).unwrap_or(u64::MAX),
@@ -680,7 +680,7 @@ impl Limits {
     /// What evaluation spends and how it runs, of these limits
     /// (`luminus_values`, `Bounds`).
     #[must_use]
-    pub fn bounds(&self) -> Bounds {
+    pub(crate) fn bounds(&self) -> Bounds {
         let shortcuts = self.tuning.shortcuts;
         let collection = self.tuning.collection;
         Bounds::new(

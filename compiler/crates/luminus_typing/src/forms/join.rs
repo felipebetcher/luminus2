@@ -114,7 +114,7 @@ pub struct JoinBinding {
 
 impl JoinBinding {
     /// The type its function is checked against.
-    pub fn type_(&self) -> Value {
+    pub(crate) fn type_(&self) -> Value {
         self.type_.type_()
     }
 
@@ -162,7 +162,7 @@ impl LabelBinding {
 /// What a label leaves open to the end of its sequence: the frame of the
 /// rest of it, its body.
 #[derive(Debug)]
-pub struct LabelFrame {
+pub(crate) struct LabelFrame {
     kind: Kind,
 }
 
@@ -200,7 +200,7 @@ fn declared_taken<'s>(check: &mut Typing<'s>, written: &Typed) -> Result<Value, 
 impl DeclaringJoin {
     /// The environment the type is walked in.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.inside
     }
 }
@@ -257,7 +257,7 @@ impl InAttempt<DeclaringJoin> {
 impl DeclaringLabel {
     /// The environment the type is walked in.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.inside
     }
 }
@@ -586,7 +586,7 @@ impl InAttempt<LabelBinding> {
 impl LabelEntry {
     /// How many parameters the label has.
     #[must_use]
-    pub fn parameters(&self) -> usize {
+    pub(crate) fn parameters(&self) -> usize {
         self.binding.parameters as usize
     }
 }

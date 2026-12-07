@@ -2233,7 +2233,7 @@ impl Quote {
 /// What a call asks of how its site holds a local
 /// (`Typing::judged_at_its_site`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum SiteJudgment {
+enum SiteJudgment {
     /// A call of a member stated `Held`, which stands on a value in hand
     /// alone (`language/memory.md`, Arrays), wherever it stands.
     InHand,
@@ -2255,10 +2255,7 @@ impl Typing<'_> {
     /// What reading the declared type refuses.
     // tidy(as_it_stands): a value quote has forced, read by its form: one that is no call of a
     // member at its arguments is no call judged at its site, and an unknown there is none
-    pub(crate) fn judged_at_its_site(
-        &mut self,
-        value: Value,
-    ) -> Result<Option<SiteJudgment>, Refusal> {
+    fn judged_at_its_site(&mut self, value: Value) -> Result<Option<SiteJudgment>, Refusal> {
         let region = self.state().region();
         let callee = match value.as_it_stands().member_applied(region) {
             Some(node) => node.arguments().map(|_| node.mention()),

@@ -57,7 +57,7 @@ use luminus_work::run::Rule;
 
 /// What a rule asks of the type of the part it asks for.
 #[derive(Clone, Copy, Debug)]
-pub enum PartAt {
+pub(crate) enum PartAt {
     /// Nothing: the rule reads the type itself.
     Any,
     /// The part has this type: its type is compared with it as a part a
@@ -147,7 +147,7 @@ pub struct PartRests<P: Parts> {
 
 impl<P: Parts> PartStep<P> {
     /// The step that asks the next part of a rule.
-    pub fn asks(check: &Typing<'_>, rule: Box<P>, at: PartAt) -> Self {
+    pub(crate) fn asks(check: &Typing<'_>, rule: Box<P>, at: PartAt) -> Self {
         Self::Asks(InAttempt::made(check, PartAsking { rule, at }))
     }
 }

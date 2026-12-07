@@ -45,7 +45,7 @@ pub struct Typing<'s> {
     pub(crate) recursion: Recursion,
     /// The comparisons the walk went on past while conversion left them
     /// blocked (`owed.rs`).
-    pub(crate) owing: Owing,
+    pub(super) owing: Owing,
     /// The level of the sort of each binder of each type of a constructor
     /// a rule typed for a block being written, by its term: the rule of
     /// the constructor reads it where the constructor is declared
@@ -74,7 +74,7 @@ pub struct Typing<'s> {
     /// one: the rules answer it to their driver, and the end of the
     /// block refuses by it whatever the driver did with it. Asked where
     /// a statement is declared, which no attempt cuts.
-    pub(crate) declaration_refused: Option<(Option<luminus_terms::Member>, Wrong)>,
+    declaration_refused: Option<(Option<luminus_terms::Member>, Wrong)>,
     /// The marks of each checkpoint open, innermost last.
     checkpoints: Vec<Marks<'s>>,
 }
@@ -200,7 +200,7 @@ impl<'s> Typing<'s> {
     /// for the facts about levels kept since, which stay: for a term read
     /// aside that stands in the block, whose levels are those its reading
     /// asked (`Check::shown`).
-    pub(crate) fn rollback_keeping_levels(&mut self, checkpoint: Checkpoint<'s>) {
+    pub(super) fn rollback_keeping_levels(&mut self, checkpoint: Checkpoint<'s>) {
         for marks in self.ended(checkpoint) {
             self.rolled_back(marks, true);
         }

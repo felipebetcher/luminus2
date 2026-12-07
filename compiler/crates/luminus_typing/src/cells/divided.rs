@@ -64,18 +64,18 @@ pub struct Family<const N: usize> {
 }
 
 /// What an instance of `Divisible` tells.
-pub type Divided = Family<3>;
+pub(super) type Divided = Family<3>;
 
 /// What the family of a shell tells: the token it was cut from, an
 /// access or the token of a former with an instance of `Shelled`.
-pub type Shelled = Family<4>;
+pub(super) type Shelled = Family<4>;
 
 /// The cell type, the address and the part of a token of the family.
-pub type Whole = [Value; 3];
+pub(super) type Whole = [Value; 3];
 
 impl<const N: usize> Family<N> {
     /// The family, as a value.
-    pub fn value(self) -> Value {
+    pub(super) fn value(self) -> Value {
         self.family
     }
 }
@@ -84,7 +84,7 @@ impl Typing<'_> {
     /// What an instance of the type `instance` tells, where it is
     /// `Divisible(F)` and `F` is a former at its three binders, each at a
     /// place of its own; `Cut` otherwise. O(the arguments of the former).
-    pub(crate) fn divided(&mut self, instance: Value) -> Rule<Divided> {
+    pub(super) fn divided(&mut self, instance: Value) -> Rule<Divided> {
         let Some(family) = self.divisible_family(instance)? else {
             return Err(Wrong::Cut.into());
         };
@@ -94,7 +94,7 @@ impl Typing<'_> {
     /// What an instance of the type `instance` tells, where it is
     /// `Shelled(F)`; none where it is of another type. O(the arguments of
     /// the former).
-    pub(crate) fn shelled(&mut self, instance: Value) -> Rule<Option<Shelled>> {
+    pub(super) fn shelled(&mut self, instance: Value) -> Rule<Option<Shelled>> {
         match self.shelled_family(instance)? {
             Some(family) => Ok(Some(self.family(family)?)),
             None => Ok(None),
@@ -104,7 +104,7 @@ impl Typing<'_> {
     /// What a family tells, where it is a former at its `N` binders, each
     /// at a place of its own; `Cut` otherwise. O(the arguments of the
     /// former).
-    pub(crate) fn family<const N: usize>(&mut self, family: Value) -> Rule<Family<N>> {
+    pub(super) fn family<const N: usize>(&mut self, family: Value) -> Rule<Family<N>> {
         let Some((locals, body)) = self.opened_function(family)? else {
             return Err(Wrong::Cut.into());
         };
@@ -154,7 +154,7 @@ impl Typing<'_> {
     /// Whether a shell's family is the access: its former is the
     /// `Access` of `memory.lus`, which is cut with a shell and no
     /// instance. O(1).
-    pub(crate) fn of_access(&self, shelled: Shelled) -> bool {
+    pub(super) fn of_access(&self, shelled: Shelled) -> bool {
         matches!(
             self.known_name(shelled.former),
             Some(luminus_terms::Known::Former {
@@ -167,7 +167,7 @@ impl Typing<'_> {
     /// The arguments of a token of the family at the places of its
     /// binders, where the token is the family at them; `Cut` otherwise.
     /// O(the arguments of the former).
-    pub(crate) fn family_whole<const N: usize>(
+    pub(super) fn family_whole<const N: usize>(
         &mut self,
         family: Family<N>,
         token: Value,
@@ -205,14 +205,14 @@ impl Typing<'_> {
     /// The cell type, the address and the part of a token of the family,
     /// read at their places, where the token is the family at them;
     /// `Cut` otherwise. O(the arguments of the former).
-    pub(crate) fn divided_whole(&mut self, divided: Divided, token: Value) -> Rule<Whole> {
+    pub(super) fn divided_whole(&mut self, divided: Divided, token: Value) -> Rule<Whole> {
         self.family_whole(divided, token)
     }
 
     /// The fields of the record a token of the family is at, in the
     /// program, each its number and its cell; `Cut` where none is. O(the
     /// frame).
-    pub(crate) fn divided_fields(&mut self, of: Value) -> Rule<Vec<(FieldAt, FieldCell)>> {
+    pub(super) fn divided_fields(&mut self, of: Value) -> Rule<Vec<(FieldAt, FieldCell)>> {
         let Some(frame) = self.frame(of)? else {
             // A type that waits on an unknown waits on it here.
             self.settled_head(of)?;
@@ -242,7 +242,7 @@ impl Typing<'_> {
     /// the some-type the token states, which `cell_stands` derives and
     /// compares, as the cut of an access does. O(the arguments of the
     /// former), and the frame up to the field where it mentions others.
-    pub(crate) fn divided_piece(
+    pub(super) fn divided_piece(
         &mut self,
         divided: Divided,
         whole: Whole,

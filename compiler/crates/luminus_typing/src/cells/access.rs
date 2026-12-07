@@ -248,4 +248,4 @@ impl<'s> Typing<'s> {
 type Constructed = (ConstructorNumber, Vec<Value>);
 
 /// A token a shell names: its type, and the token.
-pub type Named = (Value, Value);
+pub(super) type Named = (Value, Value);

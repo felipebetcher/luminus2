@@ -140,7 +140,7 @@ pub struct Offer<'a> {
     pub arm: Arm,
     /// The environment of the branch: its fields, then its hypotheses,
     /// inside that of the `match`.
-    pub inside: Environment,
+    pub(crate) inside: Environment,
     /// The fields the branch binds, each a variable, or what the
     /// unification defined it as.
     pub fields: &'a [Local],
@@ -204,13 +204,13 @@ struct Opened {
 #[derive(Debug)]
 pub struct Hypothesis<'a> {
     /// The branch it is of.
-    pub arm: Arm,
+    pub(crate) arm: Arm,
     /// Its number among the hypotheses of the branch.
-    pub position: usize,
+    pub(crate) position: usize,
     /// What it says.
     pub stated: Stated<'a>,
     /// The environment of the names the branch binds before it.
-    pub inside: Environment,
+    pub(crate) inside: Environment,
 }
 
 /// What a hypothesis of a branch says.
@@ -240,7 +240,7 @@ pub struct Exclusion {
 /// Of an exclusion of a `type` with an index: the binders of the indices
 /// of its former, its parameters given, and the indices of the type of
 /// the scrutinee.
-pub type IndexedExclusion = (Telescope, Vec<Value>);
+type IndexedExclusion = (Telescope, Vec<Value>);
 
 /// A statement that took a value apart, until the end of its sequence
 /// (`Check::take_ends`): the refinement in force before it, and where
@@ -248,7 +248,7 @@ pub type IndexedExclusion = (Telescope, Vec<Value>);
 /// holdings of branches (`Recursion::branch_held`).
 #[derive(Debug)]
 #[must_use]
-pub struct Taking {
+pub(crate) struct Taking {
     before: Option<Refinement>,
     held_before: usize,
 }
@@ -290,7 +290,7 @@ pub struct AskingStated {
 /// taken: the type expected of its sequence where it stands, which the
 /// motive at the value is to fit, where the statement stands, and the
 /// value as a subject of the count.
-pub struct Stating {
+struct Stating {
     constructor: ConstructorNumber,
     expected: Expected,
     at: StatementAt,
@@ -499,7 +499,7 @@ pub enum MatchEnds {
 /// and the proof that they are related, under which the proof is asked,
 /// and for each value given, the type of the `match` at its class and
 /// the branch at it.
-pub struct Respecting {
+struct Respecting {
     split: Box<Split<OfMatch>>,
     names: [Local; 3],
     inside: Environment,
@@ -2253,13 +2253,13 @@ impl<'s> Respecting {
 impl AskingBranchAt {
     /// The value the branch is asked at, for its field.
     #[must_use]
-    pub fn field(&self) -> Value {
+    pub(crate) fn field(&self) -> Value {
         self.value
     }
 
     /// The environment of the `match`.
     #[must_use]
-    pub fn environment(&self) -> Environment {
+    pub(crate) fn environment(&self) -> Environment {
         self.respecting.split.environment
     }
 }
@@ -2270,7 +2270,7 @@ impl<'s> InAttempt<AskingBranchAt> {
     /// # Errors
     ///
     /// What comes after.
-    pub fn answer(self, check: &mut Typing<'s>, branch: Value) -> Rule<MatchEnds> {
+    pub(crate) fn answer(self, check: &mut Typing<'s>, branch: Value) -> Rule<MatchEnds> {
         let asking = self.taken(check)?;
         let mut respecting = asking.respecting;
         respecting.sides.push((asking.type_, branch));
@@ -2282,7 +2282,7 @@ impl AskingRespects {
     /// The environment the proof is under: the two values and the proof
     /// that they are related.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.respecting.inside
     }
 

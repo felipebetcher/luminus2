@@ -174,23 +174,19 @@ PINS = [
      "what rustc asks to be public, a type or a trait in the interface of a public item, and "
      "two fields the field_setting! macro writes"),
     ("pub_items_only_own_crate", "luminus_count", 102, "not narrowed yet to what other crates name"),
-    ("pub_items_only_own_crate", "luminus_decide", 1, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_levels", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_names", 6, "not narrowed yet to what other crates name"),
-    ("pub_items_only_own_crate", "luminus_rules", 13, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_structures", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_syntax", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_terms", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_tidy", 105, "not narrowed yet to what other crates name"),
-    ("pub_items_only_own_crate", "luminus_typing", 141,
-     "not narrowed yet to what other crates name; nine are the `pub mod` of the folders the move "
-     "by concept made, which no path names"),
+    ("pub_items_only_own_crate", "luminus_typing", 15,
+     "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
+     "field a checker crate's pattern of the whole tuple reads"),
     ("pub_items_only_own_crate", "luminus_values", 5,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and a "
      "method the enumeration! macro writes"),
-    ("pub_items_only_own_crate", "luminus_work", 14, "not narrowed yet to what other crates name"),
-    ("pub_items_only_own_crate", "luminus_writer", 2, "not narrowed yet to what other crates name"),
-    ("reexports_no_source_names", "luminus_rules", 6, "re-exports only tests name"),
+    ("reexports_no_source_names", "luminus_rules", 5, "re-exports only tests name"),
 ]
 
 

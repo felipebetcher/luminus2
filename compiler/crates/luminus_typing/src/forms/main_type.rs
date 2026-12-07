@@ -93,7 +93,7 @@ impl Typing<'_> {
 
     /// Where a type is one of the three of `main`, the first thread its
     /// `Mask` binder names, where it has one.
-    pub(crate) fn main_entered(&mut self, type_: Value) -> Rule<Option<Option<Global>>> {
+    pub(super) fn main_entered(&mut self, type_: Value) -> Rule<Option<Option<Global>>> {
         if self.settled_head(type_)?.function_type().is_none() {
             return Ok(None);
         }

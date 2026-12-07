@@ -36,17 +36,17 @@
 //! Cost: a rule is O(1) for each part it is given, beside the class of
 //! the type of a binder; each module states the cost of its part.
 
-pub mod at_once;
+mod at_once;
 pub mod binders;
 pub mod call;
-pub mod decided;
+pub(crate) mod decided;
 pub mod declarations;
 pub mod equality;
 pub mod join;
-pub mod keys;
-pub mod main_type;
+mod keys;
+mod main_type;
 pub mod matching;
-pub mod numbers;
-pub mod proposition;
-pub mod sequence;
-pub mod verdict;
+mod numbers;
+mod proposition;
+mod sequence;
+mod verdict;

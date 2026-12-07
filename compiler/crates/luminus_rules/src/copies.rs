@@ -113,14 +113,14 @@ pub struct Crossed {
 /// stopped, with what stopped it and the member of that copy; and each
 /// declared function they call, as it crosses.
 #[derive(Clone, Debug)]
-pub struct Copied {
-    pub stopped: Option<(CopyFails, luminus_terms::Member)>,
-    pub crossed: Vec<Crossed>,
+struct Copied {
+    stopped: Option<(CopyFails, luminus_terms::Member)>,
+    crossed: Vec<Crossed>,
 }
 
 /// What stopped a copy demanded: what, the member whose body demanded
 /// it, and the place of the call.
-pub type Stopped = (CopyFails, Option<luminus_terms::Member>, Spot);
+type Stopped = (CopyFails, Option<luminus_terms::Member>, Spot);
 
 /// What the copies a block demanded gave: each that stopped, and each
 /// declared function they call, as it crosses.
@@ -134,7 +134,7 @@ pub struct CopiesWalked {
 
 /// The copies a check walked, each once, with what stopped it.
 #[derive(Debug, Default)]
-pub struct Copies {
+struct Copies {
     walked: Vec<(Copy, Option<CopyFails>)>,
 }
 
@@ -235,7 +235,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn copied(
+    fn copied(
         &mut self,
         layout: Option<Value>,
         copy: Copy,

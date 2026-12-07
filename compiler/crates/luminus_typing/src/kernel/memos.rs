@@ -22,7 +22,7 @@ use luminus_structures::{TrailMark, TrailedMap};
 use luminus_work::entries::Leaned;
 
 /// What the rules of typing keep beside the values, for one check.
-pub struct TypingMemos {
+pub(crate) struct TypingMemos {
     /// What may not end the value of each binding holds.
     // tidy(table): no answer: what may not end the value of each binding holds, by its local; a
     // checkpoint given up takes it back
@@ -41,7 +41,7 @@ pub struct TypingMemos {
 }
 
 /// What was kept at a checkpoint (`TypingMemos::mark`).
-pub struct TypingMemosMark {
+pub(super) struct TypingMemosMark {
     holdings: TrailMark,
     leaned: TrailMark,
 }
@@ -53,7 +53,7 @@ impl Default for TypingMemos {
 }
 
 impl TypingMemos {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             holdings: TrailedMap::new(),
             leaned: TrailedMap::new(),
@@ -63,29 +63,29 @@ impl TypingMemos {
     }
 
     /// Keeps what the value of a binding holds.
-    pub fn hold(&mut self, local: Local, holding: Holding) {
+    pub(super) fn hold(&mut self, local: Local, holding: Holding) {
         self.holdings.insert(local, holding);
     }
 
     /// What the value of a binding holds.
-    pub fn holding(&self, local: Local) -> Option<&Holding> {
+    pub(super) fn holding(&self, local: Local) -> Option<&Holding> {
         self.holdings.get(&local)
     }
 
     /// Keeps the members a provisional binding leans on.
-    pub fn lean(&mut self, local: Local, members: &[Leaned]) {
+    pub(crate) fn lean(&mut self, local: Local, members: &[Leaned]) {
         self.leaned.insert(local, members.to_vec());
     }
 
     /// The members a provisional binding leans on, taken: the binding is
     /// set aside and leans on nothing from here.
-    pub fn take_leaned(&mut self, local: Local) -> Option<Vec<Leaned>> {
+    pub(super) fn take_leaned(&mut self, local: Local) -> Option<Vec<Leaned>> {
         self.leaned.remove(&local)
     }
 
     /// From here to the matching `back` or `commit`, what is kept is
     /// trailed. O(1).
-    pub fn mark(&mut self) -> TypingMemosMark {
+    pub(super) fn mark(&mut self) -> TypingMemosMark {
         TypingMemosMark {
             holdings: self.holdings.mark(),
             leaned: self.leaned.mark(),
@@ -93,13 +93,13 @@ impl TypingMemos {
     }
 
     /// Takes back what was kept since a mark. O(what was kept since).
-    pub fn back(&mut self, mark: TypingMemosMark) {
+    pub(super) fn back(&mut self, mark: TypingMemosMark) {
         self.holdings.back(mark.holdings);
         self.leaned.back(mark.leaned);
     }
 
     /// Keeps what was kept since a mark.
-    pub fn commit(&mut self, mark: TypingMemosMark) {
+    pub(super) fn commit(&mut self, mark: TypingMemosMark) {
         self.holdings.commit(mark.holdings);
         self.leaned.commit(mark.leaned);
     }

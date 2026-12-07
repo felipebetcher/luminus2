@@ -59,7 +59,7 @@ impl<'s> Typing<'s> {
     /// Keeps what the body of a function of the block in work ran, for a
     /// call through that function. A driver says so once the function is
     /// written, with what its rule answered.
-    pub(crate) fn function_ran(&mut self, function: Term, ran: Ran) {
+    pub(super) fn function_ran(&mut self, function: Term, ran: Ran) {
         if ran != Ran::Nothing {
             self.keep_ran(function, ran);
         }
@@ -71,7 +71,7 @@ impl<'s> Typing<'s> {
     /// is a look or refused (`looks.rs`). The
     /// second answer is whether the callee is an action that runs. The
     /// members it leans on are added to `members`.
-    pub(crate) fn callee_verdict(
+    pub(super) fn callee_verdict(
         &mut self,
         (function, callee): (Value, Callee),
         function_type: Value,
@@ -122,7 +122,7 @@ impl<'s> Typing<'s> {
     /// binder (`language/theory.md`, rule 6 of Rules). It is read off the
     /// text of the type, once for each function type: O(the type), and
     /// O(1) after.
-    pub(crate) fn called_through(&mut self, closure: Closure) -> Result<Vec<u32>, Wrong> {
+    pub(super) fn called_through(&mut self, closure: Closure) -> Result<Vec<u32>, Wrong> {
         let node = self.state().region()[closure];
         let source = self.state().region()[node.instance()].source();
         let key = (source, node.term());
@@ -199,7 +199,7 @@ fn callee_root<T: Read>(reader: &T, mut callee: Term) -> Term {
 
 /// The binders of a function type that a later binder's type or the
 /// result calls through, by their positions.
-pub fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
+fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
     let Some((_, binders, result)) = reader.form(type_).function_type() else {
         return;
     };

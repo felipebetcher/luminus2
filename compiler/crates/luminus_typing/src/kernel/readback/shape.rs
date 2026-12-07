@@ -48,11 +48,11 @@ pub struct Mentioned<'s> {
     /// The block of the member; none for the block in work.
     pub block: Option<&'s Arc<Block>>,
     pub member: Member,
-    pub reading: Instance,
+    pub(super) reading: Instance,
 }
 
 /// The body of a branch, and the variables of its hypotheses.
-pub type BranchBody = (Body, Vec<Local>);
+pub(crate) type BranchBody = (Body, Vec<Local>);
 
 /// A value, one level deep.
 #[derive(Clone, Copy, Debug)]
@@ -343,10 +343,10 @@ impl LiteralShape {
 }
 
 /// A shape and the value it is of, forced.
-pub type Shaped<'s> = (Shape<'s>, Value);
+type Shaped<'s> = (Shape<'s>, Value);
 
 /// A function and the arguments it is applied to (`Check::application`).
-pub type Application = (Value, Vec<Value>);
+type Application = (Value, Vec<Value>);
 
 /// A step of a path through applications (`Check::application`): the
 /// value opened to its weak head, its function, or its argument at a
@@ -433,7 +433,7 @@ pub struct Body(ClosureNode);
 
 /// A body, one level deep.
 #[derive(Clone, Copy, Debug)]
-pub enum BodyShape {
+pub(super) enum BodyShape {
     Value(Value),
     /// A sequence, read through `Check::next_statement` and then
     /// `Check::sequence_result`.
@@ -442,7 +442,7 @@ pub enum BodyShape {
 
 /// A sequence being read statement by statement.
 #[derive(Clone, Copy, Debug)]
-pub struct SequenceReader {
+pub(super) struct SequenceReader {
     closure: ClosureNode,
     sequence: Names,
     cursor: StatementCursor,
@@ -520,7 +520,7 @@ impl CaseHeld {
 /// What takes each constructor of a `match` read, as `Arms` of the
 /// terms, each branch with how many fields it binds.
 #[derive(Clone, Debug)]
-pub enum ArmsShape {
+pub(super) enum ArmsShape {
     /// The branch of each constructor that has one, in order, and the
     /// default branch.
     Constructors {
@@ -552,7 +552,7 @@ fn taking(
 /// its calls go down by, unbounded, or a label, whose parameters the
 /// statement read binds after its name.
 #[derive(Clone, Debug)]
-pub enum JoinShape {
+pub(super) enum JoinShape {
     Order(Vec<u32>),
     Unbounded,
     Label,
@@ -560,7 +560,7 @@ pub enum JoinShape {
 
 /// A statement of a sequence read, with the bindings made for its names.
 #[derive(Clone, Debug)]
-pub enum StatementShape {
+pub(super) enum StatementShape {
     Bind {
         name: Option<String>,
         mark: Option<Class>,
@@ -616,18 +616,18 @@ pub enum StatementShape {
 /// The rest of a case read: its constructor, and its names, each a
 /// variable, the last of which are hypotheses.
 #[derive(Clone, Debug)]
-pub struct RestShape {
-    pub constructor: ConstructorNumber,
-    pub names: Vec<Option<String>>,
-    pub bindings: Vec<Local>,
+pub(super) struct RestShape {
+    pub(super) constructor: ConstructorNumber,
+    pub(super) names: Vec<Option<String>>,
+    pub(super) bindings: Vec<Local>,
     /// How many of the last names are hypotheses.
-    pub hypotheses: usize,
+    pub(super) hypotheses: usize,
 }
 
 /// The arms of a case read: its sequence, its cursor, the environment
 /// it stands in, and its motive.
 #[derive(Clone, Copy, Debug)]
-pub struct Arms {
+pub(super) struct Arms {
     sequence: ClosureNode,
     cursor: StatementCursor,
     inside: Environment,
@@ -637,12 +637,12 @@ pub struct Arms {
 impl Arms {
     /// The environment the case stands in, where its arms are read.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(super) fn inside(&self) -> Environment {
         self.inside
     }
 
     #[must_use]
-    pub fn motive(&self) -> luminus_terms::Branch {
+    pub(super) fn motive(&self) -> luminus_terms::Branch {
         self.motive
     }
 }
@@ -941,7 +941,7 @@ impl<'s> Typing<'s> {
     /// The mention the reading of a block stands under; none for the
     /// block in work.
     #[must_use]
-    pub(crate) fn under_mention(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
+    pub(super) fn under_mention(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
         self.state().under(instance)
     }
 
@@ -1108,7 +1108,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where the reader stands at no case.
-    pub(crate) fn arms_at(&self, reader: &SequenceReader) -> Result<Arms, Wrong> {
+    pub(super) fn arms_at(&self, reader: &SequenceReader) -> Result<Arms, Wrong> {
         let case = self
             .state()
             .case_at(self.work(), reader.closure, reader.cursor.word())?;
@@ -1126,7 +1126,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `ArgumentCount` where a binder has none.
-    pub(crate) fn body(&self, telescope: &Telescope) -> Result<Body, Wrong> {
+    pub(super) fn body(&self, telescope: &Telescope) -> Result<Body, Wrong> {
         if telescope.given() != telescope.count() {
             return Err(Wrong::ArgumentCount);
         }
@@ -1314,7 +1314,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn taken_variable_at(
+    pub(super) fn taken_variable_at(
         &mut self,
         reader: &SequenceReader,
     ) -> Result<Option<Index>, Wrong> {
@@ -1345,7 +1345,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where the environment has no such variable.
-    pub(crate) fn read_variable(
+    pub(super) fn read_variable(
         &mut self,
         reader: &SequenceReader,
         index: Index,
@@ -1364,7 +1364,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where the environment has no such variable.
-    pub(crate) fn reader_replacing(
+    pub(super) fn reader_replacing(
         &mut self,
         reader: &SequenceReader,
         index: Index,
@@ -1452,7 +1452,7 @@ impl<'s> Typing<'s> {
     /// The names a branch of the case of a reader of a sequence binds,
     /// its fields then its hypotheses, as the source wrote them. O(the
     /// names).
-    pub(crate) fn case_branch_names(
+    pub(super) fn case_branch_names(
         &mut self,
         arms: &Arms,
         branch: luminus_terms::Branch,
@@ -1481,7 +1481,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Malformed` where the branch binds another number of fields than
     /// the values given.
-    pub(crate) fn case_branch(
+    pub(super) fn case_branch(
         &mut self,
         arms: &Arms,
         branch: luminus_terms::Branch,
@@ -1543,7 +1543,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where the closure is of no sequence and no `match`.
-    pub(crate) fn stopped_sequence(
+    pub(super) fn stopped_sequence(
         &mut self,
         closure: Closure,
         cursor: u32,
@@ -1583,7 +1583,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub(crate) fn read_body(&mut self, body: Body) -> Result<BodyShape, Wrong> {
+    pub(super) fn read_body(&mut self, body: Body) -> Result<BodyShape, Wrong> {
         let closure = body.0;
         match self
             .state()
@@ -1637,7 +1637,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub(crate) fn next_statement(
+    pub(super) fn next_statement(
         &mut self,
         reader: &mut SequenceReader,
     ) -> Result<Option<StatementShape>, Wrong> {
@@ -1991,7 +1991,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where a statement is left.
-    pub(crate) fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
+    pub(super) fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
         let closure = reader.closure;
         let Some((statements, result)) = self
             .state()
@@ -2014,7 +2014,7 @@ impl<'s> Typing<'s> {
 impl<'s> Typing<'s> {
     /// Whether a reading is that of the block in work.
     #[must_use]
-    pub(crate) fn is_root(&self, instance: Instance) -> bool {
+    pub(super) fn is_root(&self, instance: Instance) -> bool {
         instance == self.state().root()
     }
 }

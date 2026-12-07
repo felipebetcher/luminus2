@@ -23,13 +23,13 @@
 use luminus_work::run::Wrong;
 
 /// The parts of one form, and which its rule asked for.
-pub struct Asked {
+pub(crate) struct Asked {
     asked: Vec<bool>,
 }
 
 impl Asked {
     /// A form that holds `parts` parts of evidence.
-    pub fn new(parts: usize) -> Self {
+    pub(crate) fn new(parts: usize) -> Self {
         Self {
             asked: vec![false; parts],
         }
@@ -40,7 +40,7 @@ impl Asked {
     /// # Errors
     ///
     /// `Malformed` where the term holds no part there.
-    pub fn ask(&mut self, place: usize) -> Result<(), Wrong> {
+    pub(crate) fn ask(&mut self, place: usize) -> Result<(), Wrong> {
         *self.asked.get_mut(place).ok_or(Wrong::malformed())? = true;
         Ok(())
     }
@@ -50,7 +50,7 @@ impl Asked {
     /// # Errors
     ///
     /// `Unread` where the term holds a part the rule did not ask for.
-    pub fn whole(&self) -> Result<(), Wrong> {
+    pub(crate) fn whole(&self) -> Result<(), Wrong> {
         if self.asked.iter().all(|&asked| asked) {
             Ok(())
         } else {

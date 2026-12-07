@@ -199,7 +199,7 @@ impl<'s> Typing<'s> {
     /// open entry with the entry written in its place, which the driver
     /// asks again once that one is given (`take_owed`): the two are one
     /// once both are known.
-    pub(crate) fn stated_waits_on(
+    pub(super) fn stated_waits_on(
         &mut self,
         entry: Unknown,
         written: Value,
@@ -291,7 +291,7 @@ impl<'s> Typing<'s> {
     /// environment: the value there at that level is the local. None for
     /// a local no writer bound. O(the frames inside the one that holds
     /// the level).
-    pub(crate) fn level_in(
+    fn level_in(
         &self,
         local: crate::value::Local,
         environment: Environment,
@@ -340,7 +340,7 @@ impl<'s> Typing<'s> {
     /// Whether the scope of an entry is the scope now, or one it goes
     /// on from: the writer stands where every value of its environment
     /// is. False for an entry of no type. O(the frames walked).
-    pub(crate) fn scope_open(&mut self, unknown: Unknown) -> bool {
+    pub(super) fn scope_open(&mut self, unknown: Unknown) -> bool {
         let now = self.work().environment_now();
         self.entry_environment(unknown)
             .is_some_and(|home| self.environment_within(home, now))
@@ -361,7 +361,7 @@ impl<'s> Typing<'s> {
 
     /// Whether `inner` holds every value of `outer`, which it holds where
     /// it holds the innermost at its level. O(the frames walked).
-    pub(crate) fn environment_within(&self, outer: Environment, inner: Environment) -> bool {
+    fn environment_within(&self, outer: Environment, inner: Environment) -> bool {
         let region = self.state().region();
         let Some(innermost) = region.depth(outer).innermost() else {
             return true;
@@ -514,7 +514,7 @@ impl<'s> Typing<'s> {
     /// `Given::Type` where the term is of another type, what else checking
     /// it refuses, the bound of the check, and the unknown the check waits
     /// on, which is no value of the region and so leaves the check.
-    pub(crate) fn shown(
+    pub(super) fn shown(
         &mut self,
         value: Term,
         environment: Environment,

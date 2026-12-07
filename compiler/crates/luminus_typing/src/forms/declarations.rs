@@ -867,7 +867,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `MarkDoesNotFit`, `FieldNotObjective`, and what the classes refuse.
-    pub(crate) fn former_ends(&mut self, former: Member) -> Result<(), Refusal> {
+    fn former_ends(&mut self, former: Member) -> Result<(), Refusal> {
         let asked = self.answered(|check| {
             check
                 .stated_class_fits(former)

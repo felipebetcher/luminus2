@@ -105,12 +105,12 @@ pub struct HoldsWhat(Option<Box<Holding>>);
 #[must_use]
 pub struct Typed<C = Term> {
     pub(crate) term: C,
-    pub(crate) type_: Value,
+    pub(super) type_: Value,
     pub(crate) made: Made,
     /// Its value, once a rule asked it, with the count of drops of the
     /// region it was found at (`Check::value`). It is derived from the
     /// term and the environment, so it can only save work.
-    pub(crate) value: std::cell::Cell<Option<(Value, u64)>>,
+    pub(super) value: std::cell::Cell<Option<(Value, u64)>>,
     /// What may not end its value holds, where it is a definition that
     /// holds some, or a call or a field of one: whoever takes it says
     /// where it stands (`holds.rs`). It is given where the part is made
@@ -132,18 +132,18 @@ impl<C: std::fmt::Debug> std::fmt::Debug for Typed<C> {
 
 /// Where a typed term is true.
 #[derive(Clone, Copy, Debug)]
-pub struct Made {
+pub(crate) struct Made {
     /// The environment its term is read in.
-    pub(crate) environment: Environment,
+    pub(super) environment: Environment,
     /// The binders open in the writer.
-    pub(crate) depth: luminus_terms::Depth,
+    pub(super) depth: luminus_terms::Depth,
     /// The position of the count of uses it was made in.
-    pub(crate) position: Position,
+    position: Position,
     /// The events of its walk, where a driver walked it as a part
     /// (`Check::part`): the rule that takes it places them.
-    pub(crate) logged: Option<Logged>,
+    pub(super) logged: Option<Logged>,
     /// The check it was made in, which alone takes it.
-    pub(crate) check: luminus_work::layer::Identity,
+    check: luminus_work::layer::Identity,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
     /// gave take (`Check::take`).
@@ -151,7 +151,7 @@ pub struct Made {
     /// The refinement in force where it was made: what the branches
     /// around had learned is true of it, so it is taken only where that
     /// refinement is in force (`Check::take`).
-    pub(crate) refined: Option<crate::value::Refinement>,
+    pub(super) refined: Option<crate::value::Refinement>,
     /// The attempt it was made in (`Attempts`): what it names was taken
     /// back where that attempt was given up, so no rule takes it then.
     pub(crate) attempt: u32,
@@ -160,7 +160,7 @@ pub struct Made {
     /// binders from 1: the scope its term is written in, which a rule
     /// takes it in only where that binder is at its level
     /// (`Check::take`).
-    pub(crate) binder: u32,
+    binder: u32,
 }
 
 /// Whether a part was walked where nothing is counted, so that it has
@@ -226,7 +226,7 @@ impl<C: Checkable> Typed<C> {
     }
 
     /// What may not end its value holds (`holds.rs`).
-    pub fn holding(&self) -> Option<&Holding> {
+    pub(crate) fn holding(&self) -> Option<&Holding> {
         self.holding.as_deref()
     }
 
@@ -307,7 +307,7 @@ impl From<Mismatched> for Refusal {
 
 /// What the rule of a part found where a type is asked answers: the part
 /// at the type or given back, or that its comparison waits.
-pub type Checking<'s> = Next<CheckedWaits>;
+type Checking<'s> = Next<CheckedWaits>;
 
 /// Where the rule of a part found where a type is asked stopped at a
 /// comparison that is blocked: the part, and the type asked.
@@ -769,7 +769,7 @@ impl<'s> Typing<'s> {
     /// The serial of the innermost binder of the scope the writer stands
     /// in, open or set aside (`TermBuilder::binder_serial`); 0 at the
     /// outermost. O(1) beside the levels set aside it walks.
-    pub(crate) fn innermost_binder(&self) -> u32 {
+    fn innermost_binder(&self) -> u32 {
         self.work()
             .depth()
             .innermost()
@@ -783,7 +783,7 @@ impl<'s> Typing<'s> {
     /// the ones outside it are those of the part's scope too. A part made
     /// under a binder closed since, or at a level past the scope now, is
     /// not. O(1) beside the levels set aside it walks.
-    pub(crate) fn in_its_scope<C: Checkable>(&self, part: &Typed<C>) -> bool {
+    fn in_its_scope<C: Checkable>(&self, part: &Typed<C>) -> bool {
         if self.work().is_closed(part.term.into()) {
             return true;
         }
@@ -796,7 +796,7 @@ impl<'s> Typing<'s> {
     /// A part of a term a rule wrote under the binders open now, read in
     /// an environment, which holds nothing that may not end: no mention
     /// of a definition stands in it as a part.
-    pub(crate) fn part_now<C: Checkable>(
+    pub(super) fn part_now<C: Checkable>(
         &mut self,
         term: C,
         type_: Value,

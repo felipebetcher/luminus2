@@ -203,7 +203,7 @@ impl<'s> Typing<'s> {
 
     /// The same rule where the type was found from the value: the driver
     /// walked the value as `subject`, inside `Check::found_definition`.
-    pub fn defined(&mut self, subject: &Subject, typed: &Typed) -> Result<(), Wrong> {
+    fn defined(&mut self, subject: &Subject, typed: &Typed) -> Result<(), Wrong> {
         self.alive(subject.attempt())?;
         self.take_place(typed)?;
         let type_ = typed.type_();
@@ -604,12 +604,12 @@ impl<'s> Typing<'s> {
 
 /// A walk taken up where `later` marked it (`Check::resumed`): what the
 /// count stood at around it.
-pub struct Resuming {
-    pub(crate) count: luminus_count::log::CountResumed,
-    pub(crate) around: Raised,
-    pub(crate) aside: crate::kernel::termination::bodies::SetAside,
-    pub(crate) refined: Option<crate::value::Refinement>,
-    pub(crate) opened: Opened,
+struct Resuming {
+    count: luminus_count::log::CountResumed,
+    around: Raised,
+    aside: crate::kernel::termination::bodies::SetAside,
+    refined: Option<crate::value::Refinement>,
+    opened: Opened,
 }
 
 /// A part a driver walks later than where it stands: where its events
@@ -628,14 +628,14 @@ pub struct Resuming {
 #[must_use]
 pub struct Later {
     /// Where the count stood at the part (`CountStood`).
-    pub(crate) count: luminus_count::log::CountStood,
-    pub(crate) stood: crate::kernel::termination::bodies::Stood,
+    count: luminus_count::log::CountStood,
+    stood: crate::kernel::termination::bodies::Stood,
     /// What the branches around it had learned: the walk taken up learns
     /// it again, and no more.
-    pub(crate) refined: Option<crate::value::Refinement>,
+    refined: Option<crate::value::Refinement>,
     /// The attempt it was made in (`Attempts`): taken up nowhere where
     /// that attempt was given up.
-    pub(crate) attempt: u32,
+    attempt: u32,
 }
 
 impl Later {
@@ -650,7 +650,7 @@ impl Later {
 impl<'s> Typing<'s> {
     /// Closes the record of a part, with what its walk answered: the
     /// part carries the record (`Check::part`).
-    pub(crate) fn part_ends<C: luminus_terms::Checkable, E>(
+    fn part_ends<C: luminus_terms::Checkable, E>(
         &mut self,
         apart: Apart,
         walked: Result<Typed<C>, E>,

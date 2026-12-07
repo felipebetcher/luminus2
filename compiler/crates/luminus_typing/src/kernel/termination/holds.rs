@@ -80,7 +80,7 @@ pub struct Holding {
 
 impl Holding {
     /// What a value holds that is one of several: what any holds.
-    pub fn joined(held: Vec<Holding>) -> Option<Box<Holding>> {
+    pub(crate) fn joined(held: Vec<Holding>) -> Option<Box<Holding>> {
         let mut joined = Holding::default();
         for held in held {
             joined.places.extend(held.places);
@@ -96,7 +96,7 @@ impl Holding {
 
     /// What the part a walk taken up later gives holds, for the unknown
     /// that stands for it until then.
-    pub fn of_walk(unknown: Unknown) -> Box<Holding> {
+    pub(in crate::kernel) fn of_walk(unknown: Unknown) -> Box<Holding> {
         Box::new(Holding {
             places: Vec::new(),
             pending: vec![Pending {
@@ -149,7 +149,7 @@ struct TakenAt {
 /// A holding of a part walked later taken before the walk gave the part:
 /// what the part will hold, where it was taken, and how.
 #[derive(Clone, Debug)]
-pub struct PendingTaken {
+pub(super) struct PendingTaken {
     pending: Pending,
     at: TakenAt,
     how: Taking,
@@ -400,7 +400,7 @@ impl<'s> Typing<'s> {
     }
 
     /// A part that holds what may not end, taken where it stands.
-    pub(crate) fn part_holds_taken<C: luminus_terms::Checkable>(
+    pub(in crate::kernel) fn part_holds_taken<C: luminus_terms::Checkable>(
         &mut self,
         part: &Typed<C>,
     ) -> Result<(), Wrong> {

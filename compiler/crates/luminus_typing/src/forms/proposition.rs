@@ -40,7 +40,7 @@ use luminus_work::run::Wrong;
 /// What a `match` owes where its motive is no proposition, of a value
 /// whose type makes it ask (`Check::motive_matters`).
 #[derive(Clone, Copy)]
-pub enum Owed {
+pub(super) enum Owed {
     /// A class of a quotient: the proof that related values give one
     /// value.
     Proof,
@@ -197,7 +197,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `DataOutOfProof`, and what the classes refuse.
-    pub(crate) fn match_reads(
+    pub(super) fn match_reads(
         &mut self,
         former: RigidNode,
         scrutinee_type: Value,
@@ -222,7 +222,7 @@ impl<'s> Typing<'s> {
     /// constructors, or with a field that is no proof, gives data only to
     /// a proposition. A proof of any other type gives what it holds to
     /// any motive. O(the fields of its constructor).
-    pub(crate) fn motive_matters(
+    pub(super) fn motive_matters(
         &mut self,
         former: RigidNode,
         scrutinee_type: Value,

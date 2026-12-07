@@ -117,7 +117,7 @@ impl<'s> Typing<'s> {
     }
 
     /// Whether a binder of a frame has a cell: it is in the program.
-    pub(crate) fn has_cell(&mut self, binder: FrameBinder) -> Rule<bool> {
+    pub(super) fn has_cell(&mut self, binder: FrameBinder) -> Rule<bool> {
         if matches!(binder.mark, Some(Class::Ghost | Class::Tracked)) {
             return Ok(false);
         }
@@ -132,7 +132,7 @@ impl<'s> Typing<'s> {
     ///
     /// `NotARecord`, `FieldCount`, `NoCell` where the field is erased or
     /// `tracked`, and `CellType` where `cell` is another type.
-    pub(crate) fn cell_stands(&mut self, of: Value, at: FieldAt, cell: Value) -> Rule<()> {
+    pub(super) fn cell_stands(&mut self, of: Value, at: FieldAt, cell: Value) -> Rule<()> {
         let Some(frame) = self.frame_of_constructor(of, at.constructor())? else {
             // A type that waits on an unknown waits on it here.
             self.settled_head(of)?;

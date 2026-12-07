@@ -61,7 +61,7 @@ use luminus_work::run::{Refusal, Wrong};
 
 /// The rows a check owes (the top of the module).
 #[derive(Default)]
-pub struct Owing {
+pub(in crate::kernel) struct Owing {
     rows: Vec<Row>,
     /// The rows discharged while an attempt is open, in the order
     /// discharged: giving it up owes each again.
@@ -86,7 +86,7 @@ struct Row {
 /// comes back to it.
 #[derive(Debug)]
 #[must_use]
-pub struct OwingMark {
+pub(in crate::kernel) struct OwingMark {
     rows: usize,
     discharged: usize,
     told: usize,
@@ -94,7 +94,7 @@ pub struct OwingMark {
 }
 
 impl Owing {
-    pub fn mark(&self) -> OwingMark {
+    pub(in crate::kernel) fn mark(&self) -> OwingMark {
         OwingMark {
             rows: self.rows.len(),
             discharged: self.discharged.len(),
@@ -105,7 +105,7 @@ impl Owing {
 
     /// Owes again, newest first, each row discharged since a mark, and
     /// drops the rows made since.
-    pub fn back(&mut self, mark: OwingMark) {
+    pub(in crate::kernel) fn back(&mut self, mark: OwingMark) {
         for index in self.discharged.drain(mark.discharged..).rev() {
             if let Some(row) = self.rows.get_mut(index as usize) {
                 row.owed = true;
@@ -118,7 +118,7 @@ impl Owing {
 
     /// Forgets the discharges once no checkpoint is open: no attempt can
     /// take them back.
-    pub fn settled(&mut self) {
+    pub(in crate::kernel) fn settled(&mut self) {
         self.discharged.clear();
     }
 }
@@ -133,7 +133,7 @@ pub struct Owed {
 }
 
 impl Owed {
-    pub fn index(&self) -> u32 {
+    pub(super) fn index(&self) -> u32 {
         self.index
     }
 
@@ -195,7 +195,7 @@ impl<'s> Typing<'s> {
 
     /// Owes a comparison the rules keep for themselves, and tells the
     /// driver to ask it again once `on` is given (`take_owed`). O(1).
-    pub(crate) fn owe_told(
+    pub(in crate::kernel) fn owe_told(
         &mut self,
         comparison: Comparison,
         on: Option<Unknown>,
@@ -206,7 +206,7 @@ impl<'s> Typing<'s> {
     }
 
     /// Discharges a row: conversion found the comparison equal. O(1).
-    pub(crate) fn discharge(&mut self, index: u32) {
+    pub(super) fn discharge(&mut self, index: u32) {
         let attempts = self.attempts();
         let owing = &mut self.owing;
         if let Some(row) = owing.rows.get_mut(index as usize)
@@ -225,7 +225,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Misplaced` where it was made in an attempt given up, or names no
     /// row of this check.
-    pub(crate) fn owed_row(&self, owed: &Owed) -> Result<u32, Wrong> {
+    fn owed_row(&self, owed: &Owed) -> Result<u32, Wrong> {
         self.alive(owed.comparison.attempt())?;
         match self.owing.rows.get(owed.index as usize) {
             Some(row) if row.comparison == owed.comparison => Ok(owed.index),
@@ -235,7 +235,7 @@ impl<'s> Typing<'s> {
 
     /// The handle on a row, its first pair left blocked waiting on
     /// `waits_on`.
-    pub(crate) fn owed_handle(&self, index: u32, waits_on: Option<Unknown>) -> Option<Owed> {
+    pub(super) fn owed_handle(&self, index: u32, waits_on: Option<Unknown>) -> Option<Owed> {
         let row = self.owing.rows.get(index as usize)?;
         Some(Owed {
             index,
@@ -375,7 +375,7 @@ impl<'s> Typing<'s> {
     /// given, and every unknown is known there. The value stands in the
     /// block, so what it owes is owed, as a comparison left blocked is.
     /// O(1).
-    pub(crate) fn recheck_at_end(&mut self, unknown: Unknown) {
+    pub(in crate::kernel) fn recheck_at_end(&mut self, unknown: Unknown) {
         let spot = self.driver_spot();
         self.owing.rechecks.push((unknown, spot));
     }

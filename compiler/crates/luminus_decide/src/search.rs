@@ -603,7 +603,7 @@ impl Search<'_> {
 /// rules to refuse. Each pass is a loop over the steps with a stack of
 /// the branches still to read. O(the steps times the passes).
 #[must_use]
-pub fn cut(problem: &Problem, certificate: Certificate) -> Certificate {
+fn cut(problem: &Problem, certificate: Certificate) -> Certificate {
     let mut certificate = certificate;
     loop {
         let Ok(reach) = luminus_rules::reach(problem, &certificate) else {
