@@ -29,9 +29,10 @@
 //!   it. What ends a path is said here, by what the event is: the end of
 //!   a path no value reaches; a binding, where the count says it ends its
 //!   path (`paths.rs`, `binding_ends`), under the refinement in force
-//!   where it was bound, one whose type waits on an unknown read as one
-//!   that does not and the log read again from it once the unknown is
-//!   found (`unsure`); a call of a join point no path of whose function
+//!   where it was bound, one whose type waits on an unknown, or reads
+//!   what is only the least so far of the block in work, read as one
+//!   that does not and the log read again from it once the answer is
+//!   known (`unsure`); a call of a join point no path of whose function
 //!   ends, that stands after that end; and a record placed whose path
 //!   never got to its end, as the body of a branch that ends in a
 //!   refutation (`luminus_checker`, `meetings.rs`, `met`). A record of a
@@ -181,9 +182,10 @@ pub(crate) struct Index {
     // tidy(table): no answer: the answers left for the replay to check, by the event they stand at;
     // cut with the log as the rest of the index
     answers: Map<u32, Vec<Answer>>,
-    /// The first binding read whose type waited on an unknown, read as
+    /// The first binding read whose end was not known, its type waiting
+    /// on an unknown or read where it is only the least so far, read as
     /// one that does not end its path: the log is read again from it
-    /// once the unknown is found.
+    /// once its end is known.
     unsure: Option<u32>,
 }
 

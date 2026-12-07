@@ -40,8 +40,9 @@ use crate::layer::Counting;
 use crate::log::Event;
 use crate::value::{Local, Value};
 use luminus_conversion::built::Built;
-use luminus_conversion::class::Held;
+use luminus_conversion::class::{Answered, Held};
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::Aside;
 use luminus_terms::Class;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::{Refusal, Rule};
@@ -61,24 +62,33 @@ impl<'s> Counting<'s> {
 
     /// Whether the binding logged at `at` ends its path, under the
     /// refinement in force where it was bound: none where its type waits
-    /// on an unknown, and false where `built` refuses otherwise, as the
-    /// replay reads it, and for an event that binds nothing.
+    /// on an unknown or reads what is only the least so far of the block
+    /// in work, and false where `built` refuses otherwise, as the replay
+    /// reads it, and for an event that binds nothing. The index asks it
+    /// whenever it reads the log, in the middle of any reading: what the
+    /// walk notes, a read not final and the unknowns met, is taken back,
+    /// so no answer around rests on a question the count asked for
+    /// itself.
     pub(crate) fn binding_ends_logged(&mut self, at: u32) -> Option<bool> {
         let Event::Bind { local, refined, .. } = self.count.events[at as usize] else {
             return Some(false);
         };
         let in_force = self.state().region().refined();
-        let ends = if in_force == refined {
-            self.binding_ends(local)
-        } else {
-            self.refine_to(refined);
-            let ends = self.binding_ends(local);
-            self.refine_to(in_force);
-            ends
-        };
+        let met = self.state().region().met_mark();
+        let ends = self.answered(|check| {
+            if in_force == refined {
+                check.binding_ends(local)
+            } else {
+                check.refine_to(refined);
+                let ends = check.binding_ends(local);
+                check.refine_to(in_force);
+                ends
+            }
+        });
+        self.state_mut().values().unmet(met);
         match ends {
-            Err(Refusal::Stuck(_)) => None,
-            ends => Some(matches!(ends, Ok(true))),
+            Answered::NotFinal(_) | Answered::Final(Err(Refusal::Stuck(_))) => None,
+            Answered::Final(ends) => Some(matches!(ends, Ok(true))),
         }
     }
 
