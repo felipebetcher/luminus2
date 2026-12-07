@@ -35,7 +35,7 @@ use crate::value::Value;
 use luminus_terms::Known;
 use luminus_terms::Stating;
 use luminus_values::value::FieldAt;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {

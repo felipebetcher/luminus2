@@ -106,7 +106,7 @@ use crate::enumerations::OptionForm;
 use crate::layer::{Aside as _, Gives};
 use luminus_terms::Read as _;
 use luminus_terms::{ConstructorNumber, Declaration, Known, NumberOf, Operation};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::arithmetic::numbers::Numeric;
 use crate::layer::Converting;

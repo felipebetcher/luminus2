@@ -16,7 +16,7 @@ use crate::value::Value;
 use luminus_terms::Class;
 use luminus_terms::Default;
 use luminus_terms::Unknown;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {

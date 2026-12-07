@@ -22,7 +22,7 @@ use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
 use luminus_terms::{

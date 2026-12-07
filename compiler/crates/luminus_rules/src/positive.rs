@@ -102,7 +102,7 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::{Aside, Gives};
 use luminus_terms::{Branch, ConstructorNumber, Declaration, Member, Polarity, Target};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::admission::check::Check;
 use crate::value::{

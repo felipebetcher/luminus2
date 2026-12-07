@@ -42,7 +42,7 @@
 
 use crate::enumerations::{ListForm, ResultSide};
 use luminus_terms::{ConstructorNumber, Known, RepWord, Stating, Table};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::Aside;
 use crate::layer::Converting;

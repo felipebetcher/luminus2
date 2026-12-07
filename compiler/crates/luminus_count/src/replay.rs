@@ -84,7 +84,7 @@
 //! analyses' own.
 
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 mod captured;
 mod closed;
 pub mod compiled;
@@ -722,7 +722,7 @@ impl<'s> Counting<'s> {
     /// reads is as it was: where the rules blame, and the refinements in
     /// force, which the engine keeps its own of. O(the events read).
     pub fn count_finished(&mut self) {
-        if !self.all_found() || self.attempts() > 0 || !self.count.place_early() {
+        if !self.all_found() || self.work_kept().attempts() > 0 || !self.count.place_early() {
             return;
         }
         let mut engine = self

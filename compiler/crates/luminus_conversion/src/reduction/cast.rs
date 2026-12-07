@@ -51,7 +51,7 @@
 //! reading met one (`different_after`, `Failure::refuted`)
 
 use luminus_terms::{ConstructorNumber, Declaration};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::Converting;
 use crate::reduction::spine::{Spine, Stepped};

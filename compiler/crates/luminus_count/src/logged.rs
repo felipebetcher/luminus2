@@ -24,7 +24,7 @@ use crate::layer::Counting;
 use crate::log::{Event, NONE, SubjectKind};
 use crate::value::{Local, Origin, Value};
 use luminus_terms::Class;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use luminus_work::run::Spot;
 

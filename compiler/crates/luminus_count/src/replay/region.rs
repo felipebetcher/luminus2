@@ -67,7 +67,7 @@ use luminus_conversion::class::Held;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{ConstructorNumber, Instruction, Known};
 use luminus_values::enumerations::{InvariantKind, ListForm};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;

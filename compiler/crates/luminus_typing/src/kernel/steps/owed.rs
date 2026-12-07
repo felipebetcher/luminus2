@@ -48,7 +48,7 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_structures::Part;
 use luminus_terms::Unknown;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::waiting::Compared;
@@ -204,7 +204,7 @@ impl<'s> Typing<'s> {
     /// Owes a comparison, whose pairs left blocked first wait on
     /// `waits_on`. O(1).
     pub(crate) fn owe(&mut self, comparison: Comparison, waits_on: Option<Unknown>) -> Owed {
-        let spot = self.driver_spot();
+        let spot = self.work_kept().driver_spot();
         let owing = &mut self.owing;
         let index = u32::try_from(owing.rows.len()).unwrap_or(u32::MAX);
         owing.rows.push(Row {
@@ -251,7 +251,7 @@ impl<'s> Typing<'s> {
     /// `Misplaced` where it was made in an attempt given up, or names no
     /// row of this check.
     fn owed_row(&self, owed: &Owed) -> Result<u32, Wrong> {
-        self.alive(owed.comparison.attempt())?;
+        self.work_kept().alive(owed.comparison.attempt())?;
         match self.owing.rows.get(owed.index as usize) {
             Some(row) if row.comparison == owed.comparison => Ok(owed.index),
             _ => Err(Wrong::Misplaced),
@@ -401,7 +401,7 @@ impl<'s> Typing<'s> {
     /// block, so what it owes is owed, as a comparison left blocked is.
     /// O(1).
     pub(in crate::kernel) fn recheck_at_end(&mut self, unknown: Unknown) {
-        let spot = self.driver_spot();
+        let spot = self.work_kept().driver_spot();
         self.owing.rechecks.push((unknown, spot));
     }
 }

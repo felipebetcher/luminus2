@@ -92,7 +92,7 @@ use luminus_terms::Member;
 
 use crate::layer::Converting;
 use crate::value::{Elimination, Head, Local, Neutral, Value};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
 

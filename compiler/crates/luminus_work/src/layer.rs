@@ -4,164 +4,44 @@
 //! reaches the one below by dereference, so a rule of a layer calls the
 //! rules beneath it as its own, and reads no field of a layer above.
 //!
+//! The layer is four parts: the writer of the block in work, the machine
+//! of evaluation, the open entries and what it keeps beside them
+//! (`kept.rs`). The rules above reach them through `HoldsWork`, each
+//! apart or all at once (`Working`), and whoever drives the rules
+//! through the few public methods of `Work` alone.
+//!
 //! What a checkpoint takes back of this layer: the attempts, the limits,
 //! the machine's own marks and the open entries, and where the writer
-//! stood (`Work::mark`, `Work::back`).
+//! stood (`CheckpointPart`).
 //!
 //! Time: a mark costs the depth of the machine's walk; a rollback O(1)
 //! for each entry made or given since. Space: the state of the machine
 //! and the region (`luminus_values`).
 
-use luminus_structures::{Part, Set, deeper};
+use luminus_structures::{Part, deeper};
 use luminus_terms::{Depth, Site, Term, TermBuilder};
 
 use crate::builder::Writer;
 use crate::entries::{Entries, EntriesMark};
 use crate::evaluate::{State, StateMark};
+use crate::kept::{WorkKept, WorkKeptMark};
+use crate::rules_in_force::InForceForBlock;
 use crate::run::{Limits, Spot, Wrong};
-use crate::stated::{RowsInForce, StatedRow};
 use crate::value::{Environment, Region, Value};
 
-/// The check at the layer of work.
+/// The check at the layer of work: the block in work, the machine of
+/// evaluation, the open entries and what the layer keeps beside them,
+/// each a part of its own, lent apart by `HoldsWork`.
 // tidy(layer): the lowest layer of the rules, the block in work
 pub struct Work<'s> {
     /// The block in work: the writer of a block with unknowns.
-    pub(crate) work: Writer<'s>,
-    pub(crate) state: State<'s>,
-    /// The limits of the definition in work (`within`): its budgets,
-    /// which only refuse, and the tuning. Evaluation spends what they
-    /// give it (`Limits::bounds`).
-    limits: Limits,
+    writer: Writer<'s>,
+    /// The machine of evaluation and the region.
+    machine: State<'s>,
     /// The open entries of the block in work (`entries.rs`).
-    pub(crate) entries: Entries,
-    /// The attempts made and given up, by their serials (`Attempts`):
-    /// what a rule handed out inside one given up is refused where it is
-    /// taken.
-    serials: Attempts,
-    /// The spot the driver stands at (`Check::at`): where a walk taken
-    /// up stands, which is not the spot its count blames.
-    standing: Spot,
-    /// Each site of the block in work the rules made, with the spot the
-    /// driver stood at, in the order made (`new_site`).
-    sites_made: Vec<(Site, Spot)>,
-    /// What is in force for the block in work, the rules of computation
-    /// and the rows the library answers (`InForceForBlock`): made with
-    /// the check.
-    in_force: crate::rules_in_force::InForceForBlock<'s>,
-    /// Each row a rule asked since the driver last took them, once, in
-    /// the order asked (`take_rows_asked`).
-    // tidy(table): no answer: each row a rule asked since the driver last took them
-    rows_asked: Set<StatedRow>,
-    /// The identity of the check, one for each made in the run
-    /// (`Identity`): what a bracket lends and a part was made in is this
-    /// check, and no other put in its place.
-    identity: Identity,
-}
-
-/// The identity of a check. A bracket lends the check to code that is
-/// given it whole (`typing/brackets.rs`, `Driver`), which could put
-/// another check in its place; a bracket that closes on a check other
-/// than the one it opened on leaves that one unable to end a statement
-/// or to be admitted, and the one it opened on keeps its bracket open, so
-/// neither stands (`bracket_closes`). A part is taken only by the check
-/// it was made in (`Check::take`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Identity(u64);
-
-impl Identity {
-    fn next() -> Self {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-    }
-}
-
-/// The attempts of a check, each a checkpoint, by a serial that is never
-/// made again: those open, innermost last, and the serials given up, as
-/// ranges. Checkpoints nest, so one given up takes every serial made
-/// since with it, and the serials given up are disjoint ranges in order.
-/// What a rule hands its driver (`Typed`, `Expected`, `Later`, `Began`,
-/// `Subject`, `WalkGave`, `Comparison`, `Owed`, `Raised`) holds the
-/// serial of the innermost attempt open where it was made, and so does
-/// every step of a rule and every sequence open, by the one wrapper that
-/// holds a rule handed out (`luminus_typing`, `InAttempt`); a rule
-/// refuses it where that attempt was given up (`Work::outlived`): what it
-/// names, terms, values, refinements, positions and records of the log,
-/// were taken back, and their numbers may name others since. No type can
-/// say whether the attempt lives: an attempt is a run of the driver's
-/// code, and what it answers is the driver's. O(1) to open or
-/// keep an attempt, O(the ranges it covers) to give one up, and O(log of
-/// the ranges) to ask of a serial. Space: one range for each attempt
-/// given up that no later one covers.
-///
-/// An attempt may walk a part whose failure is said (`innermost_attempt_is_a_part`):
-/// its driver gives it up only where the walk said an error, which
-/// refuses the block. Those open are kept with the members the block had
-/// where each opened, innermost last.
-#[derive(Clone, Debug, Default)]
-struct Attempts {
-    made: u32,
-    open: Vec<u32>,
-    given_up: Vec<(u32, u32)>,
-    parts: Vec<(u32, usize)>,
-}
-
-impl Attempts {
-    /// The innermost attempt open; none is 0.
-    fn now(&self) -> u32 {
-        self.open.last().copied().unwrap_or(0)
-    }
-
-    fn opens(&mut self) -> u32 {
-        self.made += 1;
-        self.open.push(self.made);
-        self.made
-    }
-
-    fn kept(&mut self, serial: u32) {
-        if let Some(at) = self.open.iter().rposition(|open| *open == serial) {
-            self.open.truncate(at);
-        }
-        while self.parts.last().is_some_and(|(part, _)| *part >= serial) {
-            self.parts.pop();
-        }
-    }
-
-    fn given_up(&mut self, serial: u32) {
-        self.kept(serial);
-        while self
-            .given_up
-            .last()
-            .is_some_and(|(start, _)| *start >= serial)
-        {
-            self.given_up.pop();
-        }
-        self.given_up.push((serial, self.made));
-    }
-
-    /// Whether the attempt of this serial, or one around it where it was
-    /// made, was given up.
-    fn outlived(&self, serial: u32) -> bool {
-        let after = self.given_up.partition_point(|(start, _)| *start <= serial);
-        after > 0 && self.given_up[after - 1].1 >= serial
-    }
-}
-
-/// An attempt opens with a mark, by its serial, and is kept or given up
-/// with it.
-impl Part for Attempts {
-    type Mark = u32;
-
-    fn mark(&mut self) -> u32 {
-        self.opens()
-    }
-
-    fn keep(&mut self, serial: u32) {
-        self.kept(serial);
-    }
-
-    fn back(&mut self, serial: u32) {
-        self.given_up(serial);
-    }
+    entries: Entries,
+    /// The attempts, the limits and what else the layer keeps (`kept.rs`).
+    kept: WorkKept<'s>,
 }
 
 /// The block in work with its open entries, one part: giving back an
@@ -219,210 +99,190 @@ pub enum Levels {
     Kept,
 }
 
-/// What a checkpoint holds of the layer of work (`Work::mark`).
+/// What a checkpoint holds of the layer of work (`CheckpointPart`).
 pub struct WorkMark<'s> {
-    serial: u32,
+    kept: WorkKeptMark,
     block: BlockMark,
-    limits: Limits,
     state: StateMark<'s>,
 }
 
+/// The layer of work of a new block, that uses the memory of a region,
+/// emptied first. A function, not a method of `Work`: whoever drives the
+/// rules reaches `Work` but not this crate, so only the rules make one.
+#[must_use]
+pub fn new_work<'s>(region: Region, limits: Limits, in_force: InForceForBlock<'s>) -> Work<'s> {
+    work_over(TermBuilder::new(), region, limits, in_force)
+}
+
+/// The layer of work over a block written by hand, as the rules' tests
+/// write one.
+#[must_use]
+pub fn work_over<'s>(
+    builder: TermBuilder<'s>,
+    region: Region,
+    limits: Limits,
+    in_force: InForceForBlock<'s>,
+) -> Work<'s> {
+    Work {
+        writer: Writer::over(builder),
+        machine: State::new(region, limits.bounds()),
+        entries: Entries::new(),
+        kept: WorkKept::new(limits, in_force),
+    }
+}
+
 impl<'s> Work<'s> {
-    /// The layer of work of a new block, that uses the memory of a
-    /// region, emptied first.
-    pub(crate) fn new(
-        region: Region,
-        limits: Limits,
-        in_force: crate::rules_in_force::InForceForBlock<'s>,
-    ) -> Self {
-        Self::over(TermBuilder::new(), region, limits, in_force)
-    }
-
-    /// The layer of work over a block written by hand, as the rules'
-    /// tests write one.
-    pub(crate) fn over(
-        builder: TermBuilder<'s>,
-        region: Region,
-        limits: Limits,
-        in_force: crate::rules_in_force::InForceForBlock<'s>,
-    ) -> Self {
-        Self {
-            work: Writer::over(builder),
-            state: State::new(region, limits.bounds()),
-            limits,
-            entries: Entries::new(),
-            serials: Attempts::default(),
-            standing: Spot::default(),
-            sites_made: Vec::new(),
-            in_force,
-            rows_asked: Set::new(),
-            identity: Identity::next(),
-        }
-    }
-
-    /// How many checkpoints are open, the attempts open: the engine of
-    /// the replay runs only where none is (`count_finished`), so none has
-    /// to take it back. O(1).
-    pub(crate) fn attempts(&self) -> u32 {
-        self.serials.open.len() as u32
-    }
-
-    /// The innermost attempt open; none is 0. O(1).
-    pub(crate) fn attempt_now(&self) -> u32 {
-        self.serials.now()
-    }
-
-    /// The innermost attempt open walks a part whose failure is said: its
-    /// driver gives it up only where the walk said an error, which
-    /// refuses the block (`luminus_checker_state`, `failing`). O(1).
-    pub(crate) fn innermost_attempt_is_a_part(&mut self) {
-        let now = self.serials.now();
-        if now == 0
-            || self
-                .serials
-                .parts
-                .last()
-                .is_some_and(|(part, _)| *part == now)
-        {
-            return;
-        }
-        let members = self.work.builder.members_made();
-        self.serials.parts.push((now, members));
-    }
-
-    /// Whether an attempt open may take back what is done now of a
-    /// member: one that is no part whose failure is said is open, or the
-    /// member was reserved before the innermost attempt opened. A part
-    /// given up takes back a member reserved inside it with all it made,
-    /// and refuses the block, so what is done of that member then is read
-    /// by no block admitted. O(1).
-    pub(crate) fn may_take_back(&self, member: luminus_terms::Member) -> bool {
-        let serials = &self.serials;
-        serials.open.len() != serials.parts.len()
-            || serials
-                .parts
-                .last()
-                .is_some_and(|(_, members)| member.index() < *members)
-    }
-
-    /// The identity of the check. O(1).
-    pub(crate) fn identity(&self) -> Identity {
-        self.identity
-    }
-
     /// The value of a term of the block in work.
     ///
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
     pub fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
-        let root = self.state.root();
-        Ok(self.state.evaluate(&self.work, root, term, environment)?)
-    }
-
-    /// Whether what was made in the attempt of this serial outlived it:
-    /// that attempt, or one around it, was given up (`Attempts`). O(log
-    /// of the attempts given up).
-    fn outlived(&self, serial: u32) -> bool {
-        serial != 0 && self.serials.outlived(serial)
-    }
-
-    /// Refuses what was made in an attempt given up.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced` where it was.
-    pub(crate) fn alive(&self, serial: u32) -> Result<(), Wrong> {
-        match self.outlived(serial) {
-            true => Err(Wrong::Misplaced),
-            false => Ok(()),
-        }
+        self.working().evaluate(term, environment)
     }
 
     /// Each site of the block in work the rules made, with the spot the
     /// driver stood at when it was made, in the order made.
     #[must_use]
     pub fn sites_made(&self) -> &[(Site, Spot)] {
-        &self.sites_made
-    }
-
-    /// The member that answers a row, told to the driver
-    /// (`take_rows_asked`). O(1) expected.
-    ///
-    /// # Errors
-    ///
-    /// As `RowsInForce::member`.
-    pub(crate) fn stated_row(
-        &mut self,
-        row: StatedRow,
-    ) -> Result<
-        Option<(
-            &'s std::sync::Arc<luminus_terms::Block>,
-            luminus_terms::Member,
-        )>,
-        crate::run::Wrong,
-    > {
-        self.rows_asked.insert(row);
-        Ok(self.in_force.rows.member(row)?)
-    }
-
-    /// The rows the rules asked since this was last asked, each once, in
-    /// the order first asked.
-    pub(crate) fn rows_asked_since(&mut self) -> Vec<StatedRow> {
-        self.rows_asked.drain().collect()
-    }
-
-    /// The members the library answers rows with.
-    pub(crate) fn rows_stated(&self) -> &RowsInForce<'s> {
-        &self.in_force.rows
-    }
-
-    /// The rules of computation in force for the block in work.
-    pub(crate) fn rules_of_computation(&self) -> crate::rules_in_force::InForce<'s> {
-        self.in_force.rules
+        self.kept.sites_made()
     }
 
     /// The limits of the definition in work: each budget of the run, or
     /// `n` times each under `budget(n)`.
     #[must_use]
     pub fn limits(&self) -> Limits {
-        self.limits
+        self.kept.limits()
     }
 
     /// From here on, the check spends within `limits`, each budget whole
     /// again: whoever drives it calls this as each definition begins.
     pub fn within(&mut self, limits: Limits) {
-        self.limits = Limits {
-            tuning: self.limits.tuning,
-            ..limits
-        };
-        self.state.within(limits.bounds());
+        self.working().within(limits);
+    }
+}
+
+/// The layer of work at work: each of its parts, lent apart, so that a
+/// rule that reads two holds both, and the operations that read more
+/// than one part. A view: made by `HoldsWork::working`, which the rules
+/// above name and whoever drives them cannot, O(1), and never stored.
+pub struct Working<'c, 's> {
+    /// The writer of the block in work.
+    pub writer: &'c mut Writer<'s>,
+    /// The machine of evaluation and the region.
+    pub machine: &'c mut State<'s>,
+    /// The open entries of the block in work.
+    pub entries: &'c mut Entries,
+    /// What the layer keeps beside them.
+    pub kept: &'c mut WorkKept<'s>,
+}
+
+impl<'s> Working<'_, 's> {
+    /// The value of a term of the block in work.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a term no typed term reduces to.
+    pub fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
+        let root = self.machine.root();
+        Ok(self
+            .machine
+            .evaluate(self.writer, root, term, environment)?)
     }
 
-    /// Asks the machine of evaluation with the block in work it reads: a
-    /// rule of any layer reaches both through this, since a layer above
-    /// borrows this one whole. O(1) beside what `ask` costs.
-    pub(crate) fn evaluating<T>(
-        &mut self,
-        ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T,
-    ) -> T {
-        ask(&mut self.state, &self.work)
+    /// From here on, the check spends within `limits`, each budget whole
+    /// again, with the tuning it had.
+    pub fn within(&mut self, limits: Limits) {
+        self.kept.within(limits);
+        self.machine.within(limits.bounds());
     }
 
-    /// The spot the driver stands at. O(1).
-    pub(crate) fn driver_spot(&self) -> Spot {
-        self.standing
+    /// The innermost attempt open walks a part whose failure is said: its
+    /// driver gives it up only where the walk said an error, which
+    /// refuses the block (`WorkKept::innermost_attempt_is_a_part`). O(1).
+    pub fn innermost_attempt_is_a_part(&mut self) {
+        let members = self.writer.builder.members_made();
+        self.kept.innermost_attempt_is_a_part(members);
     }
+}
 
-    /// The driver stands at `spot` from here (`Check::at`). O(1).
-    pub(crate) fn stand_at(&mut self, spot: Spot) {
-        self.standing = spot;
+/// What the layer of work lends the layers of the rules above it and no
+/// one else: each of its parts, read or written, and all of them apart
+/// (`working`). It forwards no operation: an operation of the layer is a
+/// method of the part it reads (`WorkKept`, `State`, `Writer`,
+/// `Entries`) or, where it reads several, of the view (`Working`).
+/// `luminus_rules` does not re-export this trait, so whoever drives the
+/// rules, which depends on `luminus_rules` alone, cannot name it. Each
+/// method is O(1).
+pub trait HoldsWork<'s> {
+    /// Its parts, lent apart.
+    fn working(&mut self) -> Working<'_, 's>;
+    /// The writer of the block in work, read.
+    fn work(&self) -> &Writer<'s>;
+    /// The writer of the block in work.
+    fn work_mut(&mut self) -> &mut Writer<'s>;
+    /// The machine of evaluation and the region, read.
+    fn state(&self) -> &State<'s>;
+    /// The machine of evaluation and the region.
+    fn state_mut(&mut self) -> &mut State<'s>;
+    /// The open entries of the block in work, read.
+    fn entries(&self) -> &Entries;
+    /// The open entries of the block in work.
+    fn entries_mut(&mut self) -> &mut Entries;
+    /// What the layer keeps beside them, read.
+    fn work_kept(&self) -> &WorkKept<'s>;
+    /// What the layer keeps beside them.
+    fn work_kept_mut(&mut self) -> &mut WorkKept<'s>;
+
+    /// Asks the machine of evaluation with the block in work it reads,
+    /// the two lent at once. O(1) beside what `ask` costs.
+    fn evaluating<T>(&mut self, ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T) -> T {
+        let working = self.working();
+        ask(working.machine, working.writer)
     }
+}
 
-    /// Notes a site of the block in work a rule made, with the spot the
-    /// driver stands at. O(1).
-    pub(crate) fn site_made(&mut self, site: Site) {
-        self.sites_made.push((site, self.standing));
+impl<'s> HoldsWork<'s> for Work<'s> {
+    #[inline]
+    fn working(&mut self) -> Working<'_, 's> {
+        Working {
+            writer: &mut self.writer,
+            machine: &mut self.machine,
+            entries: &mut self.entries,
+            kept: &mut self.kept,
+        }
+    }
+    #[inline]
+    fn work(&self) -> &Writer<'s> {
+        &self.writer
+    }
+    #[inline]
+    fn work_mut(&mut self) -> &mut Writer<'s> {
+        &mut self.writer
+    }
+    #[inline]
+    fn state(&self) -> &State<'s> {
+        &self.machine
+    }
+    #[inline]
+    fn state_mut(&mut self) -> &mut State<'s> {
+        &mut self.machine
+    }
+    #[inline]
+    fn entries(&self) -> &Entries {
+        &self.entries
+    }
+    #[inline]
+    fn entries_mut(&mut self) -> &mut Entries {
+        &mut self.entries
+    }
+    #[inline]
+    fn work_kept(&self) -> &WorkKept<'s> {
+        &self.kept
+    }
+    #[inline]
+    fn work_kept_mut(&mut self) -> &mut WorkKept<'s> {
+        &mut self.kept
     }
 }
 
@@ -444,7 +304,7 @@ impl<'s> Layer<'s> for Work<'s> {
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.state.stack()
+        self.machine.stack()
     }
 }
 
@@ -520,11 +380,11 @@ impl<'s, L: Layer<'s>> luminus_structures::setting::Setting<L> for StepsWhole {
     type Before = u64;
 
     fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> u64 {
-        check.work_layer().state.steps_whole()
+        check.work_layer().machine.steps_whole()
     }
 
     fn put_back(left: u64, check: &mut L, _: luminus_structures::setting::Bracket) {
-        check.work_layer().state.steps_back(left);
+        check.work_layer().machine.steps_back(left);
     }
 }
 
@@ -534,7 +394,7 @@ impl<'s> Work<'s> {
     /// The block in work with its open entries, as one part.
     fn block(&mut self) -> Block<'_, 's> {
         Block {
-            writer: &mut self.work,
+            writer: &mut self.writer,
             entries: &mut self.entries,
         }
     }
@@ -550,26 +410,14 @@ impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
         let block = self.block().mark();
         let Self {
             // Marked as one part (`Block`).
-            work: _,
+            writer: _,
             entries: _,
-            state: machine,
-            limits,
-            serials,
-            // The driver says where it stands, and a site made stays in
-            // the builder, given up or not.
-            standing: _,
-            sites_made: _,
-            // Made with the check.
-            in_force: _,
-            // Told whatever came of the attempt, as what was read.
-            rows_asked: _,
-            // A check is the one it is.
-            identity: _,
+            machine,
+            kept,
         } = self;
         WorkMark {
-            serial: serials.mark(),
+            kept: kept.mark(),
             block,
-            limits: *limits,
             state: machine.mark(),
         }
     }
@@ -578,30 +426,18 @@ impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
     /// limits, the machine, the entries made or given since, the members
     /// reserved since that no rule declared, and where the writer stood.
     fn checkpoint_back(&mut self, mark: WorkMark<'s>, _: Levels) {
-        let WorkMark {
-            serial,
-            block,
-            limits,
-            state,
-        } = mark;
-        self.serials.back(serial);
-        self.limits = limits;
-        self.state.back(state);
+        let WorkMark { kept, block, state } = mark;
+        self.kept.back(kept);
+        self.machine.back(state);
         self.block().back(block);
     }
 
     /// Keeps what this layer did since a mark. The region's own mark is
     /// the layer of conversion's, which keeps it.
     fn checkpoint_kept(&mut self, mark: WorkMark<'s>) {
-        let WorkMark {
-            serial,
-            block,
-            // The limits and the machine are as the attempt left them.
-            limits: _,
-            state,
-        } = mark;
-        self.serials.keep(serial);
-        self.state.keep(state);
+        let WorkMark { kept, block, state } = mark;
+        self.kept.keep(kept);
+        self.machine.keep(state);
         self.block().keep(block);
     }
 }
@@ -612,6 +448,6 @@ impl<'s> crate::layer::Ends<'s> for Work<'s> {
     /// Ends the check and gives back the block in work and the region,
     /// for the next check.
     fn into_beneath(self) -> (Writer<'s>, Region) {
-        (self.work, self.state.into_region())
+        (self.writer, self.machine.into_region())
     }
 }

@@ -62,7 +62,7 @@ use crate::value::{Local, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_structures::Map;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;

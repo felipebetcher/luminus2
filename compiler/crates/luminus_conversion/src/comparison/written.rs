@@ -22,7 +22,7 @@ use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
 use crate::value::{Head, Value};
 use luminus_terms::{Declaration, OneKind};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 impl<'s> Converting<'s> {
     /// Two values that wait on one head, compared as written: what

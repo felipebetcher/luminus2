@@ -11,7 +11,7 @@
 //! work; a rollback what was kept since. Space: the answers kept.
 
 use luminus_levels::{Keeping, LevelsKept};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::comparison::machine::Comparisons;
 use crate::comparison::readings::Comparing;

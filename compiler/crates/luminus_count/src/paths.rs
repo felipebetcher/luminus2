@@ -44,7 +44,7 @@ use luminus_conversion::class::{Answered, Held};
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::Aside;
 use luminus_terms::Class;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::{Refusal, Rule};
 
 impl<'s> Counting<'s> {

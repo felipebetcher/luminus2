@@ -16,7 +16,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::telescope::Telescope;
 use luminus_count::for_rules::CountingForRules;
 use luminus_work::builder::Fresh;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 

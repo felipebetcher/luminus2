@@ -58,7 +58,7 @@
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Declaration, Giving, Holds, Member, Read, Target, Unknown};
 pub use luminus_values::holds::{Below, Candidates};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::typed::Typed;

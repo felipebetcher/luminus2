@@ -16,7 +16,7 @@ use luminus_terms::{
     Binder, BinderLevel, Bound, Class, Default, Inferable, Kind, Term, Unknown, Variable,
 };
 use luminus_typing::for_rules::TypingForRules;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::Writing;
 use crate::value::{Environment, Local, Value};

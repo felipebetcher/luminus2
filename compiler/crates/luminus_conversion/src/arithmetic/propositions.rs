@@ -38,7 +38,7 @@ use luminus_structures::Integer;
 use luminus_terms::arithmetic::{Form, Guarded};
 use luminus_terms::{Known, Operation};
 use luminus_values::numbers::Computed;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 

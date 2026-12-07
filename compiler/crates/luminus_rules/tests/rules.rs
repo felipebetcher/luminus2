@@ -4,7 +4,7 @@
 use luminus_levels::LeastRanks;
 use luminus_rules::{
     Admissions, Blocked, Check, Conversion, End, Environment, Fault, Fresh, Given, Levels, Limits,
-    Refusal, Region, Value, Work, Wrong, attempt,
+    Refusal, Region, Value, Wrong, attempt,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -12,7 +12,7 @@ use luminus_terms::{
     TermBuilder, Variable,
 };
 use luminus_typing::for_rules::TypingForRules;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
 fn frozen(builder: TermBuilder) -> Block {
@@ -564,7 +564,7 @@ fn admitted(
 /// levels it is asked.
 fn checked(builder: TermBuilder<'_>) -> Check<'_> {
     Check::over(
-        Work::over(
+        luminus_work::layer::work_over(
             builder,
             Region::new(),
             Limits::default(),
@@ -834,10 +834,10 @@ fn a_step_of_an_attempt_given_up_is_refused() {
 fn a_statement_does_not_end_inside_an_attempt() {
     let mut check = checked(TermBuilder::new());
     let inside = given_up(&mut check, |check| {
-        assert_eq!(check.attempts(), 1);
+        assert_eq!(check.work_kept().attempts(), 1);
         settled(check)
     });
     assert!(matches!(inside, Err(Wrong::LeftOpen)));
-    assert_eq!(check.attempts(), 0);
+    assert_eq!(check.work_kept().attempts(), 0);
     assert!(settled(&mut check).is_ok());
 }

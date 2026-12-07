@@ -17,7 +17,7 @@
 
 use luminus_structures::natural;
 use luminus_terms::Known;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::Converting;
 use crate::value::{LiteralNode, Value};

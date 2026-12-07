@@ -96,7 +96,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Declaration, Known};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::Counting;
 use crate::log::StuckAt;

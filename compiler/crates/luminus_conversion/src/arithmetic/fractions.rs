@@ -60,7 +60,7 @@ use crate::value::{Global, Value};
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::Form;
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 

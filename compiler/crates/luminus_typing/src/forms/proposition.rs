@@ -28,7 +28,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::judgment::{JudgedFacts, Judgment, Premises};
 use luminus_conversion::layer::Aside;
 use luminus_terms::{Declaration, Member, Read, Target};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::value::{Arguments, Global, Local, RigidNode, Value};

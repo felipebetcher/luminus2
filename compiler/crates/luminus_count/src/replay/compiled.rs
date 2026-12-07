@@ -48,7 +48,7 @@ use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Term;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Refusal;
 use luminus_work::run::Spot;

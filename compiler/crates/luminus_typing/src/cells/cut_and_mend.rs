@@ -28,7 +28,7 @@ use luminus_terms::ConstructorNumber;
 use luminus_terms::{Known, Operation, WrittenPrimitive};
 use luminus_values::value::FieldAt;
 use luminus_work::builder::Fresh;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Spot;
 use luminus_work::run::{Refusal, Wrong};

@@ -70,7 +70,7 @@
 
 use crate::layer::Converting;
 use crate::value::{Arguments, Elimination, Head, Mention, Neutral, ReadingStart, Since, Value};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 

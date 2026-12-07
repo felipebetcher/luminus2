@@ -31,7 +31,7 @@ use crate::layer::Converting;
 use crate::types::walk::{Asked, Kept, Part, Property, Shape};
 use crate::value::{Mention, RigidNode, Value};
 use luminus_terms::{ConstructorNumber, Polarity};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;

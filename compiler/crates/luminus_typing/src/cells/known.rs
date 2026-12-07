@@ -9,7 +9,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::log::Instructed;
 use luminus_terms::Instruction;
 use luminus_terms::Known;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 

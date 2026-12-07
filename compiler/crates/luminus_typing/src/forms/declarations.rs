@@ -16,7 +16,7 @@ use crate::kernel::steps::in_attempt::InAttempt;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Declaration, Member, Read, Target, Term};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::steps::waiting::{Compared, Fitted};
 use crate::kernel::typed::{Expected, Typed};
@@ -306,7 +306,7 @@ impl<'s> Typing<'s> {
     /// the body was made in an attempt given up, and the two types where
     /// they do not fit.
     pub fn body_at_declared(&mut self, member: Member, body: Typed) -> Result<Defined, Refusal> {
-        self.alive(body.made.attempt)?;
+        self.work_kept().alive(body.made.attempt)?;
         let type_ = match self.work().declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
             _ => return Err(Wrong::Undeclared.into()),
@@ -825,7 +825,7 @@ impl InAttempt<DefiningBody> {
     pub fn answer<'s>(self, check: &mut Typing<'s>, body: Typed) -> Result<Defined, Refusal> {
         let defining = self.taken(check)?;
         let asked = check.asked_at(defining.expected)?;
-        check.alive(body.made.attempt)?;
+        check.work_kept().alive(body.made.attempt)?;
         check.body_fits(&body, asked)?;
         check.definition_ends(defining.begun, &body)?;
         Ok(Defined {

@@ -120,7 +120,7 @@ of its struct:
 
 | Layer | Where | Holds | Its rules |
 |---|---|---|---|
-| `Work` | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, the attempts, the limits, the rows and the rules of computation in force, made with the check | evaluating, the attempts, the entries, the rows |
+| `Work` | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, and beside them (`WorkKept`) the attempts, the limits, the rows and the rules of computation in force, made with the check | evaluating, the attempts, the entries, the rows |
 | `Converting` | `luminus_conversion` | the answers of conversion and the walk beside the region, the comparisons and walks in work, the rules of computation in force, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
 | `Counting` | `luminus_count` | the log of the count of uses, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
 | `Typing` | `luminus_typing` | what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
@@ -131,12 +131,15 @@ A layer reaches the one beneath by dereference, so a rule calls the
 rules beneath as its own; each layer is a crate, so none names a layer
 above it. What whoever drives the rules may call is what is public on
 the layers: the rules it runs and the reads that make nothing. What a
-layer offers only the layers above it is a trait of its crate
-(`for_rules.rs`, `TypingForRules` and the like) that `luminus_rules`
-does not re-export, so a driver, which depends on `luminus_rules`
-alone, cannot name it; the substrate a rule writes through, the
-writer of the block in work, the machine of evaluation and the open
-entries, is reached only through it. This is the signature of a
+layer offers only the layers above it is a trait of its crate that
+`luminus_rules` does not re-export, so a driver, which depends on
+`luminus_rules` alone, cannot name it. The layer of work lends its
+parts through it (`HoldsWork`): the writer of the block in work, the
+machine of evaluation, the open entries and what the layer keeps beside
+them (`WorkKept`), each apart or all at once (`Working`), and forwards
+no operation; the substrate a rule writes through is reached only
+through it. The layers above it still forward each operation through
+such a trait (`for_rules.rs`, `TypingForRules` and the like). This is the signature of a
 nucleus that a client cannot pass, as Andromeda's `nucleus.mli` over
 its internal modules and the abstract `thm` of an LCF kernel. What a
 rule hands its driver (`Typed`, `Expected`, the steps) has its fields
@@ -204,9 +207,9 @@ the check grows (`Nesting::nested`, `Layer::walk_stack`), so one bound holds
 over the walks of the rules and the checker's.
 
 Evaluation is no rule, and lives below the rules (`luminus_values`):
-the layer of work holds its state as one value (`Work::state`), asks it
+the layer of work holds its state as one part (`HoldsWork::state`), asks it
 to evaluate, force or open a value with the block in work beside
-(`Work::evaluating`), and changes the region only through `Values`
+(`HoldsWork::evaluating`), and changes the region only through `Values`
 (`State::values`): the values the rules make, the refinements they put
 in force and end, the answers they keep.
 Evaluation reads the block in work through the builder its writer

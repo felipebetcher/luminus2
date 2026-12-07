@@ -15,7 +15,7 @@ use luminus_count::for_rules::{CountingForRules, SubjectForRules};
 use luminus_count::log::{Subject, SubjectKind};
 use luminus_terms::{Class, Form, Inferable, Read, Target};
 use luminus_work::builder::Fresh;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 

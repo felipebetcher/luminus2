@@ -56,7 +56,7 @@ use luminus_terms::{
     Binder, Class, Default, Form, Inferable, Known, Primitive, Read, SequenceStatement,
     StatementCursor, Term,
 };
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};

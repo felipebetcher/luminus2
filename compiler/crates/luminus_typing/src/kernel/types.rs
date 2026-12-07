@@ -34,7 +34,7 @@ use luminus_count::records::Told;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Inferable, Kind, Read, Site, Target, Term};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 

@@ -21,7 +21,7 @@ use crate::enumerations::{
 };
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_typing::for_rules::TypingForRules;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
 use luminus_terms::{

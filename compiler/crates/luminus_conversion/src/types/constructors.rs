@@ -24,7 +24,7 @@ use crate::value::Value;
 use luminus_terms::Class;
 use luminus_terms::Read as _;
 use luminus_terms::{ConstructorNumber, Declaration};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;

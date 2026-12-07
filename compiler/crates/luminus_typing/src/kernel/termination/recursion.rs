@@ -17,7 +17,7 @@ use crate::value::{Local, Value};
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_structures::Part;
 use luminus_terms::Member;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Spot;
 use luminus_work::run::{Refusal, Wrong};
 

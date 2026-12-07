@@ -28,7 +28,7 @@
 //! Time and space: O(1), one lookup of the name the rules know.
 
 use luminus_terms::{Declaration, Known, Target};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 
 use crate::value::Value;

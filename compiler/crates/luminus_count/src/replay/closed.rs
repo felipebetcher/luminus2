@@ -43,7 +43,7 @@ use crate::value::Value;
 use crate::value::{Holding, Origin};
 use luminus_conversion::class::Held;
 use luminus_structures::Map;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;

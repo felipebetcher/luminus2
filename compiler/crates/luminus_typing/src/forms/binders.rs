@@ -67,7 +67,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Binder, Class, Default, Kind, Kinded, Name, Read, Variable};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::in_attempt::InAttempt;

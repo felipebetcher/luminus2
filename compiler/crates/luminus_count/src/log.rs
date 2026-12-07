@@ -97,7 +97,7 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Class, Instruction, Kind, Kinded, Member};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::action::{FunctionMark, Ran, Reason};
 use crate::evaluate::Kinding;
@@ -207,7 +207,7 @@ impl MarkInside {
 /// opening an attempt given up inside it took back is closed by nothing
 /// more: the state it would restore is restored.
 #[derive(Debug)]
-pub struct Opened(u32, luminus_work::layer::Identity);
+pub struct Opened(u32, luminus_work::kept::Identity);
 
 /// A record opened for a part walked apart, and where its events begin.
 #[derive(Debug)]
@@ -2040,7 +2040,7 @@ impl<'s> Counting<'s> {
     /// here on, and where a site made from here on was made.
     pub fn at(&mut self, place: Spot) {
         self.count.place = place;
-        self.stand_at(place);
+        self.work_kept_mut().stand_at(place);
     }
 
     /// Announces a part that a rule will be given once it is walked: the
@@ -2048,7 +2048,7 @@ impl<'s> Counting<'s> {
     /// opens or a field is read of. A subject no rule takes is nothing.
     pub fn subject(&mut self) -> Subject {
         let raised = self.raised();
-        let attempt = self.attempt_now();
+        let attempt = self.work_kept().attempt_now();
         if !self.count.positions.counted() {
             return Subject(None, raised, attempt);
         }
@@ -2065,7 +2065,7 @@ impl<'s> Counting<'s> {
         Raised {
             new: self.count.new_values,
             undecided: self.count.undecided.len() as u32,
-            attempt: self.attempt_now(),
+            attempt: self.work_kept().attempt_now(),
             captures: self.count.captures.len() as u32,
         }
     }
@@ -2131,7 +2131,7 @@ impl<'s> Counting<'s> {
     /// an attempt given up.
     pub fn stands_leaning(&mut self, began: &Began, spot: Spot) -> Result<(), Wrong> {
         let mark = began.raised();
-        self.alive(mark.attempt)?;
+        self.work_kept().alive(mark.attempt)?;
         if self.verdict_since(mark) == Verdict::NoTerm {
             return Err(Wrong::NewValueInsideExpression);
         }
@@ -2151,7 +2151,12 @@ impl<'s> Counting<'s> {
         new_value_stands: bool,
     ) -> WalkGave {
         self.count.walks_unsaid += 1;
-        WalkGave::new(verdict, members, self.attempt_now(), new_value_stands)
+        WalkGave::new(
+            verdict,
+            members,
+            self.work_kept().attempt_now(),
+            new_value_stands,
+        )
     }
 
     /// The calls typed in a statement that ends and bound nowhere that
@@ -2168,7 +2173,7 @@ impl<'s> Counting<'s> {
     /// Refuses a subject that gives a new value: a value a rule looks at
     /// has a name (`language/syntax.md`, Blocks).
     pub(crate) fn names_its_value(&self, subject: &Subject) -> Result<(), Wrong> {
-        self.alive(subject.2)?;
+        self.work_kept().alive(subject.2)?;
         match self.verdict_since(subject.1) {
             // Where no such call may stand it is refused as one where
             // nothing runs, and this rests on that.
@@ -2273,7 +2278,7 @@ impl<'s> Counting<'s> {
     /// Opens a bracket of a driver (`Driver`). O(1).
     pub(crate) fn bracket_opens(&mut self) -> Opened {
         self.count.brackets += 1;
-        Opened(self.count.brackets - 1, self.identity())
+        Opened(self.count.brackets - 1, self.work_kept().identity())
     }
 
     /// Closes a bracket: whether it was open still, which it is unless an
@@ -2282,7 +2287,7 @@ impl<'s> Counting<'s> {
     /// the place of the one lent, closes nothing, and that check stands
     /// in a bracket from then on (`bracket_open`). O(1).
     pub(crate) fn bracket_closes(&mut self, opened: Opened) -> bool {
-        if opened.1 != self.identity() {
+        if opened.1 != self.work_kept().identity() {
             self.replaced = true;
             return false;
         }
@@ -3093,7 +3098,7 @@ impl<'s> Counting<'s> {
     ///
     /// `Misplaced` where the walk was taken up in an attempt given up.
     pub fn walk_gives(&mut self, gave: WalkGave) -> Result<(), Wrong> {
-        self.alive(gave.attempt)?;
+        self.work_kept().alive(gave.attempt)?;
         self.walk_spent();
         let holds = Holds {
             verdict: gave.verdict,
@@ -3112,7 +3117,7 @@ impl<'s> Counting<'s> {
     /// call may stand, which a statement would have to hold; `Misplaced` where the walk was taken
     /// up in an attempt given up.
     pub fn given_nowhere(&mut self, gave: WalkGave, why: Nowhere) -> Result<(), Wrong> {
-        self.alive(gave.attempt)?;
+        self.work_kept().alive(gave.attempt)?;
         self.walk_spent();
         match (why, gave.verdict) {
             (Nowhere::Term, Verdict::Term) | (Nowhere::Jump, _) => Ok(()),
@@ -3214,7 +3219,7 @@ impl<'s> Counting<'s> {
         Began(
             self.entry(),
             self.raised(),
-            self.attempt_now(),
+            self.work_kept().attempt_now(),
             BeganBy::Began(number),
         )
     }
@@ -3227,7 +3232,7 @@ impl<'s> Counting<'s> {
     ///
     /// `Misplaced` where it is refused.
     pub(crate) fn began_taken(&mut self, began: &Began) -> Result<(), Wrong> {
-        self.alive(began.2)?;
+        self.work_kept().alive(began.2)?;
         match began.3 {
             BeganBy::Began(number)
                 if self.count.begun.last().map(|(open, _)| *open) == Some(number) =>

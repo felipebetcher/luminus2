@@ -86,7 +86,7 @@ use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{Known, Operation};
 use luminus_values::shape::Shapes;
 use luminus_work::certificate::Read;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 

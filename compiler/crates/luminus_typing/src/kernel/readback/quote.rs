@@ -70,7 +70,7 @@ use luminus_terms::{
     Inferable, JoinEnds, Kind, Primitive, Read as _, RestBound, Site, TakeBound, Target as Mention,
     Term, TermBuilder, Unknown, WrittenPrimitive,
 };
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use std::collections::BTreeMap;
 
 use crate::kernel::layer::Typing;

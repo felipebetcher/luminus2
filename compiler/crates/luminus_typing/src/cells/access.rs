@@ -15,7 +15,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Known, Memory};
 use luminus_values::enumerations::{ContentForm, ListForm, OptionForm};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 

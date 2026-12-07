@@ -108,7 +108,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Read, Term, Variable};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::evaluate::Arm;
 use crate::kernel::layer::Typing;

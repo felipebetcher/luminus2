@@ -45,7 +45,7 @@ use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Target as Import;
 use luminus_typing::for_rules::TypingForRules;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::Writing;
 use crate::value::Value;

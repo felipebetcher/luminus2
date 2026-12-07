@@ -10,7 +10,7 @@
 use crate::layer::Converting;
 use crate::reduction::spine::{DefinitionCalled, Spine, Stepped};
 use crate::value::{Elimination, Neutral, Value};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {

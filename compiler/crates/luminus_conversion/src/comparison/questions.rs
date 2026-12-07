@@ -31,7 +31,7 @@ use crate::layer::Aside;
 use crate::layer::Converting;
 use crate::value::{Arguments, Value};
 use luminus_terms::Unknown;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// How two values compare as they stand, solving nothing

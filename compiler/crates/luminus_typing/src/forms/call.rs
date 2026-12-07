@@ -169,7 +169,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Declaration, Inferable, Kind, Known, Term};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::readback::shape::DefaultShape;

@@ -14,7 +14,7 @@ use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Unknown;
 use luminus_work::entries::Entry;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;

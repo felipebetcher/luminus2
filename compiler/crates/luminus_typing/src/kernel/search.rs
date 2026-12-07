@@ -14,7 +14,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::unify::Equation;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::{Refusal, Wrong};
 
 /// A constructor that fits a value, asked before a split is written

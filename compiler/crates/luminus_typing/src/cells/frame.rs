@@ -27,7 +27,7 @@ use crate::value::{RigidNode, Value};
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Class, Known};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 

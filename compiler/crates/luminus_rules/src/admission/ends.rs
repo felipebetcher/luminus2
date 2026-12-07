@@ -44,7 +44,7 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_typing::for_rules::TypingForRules;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
 use luminus_structures::Set;
@@ -100,7 +100,7 @@ pub(in crate::admission) struct Ended {
 /// another; it has no method that lowers it but going back to a mark.
 #[must_use]
 pub struct ErrorsSaid {
-    check: luminus_work::layer::Identity,
+    check: luminus_work::kept::Identity,
     errors: u32,
 }
 
@@ -113,7 +113,7 @@ pub struct ErrorsSaidMark(u32);
 
 impl ErrorsSaid {
     /// The note of a check, of no error yet.
-    pub(in crate::admission) fn of(check: luminus_work::layer::Identity) -> Self {
+    pub(in crate::admission) fn of(check: luminus_work::kept::Identity) -> Self {
         Self { check, errors: 0 }
     }
 
@@ -398,7 +398,7 @@ impl<'s> Check<'s> {
         // A call that leans on a member not decided yet, bound nowhere,
         // is owed where the statement stands: the end of the block
         // refuses it where that member is an action.
-        let spot = self.driver_spot();
+        let spot = self.work_kept().driver_spot();
         self.statement_leans(spot);
         // A `type` it declared ends whole and judged.
         if !self.state().former_whole_all() || self.judging().is_some() {
@@ -515,7 +515,7 @@ impl<'s> Check<'s> {
         if member.index() < self.ended.members_before {
             return Err(Wrong::malformed());
         }
-        if self.may_take_back(member) {
+        if self.work_kept().may_take_back(member) {
             return Ok(MemberEnd::Owed(MemberOwed {
                 reads: None,
                 ..owed
@@ -747,14 +747,14 @@ impl<'s> Judged<'s> {
         // check is no word of this one.
         let refused = match check.bracket_open() {
             true => refused(Wrong::LeftOpen),
-            false if said.check != check.identity() => refused(Wrong::Misplaced),
+            false if said.check != check.work_kept().identity() => refused(Wrong::Misplaced),
             false if said.errors > 0 => refused(Wrong::Failed),
             false => end.refused(),
         };
         let levels = check.take_levels();
         check.take_rows_asked();
         let asked: Vec<StatedRow> = check.ended.rows_asked.iter().copied().collect();
-        let rows = *check.rows_stated();
+        let rows = *check.work_kept().rows_stated();
         if refused.is_some() || levels.is_none() {
             check.give_up_open();
         }

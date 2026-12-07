@@ -89,7 +89,7 @@
 //! arguments, each kept. Space: one answer for each type value asked.
 
 use luminus_terms::{Class, Declaration, Kind, Known};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::{Aside, Converting, Gives};
 use crate::types::walk::{Asked, Kept, Part as WalkPart, Property, Shape};

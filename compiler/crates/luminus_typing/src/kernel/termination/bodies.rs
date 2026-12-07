@@ -16,7 +16,7 @@ use crate::kernel::termination::recursion::LabelCall;
 use crate::value::{Arguments, Global, Local};
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Declaration, Giving, Member, Read};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// What a body in work is the body of.

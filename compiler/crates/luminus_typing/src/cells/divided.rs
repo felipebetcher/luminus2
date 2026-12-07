@@ -46,7 +46,7 @@ use crate::kernel::layer::Typing;
 use crate::value::Value;
 use luminus_conversion::addresses::AddressStep;
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 

@@ -14,7 +14,7 @@ use crate::reduction::spine::Stepped;
 use crate::value::Elimination;
 use crate::value::Value;
 use luminus_terms::Declaration;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;

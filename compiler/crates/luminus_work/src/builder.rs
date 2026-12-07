@@ -61,7 +61,7 @@ impl<'s> Writer<'s> {
     /// The node of a rule that is done: the one that exists, or the one
     /// written now.
     // tidy(handed_code): the rules writing a node of their own: a driver has the writer only by a
-    // shared reference (`Check::writer`), since only the rules make one (`Work::new`), so it cannot
+    // shared reference (`Check::writer`), since only the rules make one (`new_work`), so it cannot
     // call this
     pub fn write(&mut self, node: Fresh, make: impl FnOnce(&mut TermBuilder<'_>) -> Term) -> Term {
         match node.existing() {
@@ -160,8 +160,8 @@ impl<'s> Writer<'s> {
 
 impl<'s> Writer<'s> {
     /// The writer of a block written by hand, as the rules' tests
-    /// write one (`Work::over`); a check makes its own over a new
-    /// builder (`Work::new`), so whoever drives the rules has no writer
+    /// write one (`work_over`); a check makes its own over a new
+    /// builder (`new_work`), so whoever drives the rules has no writer
     /// but the one a check lends it to read.
     #[must_use]
     pub(crate) fn over(builder: TermBuilder<'s>) -> Self {

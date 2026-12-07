@@ -153,7 +153,7 @@
 //! end, and what was read.
 
 use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::enumerations::{Bool, BoundForm};
 use crate::types::class::Answer;

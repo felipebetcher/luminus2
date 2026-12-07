@@ -27,7 +27,7 @@ use luminus_terms::Read;
 use luminus_terms::Term;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 

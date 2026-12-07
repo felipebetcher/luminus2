@@ -36,7 +36,7 @@ use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
 use crate::value::{Arguments, Closure, Value};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// A side of two values that wait, opened for their comparison

@@ -13,7 +13,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::{BeganForRules, CountingForRules, WalkGaveForRules};
 use luminus_typing::for_rules::{TypedForRules, TypingForRules};
 use luminus_work::entries::Leaned;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 
 use luminus_terms::{Bound, Inferable, Read as _, Term, Unknown};
@@ -504,7 +504,7 @@ impl<'s> Writing<'s> {
         // refinement or one around it, and is fitted under that
         // refinement alone (`Check::in_scope_of`): what a branch entered
         // since learned shows nothing of the unknown.
-        self.alive(part.attempt())?;
+        self.work_kept().alive(part.attempt())?;
         let refined = self.entries().refinement(unknown).flatten();
         if self.entry_environment(unknown) != Some(part.environment())
             || self.refinement() != refined
@@ -565,7 +565,7 @@ impl<'s> Writing<'s> {
         unknown: Unknown,
         mut part: Typed,
     ) -> Result<Fitted<()>, Refusal> {
-        self.alive(part.attempt())?;
+        self.work_kept().alive(part.attempt())?;
         let solution = luminus_terms::Read::solution(&self.work(), unknown);
         let environment = self.entry_environment(unknown);
         let (Some(solution), Some(environment)) = (solution, environment) else {
@@ -884,7 +884,7 @@ impl<'s> Writing<'s> {
         name: Option<&str>,
     ) -> Result<(Local, Reserved), Refusal> {
         self.began_taken(&began)?;
-        self.alive(part.attempt())?;
+        self.work_kept().alive(part.attempt())?;
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         self.room(sequence, 1);
@@ -941,7 +941,7 @@ impl<'s> Writing<'s> {
         reserved: Reserved,
         gave: luminus_count::log::WalkGave,
     ) -> Result<luminus_count::log::WalkHeld, Refusal> {
-        self.alive(gave.attempt())?;
+        self.work_kept().alive(gave.attempt())?;
         self.walk_spent();
         let held = gave.held();
         let (verdict, members) = (held.verdict(), held.members());

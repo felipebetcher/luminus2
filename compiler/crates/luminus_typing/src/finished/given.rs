@@ -6,7 +6,7 @@
 
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Read as _, Term};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 
 use crate::kernel::entries::{ReadAs, ReadsBack};

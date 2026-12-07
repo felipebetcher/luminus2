@@ -36,7 +36,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Class, Kind};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};

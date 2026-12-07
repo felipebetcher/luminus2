@@ -57,7 +57,7 @@
 //! variables defined and the constructors taken apart. Space: the
 //! equations.
 
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::arithmetic::number_layers::Cancelled;
 use crate::comparison::undecided::Conversion;

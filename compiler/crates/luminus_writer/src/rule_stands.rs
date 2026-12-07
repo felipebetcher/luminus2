@@ -84,7 +84,7 @@
 //! with no unknown left
 
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
 use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term};
@@ -96,7 +96,7 @@ use crate::layer::Writing;
 use crate::value::{Environment, Instance, Local, Region, Value};
 use luminus_conversion::undecided::Conversion;
 use luminus_structures::Map;
-use luminus_work::layer::{Nesting, Work};
+use luminus_work::layer::Nesting;
 use luminus_work::rules_in_force::{
     Assignment, InForce, Key, Rule, Rules, RulesByBlock, Status, Symbol, Written,
     list_constructors, named,
@@ -181,7 +181,11 @@ pub fn rule_stands(
         rules: InForce::new(&with, Some(beyond)),
         rows: luminus_work::stated::RowsInForce::default(),
     };
-    let mut check = Writing::asking(Work::new(Region::new(), limits, in_force));
+    let mut check = Writing::asking(luminus_work::layer::new_work(
+        Region::new(),
+        limits,
+        in_force,
+    ));
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
     if !rule.read_by_conversion() {
@@ -1010,7 +1014,7 @@ impl<'s> Writing<'s> {
         let mut pairs: Vec<(&'s Arc<Rule>, usize, &'s Arc<Rule>)> = Vec::new();
         // The rule as the term read: each rule on its head at its root,
         // and each rule on the head of a call it holds, there.
-        let in_force = self.rules_of_computation();
+        let in_force = self.work_kept().rules_of_computation();
         let on = |symbol| {
             in_force
                 .on(symbol)

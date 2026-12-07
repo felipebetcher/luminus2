@@ -58,7 +58,7 @@ use luminus_conversion::checked::ComputedArgument;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::admission::check::Check;
 use crate::crossing::Prototype;

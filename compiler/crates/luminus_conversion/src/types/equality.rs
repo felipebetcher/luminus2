@@ -92,7 +92,7 @@
 //! side that is written.
 
 use crate::layer::Gives;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_terms::{

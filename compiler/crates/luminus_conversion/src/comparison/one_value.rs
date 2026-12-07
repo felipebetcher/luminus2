@@ -37,7 +37,7 @@ use crate::layer::Converting;
 use crate::types::walk::Shape;
 use crate::value::{Global, Head, Value};
 use luminus_terms::Read as _;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::{Refusal, Wrong};
 
 impl<'s> Converting<'s> {

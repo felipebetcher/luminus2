@@ -43,7 +43,7 @@ use crate::layer::Counting;
 use crate::log::Capture;
 use crate::value::{Local, Value};
 use luminus_conversion::judgment::{JudgedFacts, Judgment, Premises};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Rule;
 

@@ -20,7 +20,7 @@ use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
 use crate::value::{Arguments, Closure, Environment, Value};
 use luminus_terms::{Kinded, Term};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// What is done once the arguments of two runs are compared.

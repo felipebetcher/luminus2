@@ -11,7 +11,7 @@ use luminus_terms::Member;
 use luminus_terms::Read;
 use luminus_typing::termination::arguments::goes_down;
 use luminus_typing::termination::recursion::CycleMention;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 impl<'s> Check<'s> {

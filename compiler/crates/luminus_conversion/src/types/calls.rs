@@ -8,7 +8,7 @@ use crate::layer::Converting;
 use crate::types::telescope::Telescope;
 use crate::value::Value;
 use luminus_terms::Known;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 

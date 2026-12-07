@@ -7,7 +7,7 @@
 //! Cost: that of the walk, each answer kept in its memo.
 
 use luminus_terms::{Class, Polarity};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 
 use crate::layer::Converting;

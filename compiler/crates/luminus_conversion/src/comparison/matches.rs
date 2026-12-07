@@ -30,7 +30,7 @@ use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
 use crate::value::{Closure, Environment, Value};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 pub(super) struct ReadsRest<A> {

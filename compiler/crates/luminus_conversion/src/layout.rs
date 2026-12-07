@@ -70,7 +70,7 @@
 use luminus_structures::{Integer, natural};
 use luminus_terms::arithmetic::Form;
 use luminus_terms::{Class, ConstructorNumber, Declaration, Kind, Known, Table};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::arithmetic::numbers::Numeric;
 use crate::arithmetic::propositions::Relation;

@@ -26,7 +26,7 @@ use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Target as Import;
 use luminus_terms::Term;
 use luminus_terms::Unknown;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
 

@@ -18,7 +18,7 @@
 use crate::layer::Converting;
 use crate::value::{Rigid, Value};
 use luminus_terms::ConstructorNumber;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// What a field of a constructor of `Layout` is.

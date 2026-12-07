@@ -82,7 +82,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::scope::{Opened, Sequence, StatementAt};
@@ -730,7 +730,7 @@ impl<'s> Typing<'s> {
         sequence: &InAttempt<Sequence>,
         name: Option<Name>,
     ) -> Result<InAttempt<DeclaringLabel>, Refusal> {
-        self.alive(sequence.attempt())?;
+        self.work_kept().alive(sequence.attempt())?;
         let expected = sequence.expected().ok_or(Wrong::SequenceUnexpected)?;
         let result = self.asked_at(expected)?;
         let inside = self.work().environment(node);

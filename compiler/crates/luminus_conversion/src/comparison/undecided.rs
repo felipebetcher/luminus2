@@ -73,7 +73,7 @@ use crate::layer::Converting;
 use crate::value::Value;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Differ;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
@@ -273,7 +273,7 @@ impl<'s> Converting<'s> {
             found,
             expected,
             refined: self.refinement(),
-            attempt: self.attempt_now(),
+            attempt: self.work_kept().attempt_now(),
             fit: true,
         }
     }
@@ -294,7 +294,7 @@ impl<'s> Converting<'s> {
     ///
     /// `Misplaced` where it is not.
     pub(crate) fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
-        self.alive(comparison.attempt)?;
+        self.work_kept().alive(comparison.attempt)?;
         match self.in_force(comparison.refined) {
             true => Ok(()),
             false => Err(Wrong::Misplaced),

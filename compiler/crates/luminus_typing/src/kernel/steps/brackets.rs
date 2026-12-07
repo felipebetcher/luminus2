@@ -34,7 +34,7 @@ use luminus_terms::Member;
 use luminus_terms::Unknown;
 use luminus_work::builder::Fresh;
 use luminus_work::entries::Verdict;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
@@ -204,7 +204,7 @@ impl<'s> Typing<'s> {
     /// The same rule where the type was found from the value: the driver
     /// walked the value as `subject`, inside `Check::found_definition`.
     fn defined(&mut self, subject: &Subject, typed: &Typed) -> Result<(), Wrong> {
-        self.alive(subject.attempt())?;
+        self.work_kept().alive(subject.attempt())?;
         self.take_place(typed)?;
         let type_ = typed.type_();
         let value = self.value(typed).ok();
@@ -267,7 +267,7 @@ impl<'s> Typing<'s> {
             count: self.count_stood(),
             stood: self.stood(),
             refined: self.refinement(),
-            attempt: self.attempt_now(),
+            attempt: self.work_kept().attempt_now(),
         }
     }
 
@@ -297,7 +297,7 @@ impl<'s> Typing<'s> {
     }
 
     fn resume_begins(&mut self, later: &Later) -> Result<Resuming, Wrong> {
-        self.alive(later.attempt)?;
+        self.work_kept().alive(later.attempt)?;
         let aside = self.stand_where(later.stood)?;
         let refined = self.refinement();
         self.refine_to(later.refined);
@@ -589,7 +589,7 @@ impl<'s> Typing<'s> {
         inside: impl FnOnce(&mut D) -> T,
     ) -> Result<T, Wrong> {
         let check = driver.check();
-        check.alive(comparison.attempt())?;
+        check.work_kept().alive(comparison.attempt())?;
         let around = check.refinement();
         check.refine_to(comparison.refined());
         let opened = check.bracket_opens();

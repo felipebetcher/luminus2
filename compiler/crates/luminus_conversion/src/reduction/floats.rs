@@ -9,7 +9,7 @@
 //! reading met one (`different_after`, `Failure::refuted`)
 
 use luminus_terms::{Declaration, Known, NumberOf, Stating};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::Converting;
 use crate::value::{Elimination, Global, LiteralNode, RigidNode, Value};

@@ -25,7 +25,7 @@ use luminus_typing::typed::Typed;
 use luminus_work::builder::Fresh;
 use luminus_work::builder::NotFrozen;
 use luminus_work::builder::Writer;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
 use std::sync::Arc;
@@ -220,7 +220,9 @@ impl<'s> crate::admission::check::Check<'s> {
         if self.work().declaration(member).is_some() {
             return Err(Wrong::malformed().into());
         }
-        self.alive(type_.attempt()).map_err(Refusal::from)?;
+        self.work_kept()
+            .alive(type_.attempt())
+            .map_err(Refusal::from)?;
         // A type made under a refinement is a type there alone.
         if !self.in_force(type_.refined()) {
             return Err(Wrong::Misplaced.into());

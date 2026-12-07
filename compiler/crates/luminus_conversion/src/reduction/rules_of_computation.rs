@@ -67,7 +67,7 @@
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use std::sync::Arc;
 
 use luminus_terms::Stating;
@@ -184,7 +184,7 @@ impl<'s> Converting<'s> {
     /// The tree of the left sides on a member, of the rules with no
     /// condition or of those with one.
     fn tree_of(&self, global: Global, conditional: bool) -> Option<&'s Node> {
-        let in_force = self.rules_of_computation();
+        let in_force = self.work_kept().rules_of_computation();
         if !in_force.any() {
             return None;
         }

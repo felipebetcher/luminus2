@@ -75,7 +75,7 @@
 
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Checkable, Form, Inferable, Read, Term, TermBuilder, Unknown};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::waiting::Compared;
@@ -143,7 +143,7 @@ pub(crate) struct Made {
     /// (`Check::part`): the rule that takes it places them.
     pub(super) logged: Option<Logged>,
     /// The check it was made in, which alone takes it.
-    check: luminus_work::layer::Identity,
+    check: luminus_work::kept::Identity,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
     /// gave take (`Check::take`).
@@ -326,7 +326,7 @@ impl CheckedWaits {
             type_: expected.type_,
             made: Made {
                 refined: check.refinement(),
-                attempt: check.attempt_now(),
+                attempt: check.work_kept().attempt_now(),
                 ..found.made
             },
             value: found.value,
@@ -435,7 +435,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn expected(&self, type_: Value) -> Expected {
         Expected {
             type_,
-            attempt: self.attempt_now(),
+            attempt: self.work_kept().attempt_now(),
         }
     }
 
@@ -445,7 +445,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Misplaced` where it was made in an attempt given up.
     pub(crate) fn asked_at(&self, expected: Expected) -> Result<Value, Wrong> {
-        self.alive(expected.attempt)?;
+        self.work_kept().alive(expected.attempt)?;
         Ok(expected.type_)
     }
 
@@ -471,10 +471,10 @@ impl<'s> Typing<'s> {
                 depth,
                 position: self.position(),
                 logged: None,
-                check: self.identity(),
+                check: self.work_kept().identity(),
                 frame: false,
                 refined: self.refinement(),
-                attempt: self.attempt_now(),
+                attempt: self.work_kept().attempt_now(),
                 binder: self.innermost_binder(),
             },
             value: std::cell::Cell::new(None),
@@ -530,10 +530,10 @@ impl<'s> Typing<'s> {
         part: &Typed<C>,
         takes_frame: bool,
     ) -> Result<(), Wrong> {
-        if part.made.check != self.identity() {
+        if part.made.check != self.work_kept().identity() {
             return Err(Wrong::Misplaced);
         }
-        self.alive(part.made.attempt)?;
+        self.work_kept().alive(part.made.attempt)?;
         // What a branch learned holds of a part made under it, and only
         // where the branch's refinement is in force.
         if !self.in_force(part.made.refined) {
@@ -707,7 +707,7 @@ impl<'s> Typing<'s> {
     ///
     /// What the comparison refuses other than a mismatch.
     pub fn checked(&mut self, found: Typed, expected: Expected) -> Result<Checking<'s>, Refusal> {
-        self.alive(found.made.attempt)?;
+        self.work_kept().alive(found.made.attempt)?;
         let asked = self.asked_at(expected)?;
         let waits = CheckedWaits { found, expected };
         if waits.found.type_ == asked {
@@ -811,10 +811,10 @@ impl<'s> Typing<'s> {
                 depth,
                 position: self.position(),
                 logged: None,
-                check: self.identity(),
+                check: self.work_kept().identity(),
                 frame: false,
                 refined: self.refinement(),
-                attempt: self.attempt_now(),
+                attempt: self.work_kept().attempt_now(),
                 binder: self.innermost_binder(),
             },
             value: std::cell::Cell::new(None),

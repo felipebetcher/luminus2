@@ -37,7 +37,7 @@ use crate::layer::{Aside, Converting};
 use crate::value::{Global, Value};
 use luminus_structures::Integer;
 use luminus_terms::{FractionLaw, Known, Operation};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {

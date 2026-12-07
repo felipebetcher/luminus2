@@ -51,7 +51,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Acts, Declaration, Member, Read, Term};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::Counting;
 use crate::log::Raised;

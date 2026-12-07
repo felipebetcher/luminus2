@@ -6,7 +6,7 @@
 //! Time: a check is made in O(1). Space: what its layers keep.
 
 use luminus_levels::{Keeping, Ranks};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_writer::for_rules::WritingForRules;
 
 use crate::value::Region;
@@ -44,11 +44,14 @@ impl<'s> Check<'s> {
         ranks: impl Ranks + 'static,
         in_force: luminus_work::rules_in_force::InForceForBlock<'s>,
     ) -> Self {
-        Self::over(Work::new(region, limits, in_force), ranks)
+        Self::over(
+            luminus_work::layer::new_work(region, limits, in_force),
+            ranks,
+        )
     }
 
     /// A check of a block in work that only the rules make
-    /// (`WorkForRules`), as their tests write one by hand.
+    /// (`luminus_work::layer::new_work`), as their tests write one by hand.
     // tidy(handed_code): whoever finds the ranks, which `Ranks` says why the rules ask
     pub fn over(work: Work<'s>, ranks: impl Ranks + 'static) -> Self {
         let limits = work.limits();
@@ -79,14 +82,16 @@ impl<'s> Check<'s> {
         if std::mem::replace(&mut self.ended.errors_lent, true) {
             return None;
         }
-        Some(crate::admission::ends::ErrorsSaid::of(self.identity()))
+        Some(crate::admission::ends::ErrorsSaid::of(
+            self.work_kept().identity(),
+        ))
     }
 
     /// The rows the rules asked since this was last asked, each once, in
     /// the order first asked: whoever drives says what they rest on. The
     /// check keeps them all for the admission of the block (`ends.rs`).
     pub fn take_rows_asked(&mut self) -> Vec<StatedRow> {
-        let asked = self.rows_asked_since();
+        let asked = self.work_kept_mut().rows_asked_since();
         self.ended.rows_asked.extend(asked.iter().copied());
         asked
     }

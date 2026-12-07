@@ -31,7 +31,7 @@
 
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::WrittenPrimitive;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::parts::{PartAt, PartStep, Parts};

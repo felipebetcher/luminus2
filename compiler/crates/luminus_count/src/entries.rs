@@ -16,7 +16,7 @@ use luminus_work::entries::Made;
 use luminus_work::entries::MadeAs;
 use luminus_work::entries::Numbered;
 use luminus_work::entries::Verdict;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 impl<'s> Counting<'s> {
     /// Makes the row of an entry that stands for the kind of a function
@@ -33,7 +33,7 @@ impl<'s> Counting<'s> {
         let made = Made {
             unknown,
             as_,
-            spot: self.driver_spot(),
+            spot: self.work_kept().driver_spot(),
             refined: self.refinement(),
         };
         self.entries_mut().made.push(made);
@@ -60,7 +60,7 @@ impl<'s> Counting<'s> {
         if let Some(Entry::Kind { last: row }) = self.entries_mut().rows.get_mut(unknown.number()) {
             *row = last;
         }
-        if self.attempts() > 0 {
+        if self.work_kept().attempts() > 0 {
             self.entries_mut().kinds_found.push((unknown, before));
         }
         self.entries_mut().told.push(unknown);

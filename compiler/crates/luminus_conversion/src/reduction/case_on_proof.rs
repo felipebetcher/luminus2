@@ -12,7 +12,7 @@ use crate::reduction::spine::Spine;
 use crate::reduction::spine::Stepped;
 use crate::value::Elimination;
 use luminus_terms::Declaration;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {

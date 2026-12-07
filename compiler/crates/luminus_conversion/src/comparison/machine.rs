@@ -123,7 +123,7 @@ use crate::comparison::waiting::Opened;
 use crate::layer::Converting;
 use crate::value::{Blocking, Head, Value};
 use luminus_terms::Read as _;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// What the comparisons in work stand inside of, which a checkpoint

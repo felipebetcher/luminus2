@@ -30,7 +30,7 @@ use luminus_terms::Unknown;
 use luminus_terms::{Class, Name};
 use luminus_work::builder::Fresh;
 use luminus_work::entries::Verdict;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 

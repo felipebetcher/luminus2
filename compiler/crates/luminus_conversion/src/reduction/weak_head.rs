@@ -37,7 +37,7 @@ use crate::value::{
 use luminus_terms::Class;
 use luminus_terms::Unknown;
 use luminus_values::levels::Found;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Rule, Wrong};
 use std::marker::PhantomData;
@@ -60,7 +60,7 @@ impl<'s> Converting<'s> {
             // (`rules_of_computation.rs`), and whether the rules were asked of the
             // value it waits as.
             let mut asked = true;
-            if self.rules_of_computation().any() && self.is_stuck(value) {
+            if self.work_kept().rules_of_computation().any() && self.is_stuck(value) {
                 match self.nested(|check| check.read_on_the_way(from, value))? {
                     OnTheWay::Read(read) => {
                         from = read;

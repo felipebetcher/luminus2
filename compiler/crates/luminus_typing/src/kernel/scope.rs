@@ -25,7 +25,7 @@ use luminus_count::log::Raised;
 use luminus_terms::Unknown;
 use luminus_terms::{Bound, Name, Term};
 use luminus_work::builder::Fresh;
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// The names of a sequence, some bound: one frame that its statements
@@ -539,7 +539,7 @@ impl<'s> Typing<'s> {
         sequence: &mut Sequence,
         mark: Raised,
     ) -> Result<(), Wrong> {
-        self.alive(mark.attempt())?;
+        self.work_kept().alive(mark.attempt())?;
         let (new, undecided) = sequence.opened_at;
         let (marked_new, marked_undecided) = mark.counts();
         if marked_new < new || marked_undecided < undecided {

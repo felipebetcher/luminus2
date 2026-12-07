@@ -80,7 +80,7 @@ use crate::kernel::layer::{End, Kind, Levels, attempt, probe};
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{BinderLevel, Depth, Inferable, Read as _, Term};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::kernel::layer::Typing;
 use crate::value::{Environment, Refinement, Value};

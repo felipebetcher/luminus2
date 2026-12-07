@@ -28,7 +28,7 @@ use crate::value::Value;
 use luminus_structures::Integer;
 use luminus_terms::Known;
 use luminus_terms::arithmetic::{Form, Guarded};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// A reading kept open (`read_held_hypothesis`): the hypotheses of one

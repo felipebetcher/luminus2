@@ -27,7 +27,7 @@
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Form, Inside, Term};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 
 use crate::layer::Converting;
 use crate::value::Mention;

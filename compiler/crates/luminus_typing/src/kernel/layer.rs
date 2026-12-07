@@ -44,8 +44,8 @@ use luminus_count::log::Opened;
 use luminus_structures::Map;
 use luminus_structures::Part;
 use luminus_terms::Term;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::CheckpointPart;
+use luminus_work::layer::HoldsWork;
 pub use luminus_work::layer::Levels;
 
 use crate::kernel::memos::{TypingMemos, TypingMemosMark};
@@ -359,7 +359,7 @@ impl<'s, M> Open<'s, M> {
         let opened = check.bracket_opens();
         let rules = check.mark_whole();
         if kind == Kind::Part {
-            check.innermost_attempt_is_a_part();
+            check.working().innermost_attempt_is_a_part();
         }
         Self {
             opened,

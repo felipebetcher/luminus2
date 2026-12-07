@@ -17,7 +17,7 @@ use crate::comparison::undecided::Conversion;
 use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
 use crate::value::{Addressed, Elimination, Head, Neutral, Value};
-use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::HoldsWork;
 use luminus_work::run::Wrong;
 
 /// Where a level of two spines stands.
