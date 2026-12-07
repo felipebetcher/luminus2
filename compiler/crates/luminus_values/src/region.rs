@@ -16,9 +16,9 @@
 //! values past the mark.
 //!
 //! **Parts.** The region is seven parts, each the owner of its fields,
-//! which are private to its module: the nodes (`nodes.rs`, which the
+//! which are private to its module: the nodes (`nodes/tables.rs`, which the
 //! collection under it rewrites), the levels (`levels.rs`), the answers
-//! evaluation keeps (`answers.rs`), what each term reads (`reads.rs`),
+//! evaluation keeps (`answers.rs`), what each term reads (`reads/kept.rs`),
 //! the trail of cells (`cells.rs`), the run in work and what it wrote
 //! (`collect.rs`), and the readings and refinements (`readings.rs`).
 //! Every write is a method of the part that owns the field, and a
@@ -41,19 +41,19 @@ use crate::answers::{Kept, KeptAnswers, KeptAnswersMark};
 use crate::cells::{Cells, CellsMark};
 use crate::environment::{Arguments, Environment, Mention};
 use crate::levels::{Found, Level, LevelTables, LevelsMark};
-use crate::nodes::collect::{Collection, CollectionMark};
+use crate::nodes::tables::collect::{Collection, CollectionMark};
+use crate::nodes::tables::{Nodes, NodesMark};
 use crate::nodes::{
     Ap, ApNode, Cast, CastNode, Closure, ClosureNode, Constructed, ConstructedNode, Elimination,
     Flexible, FlexibleNode, Frame, FrameNode, Head, Instance, InstanceNode, Literal, LiteralNode,
     Local, LocalNode, LocalsMade, Magnitude, Neutral, NeutralNode, Origin, Over, Refinement, Rigid,
     RigidNode, RowNode, Suspended, SuspensionNode, Tuple, TupleNode, Words,
 };
-use crate::nodes::{Nodes, NodesMark};
 use crate::readings::{
     FinalityMark, Follows, MetMark, ReadingStart, Readings, ReadingsMark, RefinementNode,
     RuleInForce, Since,
 };
-use crate::reads::TermReadsKept;
+use crate::reads::kept::TermReadsKept;
 use crate::value::Value;
 use luminus_structures::Part as _;
 use luminus_terms::Unknown;
@@ -61,7 +61,7 @@ use luminus_terms::Unknown;
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
 pub struct Region {
-    /// The nodes of the values, by table (`nodes.rs`).
+    /// The nodes of the values, by table (`nodes/tables.rs`).
     pub(crate) nodes: Nodes,
     /// The levels read and the `max`es found (`levels.rs`).
     pub(crate) levels: LevelTables,
@@ -568,7 +568,7 @@ impl Region {
         answers.back(answers_mark);
         readings.back(readings_mark);
         collection.back(collection_mark);
-        cells.end(cells_mark, readings);
+        cells.end(cells_mark, readings.refining());
     }
 
     /// Keeps what was done since a checkpoint.
@@ -588,7 +588,7 @@ impl Region {
         answers.keep(mark.answers);
         readings.keep(mark.readings);
         collection.keep(mark.collection);
-        cells.end(mark.cells, readings);
+        cells.end(mark.cells, readings.refining());
     }
 
     /// The parts a cell written changes, and the readings that say

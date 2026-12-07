@@ -70,7 +70,7 @@
 
 use crate::evaluate::state::State;
 use crate::limits::{Shortcut, Wrong};
-use crate::nodes::collect::Visitor;
+use crate::nodes::tables::collect::Visitor;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Flexible, Frame, Head, Instance, ListItems,
     LiteralNode, Neutral, ReadingStart, Region, RigidNode, Since, Suspended, Value,

@@ -72,7 +72,7 @@ use luminus_structures::{Id, Marks};
 
 use crate::answers::{KeptAnswers, YoungAnswers};
 use crate::cells::{Cell, Cells};
-use crate::nodes::Nodes;
+use crate::nodes::tables::Nodes;
 use crate::readings::Readings;
 use crate::value::{
     Ap, ApNode, Arguments, Cast, CastNode, Closure, ClosureNode, Constructed, ConstructedNode,

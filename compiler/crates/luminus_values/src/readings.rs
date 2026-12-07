@@ -41,8 +41,9 @@
 
 use crate::answers::{Kept, KeptAnswers, Reads};
 use crate::cells::{Cell, Cells};
-use crate::nodes::collect::Collection;
-use crate::nodes::{Flexible, Local, Neutral, Nodes, Refinement, Suspended};
+use crate::nodes::tables::Nodes;
+use crate::nodes::tables::collect::Collection;
+use crate::nodes::{Flexible, Local, Neutral, Refinement, Suspended};
 use crate::region::Region;
 use crate::value::Value;
 use luminus_structures::Table;
@@ -1171,7 +1172,7 @@ impl Readings {
     /// where the node is older than the run in work, for a collection
     /// to find what it holds.
     fn wrote(&self, cells: &mut Cells, collection: &mut Collection, cell: Cell) {
-        cells.wrote(cell, self);
+        cells.wrote(cell, self.refining());
         collection.wrote_cell(cell);
     }
 }
