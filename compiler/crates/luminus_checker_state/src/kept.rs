@@ -35,7 +35,7 @@
 //! takes an `Aside`, which only `aside` makes. A reading that uses an
 //! entry meets what the entry names where it reads it, whichever reading
 //! filled it, as the rules' answers tell the reading in work what they
-//! rested on only where they are read (`Region::answer`).
+//! rested on only where they are read (`Values::answer`).
 //!
 //! Cost: a stamp is one word; whether it holds is O(the refinements in
 //! force). A filling set aside costs one truncation of the record.

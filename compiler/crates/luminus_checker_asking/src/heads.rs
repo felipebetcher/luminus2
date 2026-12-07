@@ -84,7 +84,7 @@
 //! where it finds nothing so (`found_where_it_stands`): a probe on the
 //! way to an answer keeps nothing. Any other
 //! reading reads through `where_it_stands`: the rules note each unknown
-//! a reading meets unsolved where a rule needs its value (`Region::met`),
+//! a reading meets unsolved where a rule needs its value (`Readings::met`),
 //! so the door keeps what the answer rested on before it is used, and the
 //! parts that an unknown it rested on waits for through a comparison. A
 //! reading of a rule that takes a value apart is the one reader

@@ -362,7 +362,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
 }
 
 /// What an attempt given up forced is not read after it, whether the
-/// term was first asked inside it (the memo of `Region::suspended` is
+/// term was first asked inside it (the memo of `Nodes::suspended` is
 /// cut back) or before it (the trail empties the cell): an unknown
 /// solved one way inside the attempt and another way after it gives the
 /// second.

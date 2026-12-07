@@ -114,7 +114,7 @@
 //! make, and an answer for each shape.
 //!
 //! tidy(as_it_stands): a step of a comparison or of a decider's reading: an unknown it meets is
-//! noted (`Region::met`), and the one maker of "apart" or of a refutation answers blocked where its
+//! noted (`Readings::met`), and the one maker of "apart" or of a refutation answers blocked where its
 //! reading met one (`different_after`, `Failure::refuted`)
 
 use crate::enumerations::OptionForm;
@@ -709,7 +709,7 @@ impl<'s> Converting<'_, 's> {
             // A number of a type whose sign, width or precision is open
             // is named by no constructor: the call stays as it is, and a
             // comparison that asked waits on an unknown the type holds,
-            // which reading it notes (`Region::met`).
+            // which reading it notes (`Readings::met`).
             Ok(_) => {
                 self.unknown_left(word_type)?;
                 return Ok(None);
@@ -731,7 +731,7 @@ impl<'s> Converting<'_, 's> {
         };
         let Some((mut negative, mut magnitude)) = self.closed_integer(number)? else {
             // A number that waits on an unknown may be closed once it is
-            // solved: the read noted it (`Region::met`), and a comparison
+            // solved: the read noted it (`Readings::met`), and a comparison
             // that asked waits on it.
             return Ok(None);
         };

@@ -49,7 +49,7 @@
 //! way ended at a value of its own, a step taken again, it is whole where
 //! no rule is in force on its head (`Check::rules_on_head`).
 //!
-//! The mark is a waiting answer of the region (`Region::stuck`,
+//! The mark is a waiting answer of the region (`KeptAnswers::stuck`,
 //! `answers.rs`), kept with what its reading read. It hangs on each
 //! unknown the reading met, and solving one drops it. It is not read
 //! under a refinement that came in after it, which may give the head, or
@@ -75,7 +75,7 @@ use luminus_work::run::Wrong;
 
 /// The nodes of the spine of a neutral, from the lowest, which holds the
 /// head, to the neutral itself, and where the steps over it began to
-/// read, for the cell a step keeps (`Region::unfold_compared`). Only
+/// read, for the cell a step keeps (`Values::unfold_compared`). Only
 /// `Check::spine` makes one.
 pub(crate) struct Spine {
     nodes: Vec<Neutral>,
@@ -111,9 +111,9 @@ pub(super) struct Stepped {
 /// How a step's value is kept in the cell of its node.
 #[derive(Clone, Copy)]
 enum Keeping {
-    /// Resting on the refinements in force (`Region::unfold_compared`).
+    /// Resting on the refinements in force (`Values::unfold_compared`).
     Compared,
-    /// For as long as what it read holds (`Region::keep_computed`).
+    /// For as long as what it read holds (`Values::keep_computed`).
     Computed,
 }
 

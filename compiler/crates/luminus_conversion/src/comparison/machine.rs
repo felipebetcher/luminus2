@@ -81,7 +81,7 @@
 //! Time: the nodes of the two values it reads, each pair of values with a
 //! node once in a check, and for two values that wait the steps of their
 //! heads and one elimination for each level of their spines
-//! (`opened_side`, `Region::stuck`). Space: one entry for each such pair
+//! (`opened_side`, `KeptAnswers::stuck`). Space: one entry for each such pair
 //! found equal, and one rest on the stack of the machine for each pair
 //! waited on at one time, at most the depth of the two values.
 //!
@@ -101,7 +101,7 @@
 //! of calls, bounded at two levels, in this module.
 //!
 //! tidy(as_it_stands): the machine of conversion: a step of a comparison or of a decider's reading:
-//! an unknown it meets is noted (`Region::met`), and the one maker of "apart" or of a refutation
+//! an unknown it meets is noted (`Readings::met`), and the one maker of "apart" or of a refutation
 //! answers blocked where its reading met one (`different_after`, `Failure::refuted`)
 
 use crate::comparison::arguments::ArgumentsRest;

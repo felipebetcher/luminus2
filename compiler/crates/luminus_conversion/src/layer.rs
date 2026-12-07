@@ -201,7 +201,7 @@ impl<'s> Converting<'_, 's> {
     }
 
     /// Whether a rule of computation is in force, read as a refinement is
-    /// (`Region::rule_in_force`). O(the refinements in force).
+    /// (`Values::rule_in_force`). O(the refinements in force).
     pub(crate) fn rule_in_force(&mut self, rule: crate::value::RuleInForce) -> bool {
         self.machine.values().rule_in_force(rule)
     }

@@ -549,7 +549,7 @@ pub struct Shortcuts {
     /// `member`). Off, each mention evaluated is a new neutral or rigid.
     pub mentions: bool,
     /// A term a rule asks in an environment is its one value, the
-    /// suspension an argument of it is (`Region::suspended`), and the
+    /// suspension an argument of it is (`Nodes::suspended`), and the
     /// machine reads that suspension where a subject it reads at once
     /// has one (`luminus_values`, `machine.rs`, One value of a term). Off, a rule's term
     /// is evaluated again where it is asked, and the machine enters each
@@ -564,7 +564,7 @@ pub struct Shortcuts {
     /// (`Region::neutral_types`).
     pub neutral_types: bool,
     /// What an elimination gave on the weak head of what it eliminates is
-    /// read again (`Region::through`).
+    /// read again (`KeptAnswers::through`).
     pub through: bool,
     /// What the walk of a type found, its class among them, is read
     /// again (`Region::walked`).
@@ -580,7 +580,7 @@ pub struct Shortcuts {
     /// compared by their parts, and by their type where the parts differ.
     pub single: bool,
     /// A neutral found to open no further is not opened again while
-    /// nothing it read changed (`Region::stuck`).
+    /// nothing it read changed (`KeptAnswers::stuck`).
     pub stuck: bool,
     /// The head conversion compares a value that holds a case at, and
     /// whether it is a `match` that waits, is read again

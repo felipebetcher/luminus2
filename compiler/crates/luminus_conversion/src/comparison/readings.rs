@@ -6,7 +6,7 @@
 //! that reading met an unknown not solved yet is the pair of the turn,
 //! blocked on the unknown, since its solution may make the two one
 //! (Agda's `blockOnError`, `TypeChecking/Reduce.hs`). The region notes each
-//! unknown a read meets where it needs its value (`Region::met`), so no
+//! unknown a read meets where it needs its value (`Readings::met`), so no
 //! rule says by hand that it waited. A turn is one pair: `(?a, 1)`
 //! against `(2, 3)` differs, since the pair that differs read nothing
 //! open. A rule outside conversion that answers a difference begins its

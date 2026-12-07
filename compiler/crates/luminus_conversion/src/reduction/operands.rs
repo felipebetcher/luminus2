@@ -7,7 +7,7 @@
 //! Time: the operands, or the count's weak head and the array.
 //!
 //! tidy(as_it_stands): a step of a comparison or of a decider's reading: an unknown it meets is
-//! noted (`Region::met`), and the one maker of "apart" or of a refutation answers blocked where its
+//! noted (`Readings::met`), and the one maker of "apart" or of a refutation answers blocked where its
 //! reading met one (`different_after`, `Failure::refuted`)
 
 use crate::layer::Converting;

@@ -106,7 +106,7 @@ impl<'s> Typing<'_, 's> {
     /// A telescope over the binders of another, with a frame of its own,
     /// given the first `given` values the other was given. A frame is
     /// given each value once, so a value read in an environment of it is
-    /// the one value of its term there (`Region::suspended`): a walk over
+    /// the one value of its term there (`Nodes::suspended`): a walk over
     /// the binders of a telescope walks a telescope of its own, and none
     /// is copied.
     pub(crate) fn telescope_from(
