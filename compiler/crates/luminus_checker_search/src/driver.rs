@@ -54,6 +54,7 @@
 //! and cases only where the goal is not proved. Space: the hypotheses and
 //! the proof.
 
+use crate::view::Failing;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_rules::HoldsConverting;
@@ -67,7 +68,7 @@ use crate::answer::{Answer, Failure, Proof, Quietly, Refutation};
 use crate::contradiction::refuted;
 use crate::goal::{Aside, Danger, DriverAbove, Given, Goal, Split, Whole, Within, danger};
 use crate::one_constructor::one_constructor;
-use crate::report::{Failing, reported};
+use crate::report::reported;
 use crate::table::{Decider, Played, played_at};
 use crate::view::{SearchKept, Searching};
 use luminus_checker_asking::unify::{Own, in_own_scope};
@@ -132,12 +133,7 @@ pub fn decide(
     when: When,
 ) -> Stopping<Decision> {
     let at = at.place(&check.checker.here);
-    let given = check
-        .searching
-        .logs
-        .kept_decisions
-        .get(&own.unknown())
-        .map(|kept| kept.hypotheses.clone());
+    let given = check.searching.kept_hypotheses(own.unknown());
     let outcome = run(check, own, goal, at, when, given);
     // What the rules refused on the way is said where the hole stands.
     let outcome = outcome.map_err(|stop| blame(check.checker, stop, at))?;
@@ -899,13 +895,6 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
     }
 }
 
-/// The hypotheses of the scope a hole that waits keeps, to be decided
-/// again from them where it was made (`luminus_checker_asking`, `unify.rs`, `in_own_scope`).
-#[derive(Clone)]
-pub(crate) struct Kept {
-    hypotheses: Given,
-}
-
 /// A hole that waits on an unknown where `when` waits, keeping the
 /// hypotheses of its scope where it waited first; the driver of stages
 /// keeps the wait (`luminus_checker_tokens`, `stages.rs`, `stages`).
@@ -920,12 +909,7 @@ fn waits(
         && on != own.unknown()
         && let Some(scope) = scope
     {
-        searching
-            .logs
-            .kept_decisions
-            .insert_absent(own.unknown(), || Kept {
-                hypotheses: scope.into(),
-            });
+        searching.keep_hypotheses(own.unknown(), scope);
     }
     Outcome::Waits(on)
 }

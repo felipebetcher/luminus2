@@ -204,13 +204,13 @@ pub(crate) enum Said {
     /// message shows them, where it has some.
     Made(Message, String),
     /// A counterexample of arithmetic (`decided.rs`).
-    Counterexample(Box<crate::decided::Counterexample>),
+    Counterexample(Box<crate::said::Counterexample>),
     /// Two terms the equations in scope do not prove equal
     /// (`equality/`).
-    NotEqual(crate::equality::NotEqual),
+    NotEqual(crate::said::NotEqual),
     /// A part of a type of which a judgment does not hold
     /// (`judgment.rs`).
-    Judged(crate::judgment::Judged),
+    Judged(crate::said::Judged),
 }
 
 impl Said {

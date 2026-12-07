@@ -34,6 +34,7 @@ mod reading;
 mod refutation;
 mod rounds;
 
+use crate::said::NotEqual;
 use exchange::*;
 use proof::*;
 use reading::*;
@@ -43,7 +44,7 @@ use rounds::*;
 pub(crate) use exchange::Exchange;
 pub(crate) use given::{given, holds_equal, instance_given};
 pub(crate) use reading::intern;
-pub(crate) use refutation::{NotEqual, refuted_by_scope};
+pub(crate) use refutation::refuted_by_scope;
 pub(crate) use rounds::{Constructed, constructed};
 
 use luminus_checker_asking::view::Asking;
@@ -301,7 +302,7 @@ pub(crate) fn closure(check: &mut Searching<'_, '_>, goal: &goal::Goal<'_>) -> S
         Searched::Unproved(place, read, splits) => {
             let said = match opened.goal {
                 Goal::Equal { left, right, .. } => {
-                    answer::Said::NotEqual(NotEqual { left, right, place })
+                    answer::Said::NotEqual(NotEqual::new(left, right, place))
                 }
                 Goal::Empty => answer::Said::Made(
                     Message::new("the hypotheses in scope do not contradict each other"),

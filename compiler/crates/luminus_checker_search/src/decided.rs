@@ -32,7 +32,7 @@
 //! tokens whose parts and addresses are read (`token_facts.rs`,
 //! `of_atoms`); the step of each `length` of a
 //! content that the problem reads as an atom, in the order found
-//! (`contents.rs`, `length_steps`); and what the rules with a condition
+//! (`lemmas.rs`, `length_steps`); and what the rules with a condition
 //! prove of the atoms (`conditional.rs`, `steps`): their instances are
 //! equations of a closure kept for the goal, never hypotheses of the
 //! problem, and of each class that closure makes, each term it shares
@@ -80,25 +80,24 @@
 use crate::answer::{Answer, Failure, Proof, Said};
 use crate::goal::Goal;
 use crate::held::{Asked, Held, Solved};
+use crate::said::Counterexample;
+use crate::said::Template;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_decide::{Answer as Searched, decide};
-use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
-use luminus_rules::terms::Unknown;
 use luminus_rules::{StandsFor, Value};
-use luminus_structures::{Integer, Rational};
 
 use crate::view::Searching;
 use luminus_checker_asking::views::view_of;
 use luminus_checker_state::checker::{Answered as _, Reading as _, Stop, Stopping, Where};
-use luminus_names::names::At;
 use luminus_names::role_table::Role;
 
 /// The decider of a goal of arithmetic, where the rules' reading reads
@@ -285,14 +284,14 @@ fn from_hypotheses(
                 .into_iter()
                 .map(|place| hypotheses[place].1)
                 .collect();
-            let counterexample = Counterexample {
+            let counterexample = Counterexample::new(
                 template,
-                hole: goal.hole(),
-                goal: type_,
+                goal.hole(),
+                type_,
                 unknowns,
                 values,
-                hypotheses: hypotheses_read,
-            };
+                hypotheses_read,
+            );
             let undecided = std::mem::take(&mut held.undecided);
             Ok(Answer::Fails(Failure::refuted_by(
                 template.code(),
@@ -445,7 +444,7 @@ pub(crate) fn in_hand_bounds(
         bounded.push(local);
         let type_ = check.checker.rules.local_type(local);
         if let Some(fact) =
-            crate::contents::lemma(&mut check.asking(), Role::HeldBounded, &[type_, at])?
+            crate::lemmas::lemma(&mut check.asking(), Role::HeldBounded, &[type_, at])?
         {
             made.push(fact);
         }
@@ -658,222 +657,6 @@ pub(crate) fn closed_goal(
             Err(_) => Err(Answer::NotMine),
         },
     )
-}
-
-/// Which message a counterexample says: the goal reads a `depth`
-/// (LUS3006), a product of unknowns is broken by the values (LUS3008),
-/// or the goal fails (LUS3001).
-#[derive(Clone, Copy)]
-enum Template {
-    Depth,
-    Product,
-    Fails,
-}
-
-impl Template {
-    fn code(self) -> Code {
-        match self {
-            Template::Depth => Code::DepthNotBelowLevel,
-            Template::Product => Code::ArithmeticHoleNotDecided,
-            Template::Fails => Code::ArithmeticHoleFails,
-        }
-    }
-
-    fn section(self) -> &'static str {
-        match self {
-            Template::Depth => "proofs.md#depth",
-            Template::Product | Template::Fails => "proofs.md#decided-arithmetic",
-        }
-    }
-
-    fn text(self) -> &'static str {
-        match self {
-            Template::Depth => {
-                "the type reaches a mask whose bound is not below the level, or one nothing in scope bounds: `{goal}`, asked for by {asked}, fails where {values}; the hypotheses read are {hypotheses}"
-            }
-            Template::Product => {
-                "a product of numbers that are not closed is in play: `{goal}`, asked for by {asked}, read with each product as a number of its own fails where {values}, even with the facts of products, but only where {product}; the hypotheses read are {hypotheses}"
-            }
-            Template::Fails => {
-                "`{goal}`, asked for by {asked}, does not follow from the hypotheses in scope: they hold and it does not where {values}; the hypotheses read are {hypotheses}"
-            }
-        }
-    }
-}
-
-/// What the message of a failed goal of arithmetic is made from
-/// (`answer::Said`): the goal, the hole that asked for it, what each
-/// unknown of the problem stands for and its value in the solution, and
-/// the types of the hypotheses the problem read. Nothing of it is
-/// printed until the message is made.
-pub(crate) struct Counterexample {
-    template: Template,
-    hole: Unknown,
-    goal: Value,
-    unknowns: Vec<StandsFor>,
-    values: Vec<Rational>,
-    hypotheses: Vec<Value>,
-}
-
-impl Counterexample {
-    /// The types of the hypotheses the problem read.
-    pub(crate) fn hypotheses(&self) -> &[Value] {
-        &self.hypotheses
-    }
-
-    /// What a failed goal of arithmetic names (`language/proofs.md`,
-    /// Outcomes; `language/errors.md`): the goal, what asked for it, a
-    /// value of every atom, the hypotheses the problem read, and the
-    /// first product the values break, in its template; and the values
-    /// as a clause shows them (`values`). O(the atoms and the hypotheses
-    /// read, each as a term).
-    pub(crate) fn made(&self, check: &mut Checker<'_>) -> (Message, String) {
-        let goal = luminus_checker_report::printer::printed(check, self.goal);
-        let asked = asked_by(check, self.hole);
-        let atoms = self.atoms(check);
-        let shown = shown(&atoms);
-        let values_named = match atoms.is_empty() {
-            true => Named::Text("any values".to_owned()),
-            false => Named::Record(
-                atoms
-                    .into_iter()
-                    .map(|(atom, value)| (atom, Named::Text(value)))
-                    .collect(),
-            ),
-        };
-        let read: Vec<Named> = self
-            .hypotheses
-            .iter()
-            .map(|&type_| {
-                Named::Text(format!(
-                    "`{}`",
-                    luminus_checker_report::printer::printed(check, type_)
-                ))
-            })
-            .collect();
-        let hypotheses_named = match read.is_empty() {
-            true => Named::Text("none".to_owned()),
-            false => Named::List(read),
-        };
-        let message = Message::new(self.template.text())
-            .with("goal", Named::Text(goal))
-            .with("asked", Named::Text(asked))
-            .with("values", values_named)
-            .with("hypotheses", hypotheses_named)
-            .with("product", Named::Text(self.product_broken()));
-        (message, shown)
-    }
-
-    /// The values of the atoms, as a message that says it in a clause
-    /// shows them: `, where a = 3 and b = 0`, or nothing. O(the atoms,
-    /// each as a term).
-    pub(crate) fn values(&self, check: &mut Checker<'_>) -> String {
-        let atoms = self.atoms(check);
-        shown(&atoms)
-    }
-
-    /// Each atom the problem stands for, written as a term where the walk
-    /// stands, with its value in the solution: a number, `m/n` at the
-    /// rational sort. A product is not an atom. O(the atoms, and each as
-    /// a term).
-    fn atoms(&self, check: &mut Checker<'_>) -> Vec<(String, String)> {
-        let values = &self.values;
-        let mut atoms = Vec::new();
-        for (unknown, stands) in self.unknowns.iter().enumerate() {
-            let (atom, value) = match stands {
-                StandsFor::Natural(atom) | StandsFor::Fraction(atom) => {
-                    (*atom, values[unknown].clone())
-                }
-                StandsFor::Above(atom) => (*atom, values[unknown].minus(&values[unknown + 1])),
-                StandsFor::Below(_) | StandsFor::Made | StandsFor::Product(_) => continue,
-            };
-            atoms.push((
-                luminus_checker_report::printer::printed(check, atom),
-                value.to_string(),
-            ));
-        }
-        atoms
-    }
-
-    /// The first product the values break, with the value they give it,
-    /// or nothing.
-    fn product_broken(&self) -> String {
-        let values = &self.values;
-        self.unknowns
-            .iter()
-            .enumerate()
-            .find_map(|(unknown, stands)| {
-                let StandsFor::Product(factors) = stands else {
-                    return None;
-                };
-                let mut product = Rational::whole(Integer::ONE);
-                for factor in factors {
-                    product = product.times(&values[*factor as usize]);
-                }
-                (product != values[unknown]).then(|| {
-                    let factors: Vec<String> = factors
-                        .iter()
-                        .map(|factor| values[*factor as usize].to_string())
-                        .collect();
-                    format!("{} is not {}", factors.join(" * "), values[unknown])
-                })
-            })
-            .unwrap_or_default()
-    }
-}
-
-/// Atoms and their values in a clause: `, where a = 3 and b = 0`, or
-/// nothing.
-fn shown(atoms: &[(String, String)]) -> String {
-    let parts: Vec<String> = atoms
-        .iter()
-        .map(|(atom, value)| format!("`{atom}` = {value}"))
-        .collect();
-    match parts.as_slice() {
-        [] => String::new(),
-        [one] => format!(", where {one}"),
-        [rest @ .., last] => format!(", where {} and {last}", rest.join(", ")),
-    }
-}
-
-/// What asked for a hole, in words (`language/errors.md`): the `_` the
-/// program wrote, a binder a call leaves out, or what an operator owes.
-fn asked_by(check: &mut Checker<'_>, unknown: Unknown) -> String {
-    let Some(entry) = luminus_checker_state::checker::unknowns(check)
-        .get(unknown)
-        .cloned()
-    else {
-        return "the checker".to_owned();
-    };
-    // The place of a hole is read in its own statement.
-    let written = check.here.written(entry.place);
-    let operator = match written.at {
-        At::Node(node) => written.statement.expression(node).operation().is_some(),
-        At::Text(_) | At::First(_) | At::Before(_) => false,
-    };
-    match &entry.role {
-        luminus_checker_state::unknowns::Purpose::Hole => "the `_` written here".to_owned(),
-        luminus_checker_state::unknowns::Purpose::Binder {
-            name: Some(name), ..
-        } if operator => {
-            format!("`{name}`, which the operator owes")
-        }
-        luminus_checker_state::unknowns::Purpose::Binder {
-            name: Some(name), ..
-        } => {
-            format!("`{name}`, a binder the call leaves out")
-        }
-        luminus_checker_state::unknowns::Purpose::Late
-        | luminus_checker_state::unknowns::Purpose::Binder { .. }
-        | luminus_checker_state::unknowns::Purpose::Token { .. }
-        | luminus_checker_state::unknowns::Purpose::Made
-        | luminus_checker_state::unknowns::Purpose::Part
-        | luminus_checker_state::unknowns::Purpose::Place { .. }
-        | luminus_checker_state::unknowns::Purpose::Left
-        | luminus_checker_state::unknowns::Purpose::Kind
-        | luminus_checker_state::unknowns::Purpose::LoopValue { .. }
-        | luminus_checker_state::unknowns::Purpose::Failed(_) => "the checker".to_owned(),
-    }
 }
 
 /// The search refuted the problem of every hypothesis but not that of

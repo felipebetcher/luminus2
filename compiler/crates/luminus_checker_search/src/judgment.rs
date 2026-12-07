@@ -27,13 +27,14 @@
 //! judgment's head in scope, and a search for each premise owed. Space:
 //! the instances used.
 
+use crate::said::Judged;
 use crate::view::Searching;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_diagnostics::{Code, Message};
+use luminus_diagnostics::Code;
 use luminus_rules::HoldsConverting;
 use luminus_rules::{FactRead, JudgedFacts, Judgment, Premises, Value};
 
@@ -184,34 +185,10 @@ fn fails(judgment: Judgment, (judged, failing): (Value, Value)) -> Failure {
     Failure::refuted_by(
         code,
         section,
-        Said::Judged(Judged {
-            template,
-            judged,
-            failing,
-        }),
+        Said::Judged(Judged::new(template, judged, failing)),
         Vec::new(),
         Vec::new(),
     )
-}
-
-/// What the message of a judgment that does not hold is made from
-/// (`answer::Said`): its template, the type judged and the part that
-/// fails, printed only when the message is made.
-pub(crate) struct Judged {
-    template: &'static str,
-    judged: Value,
-    failing: Value,
-}
-
-impl Judged {
-    /// The message, the type and the part printed where the walk stands.
-    pub(crate) fn message(&self, check: &mut Checker<'_>) -> Message {
-        let type_ = luminus_checker_report::printer::printed(check, self.judged);
-        let part = luminus_checker_report::printer::printed(check, self.failing);
-        Message::new(self.template)
-            .with("type", luminus_diagnostics::Value::Text(type_))
-            .with("part", luminus_diagnostics::Value::Text(part))
-    }
 }
 
 /// The code, the section of its rule and the template of the error of a

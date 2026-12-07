@@ -53,7 +53,7 @@ pub(crate) fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stoppin
     }
     let mut hypotheses = Vec::new();
     for (local, type_) in in_hand_read(&mut check.asking(), value)? {
-        if let Some((proof, bound)) = contents::lemma(
+        if let Some((proof, bound)) = crate::lemmas::lemma(
             &mut check.asking(),
             Role::HeldBounded,
             &[type_, Value::Local(local)],
@@ -116,7 +116,7 @@ fn held_bounded(
         return Ok(None);
     }
     let Some((proof, bounded)) =
-        contents::lemma(&mut check.asking(), Role::HeldBounded, &[type_, value])?
+        crate::lemmas::lemma(&mut check.asking(), Role::HeldBounded, &[type_, value])?
     else {
         return Ok(None);
     };

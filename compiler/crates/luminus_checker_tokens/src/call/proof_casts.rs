@@ -935,7 +935,7 @@ fn waiting_hole(
         .unwrap_or("proofs.md#equal-types");
     check.searching.fails_saying(
         hole,
-        luminus_checker_search::report::Failing::Cast(types.0, types.1, section),
+        luminus_checker_search::view::Failing::Cast(types.0, types.1, section),
     );
     Ok(check.typing().value(&typed)?)
 }

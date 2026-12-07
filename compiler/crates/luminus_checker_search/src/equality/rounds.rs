@@ -19,6 +19,7 @@
 //! once, to the round that gives nothing new. Space: the calls reduced.
 
 use super::*;
+use crate::said::Place;
 
 /// A node of the class of a node that is a closed value: a number, or a
 /// constructor whose fields are closed. O(the class and what its

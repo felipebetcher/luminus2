@@ -183,7 +183,7 @@ fn fit_holes(check: &mut Searching<'_, '_>, first: usize, names: &[&str], expect
             let unknown = entry.unknown;
             check.searching.fails_saying(
                 unknown,
-                luminus_checker_search::report::Failing::Literal(expected.type_()),
+                luminus_checker_search::view::Failing::Literal(expected.type_()),
             );
         }
     }

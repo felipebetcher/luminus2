@@ -14,6 +14,7 @@
 #![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]
 
 pub mod answer;
+pub mod case_readers;
 pub mod cases;
 pub(crate) mod conditional;
 pub(crate) mod contents;
@@ -26,8 +27,10 @@ pub(crate) mod equality;
 pub(crate) mod goal;
 pub(crate) mod held;
 pub(crate) mod judgment;
+pub(crate) mod lemmas;
 pub(crate) mod one_constructor;
 pub mod report;
+pub(crate) mod said;
 pub mod table;
 pub(crate) mod token_facts;
 pub mod valid;

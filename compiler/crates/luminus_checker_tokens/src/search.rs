@@ -680,7 +680,7 @@ pub(crate) fn owed_proof(
     )?;
     check.searching.fails_saying(
         hole,
-        luminus_checker_search::report::Failing::Said(code, section, message),
+        luminus_checker_search::view::Failing::Said(code, section, message),
     );
     Ok(check.typing().value(&typed)?)
 }

@@ -12,6 +12,7 @@
 //! explanation) for a contradiction the closure finds. Space: the steps.
 
 use super::*;
+use crate::said::Place;
 
 /// The refutation of the innermost value in scope whose type no
 /// constructor of which can be built (rule 5 of `language/theory.md`,
@@ -474,52 +475,6 @@ fn cycle_refuted(
     ))
 }
 
-/// What the message of two terms not proved equal is made from
-/// (`answer::Said`): the two, printed only when the message is made,
-/// and where they differ (`differ_at`).
-pub(crate) struct NotEqual {
-    pub(super) left: Value,
-    pub(super) right: Value,
-    pub(super) place: Place,
-}
-
-impl NotEqual {
-    /// The message, the two sides printed where the walk stands.
-    pub(crate) fn message(&self, check: &mut Checker<'_>) -> Message {
-        let left = luminus_checker_report::printer::printed(check, self.left);
-        let right = luminus_checker_report::printer::printed(check, self.right);
-        Message::new(
-            "`{left}` and `{right}` are not proved equal by the equations in scope: they differ {place}",
-        )
-        .with("left", luminus_diagnostics::Value::Text(left))
-        .with("right", luminus_diagnostics::Value::Text(right))
-        .with("place", luminus_diagnostics::Value::Text(self.place.said()))
-    }
-}
-
-/// Where the two sides of a goal not proved differ: the argument taken
-/// at each head, outermost first, empty where they differ at their
-/// heads; or nothing said of where.
-pub(super) struct Place(pub(super) Option<Vec<usize>>);
-
-impl Place {
-    /// As a message says it.
-    fn said(&self) -> String {
-        let Some(path) = &self.0 else {
-            return String::new();
-        };
-        if path.is_empty() {
-            return "at their heads".to_string();
-        }
-        let places: Vec<String> = path
-            .iter()
-            .rev()
-            .map(|at| format!("argument {at}"))
-            .collect();
-        format!("at {}", places.join(" of "))
-    }
-}
-
 /// Where the two sides of a goal not proved differ: down the arguments
 /// of one head while all but one are equal.
 pub(super) fn differ_at(reader: &Reader, left: Node, right: Node) -> Place {
@@ -545,5 +500,5 @@ pub(super) fn differ_at(reader: &Reader, left: Node, right: Node) -> Place {
         one = one_arguments[*at];
         other = other_arguments[*at];
     }
-    Place(Some(path))
+    Place::along(path)
 }

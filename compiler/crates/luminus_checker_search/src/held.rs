@@ -233,7 +233,7 @@ impl Held {
             )?);
             let facts = self.facts.get_or_insert_default();
             made.extend(crate::token_facts::of_atoms(check, &new, facts)?);
-            made.extend(crate::contents::length_steps(&mut check.asking(), &new)?);
+            made.extend(crate::lemmas::length_steps(&mut check.asking(), &new)?);
             if let Some(stepping) = rules.as_deref_mut() {
                 let roots = crate::decided::typed_atoms(&mut check.asking(), &new)?;
                 if !roots.is_empty() {

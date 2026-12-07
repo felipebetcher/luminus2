@@ -11,6 +11,8 @@
 //! table by its trail. O(the fields) to mark and O(what changed) to take
 //! back. The view marks this part with those below (`Driver`).
 
+use crate::goal::Given;
+use luminus_diagnostics::{Code, Message};
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 use luminus_structures::Part;
@@ -61,14 +63,14 @@ pub trait HoldsSearching<'s>: HoldsAsking<'s> {
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// Each decided hole that waits, with the hypotheses of its scope it
-    /// is decided again from (`driver.rs`, `Kept`).
+    /// is decided again from (`Kept`).
     // tidy(table): no answer: the hypotheses of the scope a hole that waits is decided again from,
     // kept when it waited
-    kept_decisions: TrailedMap<Unknown, crate::driver::Kept>,
+    kept_decisions: TrailedMap<Unknown, Kept>,
     /// The holes a part left to the stages that say the part's own error
-    /// where they fail (`report.rs`, `Failing`).
+    /// where they fail (`Failing`).
     // tidy(table): no answer: what a hole a part left to the stages says where it fails
-    hole_fails: TrailedMap<Unknown, crate::report::Failing>,
+    hole_fails: TrailedMap<Unknown, crate::view::Failing>,
 }
 
 luminus_structures::field_setting!(
@@ -143,8 +145,25 @@ impl SearchKept {
     }
 
     /// A hole a part left to the stages says the part's own error where
-    /// it fails (`report.rs`, `Failing`).
-    pub fn fails_saying(&mut self, hole: Unknown, failing: crate::report::Failing) {
+    /// The hypotheses of the scope a hole that waits kept where it waited
+    /// first, to be decided again from them (`Kept`).
+    pub(crate) fn kept_hypotheses(&self, hole: Unknown) -> Option<Given> {
+        self.logs
+            .kept_decisions
+            .get(&hole)
+            .map(|kept| kept.hypotheses.clone())
+    }
+
+    /// A hole that waits keeps the hypotheses of its scope, where it
+    /// waits first (`Kept`).
+    pub(crate) fn keep_hypotheses(&mut self, hole: Unknown, scope: &[(Value, Value)]) {
+        self.logs.kept_decisions.insert_absent(hole, || Kept {
+            hypotheses: scope.into(),
+        });
+    }
+
+    /// it fails (`Failing`).
+    pub fn fails_saying(&mut self, hole: Unknown, failing: crate::view::Failing) {
         self.logs.hole_fails.insert(hole, failing);
     }
 
@@ -286,4 +305,30 @@ impl<'s> HoldsChecker<'s> for Searching<'_, 's> {
     fn bring_back(&mut self, aside: Self::Aside) {
         self.asking.bring_back(aside);
     }
+}
+
+/// The hypotheses of the scope a hole that waits keeps, to be decided
+/// again from them where it was made (`luminus_checker_asking`, `unify.rs`, `in_own_scope`).
+#[derive(Clone)]
+pub(crate) struct Kept {
+    hypotheses: Given,
+}
+
+/// What a hole that a part left to the stages says where its decider
+/// fails: the part's own error, in place of the decider's, since the
+/// part stood for it while the hole waited.
+#[derive(Clone)]
+pub enum Failing {
+    /// The fit of a literal at the type expected of it, whether or not
+    /// the checker computes it (`luminus_checker`, `literals.rs`, `converted`): LUS2015.
+    Literal(Value),
+    /// The proof of a cast between two types, found and expected
+    /// (`luminus_checker_tokens`, `proof_casts.rs`, `waiting_proof`): LUS2001 of them,
+    /// in the section of the rule that asked the cast
+    /// (`luminus_checker_state`, `CheckAsked`), Equal types where none
+    /// of its own did.
+    Cast(Value, Value, &'static str),
+    /// What the part says, with the section of its rule (`luminus_checker`, `rows.rs`, the
+    /// proof a `match` on a class of a quotient owes).
+    Said(Code, &'static str, Message),
 }

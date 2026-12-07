@@ -304,7 +304,7 @@ struct Level {
     variable: Local,
     decision: Decision,
     branches: Vec<ProofCase>,
-    no: Option<crate::cases::CaseBound>,
+    no: Option<crate::case_readers::CaseBound>,
     ended: bool,
 }
 
@@ -486,7 +486,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'_, 's>> for Chain<'_, '_> {
 fn single_field(
     check: &mut Asking<'_, '_>,
     probe: &luminus_rules::Probe,
-) -> Stopping<Option<crate::cases::CaseBound>> {
-    Ok(crate::cases::case_bound(check, probe)?
+) -> Stopping<Option<crate::case_readers::CaseBound>> {
+    Ok(crate::case_readers::case_bound(check, probe)?
         .filter(|bound| bound.fields.len() == 1 && bound.hypotheses.is_empty()))
 }

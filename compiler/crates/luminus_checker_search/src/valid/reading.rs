@@ -1150,7 +1150,7 @@ fn array(
     if !check.asking().converts_where_it_stands(left, right)? {
         return Ok(Err(Unread::Because(NOT_READ)));
     }
-    let Some((long, _)) = contents::reflexive(&mut check.asking(), of, left, right)? else {
+    let Some((long, _)) = crate::lemmas::reflexive(&mut check.asking(), of, left, right)? else {
         return Ok(Err(Unread::Because(NOT_READ)));
     };
     let made = luminus_checker_asking::unify::applied(

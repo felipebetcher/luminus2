@@ -123,7 +123,7 @@ pub(super) fn respected(
     // What it read waits on an unknown: the hole is left to the stages,
     // which decide it once the unknown is solved, and say what this says
     // where it fails.
-    let left = luminus_checker_search::report::Failing::Said(
+    let left = luminus_checker_search::view::Failing::Said(
         Code::CannotInfer,
         "syntax.md#application",
         owed(),

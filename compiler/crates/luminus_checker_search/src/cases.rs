@@ -4,7 +4,7 @@
 //! hypothesis waits on a `match`.
 //!
 //! **What a decider names** (`goal::Split`) is split first. A
-//! variable an inverted call waits on (`inverse`, `language/proofs.md`,
+//! variable an inverted call waits on (`case_readers.rs`, `inverse`; `language/proofs.md`,
 //! Decided equality, Inversion) is split whatever splits it comes from:
 //! every case but one gives the call another head than the value it is
 //! equal to, so disjointness refutes it, and the tree does not widen.
@@ -52,7 +52,7 @@
 //! that does not fit has no branch, so a type with indices splits as its
 //! `match` does. In each branch the variable is that constructor at new
 //! fields, each equation the rule binds a hypothesis for there is one of
-//! the branch (`case_bound`), the goal and the hypotheses that wait on it compute under the
+//! the branch (`case_readers.rs`, `case_bound`), the goal and the hypotheses that wait on it compute under the
 //! refinement, and the goal is asked of the driver again
 //! (`driver::proved`): the decider of its head, a contradiction, cases.
 //! The decider is asked at each node before it splits, as DPLL(T) asks
@@ -99,9 +99,8 @@
 //! read); then a probe and the driver's question at each node, the nodes
 //! at most the budget. Space: the proof, one branch for each node.
 
-use luminus_checker_asking::shapes::ConstructorHead;
+use crate::case_readers::{case_bound, waited_variable};
 use luminus_checker_asking::shapes::Former;
-use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_rules::HoldsConverting;
@@ -122,7 +121,7 @@ use crate::driver::When;
 use crate::goal::{Goal, Within};
 use crate::view::Searching;
 use crate::{answer, driver, goal};
-use luminus_checker_asking::shapes::{constructor_head, former_of};
+use luminus_checker_asking::shapes::former_of;
 use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
@@ -519,46 +518,6 @@ fn spent(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<bool> {
     Ok(crate::goal::budget(check, goal)?.split())
 }
 
-/// The variable with no value a value waits on by a `match` at its weak
-/// head, its type, and how many constructors that type splits into;
-/// none for any other value. What `bounds` and `inverse` probe.
-fn waited_variable(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
-    value: Value,
-) -> Stopping<Option<(Local, Value, usize)>> {
-    let weak = check.checker.rules.converting().weak_head(value)?;
-    let Some(neutral) = luminus_checker_asking::shapes::stuck(
-        &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        weak,
-    )?
-    else {
-        return Ok(None);
-    };
-    let shape = check.checker.rules.neutral(neutral);
-    let (Some(_), None, Some(variable)) = (
-        shape.elimination.and_then(EliminationShape::case),
-        shape.of,
-        shape.head.local(),
-    ) else {
-        return Ok(None);
-    };
-    if check
-        .checker
-        .rules
-        .converting()
-        .local_value(variable)
-        .is_some()
-    {
-        return Ok(None);
-    }
-    let type_ = check.checker.rules.local_type(variable);
-    Ok(check
-        .typing()
-        .constructors_split(type_)?
-        .map(|count| (variable, type_, count)))
-}
-
 /// The scrutinees of the `match`es the values wait on, in the order the
 /// walk meets them: each value read at its weak head once, through the
 /// arguments of a call or a constructor, the fields of a tuple and the
@@ -847,42 +806,6 @@ fn split_variable(
     }))
 }
 
-/// What a branch of a proof by cases binds where the probe of its
-/// constructor stands: its fields, and a new variable for each hypothesis
-/// the rule binds after them, of the `Equal` of its equation
-/// (`Probe::hypotheses`). The writer states these and no others
-/// (`luminus_rules`, `writer/proof.rs`). None where a field is no
-/// variable, or a hypothesis is bound and no declaration plays `Equal`.
-/// O(the fields and the hypotheses).
-pub fn case_bound(
-    check: &mut Asking<'_, '_>,
-    probe: &luminus_rules::Probe,
-) -> Stopping<Option<CaseBound>> {
-    let fields = probe.fields.clone();
-    let mut hypotheses = Vec::with_capacity(probe.hypotheses.len());
-    for equation in &probe.hypotheses {
-        let Some(equal) = check.checker.members.offered(Role::Equal) else {
-            return Ok(None);
-        };
-        let equal = luminus_checker_asking::library::value(check, equal)?;
-        let sides = [equation.left_type, equation.left, equation.right];
-        let type_ = luminus_checker_asking::unify::applied(
-            check,
-            luminus_rules::Callee::Value(equal),
-            &sides,
-        )?
-        .0;
-        hypotheses.push(check.checker.rules.writing().proof_binder(type_));
-    }
-    Ok(Some(CaseBound { fields, hypotheses }))
-}
-
-/// What a branch of a proof by cases binds (`case_bound`).
-pub struct CaseBound {
-    pub fields: Vec<Local>,
-    pub hypotheses: Vec<Local>,
-}
-
 /// A failure of a branch of a split, said of the goal as it was asked,
 /// `asked`, with its case first among the values it fails at
 /// (`decided.rs`, `counterexample`): the variable and the constructor the
@@ -1083,41 +1006,6 @@ fn split_decision(
             vec![ProofPart::Value(decision)],
         ),
     })))
-}
-
-/// Whether a call is inverted (`language/proofs.md`, Decided equality,
-/// Inversion): it waits on a `match` on a variable, and in every case
-/// the probe of `match` leaves, it computes to a value written with a
-/// constructor no other case gives. The variable and the head of each
-/// case; none otherwise. A definition by `match` on one parameter whose
-/// branches give distinct heads is one, and so is any call that reaches
-/// such a `match`, the syntax of no body read. Agda inverts by the
-/// clauses of a definition (`Agda.TypeChecking.Injectivity`); the probe
-/// reads the cases as the rules compute them. O(the constructors, a
-/// probe and a weak head each).
-pub(crate) fn inverse(
-    check: &mut Searching<'_, '_>,
-    call: Value,
-) -> Stopping<Option<(Local, Vec<ConstructorHead>)>> {
-    let Some((variable, type_, count)) = waited_variable(&mut check.asking(), call)? else {
-        return Ok(None);
-    };
-    let environment = check.checker.rules.writer().environment_now();
-    let mut heads: Vec<ConstructorHead> = Vec::with_capacity(count);
-    for number in luminus_rules::terms::ConstructorNumber::each(count) {
-        let asked = (type_, Value::Local(variable), number, environment);
-        let Some(head) = luminus_rules::Typing::probing(check, asked, |check, _| {
-            constructor_head(&mut check.asking(), call)
-        })?
-        else {
-            continue;
-        };
-        match head? {
-            Some(head) if !heads.contains(&head) => heads.push(head),
-            _ => return Ok(None),
-        }
-    }
-    Ok(Some((variable, heads)))
 }
 
 /// A goal that waits on a `match` on a value `e` that is no variable: `e`

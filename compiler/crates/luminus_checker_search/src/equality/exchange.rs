@@ -50,6 +50,7 @@
 //! round. Space: the equations stated and their steps.
 
 use super::*;
+use crate::said::Place;
 
 /// The closure of the hypotheses and the goal, and the proof it finds.
 // tidy(decides converts_with_parts_open): decided equality reads a goal: two sides that convert
@@ -174,7 +175,7 @@ pub(super) fn search(
                 &roots,
             )?;
             let read = calls_read(&reader);
-            return Ok(Searched::Unproved(Place(None), read, splits));
+            return Ok(Searched::Unproved(Place::unsaid(), read, splits));
         }
     };
     Ok(Searched::Found(writing.steps, result))
@@ -643,7 +644,7 @@ pub(super) fn splits_named(
             continue;
         }
         let call = reader.nodes[at].value;
-        if let Some((variable, _)) = crate::cases::inverse(check, call)?
+        if let Some((variable, _)) = crate::case_readers::inverse(check, call)?
             && !inverted.contains(&variable)
         {
             inverted.push(variable);

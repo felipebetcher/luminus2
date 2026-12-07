@@ -7,6 +7,7 @@
 //! Time: O(1) beside the message, which prints the values it names; the
 //! range of a literal's type O(its bits). Space: the message.
 
+use crate::view::Failing;
 use luminus_checker_state::checker::Checker;
 use luminus_rules::HoldsConverting;
 
@@ -110,25 +111,6 @@ pub(crate) fn reported(
         return luminus_checker_state::checker::Stop::Reported;
     }
     check.checker.error_found_by(code, section, at, message)
-}
-
-/// What a hole that a part left to the stages says where its decider
-/// fails: the part's own error, in place of the decider's, since the
-/// part stood for it while the hole waited.
-#[derive(Clone)]
-pub enum Failing {
-    /// The fit of a literal at the type expected of it, whether or not
-    /// the checker computes it (`luminus_checker`, `literals.rs`, `converted`): LUS2015.
-    Literal(Value),
-    /// The proof of a cast between two types, found and expected
-    /// (`luminus_checker_tokens`, `proof_casts.rs`, `waiting_proof`): LUS2001 of them,
-    /// in the section of the rule that asked the cast
-    /// (`luminus_checker_state`, `CheckAsked`), Equal types where none
-    /// of its own did.
-    Cast(Value, Value, &'static str),
-    /// What the part says, with the section of its rule (`luminus_checker`, `rows.rs`, the
-    /// proof a `match` on a class of a quotient owes).
-    Said(Code, &'static str, Message),
 }
 
 /// The sign and the words of a number as written.
