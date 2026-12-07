@@ -13,22 +13,31 @@
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs but those `runner::OWED`
-//! keeps out, which a run takes where a filter names them. `tunings=all` takes
-//! every tuning in the net of programs, as the run that closes a phase
-//! does; `tunings=certified` takes, in their place, the one where the
-//! replay checks the answers the search's index left.
+//! keeps out, which a run takes where a filter names them.
+//! `tunings=none`, `tunings=all` and `tunings=certified` are of the net
+//! of programs (`runner::Tunings`): none is the quick run, each program
+//! as written and nothing else; all is every tuning on every program and
+//! on the library, as the run that closes a phase takes it; certified
+//! takes, in their place, the one where the replay checks the answers
+//! the search's index left. None of them is the whole run of a task,
+//! before its commits land (`tests/CLAUDE.md`, Running, says which run
+//! is made when).
 //! `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table` are of
 //! meetings. The nets of a run are those it names with `net=`, or else
 //! those its options are of, or else both. Meetings makes one check of
 //! each kind (`meetings::select`), and every check with `pairs=all`.
 //!
-//! Each program is checked once as written, on every thread, and that one
-//! check serves both nets: its report is what the marks are held against
-//! and what each tuning and each rewrite must say again. Then the work of
-//! the two nets is one queue over the threads, the costliest first by an
-//! estimate from the time of that check, so no net waits for another and
-//! no piece ends the run alone.
-//! An estimate orders the work and changes no answer.
+//! Each program is checked once as written, and that one check serves
+//! both nets: its report is what the marks are held against and what
+//! each tuning and each rewrite must say again. The work of the run is
+//! one queue over the threads (`Shared::serve`), as cargo's queue of
+//! jobs: every check as written first, then the costliest piece ready,
+//! by an estimate from the time of the program's check as written. A
+//! program's tunings are ready when its check as written ends, and the
+//! meetings when the last one ends, since they are chosen over every
+//! program; so no net waits for another, no thread waits for a phase to
+//! end, and no piece ends the run alone. An estimate orders the work and
+//! changes no answer.
 //!
 //! A program under `syntax/` is read and not checked further; any other
 //! is checked in full. What the net of programs checks of a program:
@@ -58,9 +67,12 @@
 mod meetings;
 mod runner;
 
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Condvar, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use luminus_cli::{Report, available_threads, in_parallel};
@@ -110,10 +122,11 @@ struct First {
     met: Option<Result<(meetings::Original, meetings::Outcome), meetings::Outcome>>,
 }
 
-/// A piece of the work of a net.
+/// A piece of the work of a run.
 enum Work {
-    /// A program, by its place in the run, under a tuning, by its place
-    /// in `tunings`.
+    /// A program, by its place in the run, checked as written.
+    Written(usize),
+    /// A program under a tuning, by its place in `tunings`.
     Tuning(usize, usize),
     Job(meetings::Job),
 }
@@ -123,9 +136,76 @@ enum Done {
     /// How a program failed under a tuning, empty where it did not.
     Program(usize, String),
     Meetings(meetings::Outcome),
+    /// A piece of work that panicked outside the check it runs, which
+    /// fails the run.
+    Panicked(String),
+}
+
+/// A piece of work ready to be taken, with the estimate of its cost:
+/// the costliest is taken first, and of equal estimates the first made
+/// ready.
+struct Ready {
+    cost: Duration,
+    order: usize,
+    work: Work,
+}
+
+impl PartialEq for Ready {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Ready {}
+
+impl PartialOrd for Ready {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Ready {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.cost
+            .cmp(&other.cost)
+            .then(other.order.cmp(&self.order))
+    }
+}
+
+/// The work of a run as its threads share it: what is ready, what is
+/// taken and not ended, and what each piece ended with.
+struct Queue {
+    ready: BinaryHeap<Ready>,
+    /// How many pieces were made ready, which orders those of one
+    /// estimate.
+    made_ready: usize,
+    /// The pieces taken and not ended: none, with none ready, is the end
+    /// of the run, since only a piece that ends makes another ready.
+    running: usize,
+    /// The programs whose check as written has not ended.
+    unwritten: usize,
+    /// What the check of each program as written gave, once it ended.
+    firsts: Vec<Option<First>>,
+    /// The checks of meetings, once every program is checked as
+    /// written: what the checks made of the programs read, and how many
+    /// checks of the possible the run makes.
+    meetings: Option<(meetings::Outcome, meetings::Made)>,
+    done: Vec<Done>,
+}
+
+impl Queue {
+    fn push(&mut self, work: Work, cost: Duration) {
+        self.made_ready += 1;
+        self.ready.push(Ready {
+            cost,
+            order: self.made_ready,
+            work,
+        });
+    }
 }
 
 fn main() -> ExitCode {
+    let began = *STARTED;
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let mut named = Nets::default();
     let mut unknown = None;
@@ -190,92 +270,70 @@ fn main() -> ExitCode {
 
     // A panic is written with its program, not when it happens.
     std::panic::set_hook(Box::new(|_| {}));
-    let firsts = in_parallel(&programs, available_threads(), |(name, path)| {
-        on_large_stack(|| {
-            let mut first = First::default();
-            let start = Instant::now();
-            let read = caught(|| read(name, path, &run, &mut first));
-            // The check as written, its fixes and their tunings.
-            runner::COSTS.took(start.elapsed(), format!("{name}, as written"));
-            let read =
-                read.unwrap_or_else(|message| Err(format!("  the compiler panicked: {message}\n")));
-            if let Err(how) = read {
-                first.broken = Some(how);
-            }
-            first
-        })
-    });
-
-    let mut work: Vec<(Work, Duration)> = Vec::new();
+    let mut queue = Queue {
+        ready: BinaryHeap::new(),
+        made_ready: 0,
+        running: 0,
+        unwritten: programs.len(),
+        firsts: programs.iter().map(|_| None).collect(),
+        meetings: None,
+        done: Vec::new(),
+    };
+    // Every check as written before any other piece: the meetings are
+    // chosen once all of them ended.
+    for index in 0..programs.len() {
+        queue.push(Work::Written(index), Duration::MAX);
+    }
+    let shared = Shared {
+        programs: &programs,
+        run: &run,
+        queue: Mutex::new(queue),
+        woken: Condvar::new(),
+        kept: programs.iter().map(|_| OnceLock::new()).collect(),
+        originals: OnceLock::new(),
+        written: OnceLock::new(),
+    };
+    let threads = available_threads();
+    in_parallel(&vec![(); threads], threads, |()| shared.serve());
+    let Shared { queue, written, .. } = shared;
+    let queue = queue.into_inner().expect("no piece panics under the lock");
+    let written = written.get().copied().unwrap_or_default();
+    let (mut total, made) = queue.meetings.expect("the meetings are chosen at the end");
     let mut failed: Vec<String> = Vec::new();
     let mut owed_said: Vec<String> = Vec::new();
-    let mut tuned_failed: Vec<String> = Vec::new();
+    let mut tuned_failed: Vec<String> = programs.iter().map(|_| String::new()).collect();
     let mut broken: Vec<bool> = Vec::new();
-    let mut kept = Vec::new();
-    let mut read = Vec::new();
-    for (index, ((name, _), first)) in programs.iter().zip(firsts).enumerate() {
+    for ((name, _), first) in programs.iter().zip(queue.firsts) {
+        let first = first.expect("every program is checked as written");
         if let Some(how) = &first.broken {
             eprintln!("FAILED {name}\n{how}");
         }
         broken.push(first.broken.is_some());
         failed.push(first.failed);
         owed_said.push(first.owing);
-        tuned_failed.push(String::new());
-        if let Some((program, _)) = &first.kept {
-            for (tuning, (limits, _)) in tunings(run.tunings, &program.name).iter().enumerate() {
-                // A collection at every turn costs two or three times
-                // the check on most programs and thirty on the costliest,
-                // which the weight puts first; another tuning, about the
-                // check.
-                let times = if limits.tuning.collection.during == 0 {
-                    7
-                } else {
-                    1
-                };
-                work.push((Work::Tuning(index, tuning), first.took * times));
-            }
-        }
-        kept.push(first.kept);
-        read.extend(first.met);
     }
-    let (originals, jobs, mut total, made) = meetings::jobs(read, &run.meetings);
-    for (job, cost) in jobs {
-        work.push((Work::Job(job), cost));
-    }
-    work.sort_by_key(|(_, cost)| std::cmp::Reverse(*cost));
-
-    let done = in_parallel(&work, available_threads(), |(work, _)| {
-        let start = Instant::now();
-        let (done, named) = match work {
-            Work::Tuning(index, tuning) => {
-                let (program, report) = kept[*index].as_ref().expect("a program tuned is kept");
-                let (_, said) = tunings(run.tunings, &program.name)[*tuning];
-                let how = tuned(program, report, run.tunings, *tuning);
-                (
-                    Done::Program(*index, how),
-                    format!("{}, {said}", program.name),
-                )
-            }
-            Work::Job(job) => (
-                Done::Meetings(meetings::job(&originals, job, &run.meetings)),
-                job.named(&originals, &run.meetings),
-            ),
-        };
-        runner::COSTS.took(start.elapsed(), named);
-        done
-    });
-    for done in done {
+    let mut panicked = false;
+    for done in queue.done {
         match done {
             Done::Program(index, how) => tuned_failed[index].push_str(&how),
             Done::Meetings(outcome) => total.join(outcome),
+            Done::Panicked(how) => {
+                panicked = true;
+                eprintln!("{how}");
+            }
         }
     }
 
     let twice = runner::COSTS.write();
+    eprintln!(
+        "costs: the run took {:.0} s from its start, the checks as written {:.0} s of it",
+        began.elapsed().as_secs_f64(),
+        written.as_secs_f64()
+    );
     for failure in &twice {
         eprintln!("{failure}");
     }
-    let mut passed = !broken.contains(&true) && twice.is_empty();
+    let mut passed = !broken.contains(&true) && twice.is_empty() && !panicked;
     let checked = programs
         .iter()
         .filter(|(name, _)| !name.starts_with("syntax/") && !runner::beside(name))
@@ -335,6 +393,166 @@ fn main() -> ExitCode {
     }
 }
 
+/// What the threads of a run share.
+struct Shared<'run> {
+    programs: &'run [(String, PathBuf)],
+    run: &'run Run,
+    queue: Mutex<Queue>,
+    /// Rung where a piece ends: it may have made others ready, or ended
+    /// the run.
+    woken: Condvar,
+    /// The program and the report of its check as written, which its
+    /// tunings are held against, by its place in the run, once checked.
+    kept: Vec<OnceLock<(Program, Report)>>,
+    /// The programs the meetings rewrite, once every program is checked
+    /// as written.
+    originals: OnceLock<Vec<meetings::Original>>,
+    /// When the last check as written ended, from the start of the run.
+    written: OnceLock<Duration>,
+}
+
+impl Shared<'_> {
+    /// Takes the costliest piece ready and runs it, until no piece is
+    /// ready or taken. A thread with nothing ready waits for a piece to
+    /// end. O(log of the pieces ready) for each piece, under the lock.
+    fn serve(&self) {
+        loop {
+            let work = {
+                let mut queue = self.queue.lock().expect("no piece panics under the lock");
+                loop {
+                    if let Some(ready) = queue.ready.pop() {
+                        queue.running += 1;
+                        break Some(ready.work);
+                    }
+                    if queue.running == 0 {
+                        break None;
+                    }
+                    queue = self
+                        .woken
+                        .wait(queue)
+                        .expect("no piece panics under the lock");
+                }
+            };
+            let Some(work) = work else {
+                self.woken.notify_all();
+                return;
+            };
+            let done = caught(|| self.work(&work)).unwrap_or_else(|message| {
+                Some(Done::Panicked(format!(
+                    "FAILED the run\n  a piece of its work panicked: {message}\n"
+                )))
+            });
+            let mut queue = self.queue.lock().expect("no piece panics under the lock");
+            queue.running -= 1;
+            queue.done.extend(done);
+            if let Work::Written(index) = work {
+                self.written_ended(&mut queue, index);
+            }
+            drop(queue);
+            self.woken.notify_all();
+        }
+    }
+
+    /// Runs a piece of work, and gives what it found; a check as written
+    /// keeps what it gives in `Queue::firsts`, where it ends.
+    fn work(&self, work: &Work) -> Option<Done> {
+        let start = Instant::now();
+        let run = self.run;
+        let (done, kind, named) = match work {
+            Work::Written(index) => {
+                let (name, path) = &self.programs[*index];
+                let first = on_large_stack(|| {
+                    let mut first = First::default();
+                    let read = caught(|| read(name, path, run, &mut first));
+                    let read = read.unwrap_or_else(|message| {
+                        Err(format!("  the compiler panicked: {message}\n"))
+                    });
+                    if let Err(how) = read {
+                        first.broken = Some(how);
+                    }
+                    first
+                });
+                let mut queue = self.queue.lock().expect("no piece panics under the lock");
+                queue.firsts[*index] = Some(first);
+                drop(queue);
+                // The check as written, its fixes and their tunings.
+                (None, "as written", format!("{name}, as written"))
+            }
+            Work::Tuning(index, tuning) => {
+                let (program, report) = self.kept[*index].get().expect("a program tuned is kept");
+                let (_, said) = tunings(run.tunings, &program.name)[*tuning];
+                let how = tuned(program, report, run.tunings, *tuning);
+                (
+                    Some(Done::Program(*index, how)),
+                    said,
+                    format!("{}, {said}", program.name),
+                )
+            }
+            Work::Job(job) => {
+                let originals = self
+                    .originals
+                    .get()
+                    .expect("a job is made with its originals");
+                (
+                    Some(Done::Meetings(meetings::job(originals, job, &run.meetings))),
+                    "meetings",
+                    job.named(originals, &run.meetings),
+                )
+            }
+        };
+        runner::COSTS.took(start.elapsed(), kind, named);
+        done
+    }
+
+    /// Makes ready what the check of a program as written lets run: its
+    /// tunings, and once every program is checked, the meetings.
+    fn written_ended(&self, queue: &mut Queue, index: usize) {
+        let first = queue.firsts[index].get_or_insert_with(|| First {
+            broken: Some("  the run panicked around its check as written\n".to_owned()),
+            ..First::default()
+        });
+        let took = first.took;
+        if let Some((program, report)) = first.kept.take() {
+            let tuned = tunings(self.run.tunings, &program.name);
+            self.kept[index].get_or_init(|| (program, report));
+            for (tuning, (limits, _)) in tuned.iter().enumerate() {
+                // A collection at every turn costs two or three times
+                // the check on most programs and thirty on the costliest,
+                // which the weight puts first; nothing kept read again,
+                // about five times, since what the walk keeps is found
+                // again at each step; another tuning, about the check.
+                let times = if limits.tuning.collection.during == 0 {
+                    7
+                } else if !limits.tuning.shortcuts.kept {
+                    5
+                } else {
+                    1
+                };
+                queue.push(Work::Tuning(index, tuning), took * times);
+            }
+        }
+        queue.unwritten -= 1;
+        if queue.unwritten > 0 {
+            return;
+        }
+        let _ = self.written.set(STARTED.elapsed());
+        let read: Vec<_> = queue
+            .firsts
+            .iter_mut()
+            .filter_map(|first| first.as_mut().and_then(|first| first.met.take()))
+            .collect();
+        let (originals, jobs, total, made) = meetings::jobs(read, &self.run.meetings);
+        let _ = self.originals.set(originals);
+        for (job, cost) in jobs {
+            queue.push(Work::Job(job), cost);
+        }
+        queue.meetings = Some((total, made));
+    }
+}
+
+/// When the run started, which the costs it writes read.
+static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+
 /// Checks one program as written, and gives each net of the run what it
 /// keeps of that check.
 fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), String> {
@@ -383,7 +601,7 @@ fn tuned(program: &Program, report: &Report, run: Tunings, tuning: usize) -> Str
     let (limits, said) = tunings(run, &program.name)[tuning];
     let holds = caught(|| {
         let sources = program.sources(&Map::default())?;
-        tuning_holds(program, &sources, report, limits, said)
+        tuning_holds(program, &sources, report, (limits, run), said)
     })
     .unwrap_or_else(|message| Err(format!("  the compiler panicked {said}: {message}\n")));
     holds.err().unwrap_or_default()

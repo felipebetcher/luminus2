@@ -206,10 +206,36 @@ pub(crate) fn base(limits: Limits) -> Arc<Base> {
             .chain(tunings(Tunings::Certified, ""))
             .find(|(tuned, _)| *tuned == limits)
             .map_or("as written", |(_, said)| said);
-        COSTS.took(start.elapsed(), format!("the base of the library, {said}"));
+        COSTS.took(
+            start.elapsed(),
+            "the bases of the library",
+            format!("the base of the library, {said}"),
+        );
         base
     });
     Arc::clone(made)
+}
+
+/// The base a check under a tuning runs over. In the run of a commit
+/// it takes the modules of the library from the base of the default
+/// limits (`luminus_cli::Base::within`), as the checks as written left
+/// them, and checks the modules of the program within the tuning: a
+/// tuning checks what the program writes, and each module of the
+/// library is checked once in the run. The run that closes a phase
+/// checks the library within each tuning (`base`), as it tunes each file
+/// of the library. Made once for each tuning, on first use, O(1).
+fn tuned_base(run: Tunings, limits: Limits) -> Arc<Base> {
+    if run != Tunings::Commit || limits == Limits::default() {
+        return base(limits);
+    }
+    static WITHIN: Mutex<Vec<(Limits, Arc<Base>)>> = Mutex::new(Vec::new());
+    let mut within = WITHIN.lock().expect("no base is made under the lock");
+    if let Some((_, made)) = within.iter().find(|(made, _)| *made == limits) {
+        return Arc::clone(made);
+    }
+    let made = Arc::new(Base::within(&base(Limits::default()), limits, &[LIBRARY]));
+    within.push((limits, Arc::clone(&made)));
+    made
 }
 
 /// Checks the files of a program over the base of the limits given
@@ -217,7 +243,13 @@ pub(crate) fn base(limits: Limits) -> Arc<Base> {
 /// itself and reached through its roots (`Costs`), where the program's
 /// `std` is the library.
 pub(crate) fn check_over(program: &Program, limits: Limits, sources: &Sources) -> Report {
-    let report = base(limits).check(sources);
+    counted(program, limits, base(limits).check(sources))
+}
+
+/// Counts each module of the library a check of a program within these
+/// limits checked itself and reached through its roots (`Costs`), where
+/// the program's `std` is the library.
+fn counted(program: &Program, limits: Limits, report: Report) -> Report {
     if program
         .roots
         .iter()
@@ -231,9 +263,9 @@ pub(crate) fn check_over(program: &Program, limits: Limits, sources: &Sources) -
 /// Where the cost of a run of the programs went, said at its end so that
 /// a cost that grows is seen the day it grows: each module of the
 /// library a run checked through its roots, by how many times under each
-/// set of limits, and the costliest pieces of work. The count of checks
-/// is exact; a time only ranks. Each count is O(1) under a lock, once a
-/// module checked.
+/// set of limits, the time of each kind of piece of work, and the
+/// costliest pieces. The count of checks is exact; a time only ranks.
+/// Each count is O(1) under a lock, once a module checked.
 pub(crate) struct Costs {
     /// Each set of limits the run checked under, in the order first met.
     limits: Mutex<Vec<Limits>>,
@@ -241,8 +273,8 @@ pub(crate) struct Costs {
     /// with how many runs checked it under each set of limits, by its
     /// place in `limits`.
     modules: Mutex<Map<String, Vec<usize>>>,
-    /// Each piece of work, named, with how long it took.
-    work: Mutex<Vec<(Duration, String)>>,
+    /// Each piece of work, named, with its kind and how long it took.
+    work: Mutex<Vec<(Duration, &'static str, String)>>,
 }
 
 /// The costs of the run of this process.
@@ -259,6 +291,16 @@ impl Costs {
     /// Counts the modules of the library a run within these limits
     /// checked through its roots.
     fn checked(&self, limits: Limits, report: &Report) {
+        let of_library = |module: &&String| {
+            module.starts_with(LIBRARY) && module[LIBRARY.len()..].starts_with('.')
+        };
+        if !report
+            .reached_checked()
+            .iter()
+            .any(|module| of_library(&module))
+        {
+            return;
+        }
         let at = {
             let mut all = self.limits.lock().expect("no count panics");
             match all.iter().position(|made| *made == limits) {
@@ -270,21 +312,20 @@ impl Costs {
             }
         };
         let mut modules = self.modules.lock().expect("no count panics");
-        for module in report.reached_checked() {
-            if module.starts_with(LIBRARY) && module[LIBRARY.len()..].starts_with('.') {
-                let counts = modules.entry(module.clone()).or_default();
-                if counts.len() <= at {
-                    counts.resize(at + 1, 0);
-                }
-                counts[at] += 1;
+        for module in report.reached_checked().iter().filter(of_library) {
+            let counts = modules.entry(module.clone()).or_default();
+            if counts.len() <= at {
+                counts.resize(at + 1, 0);
             }
+            counts[at] += 1;
         }
     }
 
-    /// Notes a piece of work and how long it took.
-    pub(crate) fn took(&self, took: Duration, named: String) {
+    /// Notes a piece of work, its kind and how long it took: a check as
+    /// written, a tuning by how a failure says it, the meetings, a base.
+    pub(crate) fn took(&self, took: Duration, kind: &'static str, named: String) {
         let mut work = self.work.lock().expect("no count panics");
-        work.push((took, named));
+        work.push((took, kind, named));
     }
 
     /// Writes the costs of the run: how many times the modules of the
@@ -311,13 +352,35 @@ impl Costs {
         }
         let mut work = self.work.lock().expect("no count panics");
         work.sort_by_key(|one| std::cmp::Reverse(one.0));
-        let all: Duration = work.iter().map(|(took, _)| *took).sum();
+        let all: Duration = work.iter().map(|(took, _, _)| *took).sum();
         eprintln!(
-            "costs: {} pieces of work, {:.0} s on every thread, the costliest:",
+            "costs: {} pieces of work, {:.0} s on every thread, by kind:",
             work.len(),
             all.as_secs_f64()
         );
-        for (took, named) in work.iter().take(COSTS_WRITTEN) {
+        // Each kind with its pieces, their time and the longest, the
+        // costliest kind first. O(the pieces).
+        let mut kinds: Vec<(&str, usize, Duration, Duration)> = Vec::new();
+        for (took, kind, _) in work.iter() {
+            match kinds.iter_mut().find(|(made, ..)| made == kind) {
+                Some((_, pieces, sum, longest)) => {
+                    *pieces += 1;
+                    *sum += *took;
+                    *longest = (*longest).max(*took);
+                }
+                None => kinds.push((kind, 1, *took, *took)),
+            }
+        }
+        kinds.sort_by_key(|(.., sum, _)| std::cmp::Reverse(*sum));
+        for (kind, pieces, sum, longest) in kinds {
+            eprintln!(
+                "  {:>6.0} s  {pieces:>5} pieces, the longest {:>5.1} s: {kind}",
+                sum.as_secs_f64(),
+                longest.as_secs_f64()
+            );
+        }
+        eprintln!("costs: the costliest pieces:");
+        for (took, _, named) in work.iter().take(COSTS_WRITTEN) {
             eprintln!("  {:>6.1} s  {named}", took.as_secs_f64());
         }
         counted
@@ -558,7 +621,13 @@ impl<'program> Checked<'program> {
             return Ok(checked);
         }
         for (limits, said) in tunings(run, &program.name) {
-            tuning_holds(program, &checked.sources, &checked.report, limits, said)?;
+            tuning_holds(
+                program,
+                &checked.sources,
+                &checked.report,
+                (limits, run),
+                said,
+            )?;
         }
         Ok(checked)
     }
@@ -596,16 +665,17 @@ pub(crate) fn write(sources: &Sources, diagnostic: &Diagnostic<Location>, how: &
     }
 }
 
-/// Checks a program again under one tuning, on a thread of the room its
-/// stacks are said to have, against the report of its check as written:
-/// no answer depends on how a check runs, so the report is the same.
-/// Where the tuning runs within a smaller bound, a budget passed may
-/// stand for an answer: a bound only refuses.
+/// Checks a program again under one tuning of a run, on a thread of the
+/// room its stacks are said to have, over the base of the tuning in that
+/// run (`tuned_base`), against the report of its check as written: no
+/// answer depends on how a check runs, so the report is the same. Where
+/// the tuning runs within a smaller bound, a budget passed may stand for
+/// an answer: a bound only refuses.
 pub(crate) fn tuning_holds(
     program: &Program,
     sources: &Sources,
     report: &Report,
-    limits: Limits,
+    (limits, run): (Limits, Tunings),
     said: &str,
 ) -> Result<(), String> {
     let passed = |report: &Report| {
@@ -621,7 +691,9 @@ pub(crate) fn tuning_holds(
         std::thread::Builder::new()
             .name(program.name.clone())
             .stack_size(limits.tuning.stacks.room)
-            .spawn_scoped(scope, || check_over(program, limits, sources))
+            .spawn_scoped(scope, || {
+                counted(program, limits, tuned_base(run, limits).check(sources))
+            })
             .expect("a thread starts")
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
@@ -747,13 +819,21 @@ pub(crate) fn severity_word(severity: Severity) -> &'static str {
     }
 }
 
-/// Which tunings a run checks a program again under.
+/// Which tunings a run checks a program again under (`tests/CLAUDE.md`,
+/// Running, says which run is made when).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tunings {
-    /// The run before each commit: every tuning, but a collection at
-    /// every turn only on the programs about computing.
+    /// None: each program is checked as written, against its marks and
+    /// with its fixes, and nothing else. The quick run, while a session
+    /// works, of every program.
+    None,
+    /// The whole run, once a task is whole, before its commits land:
+    /// every tuning on the programs of `tests/`, but a collection at
+    /// every turn only on the programs about computing, each over the
+    /// library as written (`tuned_base`).
     Commit,
-    /// Every tuning on every program: the run that closes a phase.
+    /// Every tuning on every program and on the library: the run that
+    /// closes a phase.
     All,
     /// The tuning alone where the replay checks the answers the search's
     /// index left (`Certified`): where the two readings of the path part,
@@ -764,13 +844,17 @@ pub(crate) enum Tunings {
 
 impl Tunings {
     /// The tunings a run asks for among its arguments, which it takes
-    /// out: `tunings=all`, `tunings=certified`, or none for those of a
-    /// commit.
+    /// out: `tunings=all`, `tunings=none`, `tunings=certified`, or none
+    /// of them for those of a commit.
     pub(crate) fn take(arguments: &mut Vec<String>) -> Self {
         let mut taken = Self::Commit;
         arguments.retain(|argument| match argument.as_str() {
             "tunings=all" => {
                 taken = Self::All;
+                false
+            }
+            "tunings=none" => {
+                taken = Self::None;
                 false
             }
             "tunings=certified" => {
@@ -784,11 +868,11 @@ impl Tunings {
 }
 
 /// Whether a program is about how the machine computes: those are the
-/// programs a run before a commit checks with a collection at every
+/// programs the whole run of a task checks with a collection at every
 /// turn. That check costs a collection for each turn of the machine,
 /// each what the check holds then, so the programs that run the
-/// machine the most at the least cost take it
-/// at every commit, and the run that closes a phase takes it on all.
+/// machine the most at the least cost take it in every whole run, and
+/// the run that closes a phase takes it on all.
 fn about_computing(program: &str) -> bool {
     ["computation/", "loops/"]
         .iter()
@@ -798,10 +882,13 @@ fn about_computing(program: &str) -> bool {
 /// The limits a program is checked under beside the default, each with
 /// how a failure says it: every field of `Tuning` and of `Shortcuts` at
 /// its extremes. `Tuning` is destructured with no rest, so a field added
-/// does not compile until it is run here. A file of the library or an
-/// example is tuned only in the run that closes a phase: a definition of
-/// the library that passes a budget runs it out at each tuning, about a
-/// minute each.
+/// does not compile until it is run here. The library is tuned only in
+/// the run that closes a phase: each file of it and each example, and
+/// each module of it a program reaches (`tuned_base`). A definition of
+/// the library that passes a budget runs it out at each tuning, and with
+/// nothing kept read again what the walk keeps is found again at each
+/// step, so the modules of the library cost there ten to twenty times
+/// their check as written, the most of a run.
 pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
     let Tuning {
         collection: _,
@@ -859,7 +946,7 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         )];
     }
     let mut tunings = Vec::new();
-    if run == Tunings::Commit && beside(program) {
+    if run == Tunings::None || run == Tunings::Commit && beside(program) {
         return tunings;
     }
     // A collection at every turn of the machine, and at every turn it
