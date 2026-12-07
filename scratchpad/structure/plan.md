@@ -65,7 +65,7 @@ checker's, each with private fields in the module of its concept (3e).
 | The search of proofs | one crate, a knot of 11 items (82 before the door), no file over 1,500 lines (3 before), its 28 modules in one cycle | four crates (goals, decided theories, the library's propositions, the driver), a knot of 11 |
 | The layout | inside `luminus_conversion` (`layout.rs`, 1,758 lines) | a crate of its own |
 | The reading of paths | `luminus_checker_state/src/path_index.rs` | in `luminus_count`, one version |
-| The knots of items | checker 279, tokens 102, typing 39 | cut where the edge is not the theory's recursion |
+| The knots of items | checker 279, tokens 17 (102 before the door; what is left is the search through its mends, the theory's recursion), typing 39 | cut where the edge is not the theory's recursion |
 | The names of the crates | by layer | by concept |
 
 ### 5. One place for each question, and types that refuse the mistake. Partly done.
@@ -103,7 +103,7 @@ what it touches.
 | The reading of paths goes to the count | 4 | about 570 of the 939 lines of `path_index.rs` | one version, and the file leaves the checker's state |
 | The search: its recursion through one door, in one crate still | 4 | Done: 0 calls from a decider up to the driver (4 before); they go through `DriverAbove` (`goal.rs`), two function pointers the driver sets in the search's part. The knot is 11 items (82 before), equality's interning; files over 1,500 lines 0 (3 before): `deciders.rs` is `answer.rs`, `goal.rs`, `table.rs`, `driver.rs`, `report.rs`, `one_constructor.rs`, `contradiction.rs`; `equality.rs` and `valid.rs` are folders along their sections. Every module of the crate is still in one cycle (28 of 28; 13 of 13 before): the search's part names the driver's types and holds the door. A decider is a module, a line of `TABLE` and a line of `lib.rs`, as before, and now names `goal.rs` and `answer.rs` and no item of the driver. Instructions: the quick run 1,411.6 G to 1,412.7 G, `equality/deep_rows.lus` 58.15 G to 58.15 G | the knot is 11 items |
 | The search: four crates | 4 | 143 items become `pub` | no cycle of crates but the door |
-| The tokens: two edges of recursion cut, the modules by concept | 4 | 2 call edges; `lib.rs` (1,806 lines) emptied | the knot is 17 items (102 now) |
+| The tokens: two edges of recursion cut, the modules by concept | 4 | Done: 0 calls up from the call driver and the driver of stages to the search (2 before, `steps` to `search_call`, `staged` to `token`); they go through `SearchAbove` (`view.rs`), two function pointers the search sets in the crate's part, and the stage of the search for a token is the search's (`search/stage.rs`). The knot is 17 items (102 before), the search through its mends (`find`, `chosen`, `by_address`, `moves/mend/`), the theory's recursion. `lib.rs` holds the doc and the modules, 0 items (52 before) and 184 lines (1,889); the modules are in `call/`, `search/`, `moves/` (with `mend/`) and `waits/`, and `in_front.rs` and `view.rs` stand at the root; files over 1,500 lines 0 (2 before). Every module but `lib.rs` is in one cycle (28; 24 before, `lib.rs` now five modules of it): each takes the view, and the waits write the moves they found. 299 functions take `Tokens`, as before. Instructions: the quick run 1,413.3 G to 1,412.4 G, `memory/an_address_moved_back_to_its_own_number.lus` 92.52–92.59 G to 92.49–92.66 G | the knot is 17 items |
 | The layout leaves conversion | 4 | about 2,600 lines, two function pointers | conversion's knot loses the layout's items |
 | `Value` is closed | 5 | about 40 readers in 26 files above conversion; the views' code about 490 lines | rustc refuses a raw read above conversion |
 | The names of the crates | 4 | renames only | last |
@@ -134,12 +134,12 @@ driver, generic or not, reaches the rules.
 | Measure | At the start | Now |
 |---|---|---|
 | `pub` items no other crate names | 763 | 82 |
-| Files over 1,500 lines | 35 | 18 |
+| Files over 1,500 lines | 35 | 16 |
 | Functions that only forward between layers | 375 | 0 in the rules |
 | Closures that only split a borrow | 484 | 0 |
 | Functions that take the whole view of typing, of the writer | 675, 117 before 3a | 661, 106 |
-| Items in a knot | 638 | 503 |
-| Modules in a cycle | 265 | 339 |
+| Items in a knot | 638 | 418 |
+| Modules in a cycle | 265 | 343 |
 
 The modules in a cycle went up with the files split in step 2. They come
 down with steps 3 and 4.
