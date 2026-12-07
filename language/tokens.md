@@ -577,7 +577,9 @@ path: a premise whose goal is one before it on the path is LUS2001, and a
 path that does not end stops at the budget of steps
 ([Limits](errors.md#limits)). An `#[instance]` whose type is no trait at a
 type, or a family of types, whose head is a declared former, or that stands in another module than
-the trait's and the former's, is LUS1015. An instance whose definition
+the trait's and the former's, is LUS1015. The type of an `#[instance]` is
+read where its definition ends: a head still open there cannot be
+inferred, as any unknown left there ([Unification](syntax.md#unification)). An instance whose definition
 failed keeps its slot at its declared type, assumed, so no other value takes
 its place.
 

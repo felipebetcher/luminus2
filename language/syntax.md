@@ -418,6 +418,9 @@ tokens and the expected type; then, by its type, by the decisions of
 where its type is a fact
 ([The search for tokens](tokens.md#the-search-for-tokens)), or by a hypothesis
 in scope where it is a proposition of the call (below); then by its default.
+A stage that cannot read its question yet, a type whose head is an unknown,
+waits, and no stage after it answers before it. Where the statement ends,
+each stage reads its question as it stands, in this order.
 What is still open is LUS2002, "cannot infer `name`; write `name = ...`". A
 binder that runs is never found: one left out is LUS2008, whatever fills it,
 and so is one passed over by a name, and this comes before LUS2002. A token the call names for a `= _` binder is
@@ -1090,7 +1093,10 @@ binding is the constructor, not its value. A name bound to a value is that
 value ([Blocks](#blocks)), so after `B = pair(n).bottom;` the branch
 `.Successor(b1)` of `match B` refines `pair(n).bottom` too. A call that is
 no term stands in no type; a hole reads it as the call, with the hypothesis
-of the branch ([Decided arithmetic](proofs.md#decided-arithmetic)).
+of the branch ([Decided arithmetic](proofs.md#decided-arithmetic)). Where the
+expected type is an unknown, the `match` waits for it; where its statement
+ends with it still open, that unknown is the motive, as where none is given.
+An unknown inside the expected type holds no occurrence of the scrutinee.
 
 **A known value.** Where the scrutinee is a binding whose value computes to
 the constructor of the branch, or to a tuple, each field the branch binds is
@@ -1386,6 +1392,10 @@ entry of a loop, each call of its name and each exit are one
   step, is opened. A step that cannot wait, one that takes a value apart
   where it stands, does not wait on a part of a loop's head: it keeps it
   ([`loop`](values.md#loop), The carried type).
+- **What waits.** A decision that waits where paths meet is pressed there, as
+  a request is ([A request that waits](tokens.md#the-search-for-tokens)).
+  Where its unknown stays open, it cannot be inferred, as where the
+  definition ends ([Unification](#unification)).
 - **What only a path has.** A token whose type names what only one path has,
   where no part opens it, a type that is no former called on arguments, does
   not leave: "give it in the value" (LUS4023).
