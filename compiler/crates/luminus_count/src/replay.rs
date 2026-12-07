@@ -211,7 +211,7 @@ struct Match {
 /// The outermost constant standing in work: the event that entered it,
 /// and the first binder bound inside it.
 #[derive(Clone, Copy)]
-pub(super) struct Computing {
+struct Computing {
     event: u32,
     first: u32,
 }
@@ -557,7 +557,7 @@ struct Replay {
 /// between its runs: each statement is read once, where it is finished
 /// (`Check::count_finished`), and what is left where the member is whole
 /// (`Check::settle`).
-pub struct Engine {
+pub(crate) struct Engine {
     replay: Replay,
     /// The record it reads, and the event it read last there: none yet
     /// where it is `u32::MAX`.

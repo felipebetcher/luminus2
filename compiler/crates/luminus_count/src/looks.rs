@@ -53,7 +53,7 @@ use luminus_work::run::Rule;
 
 /// A token's place: the variable, and the fields read of it, each with
 /// its type and the mark of its binder, the first read first.
-pub type Place = (Local, Vec<(u32, Value, Option<Class>)>);
+type Place = (Local, Vec<(u32, Value, Option<Class>)>);
 
 impl Counting<'_> {
     /// The positions of the binders at which a call of a function type

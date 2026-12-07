@@ -225,11 +225,7 @@ pub struct Apart {
 /// statement it marks, and copies it only out of that frame
 /// (`Check::in_front`).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct StatementDepth(
-    pub(crate) Option<u32>,
-    pub(crate) u32,
-    pub(crate) crate::value::LocalsMade,
-);
+pub struct StatementDepth(pub(crate) Option<u32>, u32, crate::value::LocalsMade);
 
 impl Subject {
     /// Where the walk of the part began: the subject was asked before it.
@@ -297,12 +293,7 @@ pub struct WalkGave {
 
 impl WalkGave {
     /// What a walk taken up typed, made in the attempt open now.
-    pub(crate) fn new(
-        verdict: Verdict,
-        members: Vec<Leaned>,
-        attempt: u32,
-        new_value_stands: bool,
-    ) -> Self {
+    fn new(verdict: Verdict, members: Vec<Leaned>, attempt: u32, new_value_stands: bool) -> Self {
         Self {
             verdict,
             members,
@@ -429,12 +420,12 @@ impl Holds {
 /// (`alive`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Raised {
-    pub(crate) new: u32,
-    pub(crate) undecided: u32,
-    pub(crate) attempt: u32,
+    new: u32,
+    undecided: u32,
+    attempt: u32,
     /// The captures noted before the mark: those after it were noted by
     /// what was walked since (`capture_narrowed`).
-    pub(crate) captures: u32,
+    captures: u32,
 }
 
 impl Raised {
@@ -481,7 +472,7 @@ impl InCell {
 
     /// Whether the subject is read in its cell.
     #[must_use]
-    pub fn reads(self) -> bool {
+    pub(crate) fn reads(self) -> bool {
         self.0
     }
 }
@@ -734,7 +725,7 @@ impl Given {
     }
 
     /// Whether the part is a field of a tuple.
-    pub fn is_tuple_field(self) -> bool {
+    pub(crate) fn is_tuple_field(self) -> bool {
         self.0 == GivenTo::Field
     }
 
@@ -745,7 +736,7 @@ impl Given {
     /// alone. In a tracked function every part but an argument of a
     /// callee is held as the field of a value held `tracked`, and so is
     /// an argument of a tracked callee.
-    pub fn held_inside(self, in_tracked_function: bool, enclosing: Held) -> Held {
+    pub(crate) fn held_inside(self, in_tracked_function: bool, enclosing: Held) -> Held {
         if self.builds() && enclosing == Held::Ghost {
             return Held::Ghost;
         }
@@ -762,7 +753,7 @@ impl Given {
     /// counted. Not where it is given to a name not written `ghost`, held
     /// so by the class of its type alone: it stands where it is not
     /// held, and a call there still runs.
-    pub fn erases_ghost(self, mark: Option<Class>) -> bool {
+    fn erases_ghost(self, mark: Option<Class>) -> bool {
         self.0 != GivenTo::Name || mark == Some(Class::Ghost)
     }
 }
@@ -796,7 +787,7 @@ pub enum Computes {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum Event {
+pub(crate) enum Event {
     /// A subject no rule took, or none yet while its rule is in work:
     /// the replay of the statements finished stops at it.
     Nothing,
@@ -984,30 +975,30 @@ pub enum Event {
 
 /// No event: the end of a record, or the start of one.
 // tidy(constant): a mark: no event, at the end or the start of a record of the log
-pub const NONE: u32 = u32::MAX;
+pub(crate) const NONE: u32 = u32::MAX;
 
 /// A run of events the replay reads in order (`Count::records`): its
 /// first event and its last, `NONE` where it has none, the record that
 /// was being written when it was opened, and where it stands.
 #[derive(Clone, Copy, Debug)]
-pub struct Record {
-    pub first: u32,
-    pub last: u32,
+pub(crate) struct Record {
+    pub(crate) first: u32,
+    pub(crate) last: u32,
     /// The record its part was walked inside: one walked inside a part
     /// given up stands nowhere with it.
-    pub within: u32,
+    pub(crate) within: u32,
     stands: Stands,
     /// Whether its walk is in work, or waits to be taken up: events may
     /// still come to it, so the engine stops at its end.
-    pub open: bool,
+    pub(crate) open: bool,
     /// Whether its part is walked where the rule that takes it asked it
     /// (`Check::part`), so that it stands at the end of `within` as
     /// that was when it opened, and the engine may place it there before
     /// it is taken (`placed_early`). One a later rule places
     /// (`Check::part_apart`) is read only once taken.
-    pub where_asked: bool,
+    where_asked: bool,
     /// Whether nothing is counted where it was opened.
-    pub erased: bool,
+    erased: bool,
     /// Whether the engine placed it before its rule took it.
     early: bool,
 }
@@ -1096,19 +1087,19 @@ impl Logged {
 }
 
 /// The log of the count of one member, as the rules write it.
-pub struct Count {
-    pub events: Vec<Event>,
+pub(crate) struct Count {
+    pub(crate) events: Vec<Event>,
     /// The stamp of each event, and the last stamp given: a stamp is
     /// given once, so the events whose stamps are at most one a reader
     /// kept are the part of the log it read that is still there, whatever
     /// a checkpoint took back since (`logged.rs`).
-    pub stamps: Vec<u32>,
+    pub(crate) stamps: Vec<u32>,
     stamped: u32,
     /// The positions entered around what is typed now (`here.rs`).
     pub(crate) positions: Positions,
     /// The place the rules blame.
-    pub place: Spot,
-    pub faults: Vec<Fault>,
+    pub(crate) place: Spot,
+    pub(crate) faults: Vec<Fault>,
     /// The faults the walk of the statement in work logged where it
     /// stood, a call that is no term where nothing runs and an
     /// obligation judged at once: the same whenever the replay runs. A
@@ -1120,13 +1111,13 @@ pub struct Count {
     /// (`Check::in_front`): the event its statement began at, and its own
     /// `Event::Front`. The positions entered between the two are set
     /// aside while it is written.
-    pub fronts: Vec<(u32, u32)>,
+    pub(crate) fronts: Vec<(u32, u32)>,
     /// How many brackets of a driver are open (`Driver`).
     brackets: u32,
     /// Where the value of the definition in work stands, while it is
     /// walked: how many positions stand around it, and how many erased
     /// ones.
-    pub definition: Option<(usize, u32)>,
+    pub(crate) definition: Option<(usize, u32)>,
     /// The first event of the fields the branch entered last binds, and
     /// how many it binds, for its driver to say where each stands
     /// (`field_stands_at`).
@@ -1138,42 +1129,42 @@ pub struct Count {
     // serial of their flow, as the count logged them
     held: Set<u32>,
     /// How many calls that are no term were typed and are not bound.
-    pub new_values: u32,
+    pub(crate) new_values: u32,
     /// How many sequences hold calls bound in front of their statements
     /// and have not ended: a statement ends only where none does, so
     /// what a sequence holds is given where it ends (`sequence_ends`).
-    pub sequences_holding: u32,
+    pub(crate) sequences_holding: u32,
     /// The members not decided yet that the calls typed and not bound
     /// lean on.
-    pub undecided: Vec<Leaned>,
+    undecided: Vec<Leaned>,
     /// The members not decided yet that a call or a mention leaned on,
     /// for the events and the functions that name a range of them.
-    pub leans: Vec<Leaned>,
+    pub(crate) leans: Vec<Leaned>,
     /// The tokens each look takes, as the call gave them, for the events
     /// that name a range of them (`Event::Look`): the replay reads each
     /// once every unknown of its statement is solved.
-    pub looked: Vec<Value>,
+    pub(crate) looked: Vec<Value>,
     /// How many reasons that hold whatever is decided were logged.
-    pub acted: u32,
+    acted: u32,
     /// Where the function in work, or the one around the join points in
     /// work, is the body of `main`: the first thread its `Mask` names,
     /// where it has one. Its exits may leave what `main` may leave
     /// (`luminus_typing`, `main_type.rs`, `left_in_main`).
-    pub main: Option<Option<Global>>,
+    main: Option<Option<Global>>,
 
     /// Where the log stood when a part given to a constructor or to a
     /// tuple started.
-    pub built_at: Option<usize>,
+    pub(crate) built_at: Option<usize>,
     /// For each member written inside the part in work (`member_inside`),
     /// whether the part was whole where it began.
-    pub whole_around: Vec<bool>,
+    pub(crate) whole_around: Vec<bool>,
     /// The reasons the replay found where code runs, each with the
     /// member it is a reason of where that is not the member in work.
-    pub reasons: Vec<(Option<Member>, Reason)>,
+    pub(crate) reasons: Vec<(Option<Member>, Reason)>,
     /// Whether declarations are in work that are not whole: the class of
     /// a `type` is not known before its last constructor, so what is owed
     /// of a class is asked at the replay.
-    pub declaring: bool,
+    pub(crate) declaring: bool,
     /// The function types whose kind was found while a `type` they read
     /// lacked constructors, each with the kind it was written with. They
     /// outlive the statement: the block asks them again when it ends.
@@ -1181,24 +1172,24 @@ pub struct Count {
     /// The kinds a rule branched on that were the least so far.
     /// What a rule owes of a class that read a `type` that lacked
     /// constructors, asked again when the block ends.
-    pub owed: Vec<(Obligation, Spot)>,
+    pub(crate) owed: Vec<(Obligation, Spot)>,
     /// For each event, the next of its record, the one before it there
     /// (`NONE` for the first), and its record. The events are numbered
     /// in the order they were logged; a record is in the order the
     /// replay reads it.
-    pub next: Vec<u32>,
-    pub before: Vec<u32>,
-    pub owner: Vec<u32>,
+    pub(crate) next: Vec<u32>,
+    before: Vec<u32>,
+    pub(crate) owner: Vec<u32>,
     /// The search's index of the log (`paths/index.rs`), which it reads
     /// against the stamps and so cuts with the log itself.
     pub(crate) paths: crate::paths::index::Index,
     /// The records of the log: the first is that of the member, and each
     /// other that of a part walked apart or later, which a `Part` event
     /// places.
-    pub records: Vec<Record>,
+    pub(crate) records: Vec<Record>,
     /// The records being written, innermost last: an event goes to the
     /// last, or to the member's where none is.
-    pub writing: Vec<u32>,
+    pub(crate) writing: Vec<u32>,
     /// Each record placed nowhere (`placed_nowhere`), in the order they
     /// were, for an attempt given up to say them open again.
     nowhere: Vec<u32>,
@@ -1209,28 +1200,28 @@ pub struct Count {
     /// record the engine placed before it was taken, taken elsewhere or
     /// given up, or a subject taken out of its turn (`take_subject`). The
     /// replay refuses it (`Wrong::Misplaced`).
-    pub misplaced: bool,
+    pub(crate) misplaced: bool,
     /// Whether a statement was written in front of one where something
     /// is counted from where nothing is (`front_begins`): its term stands
     /// in the sequence, where it runs, and its events nowhere, so the
     /// replay refuses it (`Wrong::Misplaced`).
-    pub front_out_of_place: bool,
+    pub(crate) front_out_of_place: bool,
     /// How many walks taken up gave what no rule was told yet
     /// (`walk_gave`): each is spent by `walk_gives`, `settle_reserved` or
     /// `given_nowhere`, and a statement that ends with one unspent is
     /// refused at the replay (`Wrong::Misplaced`).
-    pub walks_unsaid: u32,
+    pub(crate) walks_unsaid: u32,
     /// Each record placed early whose part was then taken, in the order
     /// they were, for an attempt given up to say them placed early again.
     taken_early: Vec<u32>,
     /// The engine of the replay, where it ran over the statements
     /// finished so far (`Check::count_finished`). It runs only where no
     /// attempt is open, so an attempt given up leaves it as it was.
-    pub engine: Option<Box<crate::replay::Engine>>,
+    pub(crate) engine: Option<Box<crate::replay::Engine>>,
     /// The copies the replays of the block demanded, each with the
     /// member in work and the place of its call, walked when the block
     /// ends (`copies.rs`).
-    pub demanded: Vec<crate::replay::compiled::Demanded>,
+    pub(crate) demanded: Vec<crate::replay::compiled::Demanded>,
     /// Each lambda begun in the member, by its number: what a mention
     /// inside one captures (`Check::captured`). A lambda names the one
     /// around it, so the lambdas open where a walk stood are named by the
@@ -1238,7 +1229,7 @@ pub struct Count {
     /// (`Later`).
     lambdas: Vec<Lambda>,
     /// The innermost lambda open around what is typed now, erased or not.
-    pub lambda: Option<u32>,
+    lambda: Option<u32>,
     /// How many `Began`s were made: the number of the next.
     begans: u32,
     /// The `Began`s open, innermost last, by their numbers, each with the
@@ -1246,14 +1237,14 @@ pub struct Count {
     /// it is the last, and the record of a part that closes ends those
     /// made inside it, whose parts were bound or stand where they were
     /// walked (`Check::began_taken`, `parts_closed`).
-    pub begun: Vec<(u32, u32)>,
+    pub(crate) begun: Vec<(u32, u32)>,
     /// The subjects asked where something is counted and not taken yet,
     /// innermost last, by their events: one is taken only while no
     /// subject asked after it in its record is open (`take_subject`).
-    pub subjects: Vec<u32>,
+    subjects: Vec<u32>,
     /// What the lambdas of the member captured, judged when it is whole
     /// (`replay/captured.rs`).
-    pub captures: Vec<Capture>,
+    pub(crate) captures: Vec<Capture>,
     /// Where the count stood at each entry made under a lambda and in no
     /// type, in the order made: its solution is read there for what it
     /// captures (`Check::entry_stood`).
@@ -1262,7 +1253,7 @@ pub struct Count {
     /// definition, by the number of events logged before it
     /// (`static_mentioned`): only the value of such a definition is read
     /// for the cell where it ends (`static_at_value_since`).
-    pub statics_at_value: Vec<u32>,
+    statics_at_value: Vec<u32>,
 }
 
 /// A lambda begun: how many locals the region held where it began, so
@@ -1271,7 +1262,7 @@ pub struct Count {
 /// body stands outside of, the lambda around it, and how many are open
 /// inside it, itself among them.
 #[derive(Clone, Copy, Debug)]
-pub struct Lambda {
+struct Lambda {
     locals: crate::value::LocalsMade,
     kind: Kinded<Unknown>,
     result: Option<Value>,
@@ -1287,16 +1278,16 @@ pub struct Lambda {
 /// and the kind and the result of the innermost lambda it crosses.
 #[derive(Clone, Debug)]
 pub struct Capture {
-    pub local: Local,
+    pub(crate) local: Local,
     /// The fields from the local to what is captured, none for the local
     /// whole (`language/syntax.md`, What no lambda captures: a capture is
     /// a path). Its type is read off the local's where it is judged.
-    pub path: Vec<u32>,
-    pub place: Spot,
-    pub environment: crate::value::Environment,
-    pub refinement: Option<crate::value::Refinement>,
-    pub kind: Kinded<Unknown>,
-    pub result: Option<Value>,
+    pub(crate) path: Vec<u32>,
+    pub(crate) place: Spot,
+    pub(crate) environment: crate::value::Environment,
+    pub(crate) refinement: Option<crate::value::Refinement>,
+    pub(crate) kind: Kinded<Unknown>,
+    pub(crate) result: Option<Value>,
 }
 
 /// How much the log holds: its events, the lambdas begun and the
@@ -1312,7 +1303,7 @@ pub struct LoggedSoFar {
 }
 
 /// What `Count::mark` keeps of the count, to come back to.
-pub struct CountMark {
+pub(crate) struct CountMark {
     events: usize,
     records: usize,
     nowhere: usize,
@@ -1321,7 +1312,7 @@ pub struct CountMark {
     front_out_of_place: bool,
     walks_unsaid: u32,
     taken_early: usize,
-    pub writing: Vec<u32>,
+    writing: Vec<u32>,
     positions: Positions,
     place: Spot,
     faults: usize,
@@ -1362,7 +1353,7 @@ pub struct CountMark {
 /// was not whole: the mark and the type of each binder, the result, the
 /// kind it was written with and where it stands.
 #[derive(Clone, Debug)]
-pub struct OwedKind {
+struct OwedKind {
     question: KindQuestion,
     /// The kind found so far: the least, and then what each turn of
     /// `kinds_owed` raised it to.
@@ -1383,7 +1374,7 @@ impl Count {
             .copied()
     }
 
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             events: Vec::new(),
             stamps: Vec::new(),
@@ -1442,7 +1433,7 @@ impl Count {
     /// replay refuses (`Wrong::PartDropped`). Each record is opened after
     /// the one it was walked inside, so one pass in their order says
     /// which stand nowhere with what holds them. O(the records).
-    pub fn part_dropped(&self) -> bool {
+    pub(crate) fn part_dropped(&self) -> bool {
         let mut nowhere = vec![false; self.records.len()];
         for (index, record) in self.records.iter().enumerate().skip(1) {
             nowhere[index] = record.stands == Stands::Nowhere || nowhere[record.within as usize];
@@ -1456,7 +1447,7 @@ impl Count {
     /// The `Part` event that places a record, where one does: a use in it
     /// stands where the part does, inside the subjects around that event
     /// (`spent`). O(1).
-    pub fn placed_at(&self, record: u32) -> Option<u32> {
+    pub(crate) fn placed_at(&self, record: u32) -> Option<u32> {
         match self.records[record as usize].stands {
             Stands::At(part) => Some(part),
             Stands::Open | Stands::Nowhere => None,
@@ -1464,12 +1455,12 @@ impl Count {
     }
 
     /// Whether a record is said: placed, or placed nowhere. O(1).
-    pub fn said(&self, record: u32) -> bool {
+    pub(crate) fn said(&self, record: u32) -> bool {
         self.records[record as usize].stands != Stands::Open
     }
 
     /// Logs an event at the end of the record being written: O(1).
-    pub fn push(&mut self, event: Event) -> u32 {
+    pub(crate) fn push(&mut self, event: Event) -> u32 {
         let record = self.writing.last().copied().unwrap_or(0);
         self.push_into(record, event)
     }
@@ -1494,7 +1485,7 @@ impl Count {
 
     /// A record of no event, which a `Part` places, opened inside the
     /// record being written. O(1).
-    pub fn new_record(&mut self, where_asked: bool) -> u32 {
+    fn new_record(&mut self, where_asked: bool) -> u32 {
         let within = self.writing.last().copied().unwrap_or(0);
         let erased = !self.positions.counted();
         self.records
@@ -1503,7 +1494,7 @@ impl Count {
     }
 
     /// Says that the walk of a record ended: no event comes to it. O(1).
-    pub fn close(&mut self, record: u32) {
+    fn close(&mut self, record: u32) {
         self.records[record as usize].open = false;
         self.closed.push(record);
     }
@@ -1515,7 +1506,7 @@ impl Count {
     /// and one taken elsewhere is refused (`misplaced`).
     /// None is placed, and the answer is no, where one is a part a later
     /// rule places. O(the records being written).
-    pub fn place_early(&mut self) -> bool {
+    pub(crate) fn place_early(&mut self) -> bool {
         if !self
             .writing
             .iter()
@@ -1539,14 +1530,14 @@ impl Count {
     }
 
     /// Places a record at a `Part` event logged for it. O(1).
-    pub fn place(&mut self, record: u32, erased: bool) -> u32 {
+    fn place(&mut self, record: u32, erased: bool) -> u32 {
         let part = self.push(Event::Part { record, erased });
         self.records[record as usize].stands = Stands::At(part);
         part
     }
 
     /// Forgets the log: its events and its records. O(1).
-    pub fn clear_log(&mut self) {
+    pub(crate) fn clear_log(&mut self) {
         self.events.clear();
         self.statics_at_value.clear();
         self.stamps.clear();
@@ -1569,7 +1560,7 @@ impl Count {
     /// Forgets what the walk kept beside the log, for the replay: the
     /// log is read once, and the positions, the uses and the calls not
     /// bound are the walk's.
-    pub fn restart(&mut self) {
+    pub(crate) fn restart(&mut self) {
         self.positions.restart();
         self.new_values = 0;
         self.undecided.clear();
@@ -1582,7 +1573,7 @@ impl Count {
     /// The state of the count to come back to (`Check::checkpoint`):
     /// what grows with the member by its length, and what nests by a
     /// copy, which is as deep as the walk.
-    pub fn mark(&self) -> CountMark
+    pub(crate) fn mark(&self) -> CountMark
     where
         Spot: Copy,
     {
@@ -1692,7 +1683,7 @@ impl Count {
     /// Comes back to a mark: O(the events logged since, and the depth
     /// of the walk), whatever ended the walk since, a refusal included,
     /// which leaves what was open as it stood.
-    pub fn back(&mut self, mark: CountMark) {
+    pub(crate) fn back(&mut self, mark: CountMark) {
         // The captures only grow while a mark is open, so those noted
         // since are its tail. The length of the log orders nothing: a
         // checker empties it as its statements are counted.
@@ -1851,7 +1842,7 @@ pub enum Framed {
 }
 
 /// What a replay refuses, for whoever runs the rules.
-pub type Faults<'s> = Vec<Fault>;
+pub(crate) type Faults<'s> = Vec<Fault>;
 
 /// Where the count stood at a part walked later (`Typing::later`): the
 /// record its walk is spliced into, none where it is erased; the erased,
@@ -1907,7 +1898,7 @@ impl<'s> Counting<'s> {
     /// Where the count stands, for a reading that is taken back: as
     /// `count_stood`, with no record opened, since nothing it logs is
     /// kept but what it captures (`captures_kept`). O(1).
-    pub(crate) fn count_standing(&self) -> CountStood {
+    fn count_standing(&self) -> CountStood {
         CountStood {
             splice: None,
             positions: self.count.positions.stood(),
@@ -2708,7 +2699,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// What reading the class refuses, `Stuck` where it waits.
-    pub(crate) fn enclosing(&mut self, around: Option<Standing>, to: Given) -> Rule<Held> {
+    fn enclosing(&mut self, around: Option<Standing>, to: Given) -> Rule<Held> {
         match around {
             // What the checker computes counts nothing of its parts, and
             // holds each as its class says.
@@ -3252,7 +3243,7 @@ impl<'s> Counting<'s> {
 
     /// Ends the `Began`s made inside the records of parts that closed.
     /// O(those).
-    pub(crate) fn parts_closed(&mut self) {
+    fn parts_closed(&mut self) {
         let writing = self.count.writing.len() as u32;
         while self
             .count
@@ -4264,7 +4255,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// The bound of the check.
-    pub fn kind_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
+    fn kind_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
         // The unknown at the head is one the kind waits on: this question
         // names the wait, which is its answer.
         let settled = match self.settled_head(type_) {

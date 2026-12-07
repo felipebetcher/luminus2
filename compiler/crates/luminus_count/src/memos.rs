@@ -19,12 +19,12 @@ use luminus_structures::TrailedMap;
 
 luminus_structures::parts! {
     /// What the count keeps of the bodies it read, for one check.
-    pub struct CountMemos, pub CountMemosMark {
+    pub(crate) struct CountMemos, pub(crate) CountMemosMark {
         /// What the body of each function of the block in work ran
         /// (`action.rs`).
         // tidy(table): an answer read again: what the body of each function of the block in work
         // ran, read off the body by its term; a checkpoint given up takes it back
-        pub ran: TrailedMap<Term, Ran>,
+        pub(crate) ran: TrailedMap<Term, Ran>,
         /// The binders that the type of their function calls through.
         // tidy(table): no answer: the binders the type of their function calls through, as the
         // count found them; a checkpoint given up takes them back
@@ -34,7 +34,7 @@ luminus_structures::parts! {
         // tidy(table): an answer read again: whether a declared function is an action, read off
         // its type by its key alone; nothing is kept where the type waits on an unknown, and a
         // checkpoint given up takes back what was read since its mark
-        pub by_type: TrailedMap<(Source, Member), bool>,
+        pub(crate) by_type: TrailedMap<(Source, Member), bool>,
     }
 }
 
@@ -45,7 +45,7 @@ impl Default for CountMemos {
 }
 
 impl CountMemos {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             ran: TrailedMap::new(),
             called_through: TrailedMap::new(),
@@ -54,17 +54,17 @@ impl CountMemos {
     }
 
     /// Keeps what the body of a function ran.
-    pub fn keep_ran(&mut self, function: Term, ran: Ran) {
+    pub(crate) fn keep_ran(&mut self, function: Term, ran: Ran) {
         self.ran.insert(function, ran);
     }
 
     /// Says that the type of its function calls through a binder.
-    pub fn call_through(&mut self, local: Local) {
+    pub(crate) fn call_through(&mut self, local: Local) {
         self.called_through.insert(local, ());
     }
 
     /// Whether the type of its function calls through a binder.
-    pub fn called_through(&self, local: Local) -> bool {
+    pub(crate) fn called_through(&self, local: Local) -> bool {
         self.called_through.get(&local).is_some()
     }
 }

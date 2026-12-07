@@ -99,7 +99,7 @@ pub struct Point {
 }
 
 /// Where the walk stands on the log now. O(1).
-pub fn here(check: &Checker<'_>) -> Point {
+pub(crate) fn here(check: &Checker<'_>) -> Point {
     let record = check.record_writing();
     Point {
         record,

@@ -11,17 +11,17 @@
 //! tidy(costless): the modules of the crate
 
 pub mod action;
-pub mod constant;
-pub mod entries;
+mod constant;
+mod entries;
 pub mod for_rules;
-pub mod frames;
+mod frames;
 pub mod here;
 pub mod layer;
 pub mod log;
 pub(crate) mod logged;
-pub mod looks;
-pub mod matching;
-pub mod memos;
+mod looks;
+mod matching;
+pub(crate) mod memos;
 pub mod paths;
 pub mod records;
 pub mod replay;

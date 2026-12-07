@@ -159,7 +159,7 @@ impl Here {
     /// Whether the walk reads a term written back: it logs mentions, and
     /// is no position of the program a call leans on a member at.
     #[must_use]
-    pub fn read_back(&self) -> bool {
+    pub(crate) fn read_back(&self) -> bool {
         self.read_back
     }
 
@@ -198,7 +198,7 @@ impl Here {
     /// no tracked function and no function the checker runs. A reason to
     /// be an action is kept only here.
     #[must_use]
-    pub fn compiled(&self) -> bool {
+    pub(crate) fn compiled(&self) -> bool {
         self.counted
             .is_some_and(|counted| !counted.in_tracked && !counted.in_checked)
     }
@@ -207,7 +207,7 @@ impl Here {
     /// compiled, and no part the checker computes stands around. A local
     /// bound here has a layout, and a copy a call demands is made.
     #[must_use]
-    pub fn compiled_code(&self) -> bool {
+    pub(crate) fn compiled_code(&self) -> bool {
         self.compiled() && !self.computed()
     }
 
@@ -230,14 +230,14 @@ impl Here {
     /// Whether a value the checker computed leaves its memory here: it is
     /// counted, and in no function the checker runs.
     #[must_use]
-    pub fn leaves_the_checker(&self) -> bool {
+    pub(crate) fn leaves_the_checker(&self) -> bool {
         self.counted.is_some_and(|counted| !counted.in_checked)
     }
 
     /// What the checker computes of the part around, where one stands
     /// before the body of a function.
     #[must_use]
-    pub fn computes(&self) -> Option<Computes> {
+    fn computes(&self) -> Option<Computes> {
         self.counted.and_then(|counted| counted.computes)
     }
 
@@ -252,7 +252,7 @@ impl Here {
     /// Whether a use here is counted: something is counted, and the
     /// checker computes nothing around (`replay.rs`).
     #[must_use]
-    pub fn uses_counted(&self) -> bool {
+    pub(crate) fn uses_counted(&self) -> bool {
         !self.erased() && !self.computed()
     }
 
@@ -628,7 +628,7 @@ impl Computes {
     /// level, or the content of a cell of static memory: where only terms
     /// stand.
     #[must_use]
-    pub fn at_the_top_level(self) -> bool {
+    fn at_the_top_level(self) -> bool {
         match self {
             Computes::Always | Computes::Meeting | Computes::UpToVariables => false,
             Computes::WhereFree | Computes::Never | Computes::Content => true,

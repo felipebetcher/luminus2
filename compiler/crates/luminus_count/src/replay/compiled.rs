@@ -481,7 +481,7 @@ impl<'s> Counting<'s> {
 
 /// A copy a call demanded: the copy, the member whose body holds the
 /// call, and the place of the call.
-pub type Demanded = (Copy, Option<luminus_terms::Member>, Spot);
+pub(crate) type Demanded = (Copy, Option<luminus_terms::Member>, Spot);
 
 /// A copy: a definition that runs, and the value of each of its instance
 /// binders, by position; none for a binder that is not one.

@@ -69,7 +69,7 @@ impl<'s> Counting<'s> {
     /// walk notes, a read not final and the unknowns met, is taken back,
     /// so no answer around rests on a question the count asked for
     /// itself.
-    pub(crate) fn binding_ends_logged(&mut self, at: u32) -> Option<bool> {
+    fn binding_ends_logged(&mut self, at: u32) -> Option<bool> {
         let Event::Bind { local, refined, .. } = self.count.events[at as usize] else {
             return Some(false);
         };
@@ -127,7 +127,7 @@ impl<'s> Counting<'s> {
 
     /// Whether the binding logged at `at` stands where the checker
     /// computes, false for an event that binds nothing.
-    pub(crate) fn bound_where_computed(&self, at: u32) -> bool {
+    fn bound_where_computed(&self, at: u32) -> bool {
         matches!(
             self.count.events.get(at as usize),
             Some(Event::Bind { computed: true, .. })
@@ -163,7 +163,7 @@ pub(crate) fn fills(held: Held) -> bool {
 /// # Errors
 ///
 /// What `held` refuses.
-pub(crate) fn spends(
+fn spends(
     read: &[(u32, Value, Option<Class>)],
     path: &[u32],
     held: impl FnOnce(&[(u32, Value, Option<Class>)]) -> Rule<Held>,
