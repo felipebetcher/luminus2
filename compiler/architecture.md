@@ -429,13 +429,23 @@ side by side, none reached through another: the `Checker`
 (`rules`) and the state's own parts (the statement in work, the scope,
 what was said, the members, the cycles, the unknowns); and one part for
 each crate above that keeps something over the block (`AskingKept`,
-`SearchKept`, `TokensKept`). The walk's root holds them all with its
-own (`luminus_checker`, `walk/root.rs`, `Walking`). Each part's fields
-are private to its crate, which changes them by its methods. A function
-is given the part it reads, or the view of its crate, a struct of
-`&mut` to the parts its crate reads (`Asking`, `Searching`, `Tokens`),
-which whoever holds them lends (`HoldsAsking`, `HoldsSearching`,
-`HoldsTokens`); a call to a crate below names what it lends. One below
+`SearchKept`, `TokensKept`). The walk's root holds them all beside the
+walk's own parts, each in the module of its concept: the statement
+walked (`walk/statement.rs`), the walks set aside (`steps.rs`), the
+meetings (`meetings/`), the local members and the shapes
+(`definitions/local.rs`), the constructors written, the role read, the
+fields written, the cells, what a statement and a block owe
+(`luminus_checker`,
+`walk/root.rs`, `Walking`, which names each). Each part's fields are
+private to its module or its crate, which changes them by its methods.
+A function is given the part it reads, or the view of its crate, a
+struct of `&mut` to the parts its crate reads (`Asking`, `Searching`,
+`Tokens`), which whoever holds them lends (`HoldsAsking`,
+`HoldsSearching`, `HoldsTokens`), or both: the root lends a view field
+by field (`lend!`), so a part of the walk is lent beside it. A function
+takes the root where it recurses into the walk (`infer`,
+`check_against`) or passes one of the walk's functions on. A call to a
+crate below names what it lends. One below
 that runs code of a crate above, an attempt or a level that nests, is
 generic over the holder given (`luminus_checker_state`, `holder.rs`,
 `HoldsChecker`) and hands the code that holder back. Each part marks

@@ -1,45 +1,45 @@
-# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on c7c66b774. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
+# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 1fa365242+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
 unit	rank	item	module	role	pairs	covered_percent	one_type	through_a_type	separate	way	other_modules
-luminus_checker	1	luminus_checker::writes::exit	writes	names up	8	5.6	0	0	8	move up, or hand it what it needs (escalation, callback)	paths::path_end:6,blocks::block:1,meetings::decision:1
-luminus_checker	2	luminus_checker::patterns::rows::written	patterns::rows	names up	8	11.2	0	6	2	move up, or hand it what it needs (escalation, callback)	patterns::shared_bodies:3,patterns::sides:2,patterns::tree:2,patterns::matches:1
-luminus_checker	3	luminus_checker::writes::writing_part	writes	names up	6	15.4	0	0	6	move up, or hand it what it needs (escalation, callback)	meetings::decision:2,meetings::meeting:2,paths::labels:2
-luminus_checker	4	luminus_checker::places::cells::written	places::cells	names up	6	19.6	0	0	6	move up, or hand it what it needs (escalation, callback)	places::place:6
-luminus_checker	5	luminus_checker::meetings::meeting::met	meetings::meeting	names up	6	23.8	0	0	6	move up, or hand it what it needs (escalation, callback)	meetings::crossing:3,meetings::decision:2,meetings::read_back:1
-luminus_checker	6	luminus_checker::walk::root		names up	5	27.3	0	1	4	move up, or hand it what it needs (escalation, callback)	loops::local_recursion:2,definitions::local:1,loops::in_work:1,writes:1
-luminus_checker	7	luminus_checker::walk::root::WalkFrame	walk::root	names up	5	30.8	0	1	4	move up, or hand it what it needs (escalation, callback)	loops::local_recursion:2,definitions::local:1,loops::in_work:1,writes:1
-luminus_checker	8	luminus_checker::walk::root::Walking	walk::root	names up	5	34.3	0	1	4	move up, or hand it what it needs (escalation, callback)	definitions::local:2,definitions::expected_types:1,meetings::meeting:1,walk::steps:1
-luminus_checker	9	luminus_checker::walk::steps::Step	walk::steps	names up	4	37.1	0	4	0	move up, or hand it what it needs (escalation, callback)	meetings::meeting:1,operators::waiting:1,patterns::matches:1,statement_end::ends:1
-luminus_checker	10	luminus_checker::definitions::local::Closed	definitions::local	named from below	4	39.9	0	0	4	move down (demotion)	functions::function:2,walk::root:2
-luminus_checker	11	luminus_checker::walk::steps::Step	walk::steps	named from below	3	42.0	0	3	0	move down (demotion)	walk::root:3
-luminus_checker	12	luminus_checker::walk::root::Logs	walk::root	names up	3	44.1	0	0	3	move up, or hand it what it needs (escalation, callback)	definitions::roles:1,places::cells:1,places::records:1
-luminus_checker	13	luminus_checker::walk::root::LogsMark	walk::root	names up	3	46.2	0	0	3	move up, or hand it what it needs (escalation, callback)	definitions::roles:1,places::cells:1,places::records:1
-luminus_checker	14	luminus_checker::termination::order::decided	termination::order	names up	3	48.3	0	0	3	move up, or hand it what it needs (escalation, callback)	termination::measure:3
-luminus_checker	15	luminus_checker::loops::jumps::comes_back	loops::jumps	names up	3	50.3	0	0	3	move up, or hand it what it needs (escalation, callback)	meetings::decision:2,meetings::decided_early:1
-luminus_checker	16	luminus_checker::blocks::binding::bind_with	blocks::binding	names up	3	52.4	0	0	3	move up, or hand it what it needs (escalation, callback)	paths::labels:2,patterns::rows:1
-luminus_checker	17	luminus_checker::blocks::binding::frame_array_bound	blocks::binding	names up	3	54.5	0	0	3	move up, or hand it what it needs (escalation, callback)	places::cells:3
-luminus_checker	18	luminus_checker::writes::places_of	writes	named from below	2	55.9	0	0	2	move down (demotion)	loops::handed:1,loops::in_work:1
-luminus_checker	19	luminus_checker::walk::entries::not_built	walk::entries	named from below	2	57.3	0	0	2	move down (demotion)	front::bound_in_front:1,operators::operation:1
-luminus_checker	20	luminus_checker::termination::walked_again::source_of	termination::walked_again	named from below	2	58.7	0	0	2	move down (demotion)	definitions::definition:2
-luminus_checker	21	luminus_checker::patterns::matches::Scrutinee	patterns::matches	named from below	2	60.1	0	0	2	move down (demotion)	statement_end::ends:2
-luminus_checker	22	luminus_checker::paths::path_end::broken	paths::path_end	names up	2	61.5	0	0	2	move up, or hand it what it needs (escalation, callback)	blocks::block:2
-luminus_checker	23	luminus_checker::paths::path_end::valued	paths::path_end	names up	2	62.9	0	0	2	move up, or hand it what it needs (escalation, callback)	blocks::block:2
-luminus_checker	24	luminus_checker::operators::waiting::taken_up	operators::waiting	names up	2	64.3	0	0	2	move up, or hand it what it needs (escalation, callback)	operators::comparisons:1,operators::operation:1
-luminus_checker	25	luminus_checker::operators::comparisons::comparison	operators::comparisons	named from below	2	65.7	0	0	2	move down (demotion)	operators::called:1,operators::operation:1
-luminus_checker	26	luminus_checker::meetings::opened::part_at	meetings::opened	named from below	2	67.1	0	0	2	move down (demotion)	loops::calls:1,loops::loop_heads:1
-luminus_checker	27	luminus_checker::loops::jumps::jumped	loops::jumps	names up	2	68.5	0	0	2	move up, or hand it what it needs (escalation, callback)	meetings::meeting:1,paths::path_end:1
-luminus_checker	28	luminus_checker::functions::function::written_signature	functions::function	names up	2	69.9	0	0	2	move up, or hand it what it needs (escalation, callback)	blocks::block:1,functions::signatures:1
-luminus_checker	29	luminus_checker::definitions::statement::statement	definitions::statement	names up	2	71.3	0	0	2	move up, or hand it what it needs (escalation, callback)	definitions::types:1,functions::signatures:1
-luminus_checker	30	luminus_checker::calls::entries::argument	calls::entries	names up	2	72.7	0	0	2	move up, or hand it what it needs (escalation, callback)	front::bound_in_front:1,walk::entries:1
-luminus_checker	31	luminus_checker::writes::NamePlaces	writes	named from below	1	73.4	0	0	1	move down (demotion)	walk::root:1
-luminus_checker	32	luminus_checker::writes::end	writes	named from below	1	74.1	0	0	1	move down (demotion)	loops::handed:1
-luminus_checker	33	luminus_checker::writes::no_local	writes	names up	1	74.8	0	0	1	move up, or hand it what it needs (escalation, callback)	names:1
-luminus_checker	34	luminus_checker::walk::steps::take_up_alone	walk::steps	names up	1	75.5	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::taken_up:1
-luminus_checker	35	luminus_checker::walk::root::Walking::<'s>::new	walk::root	names up	1	76.2	0	0	1	move up, or hand it what it needs (escalation, callback)	meetings::meeting:1
-luminus_checker	36	luminus_checker::walk::root::Mark	walk::root	names up	1	76.9	0	0	1	move up, or hand it what it needs (escalation, callback)	definitions::expected_types:1
-luminus_checker	37	luminus_checker::walk::entries::infer_meeting	walk::entries	names up	1	77.6	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::forms:1
-luminus_checker	38	luminus_checker::walk::entries::written_type	walk::entries	names up	1	78.3	0	0	1	move up, or hand it what it needs (escalation, callback)	construction::some:1
-luminus_checker	39	luminus_checker::walk::entries::check_against	walk::entries	names up	1	79.0	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::forms:1
-luminus_checker	40	luminus_checker::termination::order::decide	termination::order	names up	1	79.7	0	0	1	move up, or hand it what it needs (escalation, callback)	termination::measure:1
+luminus_checker	1	luminus_checker::walk::root::Walking	walk::root	names up	12	6.8	0	0	12	move up, or hand it what it needs (escalation, callback)	definitions::local:2,blocks::binding:1,definitions::block:1,definitions::expected_types:1
+luminus_checker	2	luminus_checker::walk::root::Walking::<'s>::new	walk::root	names up	12	13.6	0	0	12	move up, or hand it what it needs (escalation, callback)	definitions::local:2,blocks::binding:1,definitions::block:1,definitions::expected_types:1
+luminus_checker	3	luminus_checker::walk::root::Mark	walk::root	names up	10	19.3	0	0	10	move up, or hand it what it needs (escalation, callback)	definitions::local:2,definitions::block:1,definitions::expected_types:1,definitions::types:1
+luminus_checker	4	luminus_checker::writes::exit	writes	names up	8	23.9	0	0	8	move up, or hand it what it needs (escalation, callback)	paths::path_end:6,blocks::block:1,meetings::decision:1
+luminus_checker	5	luminus_checker::patterns::rows::written	patterns::rows	names up	8	28.4	0	6	2	move up, or hand it what it needs (escalation, callback)	patterns::shared_bodies:3,patterns::sides:2,patterns::tree:2,patterns::matches:1
+luminus_checker	6	luminus_checker::writes::writing_part	writes	names up	6	31.8	0	0	6	move up, or hand it what it needs (escalation, callback)	meetings::decision:2,meetings::meeting:2,paths::labels:2
+luminus_checker	7	luminus_checker::places::cells::written	places::cells	names up	6	35.2	0	0	6	move up, or hand it what it needs (escalation, callback)	places::place:6
+luminus_checker	8	luminus_checker::meetings::meeting::met	meetings::meeting	names up	6	38.6	0	0	6	move up, or hand it what it needs (escalation, callback)	meetings::crossing:3,meetings::decision:2,meetings::read_back:1
+luminus_checker	9	luminus_checker::walk::root		names up	5	41.5	0	1	4	move up, or hand it what it needs (escalation, callback)	loops::local_recursion:2,definitions::local:1,loops::in_work:1,writes:1
+luminus_checker	10	luminus_checker::walk::root::WalkFrame	walk::root	names up	5	44.3	0	1	4	move up, or hand it what it needs (escalation, callback)	loops::local_recursion:2,definitions::local:1,loops::in_work:1,writes:1
+luminus_checker	11	luminus_checker::walk::steps::Step	walk::steps	names up	4	46.6	0	4	0	move up, or hand it what it needs (escalation, callback)	meetings::meeting:1,operators::waiting:1,patterns::matches:1,statement_end::ends:1
+luminus_checker	12	luminus_checker::termination::order::decided	termination::order	names up	3	48.3	0	0	3	move up, or hand it what it needs (escalation, callback)	termination::measure:3
+luminus_checker	13	luminus_checker::loops::jumps::comes_back	loops::jumps	names up	3	50.0	0	0	3	move up, or hand it what it needs (escalation, callback)	meetings::decision:2,meetings::decided_early:1
+luminus_checker	14	luminus_checker::functions::function::function_read	functions::function	names up	3	51.7	0	0	3	move up, or hand it what it needs (escalation, callback)	definitions::local:3
+luminus_checker	15	luminus_checker::functions::function::SettledSignature::over_locals	functions::function	names up	3	53.4	0	0	3	move up, or hand it what it needs (escalation, callback)	definitions::local:3
+luminus_checker	16	luminus_checker::blocks::binding::bind_with	blocks::binding	names up	3	55.1	0	0	3	move up, or hand it what it needs (escalation, callback)	paths::labels:2,patterns::rows:1
+luminus_checker	17	luminus_checker::blocks::binding::frame_array_bound	blocks::binding	names up	3	56.8	0	0	3	move up, or hand it what it needs (escalation, callback)	places::cells:3
+luminus_checker	18	luminus_checker::writes::NamePlaces	writes	named from below	2	58.0	0	0	2	move down (demotion)	walk::statement:2
+luminus_checker	19	luminus_checker::writes::places_of	writes	named from below	2	59.1	0	0	2	move down (demotion)	loops::handed:1,loops::in_work:1
+luminus_checker	20	luminus_checker::walk::root::Walked	walk::root	names up	2	60.2	0	0	2	move up, or hand it what it needs (escalation, callback)	definitions::block:1,definitions::types:1
+luminus_checker	21	luminus_checker::walk::root::Walking::<'s>::start_statement	walk::root	names up	2	61.4	0	0	2	move up, or hand it what it needs (escalation, callback)	walk::statement:1,walk::steps:1
+luminus_checker	22	luminus_checker::walk::entries::not_built	walk::entries	named from below	2	62.5	0	0	2	move down (demotion)	front::bound_in_front:1,operators::operation:1
+luminus_checker	23	luminus_checker::termination::walked_again::source_of	termination::walked_again	named from below	2	63.6	0	0	2	move down (demotion)	definitions::definition:2
+luminus_checker	24	luminus_checker::patterns::matches::Scrutinee	patterns::matches	named from below	2	64.8	0	0	2	move down (demotion)	statement_end::ends:2
+luminus_checker	25	luminus_checker::paths::path_end::broken	paths::path_end	names up	2	65.9	0	0	2	move up, or hand it what it needs (escalation, callback)	blocks::block:2
+luminus_checker	26	luminus_checker::paths::path_end::valued	paths::path_end	names up	2	67.0	0	0	2	move up, or hand it what it needs (escalation, callback)	blocks::block:2
+luminus_checker	27	luminus_checker::operators::waiting::taken_up	operators::waiting	names up	2	68.2	0	0	2	move up, or hand it what it needs (escalation, callback)	operators::comparisons:1,operators::operation:1
+luminus_checker	28	luminus_checker::operators::comparisons::comparison	operators::comparisons	named from below	2	69.3	0	0	2	move down (demotion)	operators::called:1,operators::operation:1
+luminus_checker	29	luminus_checker::meetings::opened::part_at	meetings::opened	named from below	2	70.5	0	0	2	move down (demotion)	loops::calls:1,loops::loop_heads:1
+luminus_checker	30	luminus_checker::loops::jumps::jumped	loops::jumps	names up	2	71.6	0	0	2	move up, or hand it what it needs (escalation, callback)	meetings::meeting:1,paths::path_end:1
+luminus_checker	31	luminus_checker::functions::function::written_signature	functions::function	names up	2	72.7	0	0	2	move up, or hand it what it needs (escalation, callback)	blocks::block:1,functions::signatures:1
+luminus_checker	32	luminus_checker::definitions::statement::untyped	definitions::statement	names up	2	73.9	0	0	2	move up, or hand it what it needs (escalation, callback)	definitions::block:2
+luminus_checker	33	luminus_checker::definitions::statement::statement	definitions::statement	names up	2	75.0	0	0	2	move up, or hand it what it needs (escalation, callback)	definitions::types:1,functions::signatures:1
+luminus_checker	34	luminus_checker::definitions::roles::defined_ahead	definitions::roles	names up	2	76.1	0	0	2	move up, or hand it what it needs (escalation, callback)	statement_end::members_owed:2
+luminus_checker	35	luminus_checker::calls::entries::argument	calls::entries	names up	2	77.3	0	0	2	move up, or hand it what it needs (escalation, callback)	front::bound_in_front:1,walk::entries:1
+luminus_checker	36	luminus_checker::writes::end	writes	named from below	1	77.8	0	0	1	move down (demotion)	loops::handed:1
+luminus_checker	37	luminus_checker::writes::no_local	writes	names up	1	78.4	0	0	1	move up, or hand it what it needs (escalation, callback)	names:1
+luminus_checker	38	luminus_checker::walk::steps::take_up_alone	walk::steps	names up	1	79.0	0	0	1	move up, or hand it what it needs (escalation, callback)	dispatch::taken_up:1
+luminus_checker	39	luminus_checker::walk::statement::StatementWalk::<'s>::bring_back	walk::statement	named from below	1	79.5	0	0	1	move down (demotion)	walk::root:1
+luminus_checker	40	luminus_checker::walk::statement::StatementWalk::<'s>::set_aside	walk::statement	named from below	1	80.1	0	0	1	move down (demotion)	walk::root:1
 luminus_checker_asking	1	luminus_checker_asking::heads::Along	heads	named from below	6	18.2	0	0	6	move down (demotion)	log_entries:6
 luminus_checker_asking	2	luminus_checker_asking::heads::<impl view::Asking<'_, '_>>::converts_where_it_stands	heads	named from below	4	30.3	0	4	0	move down (demotion)	addresses:1,log_entries:1,token_requests:1,views:1
 luminus_checker_asking	3	luminus_checker_asking::heads::waiting_part	heads	named from below	3	39.4	0	0	3	move down (demotion)	unify:2,addresses:1
@@ -57,32 +57,31 @@ luminus_checker_asking	14	luminus_checker_asking::log_entries::taken_off	log_ent
 luminus_checker_asking	15	luminus_checker_asking::library::applied	library	named from below	1	97.0	0	0	1	move down (demotion)	addresses:1
 luminus_checker_asking	16	luminus_checker_asking::library::equation_goal	library	names up	1	100.0	0	1	0	move up, or hand it what it needs (escalation, callback)	heads:1
 luminus_checker_report	1	luminus_checker_report::blame::said	blame	named from below	2	100.0	0	0	2	move down (demotion)	copies:1,usage:1
-luminus_checker_search	1	luminus_checker_search::deciders::TABLE	deciders	names up	8	11.8	0	0	8	move up, or hand it what it needs (escalation, callback)	contents:3,valid:3,equality:1,judgment:1
-luminus_checker_search	2	luminus_checker_search::conditional::instances	conditional	names up	8	23.5	0	0	8	move up, or hand it what it needs (escalation, callback)	equality:8
-luminus_checker_search	3	luminus_checker_search::token_facts::instances	token_facts	names up	5	30.9	0	0	5	move up, or hand it what it needs (escalation, callback)	equality:5
-luminus_checker_search	4	luminus_checker_search::held::Held::state	held	names up	4	36.8	0	0	4	move up, or hand it what it needs (escalation, callback)	decided:3,contents:1
-luminus_checker_search	5	luminus_checker_search::deciders::refuted	deciders	names up	4	42.6	0	0	4	move up, or hand it what it needs (escalation, callback)	equality:3,decided:1
-luminus_checker_search	6	luminus_checker_search::deciders::one_constructor	deciders	names up	4	48.5	0	0	4	move up, or hand it what it needs (escalation, callback)	conditional:4
-luminus_checker_search	7	luminus_checker_search::conditional::steps	conditional	names up	4	54.4	0	0	4	move up, or hand it what it needs (escalation, callback)	equality:4
-luminus_checker_search	8	luminus_checker_search::equality::Exchange	equality	named from below	3	58.8	0	0	3	move down (demotion)	conditional:3
-luminus_checker_search	9	luminus_checker_search::deciders::Said::made	deciders	names up	3	63.2	0	0	3	move up, or hand it what it needs (escalation, callback)	decided:1,equality:1,judgment:1
-luminus_checker_search	10	luminus_checker_search::deciders::Said	deciders	names up	3	67.6	0	0	3	move up, or hand it what it needs (escalation, callback)	decided:1,equality:1,judgment:1
-luminus_checker_search	11	luminus_checker_search::deciders::Failing	deciders	named from below	3	72.1	0	0	3	move down (demotion)	view:3
-luminus_checker_search	12	luminus_checker_search::deciders::asked	deciders	names up	3	76.5	0	0	3	move up, or hand it what it needs (escalation, callback)	conditional:1,decided:1,disjunction:1
-luminus_checker_search	13	luminus_checker_search::equality::Reader	equality	named from below	2	79.4	0	0	2	move down (demotion)	conditional:2
-luminus_checker_search	14	luminus_checker_search::deciders::Kept	deciders	named from below	2	82.4	0	0	2	move down (demotion)	view:2
-luminus_checker_search	15	luminus_checker_search::view::SearchKept	view	names up	1	83.8	0	0	1	move up, or hand it what it needs (escalation, callback)	conditional:1
-luminus_checker_search	16	luminus_checker_search::held::Held::given	held	names up	1	85.3	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
-luminus_checker_search	17	luminus_checker_search::held::Held::ask	held	names up	1	86.8	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
-luminus_checker_search	18	luminus_checker_search::equality::new_reader	equality	named from below	1	88.2	0	0	1	move down (demotion)	conditional:1
-luminus_checker_search	19	luminus_checker_search::equality::of_atoms	equality	named from below	1	89.7	0	0	1	move down (demotion)	decided:1
-luminus_checker_search	20	luminus_checker_search::equality::written_calls	equality	names up	1	91.2	0	0	1	move up, or hand it what it needs (escalation, callback)	contents:1
-luminus_checker_search	21	luminus_checker_search::equality::Exchange::of_a_reading	equality	named from below	1	92.6	0	0	1	move down (demotion)	conditional:1
-luminus_checker_search	22	luminus_checker_search::deciders::Goal::<'_>::part_asked	deciders	names up	1	94.1	0	0	1	move up, or hand it what it needs (escalation, callback)	conditional:1
-luminus_checker_search	23	luminus_checker_search::deciders::Refutation::values	deciders	names up	1	95.6	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
-luminus_checker_search	24	luminus_checker_search::deciders::Refutation::hypotheses_read	deciders	names up	1	97.1	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
-luminus_checker_search	25	luminus_checker_search::deciders::proved_from	deciders	names up	1	98.5	0	0	1	move up, or hand it what it needs (escalation, callback)	cases:1
-luminus_checker_search	26	luminus_checker_search::decided::in_hand_bounds	decided	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	contents:1
+luminus_checker_search	1	luminus_checker_search::equality::of_atoms	equality	names up	21	22.6	0	0	21	move up, or hand it what it needs (escalation, callback)	equality::exchange:8,conditional:6,equality::rounds:3,held:2
+luminus_checker_search	2	luminus_checker_search::equality::closure	equality	names up	18	41.9	0	0	18	move up, or hand it what it needs (escalation, callback)	conditional:6,equality::rounds:6,equality::refutation:4,equality::exchange:1
+luminus_checker_search	3	luminus_checker_search::equality::exchange::Exchange	equality::exchange	named from below	11	53.8	0	0	11	move down (demotion)	equality::rounds:6,conditional:3,equality:2
+luminus_checker_search	4	luminus_checker_search::goal::Goal::<'_>::part_asked	goal	names up	7	61.3	0	0	7	move up, or hand it what it needs (escalation, callback)	driver:6,conditional:1
+luminus_checker_search	5	luminus_checker_search::held::Held::state	held	names up	4	65.6	0	0	4	move up, or hand it what it needs (escalation, callback)	decided:3,contents:1
+luminus_checker_search	6	luminus_checker_search::report::Failing	report	named from below	3	68.8	0	0	3	move down (demotion)	view:3
+luminus_checker_search	7	luminus_checker_search::equality::shared_of_atoms	equality	names up	3	72.0	0	0	3	move up, or hand it what it needs (escalation, callback)	equality::exchange:2,equality::rounds:1
+luminus_checker_search	8	luminus_checker_search::answer::Said::made	answer	names up	3	75.3	0	0	3	move up, or hand it what it needs (escalation, callback)	decided:1,equality::refutation:1,judgment:1
+luminus_checker_search	9	luminus_checker_search::answer::Said	answer	names up	3	78.5	0	0	3	move up, or hand it what it needs (escalation, callback)	decided:1,equality::refutation:1,judgment:1
+luminus_checker_search	10	luminus_checker_search::goal::Split	goal	named from below	2	80.6	0	0	2	move down (demotion)	answer:2
+luminus_checker_search	11	luminus_checker_search::equality::rounds::read_scope	equality::rounds	names up	2	82.8	0	0	2	move up, or hand it what it needs (escalation, callback)	equality::exchange:2
+luminus_checker_search	12	luminus_checker_search::equality::exchange::is_asked_of_the_arithmetic	equality::exchange	named from below	2	84.9	0	0	2	move down (demotion)	equality::reading:2
+luminus_checker_search	13	luminus_checker_search::driver::Kept	driver	named from below	2	87.1	0	0	2	move down (demotion)	view:2
+luminus_checker_search	14	luminus_checker_search::view::SearchKept	view	names up	1	88.2	0	0	1	move up, or hand it what it needs (escalation, callback)	conditional:1
+luminus_checker_search	15	luminus_checker_search::held::Held::given	held	names up	1	89.2	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
+luminus_checker_search	16	luminus_checker_search::held::Held::ask	held	names up	1	90.3	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
+luminus_checker_search	17	luminus_checker_search::equality::reading::written_calls	equality::reading	names up	1	91.4	0	0	1	move up, or hand it what it needs (escalation, callback)	contents:1
+luminus_checker_search	18	luminus_checker_search::equality::equal	equality	names up	1	92.5	0	0	1	move up, or hand it what it needs (escalation, callback)	decided:1
+luminus_checker_search	19	luminus_checker_search::equality::exchange::Exchange::atom_read	equality::exchange	named from below	1	93.5	0	0	1	move down (demotion)	conditional:1
+luminus_checker_search	20	luminus_checker_search::equality::exchange::Exchange::of_a_reading	equality::exchange	named from below	1	94.6	0	0	1	move down (demotion)	conditional:1
+luminus_checker_search	21	luminus_checker_search::driver::asked	driver	names up	1	95.7	0	0	1	move up, or hand it what it needs (escalation, callback)	disjunction:1
+luminus_checker_search	22	luminus_checker_search::driver::proved_from	driver	names up	1	96.8	0	0	1	move up, or hand it what it needs (escalation, callback)	cases:1
+luminus_checker_search	23	luminus_checker_search::driver::quietly	driver	named from below	1	97.8	0	0	1	move down (demotion)	decided:1
+luminus_checker_search	24	luminus_checker_search::decided::Counterexample::values	decided	named from below	1	98.9	0	0	1	move down (demotion)	answer:1
+luminus_checker_search	25	luminus_checker_search::decided::Counterexample::hypotheses	decided	named from below	1	100.0	0	0	1	move down (demotion)	answer:1
 luminus_checker_state	1	luminus_checker_state::checker::Checker	checker	named from below	15	42.9	0	15	0	move down (demotion)	unknowns:12,holder:3
 luminus_checker_state	2	luminus_checker_state::checker::unknowns	checker	named from below	7	62.9	0	0	7	move down (demotion)	unknowns:7
 luminus_checker_state	3	luminus_checker_state::unknowns::failed_before	unknowns	names up	2	68.6	0	0	2	move up, or hand it what it needs (escalation, callback)	path_index:2

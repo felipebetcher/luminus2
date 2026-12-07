@@ -1890,16 +1890,20 @@ side, each concept is a part and a view, and nothing forwards
   `scratchpad/structure/plan.md`). The narrowing taken so far: the open
   entries' rules over the view of work, the reads of the reading back
   over `ReadsWork`, and the check of a rule over the parts it reads.
-- The checker's parts stand side by side and its views lend them
-  (`compiler/architecture.md`, the checker), but the walk's root
-  (`luminus_checker`, `walk/root.rs`, `Walking`) keeps the walk's own
-  state as 12 fields beside the parts, 11 of them visible to the crate:
-  the fields written, the meetings, the closed parts, the frames of the
-  walk. So 561 functions take the root, and 312 the tokens' view, where
-  one of these or a function that reads one is all they reach past a
-  narrower view. Which of the walk's fields form parts of their own is
-  the split of the checker's walk, as typing's is step 4 of
-  `scratchpad/structure/plan.md`.
+- The walk's own state is parts beside the checker's, each with private
+  fields in the module of its concept (`compiler/architecture.md`, the
+  checker). 471 functions still take the walk's root
+  (`luminus_checker`, `walk/root.rs`, `Walking`) and 299 the tokens'
+  view. What keeps them wide: a function that recurses into the walk
+  (`infer`, `check_against` and every function on the way to them); a
+  function that hands one of the walk's functions on as a value
+  (`call_written` hands `entry`); a setting defined over the root
+  (`with(check, SelfLabel, …)`), which a narrower view cannot carry;
+  and a caller of any of these. The root's fields stay visible to the
+  crate, since they are the parts lent apart (`lend!`). A view's
+  function that reaches less than its view was narrowed where its
+  callers could lend the narrower part; the rest call one that needs
+  the whole view.
 - The replay blames a place of its own (`Replay::blamed`), which it sets
   at each event that carries one, and which five places of the analyses
   set and leave for the faults after them that say no place (`runs.rs`,

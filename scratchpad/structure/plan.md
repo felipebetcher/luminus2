@@ -37,7 +37,7 @@ The measures are pinned (`tools/structure/pins.py`: 63 held).
 23 files of the sources are still over 1,500 lines. Each is split with
 the step that organises its concept, not before.
 
-### 3. State by its owner, and views in place of the ring of layers. Open.
+### 3. State by its owner, and views in place of the ring of layers. Done.
 
 Done: the layers of work, conversion, the count, typing and the writer
 are each a part and a view, and forward nothing. Every attempt is a
@@ -47,9 +47,8 @@ the parts (3a). The checker is parts side by side, lent by views of
 the parts each crate of it keeps, and its marks are one function over
 the parts (3b). The region of the values is seven parts, each the
 owner of its fields (3c). What conversion, typing and the count keep is
-private to its owner (3d).
-
-Left, in this order:
+private to its owner (3d). The walk's own state is parts beside the
+checker's, each with private fields in the module of its concept (3e).
 
 | What | Now | Aim |
 |---|---|---|
@@ -57,6 +56,7 @@ Left, in this order:
 | b. `CheckerState` by owner, and the checker's views | Done: the checker is 9 parts side by side (`Checker`, 33 fields and 16 visible to the crate before; 2 left visible, `dependents` and `standing_at`, which only the state crate reads), the askers', the search's and the tokens' parts beside it in the walk's root, each with private fields and its own mark; the views `Asking`, `Searching`, `Tokens` lend those parts, 0 `Deref` impls of the ring (4 written, 10 instantiated before) and no `layer!`, `OwnFields` or `Reaches*`; a function takes the part or the narrowest view it reads (336 functions in 107 files lent the whole state before; now 561 the root, 312 `Tokens`, 295 `Asking`, 209 `Searching`, 220 `Checker`, and 227 one part); the marks one function over the parts (`Checker::mark`); the state's modules in a cycle 10, cut 35 (53 before) | parts with private fields |
 | c. `Region` of the values by owner | Done: 7 parts, each with private fields (42 fields, 41 visible to the crate before); each part written from its own module only (the nodes from their tables and the collection under them; 8 files wrote them before); the functions that change several parts take each by name (`Readings::lift`, `enforce`, `refine`, `Collection::collect`), and the region's mark, rollback and clear name every part | 7 parts with private fields |
 | d. What the ports left wide | Done: 0 fields visible to the crate in `ConversionKept` (4 before), `TypingKept` (6) and `CountKept` (30 of 50); the count is its log (44 fields), the faults (`Faults`), what the replay leaves (`Replayed`) and where the walk stands (`WalkPosition`), each written from its own module only; the replay blames a place of its own, so 0 places are set by hand (22 before); `log.rs` is 1,450 lines and 5 files of `log/` (4,817 before), and 1 file of the count is over 1,500 lines (`replay.rs`; 2 before) | each field private to its owner |
+| e. The walk's own state by owner | Done: the root's own state (12 fields, 11 visible to the crate, before) is 13 parts, each with private fields and its own mark in the module of its concept (`StatementWalk`, `WalksKept`, `LocalMembers`, `ShapesApart`, `ConstructorsWritten`, `RoleRead`, `StatementsOpened`, `FieldsWritten`, `Cells`, `StatementOwed`, `BlockOwed`, the meetings, the frames); each field written from its own module only (up to 3 files wrote one before: the shapes, the closed parts, the bodies owed, what is defined); the root's 17 fields stay visible to the crate, since they are the parts the walk lends apart (`lend!`); a function takes the root where it recurses into the walk, hands a function of the walk on or reads a setting of the root: 471 take the root (556 before), 299 `Tokens` (312), 193 `Searching` (209); functions that take one part, methods counted, 412 (300); the checker's knot 279 and its modules in a cycle 76, as before | parts with private fields |
 
 ### 4. The map of the crates. Not started.
 
@@ -99,7 +99,6 @@ what it touches.
 
 | Task | Step | Size | Ends when |
 |---|---|---|---|
-| The walk's own state by owner | 3e | 12 fields of the root; 561 functions take the root | the fields are private to their parts; step 3 closes |
 | `Typed` is built in one module | 5 | Done: 0 fields of `Typed` and `Made` visible outside `typed.rs` (10 before), the literal there alone; 3 makers `pub` (`again`, `holding_as`, `taken_up`), each called by the checker | the literal is private to `typed.rs` |
 | The reading of paths goes to the count | 4 | about 570 of the 939 lines of `path_index.rs` | one version, and the file leaves the checker's state |
 | The search: its recursion through one door, in one crate still | 4 | 4 call edges; `deciders.rs` (2,372 lines) and `equality.rs` (4,788) split | the knot is 11 items (82 now) |
@@ -140,7 +139,7 @@ driver, generic or not, reaches the rules.
 | Closures that only split a borrow | 484 | 0 |
 | Functions that take the whole view of typing, of the writer | 675, 117 before 3a | 661, 106 |
 | Items in a knot | 638 | 574 |
-| Modules in a cycle | 265 | 324 |
+| Modules in a cycle | 265 | 332 |
 
 The modules in a cycle went up with the files split in step 2. They come
 down with steps 3 and 4.
