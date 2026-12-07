@@ -49,7 +49,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("//! scope handed_code", Group::Base, 1),
     ("//! scope names_every_part", Group::Rules, 1),
     ("//! scope token_roles", Group::Checker, 1),
-    ("//! scope valid_roles", Group::Checker, 1),
+    ("//! scope valid_roles", Group::Checker, 4),
     ("//! tests_variant Elimination", Group::Base, 1),
     ("//! tests_variant Expression", Group::Source, 1),
     ("//! tests_variant Form", Group::Rules, 1),

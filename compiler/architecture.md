@@ -1056,7 +1056,7 @@ types, and no rule-less builder of values is the checker's. The
 deciders are each in the module of what they decide: the arithmetic
 (`decided.rs`), decided equality (`equality/`), the judgments
 (`judgment.rs`), `Full` and `Filled` (`contents.rs`), `Valid` and
-`Kept` (`valid.rs`), a disjunction (`disjunction.rs`), one constructor
+`Kept` (`valid/`), a disjunction (`disjunction.rs`), one constructor
 (`one_constructor.rs`) and a contradiction in scope
 (`contradiction.rs`). A decider is given a goal (`goal.rs`) and gives an
 answer (`answer.rs`), and the driver alone names the deciders, through

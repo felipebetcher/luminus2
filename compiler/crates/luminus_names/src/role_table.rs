@@ -606,7 +606,7 @@ roles! {
     FixedIntegerBytes = "fixed_integer_bytes"
         known(rep = Rep => Known::RepWord { word: RepWord::Integer, rep }),
     AddressRep = "address_rep" known(rep = Rep => Known::RepWord { word: RepWord::Address, rep }),
-    // What the hole of `Valid` reads and writes (`luminus_checker_search`, `valid.rs`).
+    // What the hole of `Valid` reads and writes (`luminus_checker_search`, `valid/`).
     Valid = "Valid": "ghost function (T: Type, bytes: List(Content(Byte))) -> ghost Type",
     Kept = "Kept": "ghost function (T: Type, bytes: List(Content(Byte)), part: Part) -> ghost Type"
         constructors(enumerations::KeptForm::NAMES),

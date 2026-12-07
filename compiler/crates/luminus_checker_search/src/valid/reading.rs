@@ -1,5 +1,6 @@
-//! `Valid(T, bytes)`: that a list of contents of `Byte` is a value of
-//! `T` (`language/proofs.md`, `Valid`); `Kept`, and `Bounded`.
+//! The reading of bytes as a value of a type, by one walk over its
+//! layout: what the decider of `Valid` proves its goal of, and the
+//! size and the goal of `Valid` the search for tokens asks.
 //!
 //! **The walk.** A hole of `Valid` is read by one walk over the layout of
 //! `T` (`LayoutNode`, the one decoder, `layout_node.rs`): each node reads
@@ -35,750 +36,32 @@
 //! branch, as `language/proofs.md` states the proof: a `match` on `t == i`
 //! for each constructor `i`.
 //!
-//! **The proof.** The value read is given to the constructor of `Valid`,
-//! and each field after it is a part of the goal (`Goal::named_part`),
-//! asked of the driver: `whole` and `read` compute, `long` is decided
-//! arithmetic, `filled` and `bounded` have their deciders. Where the
-//! bytes are those of a value at its own type, the rule of a goal of
-//! `bytes.lus` proves the hole (`valid_bytes_of_value`), which the driver
-//! asks where this decider does not. The reading of a scalar's bytes is
-//! by the rules of computation of the library, which decided equality
-//! reads: no lemma is named here, and the rules check the term as any
-//! term.
-//!
-//! **`Kept`** is `.Alone` where the type is whole and the part is 1, and
-//! otherwise `.Exact` at `from_bytes` of a proof of `Valid` of the bytes,
-//! each a part, `same` decided equality with the rule that the bytes of
-//! a valid value whose free bytes are empty are its bytes.
-//!
-//! **`Bounded`.** A value in hand by `held_bounded`, which the rules
-//! take of a value in hand alone (`Known::Held`); otherwise the goal it
-//! computes to, with the bound of each value in hand it reads a
-//! hypothesis, so that an address read at another type is bounded by
-//! decided arithmetic (`language/proofs.md`, The bound of an address).
-//!
-//! LUS3005 where the hole fails, naming what failed.
-//!
-//! Time: the walk is O(the nodes of the layout read and the bytes
-//! written), each node a weak head, and each field of a record given
-//! once to its binder (`RecordFields`); each field a part, whose cost is
-//! that of its goal; a tag read from the scope asks at most the digits of
-//! the constructors at each of its bytes. The proof of `read` over an
-//! array of many cells is a tuple a cell deep, which the rules type
-//! nesting once a cell: its stack bounds it, and refuses past that bound.
+//! Time: O(the nodes of the layout read and the bytes written), each node
+//! a weak head, and each field of a record given once to its binder
+//! (`RecordFields`); a tag read from the scope asks at most the digits of
+//! the constructors at each of its bytes.
 //!
 //! tidy(scope valid_roles): the deciders of `Valid`, `Kept` and `Bounded`
 
-use luminus_checker_asking::view::Asking;
-use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_state::checker::Checker;
-use luminus_rules::HoldsConverting;
-use luminus_rules::HoldsCounting;
-use luminus_rules::HoldsTyping;
-use luminus_rules::HoldsWriting;
-use luminus_rules::Nesting;
-use luminus_rules::Reads;
-use luminus_rules::TypingReads;
-use luminus_rules::enumerations::{ContentForm, KeptForm, ListForm};
-use luminus_rules::terms::{ConstructorNumber, Target};
-use luminus_rules::{LayoutNode, LiteralShape, ProofStep, ScalarKind, Shape, Value};
-
-use luminus_diagnostics::{Code, Message, Value as Named};
-
-use crate::answer::{Answer, Failure, Proof, Said};
-use crate::contents;
-use crate::goal::{Goal, Split};
-use crate::view::Searching;
-use luminus_checker_state::checker::{Answered as _, Reading as _, Stopping};
-use luminus_checker_state::roles::{NotPlayed, Played};
-use luminus_names::role_table::Role;
-
-/// The decider of `Valid(T, bytes)` (`table.rs`).
-pub(crate) fn valid(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some((constructor, held, bytes)) = asked(&mut check.asking(), goal.type_())? else {
-        return Ok(Answer::NotMine);
-    };
-    for part in [held, bytes] {
-        if let Some(on) = check.checker.rules.converting().waits_on(part)? {
-            return Ok(Answer::Waits(on));
-        }
-    }
-    // The bytes of a value at its own type are the rule's
-    // (`valid_bytes_of_value`), at that value.
-    if own_bytes(&mut check.asking(), held, bytes)? {
-        return Ok(fails("Valid", NOT_READ));
-    }
-    let mut steps = Vec::new();
-    Ok(
-        match valid_value(check, goal, constructor, (held, bytes), &mut steps)? {
-            Ok(proof) => proved(steps, proof),
-            Err(unread) => unread.answer("Valid"),
-        },
-    )
-}
-
-/// Whether the bytes are `to_bytes(item)` at a type that converts with
-/// `T`, at their weak head: `content_bytes(.Initialized(item))`, as the
-/// move to the bytes of a cell writes them, is `to_bytes(item)` there,
-/// which unfolds only where it is closed.
-fn own_bytes(check: &mut Asking<'_, '_>, held: Value, bytes: Value) -> Stopping<bool> {
-    let bytes = check.checker.rules.converting().weak_head(bytes)?;
-    let Some(call) = luminus_checker_asking::library::library_call(
-        check,
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        bytes,
-        &[Role::ToBytes],
-    )?
-    else {
-        return Ok(false);
-    };
-    let [of, _] = call[..] else {
-        return Ok(false);
-    };
-    check.converts_where_it_stands(of, held)
-}
-
-/// Why a hole is not proved: a reason, and the splits that may prove it.
-enum Unread {
-    Because(&'static str),
-    /// A role the proof needs that the run does not play: LUS1004 at the
-    /// hole (`language/library.md`, Roles).
-    NotPlayed(NotPlayed),
-    /// What a part answered: a wait, or a failure, said as the hole's.
-    Part(Answer, &'static str),
-    /// The splits of a tag of the scope (`Split::Equality`).
-    Splits(Vec<Split>),
-}
-
-impl Unread {
-    fn answer(self, asked: &str) -> Answer {
-        match self {
-            Self::Because(reason) => fails(asked, reason),
-            Self::NotPlayed(not_played) => Answer::Fails(Failure::refuted(
-                NotPlayed::CODE,
-                NotPlayed::SECTION,
-                not_played.message(&format!("a proof of `{asked}`")),
-            )),
-            Self::Splits(splits) => Answer::Fails(Failure::refuted_by(
-                Code::ValidFails,
-                "proofs.md#valid",
-                Said::Made(said(asked, NOT_READ), String::new()),
-                Vec::new(),
-                splits,
-            )),
-            Self::Part(answer, reason) => match answer {
-                Answer::Waits(on) => Answer::Waits(on),
-                Answer::Fails(stopped @ Failure::Stopped(_)) => Answer::Fails(stopped),
-                Answer::Fails(Failure::Refuted(part)) => match fails(asked, reason) {
-                    Answer::Fails(said) => Answer::Fails(part.restated(said)),
-                    other @ (Answer::Proved(_) | Answer::NotMine | Answer::Waits(_)) => other,
-                },
-                Answer::Proved(_) | Answer::NotMine => fails(asked, reason),
-            },
-        }
-    }
-}
-
-/// What reading gives: a value or a proof, or why not.
-type Read = Result<Value, Unread>;
-
-/// LUS3005: a hole of `Valid` or `Kept` fails, for this reason.
-fn fails(asked: &str, reason: &str) -> Answer {
-    Answer::Fails(Failure::refuted(
-        Code::ValidFails,
-        "proofs.md#valid",
-        said(asked, reason),
-    ))
-}
-
-/// What LUS3005 says.
-fn said(asked: &str, reason: &str) -> Message {
-    Message::new("`{asked}` fails: {reason}")
-        .with("asked", Named::Text(asked.to_owned()))
-        .with("reason", Named::Text(reason.to_owned()))
-}
-
-/// A proof of its steps and a value.
-fn proved(steps: Vec<ProofStep>, value: Value) -> Answer {
-    Answer::Proved(Proof {
-        steps,
-        result: luminus_rules::ProofPart::Value(value),
-    })
-}
-
-const NOT_WHOLE: &str = "no bytes are a value of this type: its layout is not known, or not whole";
-const NOT_FILLED: &str = "the value is not shown filled";
-const NOT_BOUNDED: &str = "an address in the value is not shown bounded";
-const NOT_READ: &str = "the bytes are not read as a value of this type";
-const NOT_LONG: &str = "the length of the bytes is not shown to be the size of the type";
-const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exactly, and a byte the layout leaves free is not shown empty";
-
-/// The constructor of `Valid`, `T` and the bytes a hole asks.
-type Asked = (Target, Value, Value);
-
-/// The constructor of `Valid`, `T` and the bytes, where the type is
-/// `Valid(T, bytes)`.
-fn asked(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Asked>> {
-    let Some(call) = luminus_checker_asking::library::library_call(
-        check,
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        type_,
-        &[Role::Valid],
-    )?
-    else {
-        let weak = check.checker.rules.converting().weak_head(type_)?;
-        return asked_rigid(check, weak);
-    };
-    let [held, bytes] = call[..] else {
-        return Ok(None);
-    };
-    // The call matched is of the member that plays `Valid`.
-    let valid = check.checker.members.proved(Role::Valid, Role::Valid)?;
-    Ok(only_constructor(check.checker, valid).map(|constructor| (constructor, held, bytes)))
-}
-
-/// `Valid(T, bytes)` as a former applied, at its weak head.
-fn asked_rigid(check: &mut Asking<'_, '_>, weak: Value) -> Stopping<Option<Asked>> {
-    let Some(valid) = check.checker.members.offered(Role::Valid) else {
-        return Ok(None);
-    };
-    let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
-        check,
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        weak,
-    )?
-    else {
-        return Ok(None);
-    };
-    if !valid.is(asked.block, asked.member) || arguments.count() != 2 {
-        return Ok(None);
-    }
-    let held = check.checker.rules.converting().argument_at(arguments, 0)?;
-    let bytes = check.checker.rules.converting().argument_at(arguments, 1)?;
-    Ok(only_constructor(check.checker, valid).map(|constructor| (constructor, held, bytes)))
-}
-
-/// The one constructor of the `type` that plays a role, as a target; none
-/// where it has another.
-fn only_constructor<'s>(check: &mut Checker<'s>, played: Played<'s>) -> Option<Target> {
-    let [only] = played.constructors(&check.members)? else {
-        return None;
-    };
-    let member = only.member;
-    Some(played.of_its_block(check, member))
-}
-
-/// The constructor at `place` of the `type` that plays a role, offered:
-/// none where the run plays none, and the reader finds no proof by it.
-fn constructor_at(
-    check: &mut Checker<'_>,
-    name: Role,
-    number: luminus_rules::terms::ConstructorNumber,
-) -> Option<Target> {
-    let played = check.members.offered(name)?;
-    let member = played
-        .constructors(&check.members)
-        .and_then(|constructors| number.item(constructors))?
-        .member;
-    Some(played.of_its_block(check, member))
-}
-
-/// A proof of `Valid(T, bytes)`: the value read off the bytes, given to
-/// the constructor, each field after it a part.
-fn valid_value(
-    check: &mut Searching<'_, '_>,
-    goal: &Goal<'_>,
-    constructor: Target,
-    (held, bytes): (Value, Value),
-    steps: &mut Vec<ProofStep>,
-) -> Stopping<Read> {
-    let Some(layout) = layout_of(&mut check.asking(), held)? else {
-        return Ok(Err(Unread::Because(NOT_WHOLE)));
-    };
-    if closed_size(&mut check.asking(), held)?.is_none() {
-        return Ok(Err(Unread::Because(NOT_WHOLE)));
-    }
-    let laid = Bytes::of(&mut check.asking(), bytes)?;
-    // The bytes as they were read, which convert with those asked: each
-    // field reads the contents written out, not a call that opens to them.
-    let list = bytes_type(check, constructor, held)?;
-    let Some(read) = laid.as_read(check, list)? else {
-        return Ok(Err(Unread::Because(NOT_READ)));
-    };
-    let mut reading = Reading {
-        goal,
-        steps,
-        bytes: &laid,
-        read,
-        words: Vec::new(),
-        natural: match check.checker.needed_by_proof(Role::Natural) {
-            Ok(natural) => {
-                luminus_checker_asking::library::applied(&mut check.asking(), natural, &[])?
-            }
-            Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
-        },
-    };
-    let value = match value_at(check, &mut reading, layout, held, 0)? {
-        Ok(value) => value,
-        Err(unread) => return Ok(Err(unread)),
-    };
-    let words = reading.words;
-    fields_proved(
-        check,
-        goal,
-        steps,
-        constructor,
-        &[held, read, value],
-        &words,
-    )
-}
-
-/// The type of the bytes, `List(Content(Byte))`, as `Valid` declares its
-/// binder: read off its constructor at `T`, not off the value, which a
-/// search may hand over as a call whose type is not on its head.
-fn bytes_type(check: &mut Searching<'_, '_>, constructor: Target, held: Value) -> Stopping<Value> {
-    let (_, declared) = luminus_checker_asking::unify::applied(
-        &mut check.asking(),
-        luminus_rules::Callee::Member(constructor),
-        &[],
-    )?;
-    let mut telescope = check
-        .checker
-        .rules
-        .converting()
-        .telescope(declared)
-        .map_err(luminus_checker_state::checker::Stop::from)?;
-    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, held)?;
-    Ok(check.checker.rules.converting().parameter(&telescope)?)
-}
-
-/// A member called at the values given first and at a proof of each
-/// binder after them, each a part of the goal.
-fn fields_proved(
-    check: &mut Searching<'_, '_>,
-    goal: &Goal<'_>,
-    steps: &mut Vec<ProofStep>,
-    target: Target,
-    first: &[Value],
-    more: &[(Value, Value)],
-) -> Stopping<Read> {
-    let (_, declared) = luminus_checker_asking::unify::applied(
-        &mut check.asking(),
-        luminus_rules::Callee::Member(target),
-        &[],
-    )?;
-    let mut telescope = check
-        .checker
-        .rules
-        .converting()
-        .telescope(declared)
-        .map_err(luminus_checker_state::checker::Stop::from)?;
-    let mut given = first.to_vec();
-    for value in first {
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, *value)?;
-    }
-    while telescope.given() < telescope.count() {
-        let part = check.checker.rules.converting().parameter(&telescope)?;
-        let field = given.len() - first.len();
-        let proof = match goal.named_part(check, part, more, steps)? {
-            Ok(proof) => proof,
-            Err(answer) => return Ok(Err(Unread::Part(answer, reason(field)))),
-        };
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, proof)?;
-        given.push(proof);
-    }
-    // The member called by its mention: a definition stays its call, as
-    // the source writes it, and is opened where a rule reads it.
-    Ok(Ok(luminus_checker_asking::unify::applied(
-        &mut check.asking(),
-        luminus_rules::Callee::Member(target),
-        &given,
-    )?
-    .0))
-}
-
-/// What a field of `Valid` that is not shown says, by its place after
-/// the value.
-fn reason(field: usize) -> &'static str {
-    match field {
-        0 => NOT_WHOLE,
-        1 => NOT_LONG,
-        2 => NOT_FILLED,
-        3 => NOT_BOUNDED,
-        _ => NOT_READ,
-    }
-}
-
-/// A hole of `Kept(T, bytes, part)` (`language/proofs.md`, `Kept`):
-/// `.Alone` where the type is whole and the part is 1, and otherwise
-/// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
-/// field a part. LUS3005 where none holds.
-pub(crate) fn kept(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(call) = luminus_checker_asking::library::library_call(
-        &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        goal.type_(),
-        &[Role::Kept],
-    )?
-    else {
-        return kept_rigid(check, goal);
-    };
-    let [held, bytes, part] = call[..] else {
-        return Ok(Answer::NotMine);
-    };
-    kept_of(check, goal, [held, bytes, part])
-}
-
-/// `Kept(T, bytes, part)` as a former applied, at its weak head.
-fn kept_rigid(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(kept) = check.checker.members.offered(Role::Kept) else {
-        return Ok(Answer::NotMine);
-    };
-    let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
-        &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        goal.type_(),
-    )?
-    else {
-        return Ok(Answer::NotMine);
-    };
-    if !kept.is(asked.block, asked.member) || arguments.count() != 3 {
-        return Ok(Answer::NotMine);
-    }
-    let given = [
-        check.checker.rules.converting().argument_at(arguments, 0)?,
-        check.checker.rules.converting().argument_at(arguments, 1)?,
-        check.checker.rules.converting().argument_at(arguments, 2)?,
-    ];
-    kept_of(check, goal, given)
-}
-
-fn kept_of(
-    check: &mut Searching<'_, '_>,
-    goal: &Goal<'_>,
-    [held, bytes, part]: [Value; 3],
-) -> Stopping<Answer> {
-    for value in [held, bytes, part] {
-        if let Some(on) = check.checker.rules.converting().waits_on(value)? {
-            return Ok(Answer::Waits(on));
-        }
-    }
-    let (Some(alone), Some(exact)) = (
-        constructor_at(check.checker, Role::Kept, KeptForm::Alone.number()),
-        constructor_at(check.checker, Role::Kept, KeptForm::Exact.number()),
-    ) else {
-        return Ok(Answer::NotMine);
-    };
-    // `.Alone`, where the part converts to 1 and the type is whole.
-    let mut steps = Vec::new();
-    if let Some(proof) = alone_proved(check, goal, &mut steps, alone, &[held, bytes, part])? {
-        return Ok(proved(steps, proof));
-    }
-    // `.Exact`, at the value a proof of `Valid` of the bytes reads.
-    let mut steps = Vec::new();
-    let valid = match check.checker.needed_by_proof(Role::Valid) {
-        Ok(valid) => valid,
-        Err(not_played) => return Ok(Unread::NotPlayed(not_played).answer("Kept")),
-    };
-    let asked =
-        luminus_checker_asking::library::applied(&mut check.asking(), valid, &[held, bytes])?;
-    // The proof as it was built, not a local that names it: its value is
-    // the one read.
-    let valid = match goal.part(check, asked, &[])? {
-        Answer::Proved(proof) => match proof.placed(&mut steps) {
-            luminus_rules::ProofPart::Value(valid) => valid,
-            luminus_rules::ProofPart::Step(_)
-            | luminus_rules::ProofPart::Apply(..)
-            | luminus_rules::ProofPart::Field(..)
-            | luminus_rules::ProofPart::Function { .. }
-            | luminus_rules::ProofPart::FunctionType { .. }
-            | luminus_rules::ProofPart::Tuple(_)
-            | luminus_rules::ProofPart::TupleType { .. }
-            | luminus_rules::ProofPart::NoBranch { .. }
-            | luminus_rules::ProofPart::Decided(_)
-            | luminus_rules::ProofPart::Cast { .. }
-            | luminus_rules::ProofPart::Sequence { .. }
-            | luminus_rules::ProofPart::Cases { .. } => return Ok(fails("Kept", NOT_READ)),
-        },
-        other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
-            return Ok(Unread::Part(other, NOT_READ).answer("Kept"));
-        }
-    };
-    let value = check.checker.rules.field_of(valid, 0)?;
-    Ok(
-        match fields_proved(
-            check,
-            goal,
-            &mut steps,
-            exact,
-            &[held, bytes, part, value],
-            &[],
-        )? {
-            Ok(proof) => proved(steps, proof),
-            Err(Unread::Part(answer, _)) => Unread::Part(answer, KEPT_PADS).answer("Kept"),
-            Err(unread) => unread.answer("Kept"),
-        },
-    )
-}
-
-/// `.Alone` at the values given first: `whole` a part, and `alone`
-/// where its sides convert; none otherwise.
-// tidy(drops_error): one way of the decider of `Kept` among two: a part not proved here, failing or
-// waiting, gives way to `.Exact`
-fn alone_proved(
-    check: &mut Searching<'_, '_>,
-    goal: &Goal<'_>,
-    steps: &mut Vec<ProofStep>,
-    constructor: Target,
-    first: &[Value],
-) -> Stopping<Option<Value>> {
-    let (member, declared) = luminus_checker_asking::unify::applied(
-        &mut check.asking(),
-        luminus_rules::Callee::Member(constructor),
-        &[],
-    )?;
-    let mut telescope = check
-        .checker
-        .rules
-        .converting()
-        .telescope(declared)
-        .map_err(luminus_checker_state::checker::Stop::from)?;
-    for value in first {
-        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, *value)?;
-    }
-    let whole_goal = check.checker.rules.converting().parameter(&telescope)?;
-    let Ok(whole) = goal.named_part(check, whole_goal, &[], steps)? else {
-        return Ok(None);
-    };
-    luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, whole)?;
-    // `alone` by conversion alone: a variable part is below 1.
-    let alone_goal = check.checker.rules.converting().parameter(&telescope)?;
-    let Some([of, left, right]) = check.checker.rules.converting().equal_sides(alone_goal)? else {
-        return Ok(None);
-    };
-    if !check.asking().converts_where_it_stands(left, right)? {
-        return Ok(None);
-    }
-    let Some((alone, _)) = contents::reflexive(&mut check.asking(), of, left, right)? else {
-        return Ok(None);
-    };
-    let mut given = first.to_vec();
-    given.extend([whole, alone]);
-    Ok(Some(
-        luminus_checker_asking::unify::applied(
-            &mut check.asking(),
-            luminus_rules::Callee::Value(member),
-            &given,
-        )?
-        .0,
-    ))
-}
-
-/// The decider of `Bounded(value)` (`table.rs`): a fact; a value in
-/// hand by `held_bounded`; otherwise the goal it computes to, with the
-/// bound of each value in hand it reads a hypothesis.
-pub(crate) fn bounded(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(call) = luminus_checker_asking::library::library_call(
-        &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        goal.type_(),
-        &[Role::Bounded],
-    )?
-    else {
-        return Ok(Answer::NotMine);
-    };
-    let [held, value] = call[..] else {
-        return Ok(Answer::NotMine);
-    };
-    for part in [held, value] {
-        if let Some(on) = check.checker.rules.converting().waits_on(part)? {
-            return Ok(Answer::Waits(on));
-        }
-    }
-    let asked = goal.type_();
-    if let Some(fact) = goal.hypothesis_of(check, asked)? {
-        return Ok(proved(Vec::new(), fact));
-    }
-    if let Some(proof) = held_bounded(&mut check.asking(), held, value, asked)? {
-        return Ok(proved(Vec::new(), proof));
-    }
-    // What `Bounded` computes to: a goal of another head, or none.
-    let opened = check.checker.rules.converting().weak_head(asked)?;
-    if luminus_checker_asking::library::library_call(
-        &mut check.asking(),
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        opened,
-        &[Role::Bounded],
-    )?
-    .is_some()
-    {
-        return not_bounded(check.checker, Answer::NotMine, (held, value));
-    }
-    let mut hypotheses = Vec::new();
-    for (local, type_) in in_hand_read(&mut check.asking(), value)? {
-        if let Some((proof, bound)) = contents::lemma(
-            &mut check.asking(),
-            Role::HeldBounded,
-            &[type_, Value::Local(local)],
-        )? {
-            hypotheses.push((proof, bound));
-        }
-    }
-    match goal.part(check, opened, &hypotheses)? {
-        Answer::Proved(proof) => Ok(Answer::Proved(proof)),
-        answer @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
-            not_bounded(check.checker, answer, (held, value))
-        }
-    }
-}
-
-/// LUS3005 of `Bounded(value)`, naming the value and its type
-/// (`language/proofs.md`, The bound of an address), with what the part
-/// that was asked read; its wait, or a budget it passed, as it is.
-fn not_bounded(
-    check: &mut Checker<'_>,
-    answer: Answer,
-    (type_, value): (Value, Value),
-) -> Stopping<Answer> {
-    let said = Message::new(
-        "`Bounded` fails: the addresses of `{value}`, of type `{type}`, are not shown bounded",
-    )
-    .with(
-        "value",
-        Named::Text(luminus_checker_report::printer::printed(check, value)),
-    )
-    .with(
-        "type",
-        Named::Text(luminus_checker_report::printer::printed(check, type_)),
-    );
-    let refused = Failure::refuted(Code::ValidFails, "proofs.md#valid", said);
-    Ok(match answer {
-        Answer::Waits(on) => Answer::Waits(on),
-        Answer::Fails(stopped @ Failure::Stopped(_)) => Answer::Fails(stopped),
-        Answer::Fails(Failure::Refuted(part)) => Answer::Fails(part.restated(refused)),
-        Answer::Proved(_) | Answer::NotMine => Answer::Fails(refused),
-    })
-}
-
-/// `held_bounded` of a value the program has in hand, where `Bounded` of
-/// it at `type_` is `asked`.
-fn held_bounded(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
-    type_: Value,
-    value: Value,
-    asked: Value,
-) -> Stopping<Option<Value>> {
-    if check
-        .checker
-        .rules
-        .counting()
-        .in_hand_value(value, type_)
-        .refused_as_none()?
-        != Some(true)
-    {
-        return Ok(None);
-    }
-    let Some((proof, bounded)) =
-        contents::lemma(&mut check.asking(), Role::HeldBounded, &[type_, value])?
-    else {
-        return Ok(None);
-    };
-    Ok(check
-        .asking()
-        .converts_where_it_stands(bounded, asked)?
-        .then_some(proof))
-}
-
-/// The locals in hand a value reads through the arguments of its calls,
-/// its constructors and its tuples, each with its type, once each. Each
-/// value is read once, so a value that shares a part is read in O(its
-/// distinct nodes), in a loop.
-// tidy(decides roles_called): the arguments of a call a value reads, for the locals in hand among
-// them: no goal
-// tidy(ends): each value once, by `seen`
-fn in_hand_read(
-    check: &mut luminus_checker_asking::view::Asking<'_, '_>,
-    value: Value,
-) -> Stopping<Vec<(luminus_rules::Local, Value)>> {
-    let mut found: Vec<(luminus_rules::Local, Value)> = Vec::new();
-    let mut work = vec![value];
-    let mut seen: luminus_structures::Set<Value> = luminus_structures::Set::default();
-    while let Some(value) = work.pop() {
-        let value = check.checker.rules.converting().force(value)?;
-        if !seen.insert(value) {
-            continue;
-        }
-        match value.blocking() {
-            luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Local(local)) => {
-                if !found.iter().any(|(other, _)| *other == local)
-                    && check
-                        .checker
-                        .rules
-                        .counting()
-                        .in_hand(local)
-                        .refused_as_none()?
-                        == Some(true)
-                {
-                    let type_ = check.checker.rules.local_type(local);
-                    found.push((local, type_));
-                }
-            }
-            luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Neutral(neutral)) => {
-                if let Some((_, _, arguments)) =
-                    luminus_checker_state::roles::called(&check.checker.rules, neutral)
-                {
-                    for position in 0..arguments.count() {
-                        work.push(
-                            check
-                                .checker
-                                .rules
-                                .converting()
-                                .argument_at(arguments, position)?,
-                        );
-                    }
-                }
-            }
-            luminus_rules::Blocking::Whole
-            | luminus_rules::Blocking::OnAnUnknown
-            | luminus_rules::Blocking::Suspended => {
-                if let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
-                    &mut check.asking(),
-                    luminus_checker_asking::shapes::Stands::AsItStands,
-                    value,
-                )? {
-                    for position in 0..arguments.count() {
-                        work.push(
-                            check
-                                .checker
-                                .rules
-                                .converting()
-                                .argument_at(arguments, position)?,
-                        );
-                    }
-                }
-            }
-        }
-    }
-    Ok(found)
-}
+use super::*;
 
 /// What reading a value keeps: the goal, the steps of the parts it asked,
 /// the bytes, the list they are read as, and the facts the fields read:
 /// for each integer read the equation of its bytes with its word, and for
 /// each digit of a tag of the scope its equation with the number.
-struct Reading<'r, 'g> {
-    goal: &'r Goal<'g>,
-    steps: &'r mut Vec<ProofStep>,
-    bytes: &'r Bytes,
-    read: Value,
-    words: Vec<(Value, Value)>,
+pub(super) struct Reading<'r, 'g> {
+    pub(super) goal: &'r Goal<'g>,
+    pub(super) steps: &'r mut Vec<ProofStep>,
+    pub(super) bytes: &'r Bytes,
+    pub(super) read: Value,
+    pub(super) words: Vec<(Value, Value)>,
     /// The `Natural`, of which the reading makes its numbers.
-    natural: Value,
+    pub(super) natural: Value,
 }
 
 /// The bytes as they are written: the contents written out, each at its
 /// weak head, then what follows them.
-struct Bytes {
+pub(super) struct Bytes {
     written: Vec<Value>,
     rest: Rest,
     /// The list after the contents written out, as it stands.
@@ -805,7 +88,7 @@ struct Window {
 
 impl Bytes {
     /// The bytes read in a loop to the first rest that is no constructor.
-    fn of(check: &mut Asking<'_, '_>, bytes: Value) -> Stopping<Self> {
+    pub(super) fn of(check: &mut Asking<'_, '_>, bytes: Value) -> Stopping<Self> {
         let mut written = Vec::new();
         let mut rest = bytes;
         loop {
@@ -848,7 +131,11 @@ impl Bytes {
 
     /// The list read, of the type `list`: the contents written out
     /// before what follows them.
-    fn as_read(&self, check: &mut Searching<'_, '_>, list: Value) -> Stopping<Option<Value>> {
+    pub(super) fn as_read(
+        &self,
+        check: &mut Searching<'_, '_>,
+        list: Value,
+    ) -> Stopping<Option<Value>> {
         let Some(content) = pointed_type(&mut check.asking(), list)? else {
             return Ok(None);
         };
@@ -929,7 +216,7 @@ fn numbers_of(check: &mut Asking<'_, '_>, bytes: Value) -> Stopping<Option<Value
 
 /// `layout(T)`, as the rules compute it; none where it is stuck, or
 /// where the run plays no `layout`, which no layout is known by.
-fn layout_of(
+pub(super) fn layout_of(
     check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     held: Value,
 ) -> Stopping<Option<Value>> {
@@ -947,7 +234,7 @@ fn layout_of(
 }
 
 /// `size(T)` as a closed number.
-fn closed_size(
+pub(super) fn closed_size(
     check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     held: Value,
 ) -> Stopping<Option<u64>> {
@@ -1069,7 +356,7 @@ fn words(number: u64) -> Vec<u32> {
 
 /// The value a layout reads from the bytes at `start`, of the type
 /// `held`.
-fn value_at(
+pub(super) fn value_at(
     check: &mut Searching<'_, '_>,
     reading: &mut Reading<'_, '_>,
     layout: Value,

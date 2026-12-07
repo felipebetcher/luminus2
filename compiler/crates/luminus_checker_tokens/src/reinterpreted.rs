@@ -436,7 +436,7 @@ fn from_bytes<'s>(
 }
 
 /// The proof that `bytes` are a value of `of`, by the decider of `Valid`
-/// (`luminus_checker_search`, `valid.rs`), where the move is written:
+/// (`luminus_checker_search`, `valid/`), where the move is written:
 /// LUS3005 where they are none, with what it found. Where what it reads
 /// waits on an unknown, the request waits for it (`Stop::Waits`, which
 /// the search takes back to where the request began: `lib.rs`,

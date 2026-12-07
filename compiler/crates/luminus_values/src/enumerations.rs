@@ -234,7 +234,7 @@ enumeration! {
 
 enumeration! {
     /// `Kept` of `bytes.lus`, why a value read off bytes is kept: alone,
-    /// and exact at a value (`luminus_checker_search`, `valid.rs`).
+    /// and exact at a value (`luminus_checker_search`, `valid/`).
     KeptForm {
         0 Alone,
         1 Exact,
