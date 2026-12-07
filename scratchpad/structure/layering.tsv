@@ -1,4 +1,4 @@
-# For each crate: its modules, layers, pairs, pairs that point up in the least order, and the items the greedy pick needs to end half, 80% and all of them, beside the items of the crate (bodies and types). Measured on 88dea07e4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# For each crate: its modules, layers, pairs, pairs that point up in the least order, and the items the greedy pick needs to end half, 80% and all of them, beside the items of the crate (bodies and types). Measured on 57e6fa1d2. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	modules	layers	pairs	pairs_up	order_is	items_for_half	items_for_80	items_for_all	crate_items
 luminus_cache	3	3	31	0	exact			0	70
 luminus_checker	76	35	2754	142	exact	15	41	69	925
@@ -8,8 +8,8 @@ luminus_checker_search	13	8	964	68	exact	7	14	26	482
 luminus_checker_state	14	5	412	53	exact	4	11	21	491
 luminus_checker_tokens	25	15	1349	121	exact	9	24	44	595
 luminus_cli	8	6	172	1	exact	1	1	1	139
-luminus_conversion	57	31	3387	235	exact	9	29	66	1202
-luminus_count	23	10	1812	111	exact	3	7	21	766
+luminus_conversion	58	31	3457	248	heuristic in 56	9	31	72	1202
+luminus_count	23	10	1883	111	exact	3	7	21	771
 luminus_decide	5	3	61	0	exact			0	143
 luminus_diagnostics	6	4	82	0	exact			0	59
 luminus_levels	8	7	130	0	exact			0	103

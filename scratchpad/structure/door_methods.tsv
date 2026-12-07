@@ -1,4 +1,4 @@
-# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on 88dea07e4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
+# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on 57e6fa1d2. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
 package	layer	method	module	exported	calling_crates	calling
 luminus_rules	admission::check::Check	errors_said	admission::check	yes	1	luminus_checker
 luminus_rules	admission::check::Check	new	admission::check	yes	1	luminus_checker
@@ -334,7 +334,6 @@ luminus_count	layer::Counting	given_whole	log	yes	2	luminus_checker,luminus_typi
 luminus_count	layer::Counting	in_hand	log	yes	1	luminus_checker_search
 luminus_count	layer::Counting	in_hand_value	log	yes	2	luminus_checker_search,luminus_typing
 luminus_count	layer::Counting	kind_asked	log	yes	1	luminus_checker_asking
-luminus_count	layer::Counting	kind_waits	log	yes	0	
 luminus_count	layer::Counting	lambdas_open	log	yes	2	luminus_checker,luminus_checker_tokens
 luminus_count	layer::Counting	logged_an_error	log	yes	1	luminus_rules
 luminus_count	layer::Counting	made_outside_lambda	log	yes	2	luminus_checker,luminus_checker_tokens

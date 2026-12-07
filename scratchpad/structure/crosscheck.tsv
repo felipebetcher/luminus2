@@ -1,6 +1,6 @@
-# The names of the compiler against the references of rust-analyzer's index, by the package of the owner: distinct pairs (owner, item named) of each source, and what share of each the other does not have. A trait's method the compiler names matches the method of an impl the index resolves the call to, and the index's pair matches a use of the MIR. Measured on 88dea07e4+changes. Both sources count the same code (the index sees what rust-analyzer's cfg enables: `test` on); a module named is left out.
+# The names of the compiler against the references of rust-analyzer's index, by the package of the owner: distinct pairs (owner, item named) of each source, and what share of each the other does not have. A trait's method the compiler names matches the method of an impl the index resolves the call to, and the index's pair matches a use of the MIR. Measured on 57e6fa1d2. Both sources count the same code (the index sees what rust-analyzer's cfg enables: `test` on); a module named is left out.
 package	compiler_pairs	index_misses	index_miss_percent	index_pairs	compiler_misses	compiler_miss_percent
-(all)	124091	5920	4.77	119267	464	0.39
+(all)	124251	5920	4.76	119430	464	0.39
 luminus_cache	513	25	4.87	496	8	1.61
 luminus_checker	18089	590	3.26	17595	26	0.15
 luminus_checker_asking	3692	163	4.41	3555	10	0.28
@@ -8,9 +8,9 @@ luminus_checker_report	1850	17	0.92	1839	3	0.16
 luminus_checker_search	7326	311	4.25	7050	11	0.16
 luminus_checker_state	3361	190	5.65	3227	46	1.43
 luminus_checker_tokens	8475	292	3.45	8213	5	0.06
-luminus_cli	5483	111	2.02	5435	10	0.18
-luminus_conversion	15598	199	1.28	15509	44	0.28
-luminus_count	7167	89	1.24	7119	5	0.07
+luminus_cli	5480	111	2.03	5432	10	0.18
+luminus_conversion	15609	199	1.27	15520	44	0.28
+luminus_count	7319	89	1.22	7274	5	0.07
 luminus_decide	1848	32	1.73	1837	0	0.00
 luminus_diagnostics	451	126	27.94	330	3	0.91
 luminus_levels	1027	7	0.68	1028	0	0.00

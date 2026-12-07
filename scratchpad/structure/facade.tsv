@@ -1,4 +1,4 @@
-# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on 88dea07e4+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on 57e6fa1d2. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	consumer	view	reexports_named	reexports	own_named	own	parts_named
 luminus_rules	luminus_checker	source	100	254	8	28	484
 luminus_rules	luminus_checker_tokens	source	88	254	0	28	304
@@ -32,12 +32,12 @@ luminus_conversion	luminus_count	test	0	2	0	89	0
 luminus_conversion	luminus_rules	test	0	2	2	89	13
 luminus_conversion	luminus_typing	test	0	2	0	89	0
 luminus_conversion	luminus_writer	test	0	2	0	89	0
-luminus_count	luminus_typing	source	1	1	30	57	219
-luminus_count	luminus_rules	source	0	1	15	57	29
-luminus_count	luminus_writer	source	0	1	7	57	19
-luminus_count	luminus_rules	test	0	1	1	57	3
-luminus_count	luminus_typing	test	0	1	0	57	0
-luminus_count	luminus_writer	test	0	1	0	57	0
+luminus_count	luminus_typing	source	1	1	30	44	219
+luminus_count	luminus_rules	source	0	1	15	44	29
+luminus_count	luminus_writer	source	0	1	7	44	19
+luminus_count	luminus_rules	test	0	1	1	44	3
+luminus_count	luminus_typing	test	0	1	0	44	0
+luminus_count	luminus_writer	test	0	1	0	44	0
 luminus_reduced	luminus_names	source	1	1	15	35	160
 luminus_reduced	luminus_checker	source	0	1	26	35	286
 luminus_reduced	luminus_checker_asking	source	0	1	6	35	21
@@ -75,7 +75,7 @@ luminus_terms	luminus_writer	test	0	1	0	124	0
 luminus_values	luminus_rules	source	1	1	36	112	134
 luminus_values	luminus_typing	source	1	1	35	112	228
 luminus_values	luminus_conversion	source	0	1	80	112	381
-luminus_values	luminus_count	source	0	1	24	112	115
+luminus_values	luminus_count	source	0	1	24	112	117
 luminus_values	luminus_work	source	0	1	12	112	36
 luminus_values	luminus_writer	source	0	1	9	112	65
 luminus_values	luminus_conversion	test	0	1	0	112	0
